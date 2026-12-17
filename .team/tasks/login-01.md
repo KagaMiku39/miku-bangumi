@@ -1,0 +1,3 @@
+# login-01 · DSH 单独负责 Windows 登录快捷方式
+Codex 主控。当前源根目录 C:\Users\KagaMiku39\Documents\ChatGPT\Project。仅允许新增 MikanDesk/LoginShortcut.cs、Tests/LoginShortcut/ 下独立测试和 .team/handoff/login-01.md 回执，不改其他文件。请直接实施后停止。
+实现 net10.0-windows C# internal static class LoginShortcut，无额外包；internal static bool Enabled() 只读判断当前用户 Startup 文件夹的 米库追番.lnk 是否指向本 EXE 且参数 --tray，internal static void SetEnabled(bool enabled) 仅在更改时创建/移除指向本 EXE 的上述链接。保留现有 --tray 参数，工作目录为程序目录。同名非自有文件、重解析点不能覆盖删除，冲突抛可读异常。避免改注册表。可用 WScript.Shell COM。为测试提供传入临时目录和目标的重载。注意幂等性。仅在独立测试工程用临时文件夹测试开关、冲突和保护，勿实际改自启，勿编译主程序，勿操作下载、用户数据、部署、沙盒或安装器。不要再调其他 AI。SDK 位置见交接。回执写测试结果、已知局限和接口，限一轮。
