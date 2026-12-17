@@ -37,11 +37,13 @@ sealed class DirectSpeeds {
         bool changed=false;
         foreach(var j in jobs){
             if(history.ContainsKey(j.Hash)||!tasks.TryGetValue(j.Hash,out var t)||t.state!="downloading"||
-                t.progress<0.03||t.progress>0.95||t.dlspeed<=0)continue;
+                t.progress<0.005||t.progress>0.98||t.dlspeed<=0)continue;
             string group=Group(j.Title);if(group.Length==0)continue;
             if(!window.TryGetValue(j.Hash,out var samples))window[j.Hash]=samples=[];
             samples.Add(t.dlspeed/1048576d);
-            if(samples.Count<8)continue;
+            // Fast releases can finish within the 3s poll cadence, so requiring
+            // eight samples systematically lost exactly the healthiest swarms.
+            if(samples.Count<3)continue;
             window.Remove(j.Hash);samples.Sort();
             double rate=samples.Count%2==1?samples[samples.Count/2]:(samples[samples.Count/2-1]+samples[samples.Count/2])/2;
             history[j.Hash]=new(group,rate,DateTime.UtcNow);changed=true;
