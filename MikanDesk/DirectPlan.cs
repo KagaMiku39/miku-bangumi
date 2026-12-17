@@ -155,15 +155,17 @@ partial class Desk {
             int wave=cfg.Strategy=="waves"?cfg.Queue.Min(x=>x.Wave):0;
             var current=cfg.Strategy=="waves"?cfg.Queue.Where(x=>x.Wave==wave).ToList():cfg.Queue.Take(1).ToList();
             static string Key(PlanEpisode e)=>e.SubscriptionId+"-"+e.Episode;
-            bool connected=false;
-            if(!Downloader.Running()){await client.Connect();connected=true;}
+            // Refresh live transfer state at the start of every scheduling pass.
+            // The 1.5s clock may race the 3s UI poll; stale progress here would
+            // delay a completed wave or make an already finished item look stuck.
+            await client.Connect();
+            tasks=(await client.List()).ToDictionary(t=>t.hash);
             foreach(var item in current){
                 if(Paused||working||busy)return;
                 if(item.Failed||state.Jobs.ContainsKey(Key(item)))continue;
                 if(!DirectStore.All.TryGetValue(item.SubscriptionId,out var sub)||state.Blocked.Contains(item.SubscriptionId)){
                     item.Failed=true;DirectPlanStore.Save();continue;
                 }
-                if(!connected){await client.Connect();connected=true;}
                 if(Paused||working||busy)return;
                 await AddDirectReleases(sub,[PlanRelease(item)]);
                 if(!state.Jobs.ContainsKey(Key(item))){
@@ -171,7 +173,7 @@ partial class Desk {
                     item.Failed=true;DirectPlanStore.Save();DirectStore.Save();
                 }
             }
-            if(connected)nextView=DateTime.MinValue;
+            nextView=DateTime.MinValue;
             bool Settled(PlanEpisode item)=>PlanSettled(item.Failed,
                 state.Jobs.GetValueOrDefault(Key(item)),tasks.GetValueOrDefault(state.Jobs.GetValueOrDefault(Key(item))?.Hash??""));
             bool done=current.All(Settled);
