@@ -84,7 +84,7 @@ try {
     [IO.File]::WriteAllLines((Join-Path $stage 'payload.sha256'), $digests, [Text.UTF8Encoding]::new($false))
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Setup.cs') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Setup.manifest') -Destination $stage
-    $extras=@((Join-Path $PSScriptRoot 'Maintenance.cs'),(Join-Path $PSScriptRoot 'Dependencies.cs'))
+    $extras=@((Join-Path $PSScriptRoot 'Maintenance.cs'),(Join-Path $PSScriptRoot 'Wizard.cs'),(Join-Path $PSScriptRoot 'Dependencies.cs'))
     if($SandboxTest){$extras+='/define:SANDBOX'}
     Push-Location -LiteralPath $stage
     try {

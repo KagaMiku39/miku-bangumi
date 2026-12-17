@@ -1,8 +1,31 @@
 ﻿[CmdletBinding()]
 param([switch]$SandboxTest)
 $ErrorActionPreference='Stop'
-$homeDir=Join-Path $env:LOCALAPPDATA 'MikanDesk'
-if($PSScriptRoot -ne $homeDir){throw 'Unexpected install location.'}
+$regSubKey='Software\Microsoft\Windows\CurrentVersion\Uninstall\MikuBangumi'
+function Get-NormalizedDirectory([string]$path,[string]$label){
+    if([string]::IsNullOrWhiteSpace($path)){throw "$label is empty."}
+    $candidate=$path.Trim()
+    if($candidate.Length -ge 2 -and $candidate.StartsWith('"') -and $candidate.EndsWith('"')){$candidate=$candidate.Substring(1,$candidate.Length-2)}
+    if($candidate -notmatch '^[A-Za-z]:[\\/]'){throw "$label must be an absolute local drive path."}
+    try{$full=[IO.Path]::GetFullPath($candidate)}catch{throw "$label is not a valid path."}
+    $root=[IO.Path]::GetPathRoot($full)
+    $trimmed=$full.TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)
+    if($trimmed.Length -eq 0 -or $trimmed -eq $root.TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)){throw "$label must not be a drive root."}
+    return $trimmed
+}
+function Get-RegisteredInstallLocation(){
+    $key=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($regSubKey,$false)
+    if($null -eq $key){throw 'MikanDesk uninstall registration was not found.'}
+    try{
+        $value=$key.GetValue('InstallLocation',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value)){throw 'MikanDesk InstallLocation is missing or invalid.'}
+        return (Get-NormalizedDirectory $value 'Registry InstallLocation')
+    }finally{$key.Dispose()}
+}
+$scriptDir=Get-NormalizedDirectory $PSScriptRoot 'Uninstall script directory'
+$registeredDir=Get-RegisteredInstallLocation
+if(-not [string]::Equals($registeredDir,$scriptDir,[StringComparison]::OrdinalIgnoreCase)){throw "Unexpected install location: script directory and registry InstallLocation do not match."}
+$homeDir=$scriptDir
 if($SandboxTest -and $env:USERNAME -ne 'WDAGUtilityAccount'){throw 'Sandbox only'}
 Add-Type -AssemblyName System.Windows.Forms
 function Assert-MikuPath([string]$path){
@@ -35,9 +58,9 @@ try{
         if($p.Path -and $p.Path -in $files){throw '请先退出米库追番和内置 qBittorrent 后重试。'}
     }
     foreach($path in $files){if($path -ne $PSCommandPath){Remove-Item -LiteralPath $path}}
-    $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MikuBangumi'
-    if((Test-Path $reg) -and (Get-ItemProperty -LiteralPath $reg).InstallLocation -eq $homeDir){
-        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey('Software\Microsoft\Windows\CurrentVersion\Uninstall\MikuBangumi',$false)
+    try{$stillRegistered=Get-RegisteredInstallLocation}catch{$stillRegistered=$null}
+    if($null -ne $stillRegistered -and [string]::Equals($stillRegistered,$homeDir,[StringComparison]::OrdinalIgnoreCase)){
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($regSubKey,$false)
     }
     Remove-Item -LiteralPath $receipt
     if($PSCommandPath -in $files){Remove-Item -LiteralPath $PSCommandPath}
