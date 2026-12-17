@@ -219,7 +219,7 @@ partial class Desk {
                 try{
                     if(working||Paused||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
                     if(state.Jobs.ContainsKey(key))continue;
-                    if(seed==null)await client.AddMagnet(r.Magnet,folder,r.Hash,false);
+                    if(seed==null)await client.AddMagnet(r.Source=="AnimeGarden"?WithPublicTrackers(r.Magnet):r.Magnet,folder,r.Hash,false);
                     else await client.Add(seed,folder,r.Hash);
                     state.Groups[sub.Id+"#direct"]=series;
                     state.Jobs[key]=new Job(key,sub.Title,r.Episode,r.Title,r.Hash,folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size);

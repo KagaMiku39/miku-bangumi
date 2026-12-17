@@ -114,7 +114,15 @@ partial class Desk {
         hint.SetToolTip(query,$"按 Enter 在{searchSite}搜索");
         string summary="";
         var grid=Put(f,new CalendarGrid{BackColor=paper,Font=small,LoadImages=!testing},18,118,870,470);
-        grid.Describe=name=>info.Text=name??summary;
+        string? hoverName=null;
+        async Task Describe(string? name){
+            hoverName=name;
+            if(name==null){if(!f.IsDisposed)info.Text=summary;return;}
+            info.Text=name;
+            var meta=await BangumiInfo.Get(name);
+            if(!f.IsDisposed&&hoverName==name&&meta!=null)info.Text=BangumiInfo.Display(name,meta);
+        }
+        grid.Describe=name=>_ =Describe(name);
         grid.IsFollowed=IsDirectSubscribed;
         async Task ToggleDirect(Airing a){
             string key=TitleMatch.Key(a.Name);
