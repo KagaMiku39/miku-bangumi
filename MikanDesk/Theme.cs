@@ -1,0 +1,274 @@
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+
+sealed class QueueList:ListView{
+    public QueueList(){DoubleBuffered=true;OwnerDraw=true;BorderStyle=BorderStyle.None;}
+}
+partial class Desk {
+    internal static bool Night {get;private set;}
+    static readonly Color[] day=[Color.FromArgb(31,50,75), Color.FromArgb(89,108,129), Color.FromArgb(0,119,127),
+        Color.FromArgb(212,243,240),Color.FromArgb(246,249,253),Color.FromArgb(0,116,119),
+        Color.FromArgb(171,49,91),Color.FromArgb(255,234,242),Color.FromArgb(235,241,248)];
+    static readonly Color[] night=[Color.FromArgb(238,243,251),Color.FromArgb(164,177,196),Color.FromArgb(4,120,129),
+        Color.FromArgb(33,65,72),Color.FromArgb(26,29,38),Color.FromArgb(107,224,210),
+        Color.FromArgb(255,163,193),Color.FromArgb(66,42,58),Color.FromArgb(43,48,61)];
+    static Color[] Palette=>Night?night:day;
+    internal static Color ink=>Palette[0];
+    internal static Color muted=>Palette[1];
+    static Color aqua=>Palette[2];
+    static Color mint=>Palette[3];
+    static Color paper=>Palette[4];
+    internal static Color accent=>Palette[5];
+    static Color pink=>Palette[6];
+    static Color rose=>Palette[7];
+    internal static Color soft=>Palette[8];
+    SoftButton appearance=null!;
+    internal void SetTheme(bool dark,bool persist=false){
+        if(Night!=dark){
+            var old=Palette;
+            Night=dark;
+            Color Remap(Color c){var i=Array.IndexOf(old,c);return i<0?c:Palette[i];}
+            void Apply(Control c){
+                var before=c.ForeColor;var bg=c.BackColor;
+                if(bg.A==255)c.BackColor=Remap(bg);
+                c.ForeColor=Remap(before);
+                foreach(Control child in c.Controls)Apply(child);
+            }
+            SuspendLayout();Apply(this);ResumeLayout(true);
+            if(IsHandleCreated)Glass.Material(this);
+            ball?.Invalidate();
+        }
+        appearance.Symbol=Night?"\uE706":"\uE708";
+        appearance.AccessibleName=Night?"切换浅色":"切换深色";
+        Tip(appearance,appearance.AccessibleName);
+        (search.Parent as SearchField)?.Align();
+        if(persist){prefs.Dark=Night;prefs.Save();Render();}
+        Invalidate(true);
+    }
+    readonly Activity activity=new();
+    ModeConfig config=ModeConfig.Load();
+    Profile? applied;
+    DateTime checkAgain;
+    bool applying;
+    readonly List<SoftButton> modes=new(),filters=new();
+    readonly Font strong=new("Microsoft YaHei UI",10,FontStyle.Bold),small=new("Microsoft YaHei UI",9);
+    readonly Label speed=new(),modeName=new(),modeHint=new(),summary=new(),counts=new();
+    readonly TextBox search=new(){BorderStyle=BorderStyle.FixedSingle,PlaceholderText="搜索番名或字幕组"};
+    readonly RoundedPicture art=new();
+    readonly ImageList heights=new(){ColorDepth=ColorDepth.Depth32Bit};
+    int filter;
+    [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr icon);
+    static Icon GetIcon(Image picture){
+        using var iconImage=new Bitmap(picture,new Size(64,64));
+        var handle=iconImage.GetHicon();
+        try{using var borrowed=Icon.FromHandle(handle);return (Icon)borrowed.Clone();}
+        finally{DestroyIcon(handle);}
+    }
+    Label Caption(Label c,string text,int x,int y,int w,int h,Color fg,float size=10,bool bold=false){
+        c.Text=text;c.BackColor=Color.Transparent;c.UseMnemonic=false;c.ForeColor=fg;c.TextAlign=ContentAlignment.MiddleLeft;
+        c.Font=new Font("Microsoft YaHei UI",size,bold?FontStyle.Bold:FontStyle.Regular);
+        Place(c,x,y,w,h);return c;
+    }
+    void Side(){
+        Caption(new(),"米库追番",32,24,124,38,ink,17,true);
+        appearance=Btn("",164,24,44,()=>SetTheme(!Night,true));
+        appearance.Height=42;
+        art.Image=Image.FromFile("miku.jpg");Place(art,36,69,164,164);
+        var appIcon=testing?GetIcon(art.Image):System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath)??GetIcon(art.Image);
+        Icon=tray.Icon=appIcon;
+        if(!testing){
+            // The tray keeps its own happier face-with-leek expression instead
+            // of repeating the executable's surprised close-up icon.
+            try{using var iconStream=new MemoryStream(File.ReadAllBytes("miku-tray.ico"));tray.Icon=new Icon(iconStream);}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){}
+        }
+        Caption(new(),"下载速度",31,247,170,23,muted,9);
+        Caption(speed,"—",29,271,190,43,accent,18,true);
+        Caption(counts,"",31,320,187,23,muted,9);
+        Caption(new(),"下载模式",31,382,105,30,ink,11,true);
+        var adjust=Btn("调整",149,379,59,ConfigureMode);adjust.Font=small;
+        string[] names=["自动","限速","全速"];
+        string[] tips=["根据电脑活动和声音自动切换","上网、看视频时保持限速","不限下载速度，优先补番"];
+        for(int i=0;i<3;i++){
+            int n=i;
+            modes.Add(Btn(names[i],28+62*i,423,58,()=>Change(config with{Choice=(Choice)n})));
+            modes[i].Font=small;Tip(modes[i],tips[i]);
+        }
+        Caption(modeName,"",31,469,182,25,muted,9);
+        Caption(modeHint,"",31,495,182,26,muted,9);
+        var help=Btn("帮助",28,593,88,()=>Open(Path.GetFullPath("使用说明.txt")),icon:"\uE897");
+        var log=Btn("记录",121,593,88,()=>{if(!File.Exists("同步记录.txt"))Sync.Note("暂无记录");Open(Path.GetFullPath("同步记录.txt"));},icon:"\uE81C");
+        help.Font=log.Font=small;
+        StyleModes();
+    }
+    void StyleModes(){
+        for(int i=0;i<modes.Count;i++){
+            bool on=(int)config.Choice==i;
+            modes[i].BackColor=on?aqua:soft;modes[i].ForeColor=on?Color.White:ink;
+        }
+    }
+    void Change(ModeConfig changed){
+        config=changed;config.Save();StyleModes();checkAgain=DateTime.MinValue;
+        _=Adjust();
+    }
+    readonly Dictionary<string,SlowCredit> slowCredit=new();
+    int extraSlots;
+    long nextTune;
+    readonly IdleUpload idleUpload=new();
+    bool newSample;
+    int uploadCap=IdleUpload.Base;
+    // The upload trial belongs to this running helper. Never leave qB with
+    // the temporary 320 KiB/s ceiling after the helper exits.
+    void RestoreUploadOnExit(){
+        try{
+            if(applied?.Up==IdleUpload.Trial&&Downloader.Running()){
+                var restore=applied with{Up=IdleUpload.Base};
+                Task.Run(()=>client.SetProfile(restore)).Wait(TimeSpan.FromSeconds(4));
+            }
+        }catch{}finally{idleUpload.Reset();uploadCap=IdleUpload.Base;}
+    }
+    void Tune(){
+        newSample=true;
+        long now=Environment.TickCount64;
+        if(Paused||applied?.Down!=0||config.FastJobs!=12){
+            extraSlots=0;slowCredit.Clear();nextTune=0;return;
+        }
+        if(tasks.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;return;}
+        SlotPolicy.Observe(slowCredit,tasks.Values,now);
+        // Low-speed time is sticky: a brief speed burst only drains credit slowly.
+        // A newly promoted download can empty the queue; active-count headroom
+        // keeps its extra slot while the original slow tasks are still stalled.
+        int wanted=SlotPolicy.DesiredSlots(slowCredit,tasks.Values);
+        if(now<nextTune||wanted==extraSlots)return;
+        extraSlots=wanted;nextTune=now+120000;
+    }
+    async Task Adjust(){
+        if(applying)return;
+        applying=true;
+        try{
+            double idle=activity.IdleSeconds;
+            bool playback=(config.Choice==Choice.Auto||config.IdleBoost&&config.Choice==Choice.Fast&&!Paused)
+                &&idle>=Math.Max(0,config.IdleMinutes*60-60)&&activity.Playback();
+            bool fast=config.Fast(idle,playback);
+            var target=config.Get(fast);
+            if(!Paused&&fast&&config.FastJobs==12)target=target with{Jobs=12+extraSlots};
+            bool trial=config.IdleBoost&&fast&&!Paused&&!playback&&idle>=config.IdleMinutes*60
+                &&tasks.Values.Any(t=>t.state=="queuedDL");
+            if(!trial){idleUpload.Reset();uploadCap=IdleUpload.Base;}
+            else if(newSample){
+                var active=tasks.Values.Where(SlotPolicy.Active).ToArray();
+                uploadCap=idleUpload.Observe(active.Length>=2,Environment.TickCount64,
+                    active.Sum(t=>t.dlspeed),active.Sum(t=>t.upspeed));
+            }
+            newSample=false;
+            if(trial)target=target with{Up=uploadCap};
+            string title=fast?"全速下载":playback?"播放保护":"限速下载";
+            if(target!=applied||DateTime.UtcNow>=checkAgain){
+                if(!Downloader.Running()){modeName.Text="暂无下载";applied=null;modeHint.Text="";return;}
+                var requested=config;
+                await client.SetProfile(target);
+                applied=target;checkAgain=DateTime.UtcNow.AddSeconds(45);
+                if(requested!=config){checkAgain=DateTime.MinValue;return;}
+            }
+            modeName.Text=fast?$"不限速  ·  同时下 {target.Jobs} 集":$"{target.Down/1048576d:0.###} MiB/s  ·  同时下 {target.Jobs} 集";
+            modeHint.Text=target.Up==IdleUpload.Trial?"空闲提速 · 上传 320 KiB/s":
+                config.Choice==Choice.Auto?(playback?"播放保护":fast?"空闲中":$"空闲 {config.IdleMinutes} 分钟后加速"):"";
+            tray.Text="米库追番 · "+title;
+        }catch(Exception ex){
+            modeName.Text="带宽设置重试中";modeHint.Text=Sync.Explain(ex);
+            checkAgain=DateTime.MinValue;
+        }finally{applying=false;}
+    }
+    void ConfigureMode(){
+        using var dialog=new Form{Text="带宽设置",FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent,BackColor=paper,ForeColor=ink,Font=Font};
+        dialog.SuspendLayout();dialog.ClientSize=new Size(402,332);
+        NumericUpDown Field(string label,int y,int min,int max,int increment,int value){
+            var field=new NumericUpDown{Minimum=min,Maximum=max,Value=value,Increment=increment,Location=new(240,y),Width=116};
+            dialog.Controls.Add(new Label{Text=label,Location=new(24,y+2),Size=new(213,28),ForeColor=ink});
+            dialog.Controls.Add(field);return field;
+        }
+        var idle=Field("空闲判定（分钟）",20,1,60,1,config.IdleMinutes);
+        var limit=Field("限速档（KiB/s）",65,128,16384,128,config.QuietKiB);
+        var slots=Field("全速档同时下载集数",110,3,12,1,config.FastJobs);
+        var recent=new CheckBox{Text="追更优先（近 7 天，每部最新一集）",Checked=config.RecentFirst,Location=new(24,151),Size=new(359,32)};
+        var boost=new CheckBox{Text="空闲提速（上传上限试升至 320 KiB/s）",Checked=config.IdleBoost,Location=new(24,187),Size=new(359,32)};
+        dialog.Controls.AddRange([recent,boost]);
+        dialog.Controls.Add(new Label{Text="有操作或检测到播放时，停止额外提速。",Location=new(23,230),Size=new(360,40),Font=small,ForeColor=muted});
+        var ok=new SoftButton{Text="保存设置",DialogResult=DialogResult.OK,Location=new(242,277),Size=new(115,35),BackColor=aqua,ForeColor=Color.White};
+        dialog.Controls.Add(ok);dialog.AcceptButton=ok;dialog.AutoScaleDimensions=new(96,96);dialog.AutoScaleMode=AutoScaleMode.Dpi;dialog.ResumeLayout(true);dialog.Shown+=(_,_)=>Glass.Material(dialog);
+        if(dialog.ShowDialog(this)==DialogResult.OK) Change(new(config.Choice,(int)idle.Value,(int)limit.Value,(int)slots.Value,recent.Checked,boost.Checked));
+    }
+    void Tabs(){
+        string[] names=["全部","下载中","排队中","已完成"];
+        for(int i=0;i<4;i++){
+            int n=i;var b=Btn(names[i],364+78*i,78,74,()=>{filter=n;Render();if(!library&&jobs.Items.Count>0)jobs.TopItem=jobs.Items[0];});filters.Add(b);
+        }
+        search.Font=new Font("Microsoft YaHei UI",10);search.ForeColor=ink;
+        search.PlaceholderText="搜索番剧";
+        var field=new SearchField(search);Place(field,687,78,300,35);
+        Shown+=(_,_)=>field.Align();DpiChanged+=(_,_)=>BeginInvoke(field.Align);
+        search.TextChanged+=(_,_)=>{Render();if(jobs.Items.Count>0)jobs.TopItem=jobs.Items[0];};
+        jobs.BackColor=paper;jobs.ForeColor=ink;jobs.SmallImageList=heights;
+        jobs.DrawColumnHeader+=(_,e)=>{
+            using var bg=new SolidBrush(soft);e.Graphics.FillRectangle(bg,e.Bounds);
+            DrawLabel(e.Graphics,e.Header!.Text,e.Bounds,small,muted);
+        };
+        jobs.DrawSubItem+=(_,e)=>{
+            if(e.Item==null||e.SubItem==null)return;
+            var rc=e.Bounds;
+            var fill=e.Item.Selected?mint:e.ItemIndex%2==0?paper:Night?Color.FromArgb(31,35,45):Color.White;
+            using var brush=new SolidBrush(fill);
+            e.Graphics.FillRectangle(brush,rc);
+            if(e.ColumnIndex==2 && e.Item.Tag is Job j && tasks.TryGetValue(j.Hash,out var info) && info.progress>0 && info.progress<1){
+                int pad=LogicalToDeviceUnits(9);
+                var track=new Rectangle(rc.X+pad,rc.Bottom-LogicalToDeviceUnits(7),Math.Max(1,rc.Width-2*pad),LogicalToDeviceUnits(3));
+                using var light=new SolidBrush(soft);using var bar=new SolidBrush(Color.FromArgb(26,186,177));
+                e.Graphics.FillRectangle(light,track);track.Width=Math.Max(1,(int)(track.Width*info.progress));e.Graphics.FillRectangle(bar,track);
+                rc.Height-=LogicalToDeviceUnits(5);
+            }
+            var fg=e.ColumnIndex==3?muted:e.ColumnIndex==2 && e.SubItem.Text=="已完成"?accent:e.Item.ForeColor;
+            DrawLabel(e.Graphics,e.SubItem.Text,rc,e.ColumnIndex is 2 or 3?small:Font,fg);
+        };
+    }
+    void DrawLabel(Graphics g,string label,Rectangle r,Font f,Color fg){
+        r.Inflate(-LogicalToDeviceUnits(7),0);
+        TextRenderer.DrawText(g,label,f,r,fg,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis);
+    }
+    void Stats(){
+        var list=state.Jobs.Values.Select(j=>tasks.GetValueOrDefault(j.Hash)).OfType<Transfer>().ToList();
+        long rate=list.Sum(t=>t.dlspeed);
+        speed.Text=rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";
+        int done=list.Count(t=>t.progress>=1),active=list.Count(t=>t.state is "downloading" or "forcedDL" or "stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
+        counts.Text=$"下载中 {active}  ·  排队 {queued}";
+        if(ball?.Visible==true){
+            var details=state.Jobs.Values.Where(j=>!state.ExternalJobs.ContainsKey(j.Hash)&&
+                tasks.TryGetValue(j.Hash,out var t)&&t.progress<1&&t.state is "downloading" or "forcedDL" or "stalledDL")
+                .OrderBy(j=>tasks[j.Hash].state=="stalledDL").ThenBy(j=>j.Name).ThenBy(j=>j.Episode)
+                .Select(j=>new FloatEpisode(j.Name,j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed));
+            ball.UpdateStats(done,list.Count,list.Count==0?0:list.Average(x=>x.progress),rate,details);
+        }
+        if(library){
+            // Both numbers describe the same filtered shelf, not the whole library.
+            var visible=shelf.Controls.OfType<Poster>().ToArray();
+            var shown=visible.Select(p=>p.Id).ToHashSet();
+            int ready=state.Jobs.Values.Where(j=>shown.Contains(IdOf(j.Key)))
+                .Select(j=>tasks.GetValueOrDefault(j.Hash)).Count(t=>t is {progress:>=1});
+            string full=$"{visible.Length} 部  ·  {ready} 集可播放";
+            // At the minimum window width the header keeps the useful counts
+            // and drops only the trailing word instead of showing an ellipsis.
+            summary.Text=summary.Width>0&&TextRenderer.MeasureText(full,summary.Font).Width>summary.Width-LogicalToDeviceUnits(2)
+                ? $"{visible.Length} 部  ·  {ready} 集":full;
+        }else summary.Text=$"{state.Jobs.Count} 集  ·  已完成 {done} 集";
+        for(int i=0;i<filters.Count;i++){
+            filters[i].Visible=!library;filters[i].BackColor=i==filter?mint:soft;filters[i].ForeColor=i==filter?accent:muted;filters[i].Font=i==filter?strong:Font;
+        }
+    }
+    bool Match(Job j){
+        string q=search.Text.Trim();
+        if(q.Length>0 && !(j.Name+j.Title).Contains(q,StringComparison.OrdinalIgnoreCase))return false;
+        if(filter==0)return true;
+        return tasks.TryGetValue(j.Hash,out var t) && filter switch{
+            1=>t.state is "downloading" or "forcedDL" or "stalledDL",
+            2=>t.state=="queuedDL",3=>t.progress>=1,_=>true};
+    }
+}

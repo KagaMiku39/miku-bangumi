@@ -1,0 +1,200 @@
+using System.Net;
+using System.Net.Http;
+using System.Xml;
+using System.Xml.Linq;
+using System.Text.RegularExpressions;
+using System.Text;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+record Entry(string Title,string Hash,string Url,int Number,int Score,long Size,string SeriesKey);
+record Series(string Id,string Group,string Name);
+record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null);
+record PendingEntry(Series Series,Entry Entry);
+class FolderConflictException : IOException;
+class State {
+    public Dictionary<string,Series> Groups {get;set;}=new();
+    public HashSet<string> Covered {get;set;}=new();
+    public Dictionary<string,Job> Jobs {get;set;}=new();
+    public Dictionary<string,DateTime> Wait {get;set;}=new();
+    public Dictionary<string,PendingEntry> Pending {get;set;}=new();
+    public Dictionary<string,PendingEntry> Choices {get;set;}=new();
+    public HashSet<string> Blocked {get;set;}=new();
+    public Dictionary<string,string> ExternalJobs {get;set;}=new();
+    public bool DownloadsPaused {get;set;}
+    const string FileName="state.json", Backup=FileName+".bak";
+    bool recovered;
+    static State Load(string path){
+        using var data=JsonDocument.Parse(File.ReadAllBytes(path));
+        if(data.RootElement.ValueKind!=JsonValueKind.Object || !data.RootElement.TryGetProperty("Jobs",out _))
+            throw new InvalidDataException();
+        var state=data.Deserialize<State>()??throw new InvalidDataException();
+        if(state.Groups==null||state.Jobs==null||state.Wait==null||state.Covered==null||
+            state.Pending==null||state.Choices==null||state.Blocked==null||state.ExternalJobs==null||
+            state.Groups.Values.Any(s=>s==null||string.IsNullOrEmpty(s.Name))||
+            state.Jobs.Any(x=>x.Value==null||x.Value.Key!=x.Key||string.IsNullOrEmpty(x.Value.Folder)||
+                !Regex.IsMatch(x.Value.Hash??"",@"\A[a-fA-F0-9]{40}\z"))||
+            state.Pending.Values.Concat(state.Choices.Values).Any(x=>x?.Series==null||x.Entry==null))throw new InvalidDataException();
+        return state;
+    }
+    public static State Read(){
+        if(!File.Exists(FileName)&&!File.Exists(Backup))return new();
+        try{return Load(FileName);}
+        catch(Exception ex) when(ex is JsonException or InvalidDataException or FileNotFoundException){
+            var result=Load(Backup);result.recovered=true;
+            Sync.Note("主状态文件不可读，已恢复上次成功保存的备份。");
+            return result;
+        }
+    }
+    public void Save(){
+        string tmp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var fs=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                JsonSerializer.Serialize(fs,this);fs.Flush(true);
+            }
+            if(File.Exists(FileName))File.Replace(tmp,FileName,recovered?FileName+".corrupt":Backup);
+            else File.Move(tmp,FileName);
+            recovered=false;
+        }finally{if(File.Exists(tmp))File.Delete(tmp);}
+    }
+    public void ClearPending(string seriesId){
+        string token=seriesId+"-";
+        foreach(string key in Pending.Keys.Where(k=>k.StartsWith(token,StringComparison.Ordinal)).ToArray())Pending.Remove(key);
+        foreach(string key in Choices.Keys.Where(k=>k.StartsWith(token,StringComparison.Ordinal)).ToArray())Choices.Remove(key);
+        foreach(string key in Wait.Keys.Where(k=>k.StartsWith(token,StringComparison.Ordinal)).ToArray())Wait.Remove(key);
+        Covered.RemoveWhere(k=>k.StartsWith(seriesId+"#",StringComparison.Ordinal));
+    }
+    public string FolderFor(Series s)=>FolderFor(s,Host.Root);
+    internal string FolderFor(Series s,string root){
+        if(!Regex.IsMatch(s.Id,@"\A[0-9]{1,12}\z"))throw new InvalidDataException();
+        var cmp=StringComparer.OrdinalIgnoreCase;
+        root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        string key=s.Id+"-";
+        var existing=Jobs.Values.Where(j=>j.Key.StartsWith(key,StringComparison.Ordinal)).Select(j=>j.Folder).Distinct(cmp).ToArray();
+        if(existing.Length>1)throw new FolderConflictException();
+        var folder=existing.Length>0?existing[0]:Path.Combine(root,Feed.FolderName(s.Name));
+        if(!Path.IsPathFullyQualified(folder))throw new FolderConflictException();
+        folder=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        if(!cmp.Equals(Path.GetDirectoryName(folder),root)||
+            Jobs.Values.Any(j=>!j.Key.StartsWith(key,StringComparison.Ordinal)&&cmp.Equals(Path.TrimEndingDirectorySeparator(j.Folder),folder)))
+            throw new FolderConflictException();
+        foreach(var path in new[]{root,folder}){
+            try{
+                var attr=File.GetAttributes(path);
+                if((attr&(FileAttributes.Directory|FileAttributes.ReparsePoint))!=FileAttributes.Directory)throw new FolderConflictException();
+            }catch(FileNotFoundException){}catch(DirectoryNotFoundException){}
+        }
+        if(existing.Length==0 && Directory.Exists(folder)&&Directory.EnumerateFileSystemEntries(folder).Any())
+            throw new FolderConflictException();
+        return folder;
+    }
+}
+static class Feed {
+    internal static DateOnly? ReleaseDay(Entry entry){
+        if(!Uri.TryCreate(entry.Url,UriKind.Absolute,out var url)||!Valid(url))return null;
+        var match=Regex.Match(url.AbsolutePath,@"^/Download/(\d{8})/[0-9a-fA-F]{40}\.torrent$");
+        return match.Success&&DateOnly.TryParseExact(match.Groups[1].Value,"yyyyMMdd",
+            System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var day)?day:null;
+    }
+    const string Primary="mikanani.me",Mirror="mikanime.tv";
+    public static bool PreferMirror {get;set;}
+    static HttpClient Create(bool proxy){
+        var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseProxy=proxy,
+            UseCookies=false,AutomaticDecompression=DecompressionMethods.All}){
+            Timeout=TimeSpan.FromSeconds(28),MaxResponseContentBufferSize=6*1024*1024
+        };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("MikanDesk/1.1");
+        return client;
+    }
+    static readonly HttpClient web=Create(true),direct=Create(false);
+    static bool Valid(Uri u)=>u.IsAbsoluteUri && u.Scheme=="https" && u.IsDefaultPort && u.UserInfo=="" &&
+        u.Fragment=="" && u.Host is Primary or Mirror && u.IsWellFormedOriginalString();
+    public static bool Personal(string s)=>s is {Length:<=4096} && Uri.TryCreate(s,UriKind.Absolute,out var u) && Valid(u) &&
+        u.AbsolutePath.Equals("/RSS/MyBangumi",StringComparison.OrdinalIgnoreCase) &&
+        Regex.Matches(u.Query,@"(?i)[?&]token=").Count==1&&Regex.IsMatch(u.Query,@"(?i)[?&]token=[^&\s]+");
+    public static byte[] Lock(string s)=>ProtectedData.Protect(Encoding.UTF8.GetBytes(s),null,DataProtectionScope.CurrentUser);
+    public static string Secret(string f)=>Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(f),null,DataProtectionScope.CurrentUser));
+    public static Task<byte[]> Fetch(string url)=>ReadNetwork(url,PreferMirror,direct,web);
+    internal static async Task<byte[]> ReadNetwork(string url,bool mirror,HttpClient noProxy,HttpClient system){
+        if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||!Valid(uri))throw new InvalidDataException();
+        bool rss=Personal(url)||Regex.IsMatch(uri.PathAndQuery,@"\A/RSS/Bangumi\?bangumiId=[0-9]+&subgroupid=[0-9]+\z");
+        bool page=Regex.IsMatch(uri.PathAndQuery,@"\A/Home/Episode/[a-f0-9]{40}\z");
+        if(!rss&&!page&&!Regex.IsMatch(uri.PathAndQuery,@"\A/Download/[0-9]{8}/[a-fA-F0-9]{40}\.torrent\z"))throw new InvalidDataException();
+        // Only user opt-in allows the private query to reach the second Mikan host.
+        string[] hosts=mirror?[Mirror,Primary,Mirror]:[uri.Host,uri.Host];
+        for(int i=0; ;i++){
+            bool bypass=mirror&&i==0;
+            var destination=new UriBuilder(uri){Host=hosts[i]}.Uri;
+            if(!Valid(destination))throw new InvalidDataException();
+            try{
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(bypass?14:26));
+                var data=await (bypass?noProxy:system).GetByteArrayAsync(destination,timeout.Token);
+                if(data.Length==0)throw new InvalidDataException();
+                if(rss)Channel(data);
+                else if(page)Identify(Encoding.UTF8.GetString(data));
+                else if(data[0]!='d'||data[^1]!='e')throw new InvalidDataException();
+                return data;
+            }catch(Exception e) when(i+1<hosts.Length && e is HttpRequestException or OperationCanceledException or InvalidDataException or XmlException){
+                if(e is HttpRequestException {StatusCode:HttpStatusCode.TooManyRequests})throw;
+                if(!mirror&&e is HttpRequestException {StatusCode:>=HttpStatusCode.BadRequest and <HttpStatusCode.InternalServerError})throw;
+                await Task.Delay(250*(i+1));
+            }
+        }
+    }
+    static bool Has(string t,string pattern)=>Regex.IsMatch(t,pattern,RegexOptions.IgnoreCase);
+    public static (int episode,int score,string key) Analyze(string text) {
+        string t=text.Normalize(NormalizationForm.FormKC);
+        if(Has(t,@"合集|全集|合[集輯]|无字幕|無字幕|(?<![简簡])繁日(?!简)|\b(?:NCOP|NCED|OVA|OAD|SP|PV|OP|ED|batch)\b|第?\d{1,4}\s*[~～\-–至]\s*\d{1,4}(?!\d|[pP])") || !Has(t,@"(?<!\d)(?:1080|1440|2160|4320)(?:[pi]|(?!\d))|\b[48]K\b")) return default;
+        var matches=Regex.Matches(t,@"(?i)(?:(?<season>S\d{1,2})E|(?:^|\s)E(?:P)?\s*|第\s*|[\[【(]\s*|(?:\s[-–—]\s*))(?<n>[0-9]{1,4})(?:v[2-9])?(?=\s*(?:[话話集回\]】)]|END|\[|【|\(|$|\s))");
+        var m=matches.FirstOrDefault(x=>int.TryParse(x.Groups["n"].Value,out var n)&&n is >0 and <1900 and not (720 or 1080 or 1440));
+        if(m==null)return default;
+        int ep=int.Parse(m.Groups["n"].Value);
+        bool simp=Has(t,@"简|簡|(?<![a-z])(?:chs|sc|gb|zh-hans|zh-cn)(?![a-z])");
+        bool dual=Has(t,@"[简簡](?:繁)?(?:中)?(?:日|双语|雙語)|中日|日中|[简簡].{0,8}(?:日文|双语|雙語)|(?:chs|gb)[_+. /-]*(?:jpn?|ja)|双语简");
+        if(!simp&&!dual)return default;
+        int score=(dual ? 100 : 0)+(Has(t,@"2160|4320|[48]K")?30:Has(t,"1440")?15:0)+(Has(t,"内封|內封|外挂|外掛")?8:0)+(Has(t,"HEVC|265|AV1|10bit")?4:0)+(Has(t,@"v[2-9]")?2:0);
+        string key=Regex.Replace(t[..m.Index]+m.Groups["season"].Value,@"\s+","").ToLowerInvariant();
+        if(key.Length==0)return default;
+        return(ep,score,key);
+    }
+    static XElement Channel(byte[] bytes){
+        using var stream=new MemoryStream(bytes);
+        using var xml=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,
+            XmlResolver=null,MaxCharactersInDocument=6*1024*1024});
+        var root=XDocument.Load(xml).Root;
+        if(root?.Name!="rss"||root.Element("channel") is not XElement channel||!channel.HasElements)
+            throw new InvalidDataException();
+        return channel;
+    }
+    public static List<Entry> Parse(byte[] bytes) {
+        var channel=Channel(bytes);
+        var result=new List<Entry>();
+        foreach(var node in channel.Elements("item")){
+            var title=(string?)node.Element("title")??"";
+            var enc=node.Element("enclosure");
+            if(title.Length>500||!Uri.TryCreate((string?)enc?.Attribute("url"),UriKind.Absolute,out var u)||!Valid(u))continue;
+            var hash=Regex.Match(u.AbsolutePath,@"(?i)^/Download/\d{8}/([0-9a-f]{40})\.torrent$");
+            if(!hash.Success)continue;
+            var (ep,score,key)=Analyze(title);
+            if(ep==0)continue;
+            long.TryParse((string?)enc?.Attribute("length"),out long size);
+            if(size<0||size>16L<<30)continue;
+            result.Add(new(title,hash.Groups[1].Value.ToLowerInvariant(),u.GetLeftPart(UriPartial.Path),ep,score,size,key));
+        }
+        return result.DistinctBy(e=>e.Hash).ToList();
+    }
+    public static string FolderName(string raw){
+        var name=Regex.Replace(raw.Normalize(),@"[\\/:*?""<>|\x00-\x1f]"," ").Trim(' ','.');
+        if(name.Length>72)name=name[..(char.IsHighSurrogate(name[71])?71:72)].TrimEnd(' ','.');
+        if(string.IsNullOrWhiteSpace(name))throw new InvalidDataException();
+        if(Regex.IsMatch(name,@"(?i)^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:LPT|COM)[1-9¹²³]) *(?:\.|$)"))name="_"+name;
+        return name;
+    }
+    public static Series Identify(string html){
+        var m=Regex.Match(html,@"(?i)href=[""']/Home/Bangumi/([0-9]{1,12})#([0-9]{1,12})[""'][^>]*>([^<]+)</a>");
+        if(!m.Success)throw new InvalidDataException();
+        return new(m.Groups[1].Value,m.Groups[2].Value,FolderName(WebUtility.HtmlDecode(m.Groups[3].Value).Trim()));
+    }
+    public static async Task<Series> Resolve(Entry e)=>Identify(Encoding.UTF8.GetString(await Fetch("https://"+new Uri(e.Url).Host+"/Home/Episode/"+e.Hash)));
+    public static string History(string host,Series s)=>$"https://{host}/RSS/Bangumi?bangumiId={s.Id}&subgroupid={s.Group}";
+}

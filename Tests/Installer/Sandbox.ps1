@@ -1,0 +1,80 @@
+$ErrorActionPreference='Stop'
+if($env:USERNAME -ne 'WDAGUtilityAccount' -or !(Test-Path C:\Results\ready.txt)){throw 'Windows Sandbox only'}
+$log='C:\Results\check.txt'
+function Confirm-MikuTest([bool]$ok,[string]$name){
+    if(!$ok){throw $name}
+    Add-Content -LiteralPath $log -Value "PASS $name"
+}
+function Invoke-MikuSetup([int]$expected){
+    $start=New-Object Diagnostics.ProcessStartInfo($bin,'--sandbox')
+    $start.UseShellExecute=$false
+    $start.RedirectStandardError=$true
+    $start.WindowStyle='Hidden'
+    $process=[Diagnostics.Process]::Start($start)
+    $stderr=$process.StandardError.ReadToEndAsync()
+    if(!$process.WaitForExit(180000)){throw 'setup timeout'}
+    $stderr.Result|Set-Content "$local\setup-error.log"
+    if($process.ExitCode -ne $expected){Get-Content "$local\setup-error.log"|Add-Content $log;throw "setup $($process.ExitCode) expected $expected"}
+}
+try{
+    $local=Join-Path $env:TEMP ('test-'+[Guid]::NewGuid().ToString('N'))
+    $null=New-Item -ItemType Directory -Path $local
+    $bin=Join-Path $local 'TestSetup.exe'
+    $target="$env:LOCALAPPDATA\MikanDesk"
+    $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MikuBangumi'
+    $pot="$env:ProgramFiles\DAUM\PotPlayer\PotPlayerMini64.exe"
+    $alt="$env:ProgramFiles\PotPlayer\PotPlayerMini64.exe"
+    $app="$target\MikuBangumi.exe"
+    $qb="$target\qb\qbittorrent.exe"
+    $ps="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $link=Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) '米库追番.lnk'
+    $auto=Join-Path ([Environment]::GetFolderPath('Startup')) '米库追番.lnk'
+    "START $(Get-Date) clean=$(!(Test-Path $target)) player=$((Test-Path $pot) -or (Test-Path $alt))"|Set-Content $log
+    if((Test-Path "$target\使用说明.txt") -and [IO.File]::ReadAllText("$target\使用说明.txt") -eq 'custom'){
+        Move-Item -LiteralPath "$target\使用说明.txt" -Destination "$local\prior-fixture.txt"
+    }
+    Copy-Item C:\Kit\Installer -Destination "$local\Installer" -Recurse
+    & "$local\Installer\Build-Installer.ps1" -SandboxTest -PublishDir C:\Kit\clean -OutputPath $bin *>&1 |Out-File C:\Results\build.txt
+    Confirm-MikuTest (Test-Path $bin) 'verification and build'
+    $null=New-Item -ItemType File -Path C:\force-rollback -Force
+    Invoke-MikuSetup 9
+    Remove-Item -LiteralPath C:\force-rollback
+    Confirm-MikuTest (!(Test-Path $app) -and !(Test-Path $reg) -and ((Get-Content "$local\setup-error.log" -Raw) -match 'Test rollback')) 'rollback after app replacement'
+    if(!(Test-Path $pot)){$pot=$alt}
+    Confirm-MikuTest (Test-Path $pot) 'official PotPlayer installed in sandbox'
+    $before=(Get-Item $pot).LastWriteTimeUtc
+    Invoke-MikuSetup 0
+    Confirm-MikuTest ((Get-FileHash $app).Hash -eq (Get-FileHash C:\Kit\clean\MikuBangumi.exe).Hash -and (Test-Path $reg)) 'app hash and registration'
+    Confirm-MikuTest ((Get-FileHash $qb).Hash -eq (Get-FileHash C:\Kit\clean\qb\qbittorrent.exe).Hash) 'isolated engine'
+    Confirm-MikuTest ((Test-Path $link) -and (Test-Path $auto)) 'desktop and startup'
+    $qtime=(Get-Item $qb).LastWriteTimeUtc
+    $fixture=@('state.json','library.json','modes.json','qb\profile\fixture','seeds\fixture','covers\fixture','calendar\fixture','personal.bin','qb.key','Anime\episode.mp4')
+    foreach($rel in $fixture){
+        $path=Join-Path $target $rel
+        $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+        [IO.File]::WriteAllText($path,'sample')
+    }
+    Invoke-MikuSetup 0
+    Confirm-MikuTest (((Get-Item $qb).LastWriteTimeUtc -eq $qtime) -and ((Get-Item $pot).LastWriteTimeUtc -eq $before)) 'upgrade skips installed engines and player'
+    [IO.File]::WriteAllText("$target\使用说明.txt",'custom')
+    $result=Start-Process $ps -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}\Uninstall.ps1"' -f $target),'-SandboxTest') -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput C:\Results\remove.txt
+    Confirm-MikuTest ($result.ExitCode -eq 0 -and !(Test-Path $app) -and !(Test-Path $qb) -and !(Test-Path $reg) -and !(Test-Path $link) -and !(Test-Path $auto)) 'uninstall removes owned files, links and registration'
+    foreach($rel in $fixture){Confirm-MikuTest ([IO.File]::ReadAllText((Join-Path $target $rel)) -eq 'sample') "preserved $rel"}
+    Confirm-MikuTest ((Test-Path $pot) -and [IO.File]::ReadAllText("$target\使用说明.txt") -eq 'custom') 'kept player and modified document'
+    Move-Item -LiteralPath "$target\使用说明.txt" -Destination "$local\custom.txt"
+    Copy-Item -LiteralPath C:\Kit\clean\qb\qbittorrent.exe -Destination $qb
+    $qtime=(Get-Item $qb).LastWriteTimeUtc
+    [IO.File]::WriteAllText($link,'other shortcut')
+    $null=New-Item -ItemType File -Path C:\test-optional -Force
+    Invoke-MikuSetup 0
+    Remove-Item -LiteralPath C:\test-optional
+    Confirm-MikuTest ((Test-Path $app) -and (Get-Item $qb).LastWriteTimeUtc -eq $qtime) 'optional download failures leave primary installation usable'
+    $result=Start-Process $ps -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}\Uninstall.ps1"' -f $target),'-SandboxTest') -WindowStyle Hidden -Wait -PassThru
+    Confirm-MikuTest ($result.ExitCode -eq 0 -and !(Test-Path $app) -and (Get-Item $qb).LastWriteTimeUtc -eq $qtime -and [IO.File]::ReadAllText($link) -eq 'other shortcut') 'unowned qB and existing same-name shortcut survived uninstall'
+    Move-Item -LiteralPath $qb -Destination "$local\external-qb.exe"
+    Move-Item -LiteralPath $link -Destination "$local\foreign.lnk"
+    'DONE'|Add-Content $log
+}catch{
+    "$($_.Exception.Message) $($_.ScriptStackTrace)"|Add-Content $log
+    if(Test-Path "$local\setup-error.log"){Get-Content "$local\setup-error.log"|Add-Content $log}
+}

@@ -1,0 +1,135 @@
+partial class Desk {
+    SoftButton seasonBox=null!;
+    SoftButton dayBox=null!;
+    static int Weekday(DateTime date)=>date.DayOfWeek==DayOfWeek.Sunday?7:(int)date.DayOfWeek;
+    readonly Dictionary<int,Dictionary<string,Airing>> schedules=new();
+    readonly Dictionary<string,Airing> latestSchedule=new();
+    int shelfDay=Weekday(DateTime.Today),shelfSeason;
+    bool readingSchedule;
+    string scheduleError="";
+    CancellationTokenSource? seasonLoad;
+    static int Quarter(DateTime date)=>date.Year*100+(date.Month-1)/3*3+1;
+    void BuildSchedule(){
+        seasonBox=Btn("全部季度  ▾",257,124,149,PickSeason);
+        seasonBox.Height=32;seasonBox.Font=small;
+        dayBox=Btn("",417,124,149,PickDay);
+        dayBox.Font=small;dayBox.Height=32;
+        shelfActions.Add(dayBox);
+        readingSchedule=!testing;
+        MarkDay();
+        if(!testing)Shown+=(_,_)=>_=PrimeSchedule();
+        VisibleChanged+=(_,_)=>{if(Visible)MarkDay();};
+        FormClosed+=(_,_)=>{seasonLoad?.Cancel();seasonLoad?.Dispose();};
+    }
+    void SelectSeason(int key){
+        shelfSeason=key;
+        seasonBox.Text=key==0?"全部季度  ▾":$"{key/100} 年 {"冬春夏秋"[key%100/3]}季  ▾";
+        _=ReadSchedule();
+    }
+    ToolStripDropDown? seasonPopup;
+    void PickSeason(){
+        if(seasonPopup!=null)return;
+        int year=shelfSeason==0?DateTime.Today.Year:shelfSeason/100;
+        int U(int value)=>LogicalToDeviceUnits(value);
+        var panel=new Panel{Size=new Size(U(242),U(181)),BackColor=paper,Font=Font};
+        var menu=seasonPopup=new ToolStripDropDown{Padding=Padding.Empty,BackColor=paper};
+        menu.Items.Add(new ToolStripControlHost(panel){Margin=Padding.Empty,Padding=Padding.Empty,AutoSize=false,Size=panel.Size});
+        void Choose(int key){menu.Close();SelectSeason(key);}
+        var yearText=Say(panel,"",U(64),U(10),U(114),U(34),true);
+        yearText.TextAlign=ContentAlignment.MiddleCenter;
+        SoftButton Button(string text,int x,int y,int w,Action action){
+            var b=Command(panel,text,U(x),U(y),U(w),action);b.Height=U(34);return b;
+        }
+        var previous=Button("‹",10,10,48,()=>{});
+        var nextYear=Button("›",184,10,48,()=>{});
+        var choices=new List<SoftButton>();
+        for(int i=0;i<4;i++){
+            int month=1+i*3;
+            choices.Add(Button("冬春夏秋"[i]+"季",10+114*(i%2),52+42*(i/2),108,()=>Choose(year*100+month)));
+        }
+        Button("全部季度",10,136,222,()=>Choose(0));
+        void UpdateYear(){
+            yearText.Text=year+" 年";
+            previous.Enabled=year>2012;nextYear.Enabled=year<DateTime.Today.Year+1;
+            for(int i=0;i<choices.Count;i++){
+                bool on=year*100+1+3*i==shelfSeason;
+                choices[i].BackColor=on?mint:soft;choices[i].ForeColor=on?accent:ink;
+            }
+        }
+        previous.Click+=(_,_)=>{year--;UpdateYear();};
+        nextYear.Click+=(_,_)=>{year++;UpdateYear();};
+        UpdateYear();
+        menu.Closed+=(_,_)=>{seasonPopup=null;if(IsHandleCreated)BeginInvoke(menu.Dispose);};
+        menu.Show(seasonBox,new Point(0,seasonBox.Height));
+    }
+    static string DayText(int day)=>day<0?"全部星期":
+        (day==Weekday(DateTime.Today)?"今天 · ":"")+CalendarGrid.Week[day];
+    void MarkDay(){
+        dayBox.Text=DayText(shelfDay)+"  ▾";
+        dayBox.BackColor=shelfDay<0?soft:mint;
+        dayBox.ForeColor=shelfDay<0?ink:accent;
+    }
+    void SelectDay(int day){shelfDay=day;MarkDay();Render();}
+    void PickDay(){
+        var menu=new TrayStrip();
+        foreach(int day in new[]{-1,1,2,3,4,5,6,7,0}){
+            var item=new ToolStripMenuItem(DayText(day)){Checked=shelfDay==day,Tag=day};
+            item.Click+=(_,_)=>SelectDay(day);
+            menu.Items.Add(item);
+        }
+        menu.Closed+=(_,_)=>{if(IsHandleCreated)BeginInvoke(menu.Dispose);};
+        menu.Show(dayBox,new Point(0,dayBox.Height));
+    }
+    void IndexSeason(int season,List<Airing> list){
+        schedules[season]=list.ToDictionary(a=>a.Id);
+        RefreshScheduleIndex();
+    }
+    void RefreshScheduleIndex(){
+        latestSchedule.Clear();
+        foreach(var key in schedules.Keys.OrderDescending())
+            foreach(var a in schedules[key].Values)latestSchedule.TryAdd(a.Id,a);
+        if(library)Render();
+    }
+    Airing? ScheduleOf(string id)=>shelfSeason==0?latestSchedule.GetValueOrDefault(id):
+        schedules.GetValueOrDefault(shelfSeason)?.GetValueOrDefault(id);
+    bool VisibleShow(string id,string name){
+        var airing=ScheduleOf(id);
+        return (shelfSeason==0||airing!=null)&&(shelfDay<0||airing?.Day==shelfDay)
+            &&name.Contains(search.Text.Trim(),StringComparison.OrdinalIgnoreCase);
+    }
+    // Read only verified public season files. A series can air in several seasons.
+    async Task PrimeSchedule(){
+        try{
+            var cache=await Task.Run(Seasons.LocalIndex);
+            if(IsDisposed)return;
+            foreach(var (season,rows) in cache)schedules.TryAdd(season,rows.ToDictionary(a=>a.Id));
+            RefreshScheduleIndex();
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+        if(!IsDisposed&&shelfSeason==0)await ReadSchedule();
+    }
+    async Task ReadSchedule(){
+        seasonLoad?.Cancel();seasonLoad?.Dispose();seasonLoad=new();
+        var token=seasonLoad.Token;
+        int season=shelfSeason==0?Quarter(DateTime.Today):shelfSeason;
+        readingSchedule=true;scheduleError="";Render();
+        if(testing){readingSchedule=false;UpdateShelf();return;}
+        try{
+            var (rows,_)=await Task.Run(()=>Seasons.Read(season,token),token);
+            if(!token.IsCancellationRequested&&!IsDisposed)IndexSeason(season,rows);
+        }catch(OperationCanceledException) when(token.IsCancellationRequested){}
+        catch(Exception){
+            if(!schedules.ContainsKey(season))scheduleError="暂时无法读取蜜柑排期，切换季度可重试";
+        }finally{
+            if(!token.IsCancellationRequested&&!IsDisposed){readingSchedule=false;if(library)UpdateShelf();}
+        }
+    }
+    string EmptyShelf(){
+        if(!Linked&&state.Jobs.Count==0)return "打开「设置」绑定蜜柑订阅";
+        if(shelfSeason!=0||shelfDay>=0){
+            if(readingSchedule)return "正在读取蜜柑排期…";
+            if(scheduleError!="")return scheduleError;
+            return shelfDay>=0?"这一天没有匹配的番剧，切换到「全部星期」查看其他番剧":"当前筛选下没有番剧";
+        }
+        return search.Text.Length>0?"没有匹配的番剧":Linked?"正在同步番剧…":"打开「设置」绑定蜜柑订阅";
+    }
+}

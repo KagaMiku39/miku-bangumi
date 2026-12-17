@@ -1,0 +1,73 @@
+partial class Desk{
+    void Unsubscribe(){
+        if(working||busy){status.Text="同步结束后可退订。";return;}
+        var map=Shows();
+        if(map.Count==0){status.Text="暂无可退订的番剧";return;}
+        if(picked.Count>1){status.Text="每次请选择一部番剧";return;}
+        using var f=Dialog("退订",556,304);
+        var ids=map.Keys.ToArray();
+        var sel=Put(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,20,508,35);
+        foreach(var key in ids)sel.Items.Add(map[key]);
+        sel.SelectedIndex=Math.Max(0,Array.IndexOf(ids,picked.FirstOrDefault()));
+        Say(f,"1    在蜜柑退订",24,69,289,35,true);
+        Say(f,"登录后，在左侧字幕组列表下方点「取消番组订阅」。",24,111,508,30);
+        Say(f,"2    清理本地",24,165,261,34,true);
+        var detail=Say(f,"",24,199,508,62);
+        var remove=Command(f,"已退订，移到回收站",329,164,203,()=>f.DialogResult=DialogResult.OK);
+        remove.BackColor=rose;remove.ForeColor=pink;remove.Enabled=false;
+        var go=Command(f,"去蜜柑",400,68,132,()=>{
+            var id=IdOf(ids[sel.SelectedIndex]+"-0");
+            try{Open(site+"/Home/Bangumi/"+id);remove.Enabled=true;}
+            catch{MessageBox.Show(f,"无法打开蜜柑，请检查默认浏览器。");}
+        },true);
+        void Desc(){
+            remove.Enabled=false;
+            var matches=state.Jobs.Values.Where(j=>IdOf(j.Key)==ids[sel.SelectedIndex]).ToArray();
+            remove.Text=matches.Length==0?"已退订，清除记录":"已退订，移到回收站";
+            detail.Text=matches.Length==0?"仅清除本地追踪记录":$"移除 {matches.Length} 个下载任务，以下目录将移到回收站\n{matches[0].Folder}";
+        }
+        Desc();sel.SelectedIndexChanged+=(_,_)=>Desc();
+        Say(f,"关闭窗口可保留本地文件",24,258,505,26);
+        ScaleDialog(f);working=true;
+        try{if(f.ShowDialog(this)!=DialogResult.OK||!remove.Enabled)return;}finally{working=false;}
+        var id=ids[sel.SelectedIndex];_=Work(()=>RemoveSeries(id,map[id]));
+    }
+    async Task RemoveSeries(string id,string name){
+        var mine=state.Jobs.Values.Where(j=>IdOf(j.Key)==id).ToArray();
+        string[] hashes=mine.Select(j=>j.Hash).ToArray();
+        string? path=null;
+        var known=new List<string>();
+        if(mine.Length>0){
+            path=state.FolderFor(new(id,"",name));
+            if(!Same(path,Path.Combine(Host.Root,Feed.FolderName(name)))&&!Same(path,Path.Combine(Host.Root,name+" ["+id+"]")))throw new FolderConflictException();
+            if(mine.Any(j=>state.ExternalJobs.ContainsKey(j.Hash)||!tasks.TryGetValue(j.Hash,out var t)||!Own(j,t))
+                ||tasks.Values.Any(t=>Same(t.save_path,path)&&!hashes.Contains(t.hash)))
+                throw new InvalidOperationException("提示：有外部、缺失或共享目录任务，已取消。请先核对下载列表。");
+            foreach(var hash in hashes)known.AddRange(await client.Files(hash));
+            Recycling.Validate(path,known);
+        }
+        var resume=hashes.Where(h=>Active(tasks[h])).ToArray();
+        if(path!=null){
+            try{
+                if(resume.Length>0)await client.PauseSet(resume,true);
+                bool stopped=false;
+                for(int attempt=0;attempt<32;attempt++){
+                    var list=await client.List();
+                    if(list.Count(t=>Same(t.save_path,path))==hashes.Length&&hashes.All(h=>list.Any(t=>t.hash==h&&Same(t.save_path,path)&&t.state is "stoppedUP" or "stoppedDL"))){stopped=true;break;}
+                    await Task.Delay(250);
+                }
+                if(!stopped)throw new IOException();
+                Recycling.Send(path,known);
+            }catch{
+                if(resume.Length>0&&Directory.Exists(path))await client.PauseSet(resume,false);
+                throw;
+            }
+        }
+        state.Blocked.Add(id);state.ClearPending(id);state.Save();
+        prefs.Unsubscribed[id]=name;prefs.ManualThrough.Remove(id);prefs.Resume.ExceptWith(hashes);prefs.Save();
+        if(hashes.Length>0)await client.RemoveLinks(hashes);
+        foreach(var j in mine)state.Jobs.Remove(j.Key);
+        state.Save();picked.Clear();
+        status.Text="已停止本地追踪。"+(path==null?"已清除待选记录。":"视频目录已移至回收站。");
+    }
+}

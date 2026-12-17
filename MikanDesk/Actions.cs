@@ -1,0 +1,190 @@
+partial class Desk{
+    async Task Work(Func<Task> action){
+        if(working||busy){status.Text="正在同步或处理其他任务，请稍后再试。";return;}
+        working=true;UpdateHead();
+        try{
+            await client.Connect();
+            tasks=(await client.List()).ToDictionary(t=>t.hash);
+            await action();
+        }catch(Exception ex){
+            status.Text=ex is InvalidOperationException && ex.Message.StartsWith("提示")?ex.Message:Sync.Explain(ex);
+            Sync.Note("任务操作 · "+status.Text);
+        }finally{
+            working=false;UpdateHead();nextView=DateTime.MinValue;Render();
+        }
+    }
+    static bool Same(string a,string b)=>Path.TrimEndingDirectorySeparator(a).Equals(Path.TrimEndingDirectorySeparator(b),StringComparison.OrdinalIgnoreCase);
+    static bool Stopped(Transfer t)=>t.state is "stoppedDL" or "pausedDL";
+    static bool Active(Transfer t)=>t.progress<1&&!Stopped(t)&&t.state is not ("error" or "missingFiles");
+    static string Reserve(Job j)=>Path.Combine(Path.Combine(Host.Root,".续传备份"),Downloader.Hashes([j.Hash]));
+    bool Own(Job j,Transfer t)=>j.Hash==t.hash&&Same(j.Folder,t.save_path)&&!state.ExternalJobs.ContainsKey(j.Hash);
+    Task ToggleDownloads()=>Work(async()=>{
+        bool stop=!Paused;
+        var select=state.Jobs.Values.Where(j=>tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&
+            (stop?Active(t):ShouldResume(t,prefs.Resume))).Select(j=>j.Hash).ToArray();
+        if(stop){prefs.Resume=select.ToHashSet();prefs.Save();}
+        if(select.Length>0)await client.PauseSet(select,stop);
+        state.DownloadsPaused=stop;state.Save();
+        if(!stop){prefs.Resume.Clear();prefs.Save();next=DateTime.Now;}
+        status.Text=stop?$"已暂停 {select.Length} 集":"下载已恢复";
+    });
+    // The stop endpoint can return before the new state is visible in torrents/info.
+    internal static bool ShouldResume(Transfer t,HashSet<string> resume)=>
+        resume.Contains(t.hash)&&t.progress<1&&t.state is not ("error" or "missingFiles");
+    Task<string?> Dispatch(Job j,byte[] seed){
+        if(!Enum.TryParse<ExternalKind>(prefs.Engine,out var kind)||!Enum.IsDefined(kind))return Task.FromResult<string?>(null);
+        var result=External.Send(kind,j);
+        if(!result.Launched)throw new IOException();
+        return Task.FromResult<string?>(kind.ToString());
+    }
+    async Task Play(string hash){
+        try{
+            if(!tasks.TryGetValue(hash,out var t)||t.progress<1){status.Text="该集尚未完成，下载后即可播放。";return;}
+            await client.Play(t);
+        }catch{status.Text="没有找到已完成的视频，请打开下载目录检查。";}
+    }
+    Task ApplySelection(List<Episode> eps,HashSet<string> yes,bool? follow)=>Work(async()=>{
+        if(Paused){status.Text="请先继续下载。";return;}
+        var pauseItems=new List<string>();var startItems=new List<string>();
+        foreach(var e in eps){
+            if(e.Job is not {} j||!tasks.TryGetValue(e.Hash,out var t)||!Own(j,t))continue;
+            if(!yes.Contains(e.Key)&&Active(t))pauseItems.Add(e.Hash);
+            if(yes.Contains(e.Key)&&Stopped(t))startItems.Add(e.Hash);
+        }
+        if(pauseItems.Count>0)await client.PauseSet(pauseItems,true);
+        if(startItems.Count>0)await client.PauseSet(startItems,false);
+        foreach(var group in eps.GroupBy(x=>x.Id))prefs.SetFollow(group.Key,group.Max(x=>x.Number),follow);
+        prefs.Save();
+        int fail=0,added=0;long space=new DriveInfo(Path.GetPathRoot(Host.Root)!).AvailableFreeSpace-(20L<<30)-tasks.Values.Sum(x=>x.amount_left);
+        var todo=eps.Where(x=>yes.Contains(x.Key)&&x.Job==null).OrderBy(x=>x.Name).ThenBy(x=>x.Number).ToList();
+        foreach(var (e,read) in SeedBatch.Ordered(todo,
+            x=>tasks.ContainsKey(x.Hash)||state.Blocked.Contains(x.Id)||space<=0?null:x.Candidate?.Entry,Feed.Fetch,()=>Paused)){
+            if(e.Candidate is not {} p||state.Blocked.Contains(e.Id)||state.Jobs.ContainsKey(e.Key))continue;
+            try{
+                status.Text=$"添加第 {e.Number} 集 · {e.Name}   ({added+fail+1}/{todo.Count})";
+                var j=new Job(e.Key,e.Name,e.Number,e.Title,e.Hash,state.FolderFor(p.Series),Feed.ReleaseDay(p.Entry));
+                if(tasks.TryGetValue(e.Hash,out var t)){
+                    if(!Same(j.Folder,t.save_path))throw new FolderConflictException();
+                }else{
+                    if(space<=0){status.Text="下载盘需预留 20 GB，未添加的集数保留在待选列表。";return;}
+                    var data=(await read).Require();
+                    if(Paused)return;
+                    var meta=TorrentGuard.Inspect(data,e.Hash);
+                    if(space<meta.Size){status.Text="下载盘需预留 20 GB，未添加的集数保留在待选列表。";return;}
+                    Directory.CreateDirectory(j.Folder);
+                    Downloader.StoreSeed(j.Hash,data);
+                    var sent=await Dispatch(j,data);
+                    if(sent==null)await client.Add(data,j.Folder,e.Hash);
+                    else state.ExternalJobs[e.Hash]=sent;
+                    space-=meta.Size;
+                }
+                state.Jobs.Add(e.Key,j);
+                state.Choices.Remove(e.Key);state.Pending.Remove(e.Key);state.Wait.Remove(e.Key);state.Save();added++;
+            }catch(Exception ex){fail++;Sync.Note($"手动添加 · {e.Name} 第 {e.Number} 集 · "+Sync.Explain(ex));}
+        }
+        status.Text=$"新增 {added} 集，恢复 {startItems.Count} 集，暂停 {pauseItems.Count} 集。"+(fail>0?$"{fail} 集未添加，请查看同步记录。":follow==null?"已保留各番的追更设置。":follow.Value?"后续新集会自动追加。":"后续新集保留在待选列表。");
+    });
+    async Task Act(string action){
+        var selected=Selected().OrderBy(j=>j.Name).ThenBy(j=>j.Episode).ToArray();
+        if(selected.Length==0){status.Text="请先在下载列表中选择剧集。";return;}
+        var first=selected[0];
+        if(action=="play"){if(selected.Length==1)await Play(first.Hash);else OpenSelection(true);return;}
+        if(action=="folder"||action=="copy"){
+            try{
+                string path=state.FolderFor(new(IdOf(first.Key),"",first.Name));
+                if(action=="copy"){Clipboard.SetText(path);status.Text="已复制本地目录。";}
+                else Open(Directory.Exists(path)?path:Host.Root);
+            }catch{status.Text="无法打开或复制该路径。";}return;
+        }
+        if(action=="change"){ChooseClient(selected);return;}
+        await Work(async()=>{
+            bool stop=action=="stop";
+            var hashes=selected.Where(j=>tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&
+                (stop?Active(t):Stopped(t))).Select(j=>j.Hash).ToArray();
+            if(Paused&&!stop){status.Text="当前为全局暂停，请先点「继续下载」。";return;}
+            if(stop){prefs.Resume.ExceptWith(selected.Select(x=>x.Hash));prefs.Save();}
+            if(hashes.Length>0)await client.PauseSet(hashes,stop);
+            status.Text=$"已{(stop?"暂停":"恢复")} {hashes.Length} 集。已完成、扩展任务或状态不匹配的集数会跳过。";
+        });
+    }
+    void ChooseClient(Job[] selected){
+        if(Paused){status.Text="请先继续下载。";return;}
+        using var f=Dialog("更换所选任务的下载方式",594,340);
+        Say(f,$"已选 {selected.Length} 集 · 跳过已完成的集数",25,16,540,36,true);
+        var info=Say(f,"",25,112,540,127);
+        var pick=EngineButtons(f,65,543,0,index=>info.Text=index switch{
+            0=>"请先停止外部任务，再恢复内置进度。",
+            1=>"迅雷可能需要确认目录或重新下载。\n"+selected[0].Folder,
+            _=>"已下载部分会备份。请在比特彗星查看进度。"});
+        Command(f,"复制目录",24,269,117,()=>{try{Clipboard.SetText(selected[0].Folder);}catch{info.Text="剪贴板忙，请重试。";}});
+        Command(f,"取消",300,269,105,f.Close);
+        Command(f,"确认切换",419,269,147,()=>{
+            if(pick()>0&&!External.Installed((ExternalKind)(pick()-1))){info.Text="未检测到客户端，请先安装，再到「设置」定位程序。";return;}
+            f.DialogResult=DialogResult.OK;
+        },true);
+        ScaleDialog(f);if(f.ShowDialog(this)!=DialogResult.OK)return;
+        ExternalKind? target=pick()==0?null:(ExternalKind)(pick()-1);
+        _=Work(async()=>{
+            int sent=0,failed=0;
+            foreach(var j in selected){
+                try{
+                    if(tasks.TryGetValue(j.Hash,out var t)&&t.progress==1)continue;
+                    if(target==null){if(!state.ExternalJobs.ContainsKey(j.Hash))continue;await ReturnJob(j,t);}
+                    else {
+                        if(state.ExternalJobs.ContainsKey(j.Hash)||t==null||!Own(j,t))continue;
+                        await Handoff(target.Value,j,t);
+                    }
+                    sent++;
+                }catch(Exception ex){failed++;Sync.Note($"切换 · {j.Name} 第 {j.Episode} 集 · "+Sync.Explain(ex));}
+            }
+            status.Text=$"已处理 {sent} 集，跳过 {selected.Length-sent-failed} 集，失败 {failed} 集。"+(target!=null?"请在外部客户端确认任务和目录。":"请查看内置进度。");
+        });
+    }
+    async Task Handoff(ExternalKind kind,Job j,Transfer t){
+        _=External.Arguments(kind,j);
+        bool resume=Active(t);
+        if(resume)await client.Stop(j.Hash);
+        for(int i=0;i<30&&!Stopped(t);i++){
+            await Task.Delay(250);t=(await client.List()).First(x=>x.hash==j.Hash);
+        }
+        if(!Stopped(t))throw new InvalidOperationException();
+        bool moved=false;
+        try{
+            if(t.progress>0||File.Exists(t.content_path+".!qB")||File.Exists(t.content_path)||Directory.Exists(t.content_path)){
+                var reserved=Reserve(j);
+                if(Directory.Exists(reserved)||Directory.CreateDirectory(Path.GetDirectoryName(reserved)!).Attributes.HasFlag(FileAttributes.ReparsePoint))throw new FolderConflictException();
+                state.ExternalJobs[j.Hash]="Backup";state.Save();
+                await client.Relocate(j.Hash,reserved);moved=true;
+            }
+            var result=External.Send(kind,j);
+            if(!result.Launched)throw new IOException();
+            state.ExternalJobs[j.Hash]=kind.ToString();state.Save();
+        }catch{
+            if(moved)await client.Relocate(j.Hash,j.Folder);
+            var check=(await client.List()).First(x=>x.hash==j.Hash);
+            if(Same(check.save_path,j.Folder)){
+                state.ExternalJobs.Remove(j.Hash);state.Save();
+                if(resume)await client.Start(j.Hash);
+            }
+            throw;
+        }
+    }
+    async Task ReturnJob(Job j,Transfer? t){
+        var folder=state.FolderFor(new Series(IdOf(j.Key),"",j.Name));
+        var bytes=File.ReadAllBytes(Downloader.Cache(j.Hash));
+        var files=TorrentGuard.Inspect(bytes,j.Hash).Files;
+        foreach(var name in files){
+            var path=Path.Combine(folder,name);
+            if(File.Exists(path)||File.Exists(path+".!qB")||File.Exists(path+".bc!")||File.Exists(path+".td"))throw new FolderConflictException();
+        }
+        if(t==null)await client.Add(bytes,folder,j.Hash);
+        else{
+            if(!Same(t.save_path,folder)){
+                if(!Same(t.save_path,Reserve(j))||!Stopped(t))throw new FolderConflictException();
+                await client.Relocate(j.Hash,folder);
+            }
+            await client.Start(j.Hash);
+        }
+        state.ExternalJobs.Remove(j.Hash);state.Save();
+    }
+}

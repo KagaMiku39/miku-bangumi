@@ -1,0 +1,480 @@
+using System.Drawing.Imaging;
+using System.Security.Cryptography;
+using System.Text;
+static class DesktopTests {
+    static int passed;
+    internal static void Check(bool ok,string label){
+        if(!ok)throw new InvalidDataException(label);
+        Console.WriteLine("ok "+label);passed++;
+    }
+    [STAThread]
+    static void Main(string[] args){
+        ApplicationConfiguration.Initialize();
+        // Keep unattended test failures on stderr instead of a modal dialog.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        var root=Directory.CreateTempSubdirectory("Miku-Desktop-").FullName;
+        string? cache=args.Length==1?Path.GetFullPath(args[0]):null;
+        Console.WriteLine(root);Directory.SetCurrentDirectory(root);
+        var fixture=Directory.CreateDirectory("eviction");
+        var keep=Path.GetFullPath("eviction/3.jpg");
+        foreach(string name in new[]{"1","2","3","personal"})File.WriteAllBytes("eviction/"+name+".jpg",new byte[8]);
+        File.SetLastWriteTimeUtc("eviction/1.jpg",DateTime.UtcNow.AddDays(-2));
+        File.SetLastWriteTimeUtc(keep,DateTime.UtcNow.AddDays(-3));
+        Covers.Sweep(fixture,keep,16);
+        Check(!File.Exists("eviction/1.jpg")&&File.Exists("eviction/2.jpg")&&File.Exists(keep)&&File.Exists("eviction/personal.jpg"),"cache evicts only old numeric thumbnails");
+        foreach(var jpg in Directory.GetFiles(AppContext.BaseDirectory,"miku*.jpg"))File.Copy(jpg,Path.GetFileName(jpg));
+        foreach(var ico in Directory.GetFiles(AppContext.BaseDirectory,"miku*.ico"))File.Copy(ico,Path.GetFileName(ico));
+        Check(Host.ChooseRoot().EndsWith("Anime")&&Path.IsPathFullyQualified(Host.ChooseRoot()),"new Windows profile");
+        File.WriteAllText("library.path",Path.Combine(root,"测试 路径","Anime"));
+        Host.Configure();Host.InitializeEngine();
+        var port=Host.Port;Host.Configure();
+        Check(Host.Root.StartsWith(root)&&Directory.Exists(Host.Root)&&port==Host.Port&&port>=1024,"isolated library and port");
+        var ini=File.ReadAllText(@"qb\profile\qBittorrent\config\qBittorrent.ini");
+        var key=Feed.Secret("qb.key");
+        Check(key.Length==64&&!ini.Contains(key)&&!Encoding.UTF8.GetString(File.ReadAllBytes("qb.key")).Contains(key),"DPAPI key");
+        Check(ini.Contains("Address=127.0.0.1")&&ini.Contains("LocalHostAuth=true")&&ini.Contains("CSRFProtection=true"),"loopback auth");
+        Check(ini.Contains("PortForwardingEnabled=false")&&ini.Contains("UseUPnP=false")&&
+              ini.Contains(@"Session\MaxConnections=200")&&ini.Contains(@"Session\MaxConnectionsPerTorrent=40")&&
+              ini.Contains(@"Session\MaxUploads=8")&&ini.Contains(@"Session\MaxUploadsPerTorrent=2"),
+              "new-install network guardrails are written only with a fresh profile");
+        try{Host.InitializeEngine();throw new Exception("key replaced");}catch(IOException){}
+        Check(Feed.Secret("qb.key")==key,"existing profile unchanged");
+        string hash=new('a',40);
+        foreach(var bad in new[]{"all","",hash+"|all","x"+hash[1..]}){
+            try{Downloader.Hashes([bad]);throw new Exception("hash accepted");}catch(InvalidDataException){}
+        }
+        Check(Downloader.Hashes([hash,hash])==hash,"restrict task actions");
+        var t=new Transfer(hash,"a","downloading",.5,31,"","",30);
+        Check(Desk.ShouldResume(t,[hash])&&Desk.ShouldResume(t with{state="stoppedDL"},[hash])&&
+             !Desk.ShouldResume(t,[])&&!Desk.ShouldResume(t with{progress=1},[hash]),"delayed stop and manual stop");
+        var history=new Dictionary<string,SlowCredit>();
+        var stalled=Enumerable.Range(1,5).Select(i=>t with{hash=i.ToString(),state="stalledDL",dlspeed=0}).ToArray();
+        int qualified=0;
+        for(long now=0;now<90000;now+=3000)qualified=SlotPolicy.Observe(history,stalled,now);
+        Check(qualified==0,"slow credit waits for 90 seconds");
+        qualified=SlotPolicy.Observe(history,stalled,90000);
+        Check(qualified==3,"slow slots are bounded to three");
+        for(long now=93000;now<=180000;now+=3000)SlotPolicy.Observe(history,stalled,now);
+        var fast=stalled.Select(x=>x with{dlspeed=500000}).ToArray();
+        for(long now=183000;now<=357000;now+=3000)qualified=SlotPolicy.Observe(history,fast,now);
+        Check(qualified==3,"a temporary speed recovery keeps slow credit");
+        for(long now=360000;now<=366000;now+=3000)qualified=SlotPolicy.Observe(history,fast,now);
+        Check(qualified==0,"sustained recovery releases slow credit");
+        history.Clear();var one=stalled.Take(1).ToArray();
+        for(long now=0;now<=120000;now+=3000){
+            var probe=now>0&&now%30000==0?one.Select(x=>x with{dlspeed=50000}).ToArray():one;
+            qualified=SlotPolicy.Observe(history,probe,now);
+        }
+        Check(qualified==1,"short speed bursts do not reset slow credit");
+        var queue=Enumerable.Range(1,13).Select(i=>t with{hash=i.ToString(),dlspeed=i==1?0:500000,state=i==13?"queuedDL":"downloading"}).ToArray();
+        history.Clear();
+        for(long now=0;now<=90000;now+=3000)qualified=SlotPolicy.Observe(history,queue,now);
+        Check(qualified==1&&SlotPolicy.DesiredSlots(history,queue)==1,"one extra slot for a stalled task with backlog");
+        queue[12]=queue[12] with{state="downloading"};
+        for(long now=93000;now<=96000;now+=3000)qualified=SlotPolicy.Observe(history,queue,now);
+        Check(SlotPolicy.DesiredSlots(history,queue)==1,"a promoted task keeps its slot");
+        SlotPolicy.Observe(history,queue.Skip(1).ToArray(),99000);
+        Check(SlotPolicy.DesiredSlots(history,queue.Skip(1).ToArray())==0,"no extra slot after the stalled task leaves");
+        string row="""<li><span data-src="/images/Bangumi/202610/ab01.jpg?width=400"></span><a href="/Home/Bangumi/23" title="完整 &amp; 番名">简称</a></li>""";
+        var parsed=Seasons.Parse("<div data-dayofweek=\"7\">"+row+"<div data-dayofweek=\"0\">"+row+row+row.Replace("/23","/24")+row.Replace("/23","/bad"));
+        Check(parsed.Count==2&&parsed[0].Day==7&&parsed[0].Name=="完整 & 番名","unique by id, full title, Sunday, same names");
+        Check(parsed[0].Cover=="/images/Bangumi/202610/ab01.jpg"&&!Covers.ValidCover("//bad/path.jpg"),"Mikan image path");
+        Check(Seasons.Endpoint(202610).EndsWith("year=2026&seasonStr=%E7%A7%8B"),"Mikan autumn");
+        if(Environment.GetEnvironmentVariable("MIKU_SAMPLE") is string sample){
+            foreach(string filename in new[]{"202504","202601","202607","202610"}){
+                var rows=Seasons.Parse(File.ReadAllText(Path.Combine(sample,"mikan-"+filename+".html")));
+                Console.WriteLine($"{filename} total={rows.Count} covers={rows.Count(a=>a.Cover!="")} weekdays={rows.Select(a=>a.Day).Distinct().Count()}");
+                Check(rows.Count>5&&rows.Select(x=>x.Id).Distinct().Count()==rows.Count&&rows.Select(a=>a.Day).Distinct().Count()>=7,"calendar data");
+                if(filename=="202610"){
+                    var tue=rows.Where(x=>x.Day==2).ToList();
+                    Check(tue.Single(x=>x.Id=="4082").Name.Contains("Dark Machine"),"Dark Machine");
+                    Check(tue.Single(x=>x.Id=="4058").Name.Contains("乱世千金"),"Mikan full title");
+                    Console.WriteLine($"Tuesday unique {tue.Count}");
+                }
+            }
+        }
+        if(Environment.GetEnvironmentVariable("MIKU_LIVE_CALENDAR")=="1"){
+            Feed.PreferMirror=true;
+            var (rows,offline)=Seasons.Read(202610,CancellationToken.None).GetAwaiter().GetResult();
+            Check(!offline&&rows.Count>20,"live Mikan calendar");
+            var example=rows.Single(a=>a.Id=="4058");
+            using var img=Covers.Load(example.Id,example.Cover).GetAwaiter().GetResult();
+            Check(img?.Height>0,"live Mikan poster");
+            Feed.PreferMirror=false;
+        }
+        if(Environment.GetEnvironmentVariable("MIKU_BENCH_CALENDAR")=="1"&&cache!=null){
+            Directory.CreateDirectory("covers");
+            var sampleFiles=Directory.GetFiles(cache,"*.jpg").Take(8).ToArray();
+            for(int i=0;i<sampleFiles.Length;i++)File.Copy(sampleFiles[i],$"covers/{8000+i}.jpg",true);
+            File.Copy(sampleFiles[0],"covers/9999.jpg");
+            var concurrent=Task.WhenAll(Enumerable.Range(0,12).Select(_=>Covers.Load("9999"))).GetAwaiter().GetResult();
+            concurrent[0]!.Dispose();
+            Check(concurrent.Distinct().Count()==12&&concurrent.Skip(1).All(img=>img?.Height>0),"shared poster load, independent images");
+            foreach(var img in concurrent.Skip(1))img?.Dispose();
+            for(int pass=1;pass<=2;pass++){
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                var imgs=Task.WhenAll(Enumerable.Range(8000,sampleFiles.Length).Select(id=>Covers.Load(id.ToString()))).GetAwaiter().GetResult();
+                Console.WriteLine($"covers pass {pass} x{imgs.Length}: {timer.Elapsed.TotalMilliseconds:F1} ms");
+                foreach(var img in imgs)img?.Dispose();
+            }
+        }
+        var options=LibraryPrefs.Read();
+        Check(!options.Dark&&options.Manual("1",1,false)&&!options.Manual("1",5,true),"first-run defaults");
+        options.SetFollow("1",5,true);options.SetFollow("2",5,false);options.Save();options=LibraryPrefs.Read();
+        options.SetFollow("1",6,null);options.SetFollow("2",6,null);
+        Check(options.Manual("1",6,true)&&!options.Manual("1",7,true)&&options.Manual("2",7,true),"mixed selection preserves follow mode");
+        var m=new ModeConfig();
+        Check(m.Get(true)==new Profile(0,262144,12)&&m.Get(false)==new Profile(1048576,65536,2),"two speed profiles");
+        Check(System.Text.Json.JsonSerializer.Deserialize<ModeConfig>("""{"Choice":2,"IdleMinutes":5,"QuietKiB":1024,"FastJobs":12}""")
+            is {IdleBoost:true,RecentFirst:true,Choice:Choice.Fast},"old profiles retain speed and load defaults");
+        var policy=new IdleUpload();
+        int Trial(int from,int to,long down,long up){
+            int result=0;
+            for(int sec=from;sec<=to;sec+=3)result=policy.Observe(true,sec*1000,down,up);
+            return result;
+        }
+        Check(Trial(0,30,1000000,50000)==IdleUpload.Base,"unused upload headroom stays at base");
+        Check(Trial(33,63,1000000,250000)==IdleUpload.Trial,"saturated idle upload gets a limited trial");
+        Check(Trial(66,126,1100000,300000)==IdleUpload.Trial,"useful trial retained");
+        Check(Trial(129,189,1010000,300000)==IdleUpload.Base&&Trial(192,228,1100000,260000)==IdleUpload.Base,"low gain rolls back and cools down");
+        policy=new IdleUpload();
+        Check(Trial(0,30,1000000,249000)==IdleUpload.Trial&&policy.Observe(false,31000,0,0)==IdleUpload.Base,"activity or pause ends trial");
+        DateOnly today=new(2026,12,17);
+        Job Release(string key,int days)=>new(key,"例",int.Parse(key.Split('-')[1]),"标题",key,"folder",today.AddDays(-days));
+        Job[] releases=[Release("1-1",1),Release("1-2",2),Release("2-1",0),Release("3-1",3),Release("4-1",7),Release("5-1",0)];
+        var waiting=releases.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,state=j.Hash=="5-1"?"stoppedDL":"queuedDL",priority=30});
+        string[] Promote(int count)=>RecentEpisodes.Candidates(releases,waiting,(j,_)=>true,count,today);
+        Check(Promote(12).SequenceEqual(["1-2","2-1"])&&Promote(2).SequenceEqual(["2-1"]),"newest episodes reach the front in reverse push order");
+        waiting["2-1"]=waiting["2-1"] with{state="downloading"};
+        Check(Promote(12).SequenceEqual(["1-2"])&&Promote(2).Length==0,"active releases count against priority allowance");
+        waiting["2-1"]=waiting["2-1"] with{state="queuedDL",priority=1};
+        Check(Promote(12).SequenceEqual(["1-2"])&&Promote(2).Length==0,
+            "queued tasks already in the priority zone count against allowance");
+        Check(RecentEpisodes.Candidates(releases,waiting,(j,_)=>j.Key.StartsWith("4-")||j.Key.StartsWith("5-"),12,today).Length==0,
+            "do not promote obsolete, stopped or unowned tasks");
+        Check(RecentEpisodes.Date(releases[0] with{ReleaseDay=null},t with{creation_date=1797163200})==new DateOnly(2026,12,13),"legacy job date fallback");
+        Sync.Note("token=TEST_SECRET&x");
+        Check(!File.ReadAllText("同步记录.txt").Contains("TEST_SECRET"),"redacted log");
+        var state=State.Read();
+        string[] names=["春日来信","城市的另一面","像风一样","梦想列车","星之魔法使","小小的世界","橙色泡泡","猫与四季"];
+        for(int i=0;i<8;i++){
+            string id=(8000+i).ToString();
+            var s=new Series(id,"0",names[i]);
+            for(int n=1;n<=6;n++){
+                string k=id+"-"+n;
+                state.Jobs[k]=new(k,s.Name,n,"剧集 "+n,(i*10+n).ToString("x40"),state.FolderFor(s));
+            }
+        }
+        state.Save();
+        using var desk=new Desk(false,true);
+        desk.Exercise(cache);
+        desk.ValidateLayout(root);
+        Check(!File.ReadAllText("layout.txt").Contains("fit=False"),"button measurements");
+        Console.WriteLine("Desktop tests passed "+passed);
+    }
+}
+partial class Desk{
+    internal void Exercise(string? cache){
+        DesktopTests.Check(shelfDay==Weekday(DateTime.Today)&&dayBox.Text.Contains("今天")&&
+            Weekday(new DateTime(2026,12,20))==7,"startup weekday and Sunday mapping");
+        using(var trayGlyph=new System.Drawing.Icon("miku-tray.ico"))
+            DesktopTests.Check(trayGlyph.Width>=16&&File.Exists("miku-ball.jpg"),"distinct Miku tray and floating-avatar assets are packaged");
+        SelectDay(-1);
+        var files=cache!=null&&Directory.Exists(cache)?Directory.GetFiles(cache,"*.jpg"):[];
+        int i=0;
+        foreach(var p in shelf.Controls.OfType<Poster>()){
+            if(i<files.Length)p.Cover=covers[p.Id]=Image.FromFile(files[i++]);
+        }
+        foreach(var j in state.Jobs.Values)tasks[j.Hash]=new(j.Hash,j.Title,j.Episode<3?"stoppedUP":j.Episode==3?"downloading":"queuedDL",j.Episode<3?1:.18,10000,"",j.Folder,1000);
+        status.Text="18:35 已同步";modeName.Text="1 MiB/s  ·  同时下 2 集";Render();
+        ShowInTaskbar=false;Opacity=0;Show();Application.DoEvents();PerformLayout();
+        if(Environment.GetEnvironmentVariable("MIKU_BENCH_CALENDAR")=="1"){
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            for(int j=0;j<300;j++)Render();
+            Console.WriteLine($"300 library updates: {timer.Elapsed.TotalMilliseconds:F1} ms");
+        }
+        void Snapshot(string file){
+            using var bitmap=new Bitmap(Width,Height);
+            DrawToBitmap(bitmap,new Rectangle(0,0,Width,Height));
+            bitmap.Save(file+".png",ImageFormat.Png);
+        }
+        void SearchTest(string name){
+            var frame=(SearchField)search.Parent!;
+            Application.DoEvents();
+            DesktopTests.Check(search.Left>=frame.LogicalToDeviceUnits(32)&&search.Right<=frame.Width-frame.LogicalToDeviceUnits(search.TextLength==0?59:33)
+                &&Math.Abs(2*search.Top+search.Height-frame.Height)<=1,"search alignment "+name);
+            using var b=new Bitmap(frame.Width,frame.Height);
+            frame.DrawToBitmap(b,frame.ClientRectangle);b.Save(name+".png",ImageFormat.Png);
+        }
+        foreach(bool dark in new[]{true,false}){
+            SetTheme(dark);
+            var buttons=Controls.OfType<SoftButton>().Where(x=>x.Visible).ToArray();
+            using var bg=new Bitmap(ClientSize.Width,ClientSize.Height);
+            using(var g=Graphics.FromImage(bg))DrawSurface(g);
+            foreach(var b in buttons){
+                using var pixels=new Bitmap(b.Width,b.Height);
+                b.DrawToBitmap(pixels,b.ClientRectangle);
+                bool Matches(int x,int y){
+                    var expected=bg.GetPixel(b.Left+x,b.Top+y);var color=pixels.GetPixel(x,y);
+                    return Math.Abs(expected.R-color.R)+Math.Abs(expected.G-color.G)+Math.Abs(expected.B-color.B)<10;
+                }
+                if(!Matches(0,0)||!Matches(b.Width-1,b.Height-1)||!Matches(b.Width-1,2))
+                    throw new InvalidDataException("button edge "+b.Text);
+                if(b==appearance||b.Text=="新番表")pixels.Save((dark?"dark-":"light-")+(b==appearance?"theme":"calendar")+".png",ImageFormat.Png);
+            }
+            DesktopTests.Check(buttons.Length>8,"button pixels match surface "+dark);
+            if(dark){
+                using var face=new Bitmap(art.Width,art.Height);
+                art.DrawToBitmap(face,art.ClientRectangle);
+                face.Save("avatar-dark.png",ImageFormat.Png);
+                // Every row crossing the top-left arc must start with a partly
+                // white pixel. A hard Region clip jumps straight to pure white.
+                int blended=0;
+                for(int y=2;y<art.Height/4;y++){
+                    for(int x=0;x<art.Width/2;x++){
+                        var c=face.GetPixel(x,y);
+                        if(Math.Max(c.R,Math.Max(c.G,c.B))>70){
+                            if(c.R<245||c.G<245||c.B<245)blended++;
+                            break;
+                        }
+                    }
+                }
+                Console.WriteLine($"avatar rim blended rows={blended}/{art.Height/4-2}");
+                DesktopTests.Check(blended>art.Height/8,"avatar rounded rim is anti-aliased");
+            }
+        }
+        ExerciseWindowAndFloat();
+        PickSeason();
+        var dropdown=seasonPopup!;
+        var panelControl=((ToolStripControlHost)dropdown.Items[0]).Control;
+        var listButtons=panelControl.Controls.OfType<SoftButton>().ToArray();
+        DesktopTests.Check(dropdown.Visible&&listButtons.Length==7&&listButtons.All(b=>panelControl.ClientRectangle.Contains(b.Bounds)),"quarter popup fits");
+        listButtons.Single(b=>b.Text=="全部季度").PerformClick();
+        IndexSeason(202607,[new("8000","春日来信","",2,""),new("8002","像风一样","",1,"")]);
+        IndexSeason(202610,[new("8000","春日来信","",3,""),new("8001","城市的另一面","",2,"")]);
+        SelectSeason(202607);
+        SelectDay(2);
+        DesktopTests.Check(shelf.Controls.OfType<Poster>().Single().Id=="8000","library summer Tuesday");
+        DesktopTests.Check(summary.Text=="1 部  ·  2 集可播放","library summary counts only the filtered shelf");
+        SelectSeason(202610);
+        DesktopTests.Check(shelf.Controls.OfType<Poster>().Single().Id=="8001","library autumn Tuesday");
+        search.Text="春日";
+        DesktopTests.Check(!shelf.Controls.OfType<Poster>().Any(),"combined search and schedule");
+        search.Clear();SelectDay(-1);SelectSeason(0);
+        DesktopTests.Check(shelf.Controls.Count==8,"unlisted shows retained");
+        if(Environment.GetEnvironmentVariable("MIKU_SAMPLE") is string sample){
+            Directory.CreateDirectory("calendar");
+            File.Copy(Path.Combine(sample,"mikan-202610.html"),"calendar/mikan-202610.html",true);
+            File.SetLastWriteTimeUtc("calendar/mikan-202610.html",DateTime.UtcNow);
+            using var timer=new System.Windows.Forms.Timer{Interval=80};
+            int attempts=0;
+            bool passed=false;
+            string? destination=null;
+            timer.Tick+=(_,_)=>{
+                var dialog=OwnedForms.FirstOrDefault(x=>x.Text=="新番表");
+                if(dialog==null)return;
+                var panel=dialog.Controls.OfType<CalendarGrid>().Single();
+                if(++attempts>75){dialog.Close();return;}
+                if(panel.Items.Count==0)return;
+                timer.Stop();
+                try{
+                    var controls=dialog.Controls.OfType<SoftButton>().ToArray();
+                    var labels=controls.Select(b=>b.Text).ToArray();
+                    bool fit=controls.All(b=>dialog.ClientRectangle.Contains(b.Bounds)&&
+                        TextRenderer.MeasureText(b.Text,b.Font).Width<b.Width&&
+                        controls.All(other=>other==b||!b.Bounds.IntersectsWith(other.Bounds)));
+                    var tuesday=controls.Single(b=>b.Text=="周二");
+                    var all=controls.Single(b=>b.Text=="全部");
+                    var original=panel.Items.ToArray();
+                    var box=dialog.Controls.OfType<SearchField>().Single().Controls.OfType<TextBox>().Single();
+                    box.Text="乱世千金";
+                    DesktopTests.Check(panel.Items.Single().Id=="4058","calendar title search");
+                    box.Text=" A&B + 中文 ";
+                    box.Focus();
+                    typeof(Form).GetMethod("OnKeyDown",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!
+                        .Invoke(dialog,[new KeyEventArgs(Keys.Enter)]);
+                    DesktopTests.Check(destination==site+"/Home/Search?searchstr=A%26B%20%2B%20%E4%B8%AD%E6%96%87","Enter opens encoded Mikan search");
+                    box.Clear();
+                    var keyFlags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                    void Press(Keys key)=>typeof(CalendarGrid).GetMethod("OnKeyDown",keyFlags)!.Invoke(panel,[new KeyEventArgs(key)]);
+                    string? opened=null;
+                    panel.OpenTitle=id=>opened=id;
+                    Press(Keys.End);Press(Keys.Enter);
+                    DesktopTests.Check(opened==original.Last().Id&&panel.AutoScrollPosition.Y<0,"calendar keyboard reaches last ID");
+                    Press(Keys.Home);
+                    DesktopTests.Check(panel.AutoScrollPosition.Y==0,"calendar scroll home");
+                    tuesday.PerformClick();
+                    bool hidden=panel.Items.All(a=>a.Day==2);
+                    all.PerformClick();
+                    DesktopTests.Check(hidden&&original.SequenceEqual(panel.Items)&&panel.Controls.Count==0,
+                        "calendar returns in order without per-title controls");
+                    if(Environment.GetEnvironmentVariable("MIKU_BENCH_CALENDAR")=="1"){
+                        var watch=System.Diagnostics.Stopwatch.StartNew();
+                        for(int i=0;i<10;i++){tuesday.PerformClick();all.PerformClick();}
+                        Console.WriteLine($"10 calendar filter round trips {watch.Elapsed.TotalMilliseconds:F1} ms");
+                        if(files.Length>=8){
+                            var mock=original.Take(8).Select((item,n)=>item with{Id=(8000+n).ToString()}).ToArray();
+                            int priorTiles=panel.TileCount;
+                            panel.LoadImages=true;panel.Bind(mock);
+                            using var draw=new Bitmap(panel.Width,panel.Height);
+                            panel.DrawToBitmap(draw,panel.ClientRectangle);
+                            int built=panel.TileCount;
+                            DesktopTests.Check(built-priorTiles==8&&panel.ImageCount==8,"calendar rasterises visible cached covers");
+                            panel.Bind([]);
+                            DesktopTests.Check(panel.TileCount==built,"empty search preserves warm tiles");
+                            panel.Bind(mock);
+                            var filtered=mock.Take(4).ToArray();
+                            panel.Bind(filtered);
+                            panel.DrawToBitmap(draw,panel.ClientRectangle);
+                            DesktopTests.Check(panel.TileCount==built&&panel.ImageCount==0,"weekday filter reuses rasterised cards without reloading covers");
+                            panel.Bind(mock);
+                            panel.DrawToBitmap(draw,panel.ClientRectangle);
+                            watch.Restart();
+                            for(int j=0;j<10;j++)panel.DrawToBitmap(draw,panel.ClientRectangle);
+                            Console.WriteLine($"10 cached frames with 8 covers {watch.Elapsed.TotalMilliseconds:F1} ms");
+                            watch.Restart();
+                            for(int j=0;j<10;j++){
+                                panel.Bind(filtered);panel.DrawToBitmap(draw,panel.ClientRectangle);
+                                panel.Bind(mock);panel.DrawToBitmap(draw,panel.ClientRectangle);
+                            }
+                            Console.WriteLine($"10 weekday filter+repaint round trips {watch.Elapsed.TotalMilliseconds:F1} ms");
+                            panel.LoadImages=false;panel.Bind(original);
+                        }
+                    }
+                    tuesday.PerformClick();
+                    var posters=panel.Items;
+                    var target=posters.Single(p=>p.Id=="4058");
+                    var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                    var r=panel.Card(Array.IndexOf(posters.ToArray(),target));
+                    typeof(CalendarGrid).GetMethod("OnMouseMove",flags)!.Invoke(panel,[new MouseEventArgs(MouseButtons.None,0,r.Left+5,r.Top+5,0)]);
+                    bool hovered=dialog.Controls.OfType<Label>().Any(l=>l.Text==target.Name&&l.Text.Contains("乱世千金"));
+                    typeof(CalendarGrid).GetMethod("OnMouseLeave",flags)!.Invoke(panel,[EventArgs.Empty]);
+                    bool left=dialog.Controls.OfType<Label>().Any(l=>l.Text.Contains("蜜柑"));
+                    using var snapshot=new Bitmap(dialog.Width,dialog.Height);
+                    dialog.DrawToBitmap(snapshot,dialog.ClientRectangle with {Width=dialog.Width,Height=dialog.Height});
+                    snapshot.Save("calendar.png",ImageFormat.Png);
+                    var expected=Seasons.Parse(File.ReadAllText("calendar/mikan-202610.html")).Where(x=>x.Day==2).Select(x=>x.Id);
+                    passed=hovered&&left&&fit&&labels.Count(label=>label.EndsWith("季"))==4&&!labels.Any(label=>label.Contains("月"))&&expected.SequenceEqual(posters.Select(p=>p.Id));
+                }finally{dialog.Close();}
+            };
+            timer.Start();OpenCalendar(new DateTime(2026,10,1),url=>destination=url);
+            DesktopTests.Check(passed,"four seasons, Tuesday filter, full title on hover, visible bounds");
+        }
+        Console.WriteLine("Clients "+External.Installed(ExternalKind.Thunder)+" "+External.Installed(ExternalKind.BitComet));
+        pause.Focus();SearchTest("empty");Snapshot("day");SetTheme(true);SearchTest("dark");
+        search.Focus();search.Text="春日";SearchTest("typing");
+        search.Clear();pause.Focus();SearchTest("cleared");Snapshot("night");SetTheme(false);
+        DesktopTests.Check(BackColor==paper&&search.ForeColor==ink&&shelf.Controls.Count==8,"theme roundtrip");
+        Switch(false);_=jobs.Handle;Render();
+        jobs.Items[0].Selected=jobs.Items[1].Selected=true;
+        var prev=Selected().Select(x=>x.Hash).Order().ToArray();
+        Render();
+        DesktopTests.Check(prev.Length==2&&prev.SequenceEqual(Selected().Select(x=>x.Hash).Order()),"multi-selection retained after refresh");
+        search.Text="春日";
+        DesktopTests.Check(jobs.Items.Count==6,"search");
+        search.Clear();Switch(true);Hide();
+    }
+
+    internal void ExerciseWindowAndFloat(){
+        var start=ClientSize;
+        var startState=WindowState;
+        void LayoutAt(int w,int h,string name,bool maximized=false){
+            if(maximized)WindowState=FormWindowState.Maximized;
+            else{WindowState=FormWindowState.Normal;ClientSize=new Size(LogicalToDeviceUnits(w),LogicalToDeviceUnits(h));}
+            Application.DoEvents();PerformLayout();Application.DoEvents();
+            using var shot=new Bitmap(Width,Height);
+            DrawToBitmap(shot,new Rectangle(0,0,Width,Height));
+            shot.Save("window-"+name+".png",ImageFormat.Png);
+            var visible=Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+            var outside=visible.Where(c=>!ClientRectangle.Contains(c.Bounds))
+                .Select(c=>c.GetType().Name+"["+c.Text.Replace("\n"," ")+"]"+c.Bounds).ToArray();
+            DesktopTests.Check(outside.Length==0,"window layout contains controls @"+name+(outside.Length>0?" -> "+string.Join("; ",outside):""));
+            var buttons=visible.OfType<SoftButton>().ToArray();
+            var overlap=new List<string>();
+            for(int a=0;a<buttons.Length;a++)for(int b=a+1;b<buttons.Length;b++)
+                if(buttons[a].Bounds.IntersectsWith(buttons[b].Bounds))overlap.Add(buttons[a].Text+" × "+buttons[b].Text);
+            DesktopTests.Check(overlap.Count==0,"window buttons do not overlap @"+name+(overlap.Count>0?" -> "+string.Join("; ",overlap):""));
+            Console.WriteLine($"window {name}: client={ClientSize} window={Size} state={WindowState}");
+        }
+        try{
+            LayoutAt(MinWidth,MinHeight,"min");
+            LayoutAt(DesignWidth,DesignHeight,"default");
+            LayoutAt(1240,760,"wide");
+            LayoutAt(0,0,"maximized",true);
+        }finally{
+            WindowState=FormWindowState.Normal;Application.DoEvents();ClientSize=start;WindowState=startState;Application.DoEvents();
+        }
+        bool showMain=false,hideBall=false;
+        using var fw=new FloatWindow(()=>showMain=true,()=>hideBall=true);
+        fw.Show();Application.DoEvents();
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        object? Field(string name)=>typeof(FloatWindow).GetField(name,flags)!.GetValue(fw);
+        int Prop(string name)=>(int)typeof(FloatWindow).GetProperty(name,flags)!.GetValue(fw)!;
+        void Call(string name,params object?[] args)=>typeof(FloatWindow).GetMethod(name,flags)!.Invoke(fw,args);
+        void SnapshotFrame(string name){
+            using var frame=new Bitmap(fw.ClientSize.Width,fw.ClientSize.Height,PixelFormat.Format32bppPArgb);
+            using(var g=Graphics.FromImage(frame))fw.DrawFrame(g);
+            frame.Save("float-"+name+".png",ImageFormat.Png);
+            bool isMini=(bool)Field("mini")!;
+            int opaqueX=isMini?fw.LogicalToDeviceUnits(276):fw.Width/2;
+            DesktopTests.Check(frame.GetPixel(0,0).A==0&&frame.GetPixel(opaqueX,fw.Height/2).A>200,
+                "float frame is transparent at the corner and opaque in the body "+name);
+            if(isMini)DesktopTests.Check(frame.GetPixel(fw.Width/2,fw.Height/2).A==0,"collapsed ball keeps the card-sized canvas transparent outside the circle");
+        }
+        void Click(int logicalX,int logicalY){
+            var p=new Point(fw.LogicalToDeviceUnits(logicalX),fw.LogicalToDeviceUnits(logicalY));
+            Call("OnMouseDown",new MouseEventArgs(MouseButtons.Left,1,p.X,p.Y,0));
+            Call("OnMouseUp",new MouseEventArgs(MouseButtons.Left,1,p.X,p.Y,0));
+            Application.DoEvents();
+            var until=Environment.TickCount64+1500;
+            while((bool)Field("morphing")! && Environment.TickCount64<until){Application.DoEvents();Thread.Sleep(8);}
+            Application.DoEvents();
+            DesktopTests.Check(!(bool)Field("morphing")!,"float morph animation settles");
+        }
+        try{
+            DesktopTests.Check(!(bool)Field("mini")!&&fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(88)),
+                "float starts as the compact summary card");
+            SnapshotFrame("summary");
+            var summaryRect=new Rectangle(fw.Location,fw.ClientSize);
+            Click(160,40);
+            DesktopTests.Check((bool)Field("mini")!&&fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(88)),
+                "left click folds the summary into a 76px avatar ball on the fixed card canvas");
+            DesktopTests.Check(fw.Bounds==summaryRect,
+                "collapsing keeps the exact window rectangle; only content cross-fades");
+            SnapshotFrame("ball");
+            Click(276,44);
+            DesktopTests.Check(!(bool)Field("mini")!&&!(bool)Field("expanded")!,"left click restores the previous summary state");
+            DesktopTests.Check(fw.Bounds==summaryRect,"expanding back never resizes the floating window");
+            var summaryAgain=new Rectangle(fw.Location,fw.ClientSize);
+            Click(270,65);
+            DesktopTests.Check(!(bool)Field("mini")! && (bool)Field("expanded")!,"details button expands the card");
+            DesktopTests.Check(fw.Right==summaryAgain.Right&&fw.Bottom==summaryAgain.Bottom,
+                "details expansion also keeps the nearest screen-edge anchor");
+            var rows=Enumerable.Range(1,20).Select(n=>new FloatEpisode("示例番剧",n,n/20.0,n*1024)).ToArray();
+            fw.UpdateStats(0,20,.5,1048576,rows);Application.DoEvents();
+            DesktopTests.Check((int)Field("capacity")!>=6&&Prop("Pages")>=2,"float details adapt capacity to the working area");
+            SnapshotFrame("details");
+            Call("OnMouseWheel",new MouseEventArgs(MouseButtons.None,0,10,10,-120));
+            DesktopTests.Check((int)Field("page")! == 1,"mouse wheel moves to the next details page");
+            SnapshotFrame("details-page2");
+            Call("OnMouseWheel",new MouseEventArgs(MouseButtons.None,0,10,10,120));
+            DesktopTests.Check((int)Field("page")! == 0,"mouse wheel returns to the previous details page");
+            var menu=fw.ContextMenuStrip??throw new InvalidDataException("float context menu missing");
+            void OpenMenu()=>menu.GetType().GetMethod("OnOpening",flags)!.Invoke(menu,[new System.ComponentModel.CancelEventArgs()]);
+            OpenMenu();
+            var items=menu.Items.OfType<ToolStripMenuItem>().ToArray();
+            DesktopTests.Check(items.Length==4&&items[0].Text=="打开米库追番"&&items[1].Text=="缩为小球"&&items[2].Text=="收起详情"&&items[3].Text=="隐藏悬浮窗",
+                "float context menu offers open, fold, details and hide");
+            items[0].PerformClick();
+            DesktopTests.Check(showMain,"float context menu opens the main window");
+            items[3].PerformClick();
+            DesktopTests.Check(hideBall,"float context menu hides the ball");
+            Click(160,40);
+            DesktopTests.Check((bool)Field("mini")!,"summary click folds again for menu text check");
+            OpenMenu();items=menu.Items.OfType<ToolStripMenuItem>().ToArray();
+            DesktopTests.Check(items[1].Text=="展开悬浮窗"&&items[2].Text=="展开详情","mini context menu offers restore and details");
+            Click(276,44);
+            DesktopTests.Check(!(bool)Field("mini")!&&(bool)Field("expanded")!,"clicking the mini ball returns to the previous expanded details state");
+        }finally{fw.Hide();}
+    }
+}

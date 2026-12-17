@@ -1,0 +1,100 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Net;
+using System.Net.Sockets;
+
+static class Host {
+    internal static string Root {get;private set;}=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Videos","Anime");
+    public static int Port {get;private set;}=18947;
+    public static string Prefix=>Path.TrimEndingDirectorySeparator(Root)+Path.DirectorySeparatorChar;
+    internal static string ChooseRoot(){
+        var videos=Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+        return Path.Combine(string.IsNullOrEmpty(videos)?Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Videos"):videos,"Anime");
+    }
+    public static void Configure(){
+        if(File.Exists("library.path"))Root=File.ReadAllText("library.path").Trim();
+        else{
+            Root=File.Exists("state.json")&&Directory.Exists(@"D:\Anime")?@"D:\Anime":ChooseRoot();
+            File.WriteAllText("library.path",Root);
+        }
+        if(!Path.IsPathFullyQualified(Root)||Root.StartsWith(@"\\")||Path.GetPathRoot(Root)==Root||Path.GetFileName(Root)!="Anime")throw new InvalidDataException();
+        Root=Path.GetFullPath(Root);
+        if(Directory.CreateDirectory(Root).Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException();
+        if(File.Exists("engine.port")){
+            Port=int.Parse(File.ReadAllText("engine.port"));
+            if(Port is <1024 or >65535)throw new InvalidDataException();
+        }
+    }
+    public static bool FirstRun(){
+        Configure();
+        string path=@"qb\profile\qBittorrent\config\qBittorrent.ini";
+        if(File.Exists(path)&&File.Exists("qb.key"))return true;
+        if(File.Exists(path)||File.Exists("qb.key")||!File.Exists(@"qb\qbittorrent.exe"))throw new FileNotFoundException();
+        if(MessageBox.Show("米库追番将保存视频到\n"+Root+"\n\n下载时也会向其他节点上传数据，完成后停止做种。请只订阅有权下载与分享的内容。是否启用本机下载服务？","欢迎使用米库追番",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return false;
+        InitializeEngine();
+        return true;
+    }
+    internal static void InitializeEngine(){
+        string path=@"qb\profile\qBittorrent\config\qBittorrent.ini";
+        if(File.Exists(path)||File.Exists("qb.key"))throw new IOException();
+        using(var listener=new TcpListener(IPAddress.Loopback,0)){
+            listener.Start();Port=((IPEndPoint)listener.LocalEndpoint).Port;
+        }
+        File.WriteAllText("engine.port",Port.ToString());
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string key=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var salt=RandomNumberGenerator.GetBytes(16);
+        var digest=Rfc2898DeriveBytes.Pbkdf2(key,salt,100000,HashAlgorithmName.SHA512,64);
+        var pass=Convert.ToBase64String(salt)+":"+Convert.ToBase64String(digest);
+        string ini=$"""
+        [LegalNotice]
+        Accepted=true
+        [GUI]
+        StartUpWindowState=Minimized
+        [Preferences]
+        General\Locale=zh_CN
+        General\StartMinimized=true
+        [Network]
+        PortForwardingEnabled=false
+        [BitTorrent]
+        Session\DefaultSavePath="{Root.Replace('\\','/')}"
+        Session\AddExtensionToIncompleteFiles=true
+        Session\GlobalUPSpeedLimit=64
+        Session\GlobalDLSpeedLimit=1024
+        Session\GlobalMaxRatio=0
+        Session\GlobalMaxSeedingMinutes=0
+        Session\ShareLimitAction=Stop
+        Session\QueueingSystemEnabled=true
+        Session\MaxActiveDownloads=2
+        Session\MaxActiveTorrents=3
+        Session\MaxConnections=200
+        Session\MaxConnectionsPerTorrent=40
+        Session\MaxUploads=8
+        Session\MaxUploadsPerTorrent=2
+        [WebUI]
+        Enabled=true
+        Address=127.0.0.1
+        Port={Port}
+        Username=mikandesk
+        Password_PBKDF2="@ByteArray({pass})"
+        LocalHostAuth=true
+        ServerDomains="127.0.0.1;localhost"
+        UseUPnP=false
+        HostHeaderValidation=true
+        CSRFProtection=true
+        """;
+        File.WriteAllText(path+".new",ini+Environment.NewLine,new UTF8Encoding(false));
+        File.WriteAllBytes("qb.key",Feed.Lock(key));
+        try{File.Move(path+".new",path);}catch{File.Delete("qb.key");throw;}
+    }
+    public static void Play(string file){
+        if(!Path.GetFullPath(file).StartsWith(Prefix,StringComparison.OrdinalIgnoreCase)||!File.Exists(file))throw new IOException();
+        foreach(var dir in new[]{@"D:\PotPlayer",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"DAUM","PotPlayer"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PotPlayer")}){
+            string exe=Path.Combine(dir,"PotPlayerMini64.exe");
+            if(File.Exists(exe)&&System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).ProductName?.Contains("PotPlayer",StringComparison.OrdinalIgnoreCase)==true){
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe){ArgumentList={file},UseShellExecute=false});return;
+            }
+        }
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file){UseShellExecute=true});
+    }
+}

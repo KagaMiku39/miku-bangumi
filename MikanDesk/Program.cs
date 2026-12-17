@@ -1,0 +1,204 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Text;
+
+static class Program {
+    [STAThread]
+    static void Main(string[] args){
+        Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+        if(args.FirstOrDefault()=="--layout-test" && args.Length==2 && Environment.GetEnvironmentVariable("MIKAN_DESK_TEST")=="1"){
+            ApplicationConfiguration.Initialize();
+            using var desk=new Desk(false,true);
+            desk.ValidateLayout(args[1]);
+            return;
+        }
+        using var single=new Mutex(true,@"Local\MikanDesk.Kaga.01",out bool first);
+        bool silent=args.Contains("--tray");
+        if(!first){if(!silent)File.WriteAllText("show.flag","");return;}
+        ApplicationConfiguration.Initialize();
+        Application.ThreadException+=(_,e)=>{Sync.Note("界面操作失败 · "+Sync.Explain(e.Exception));MessageBox.Show("操作未完成，请查看同步记录。","米库追番");};
+        try{if(Host.FirstRun())Application.Run(new Desk(silent));}catch(Exception ex){MessageBox.Show("米库追番未能启动，请检查程序、下载目录与本机配置。\n"+ex.GetType().Name);}
+    }
+}
+partial class Desk:Form{
+    const string SecretFile="personal.bin";
+    readonly State state=State.Read();
+    readonly Downloader client=new();
+    readonly TextBox rss=new(){UseSystemPasswordChar=true,PlaceholderText="粘贴蜜柑的个人 RSS 链接（含 token）"};
+    readonly Label status=new(){AutoEllipsis=true,ForeColor=muted,BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};
+    readonly Label elapsed=new(){TextAlign=ContentAlignment.MiddleRight,ForeColor=muted,BackColor=Color.Transparent};
+    DateTime started;
+    readonly Label heading=new(){Font=new Font("Microsoft YaHei UI",16,FontStyle.Bold)};
+    readonly QueueList jobs=new(){View=View.Details,FullRowSelect=true,MultiSelect=true,HideSelection=false,ShowItemToolTips=true};
+    readonly NotifyIcon tray=new(){Icon=SystemIcons.Application,Text="米库追番",Visible=true};
+    readonly System.Windows.Forms.Timer clock=new(){Interval=1500};
+    readonly SoftButton refresh,pause;
+    DateTime next=DateTime.Now,nextView=DateTime.Now;
+    bool busy,updating,quit,viewChecked;
+    bool Paused=>state.DownloadsPaused;
+    bool Linked=>File.Exists(SecretFile);
+    Dictionary<string,Transfer> tasks=new();
+    readonly Dictionary<string,Series> pending=new();
+    int rendered;
+    void Place(Control c,int x,int y,int w,int h){c.SetBounds(x,y,w,h);Controls.Add(c);}
+    void LabelAt(string text,int x,int y,int w,int h)=>Place(new Label{Text=text,ForeColor=Color.FromArgb(69,81,96)},x,y,w,h);
+    SoftButton Btn(string text,int x,int y,int w,Action action,bool main=false,string icon=""){
+        var b=new SoftButton{Text=text,Symbol=icon,BackColor=main?aqua:soft,ForeColor=main?Color.White:ink};
+        b.Click+=(_,_)=>action();Place(b,x,y,w,35);return b;
+    }
+    static void Open(string file)=>Process.Start(new ProcessStartInfo(file){UseShellExecute=true});
+    void Display(){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();nextView=DateTime.MinValue;}
+    void UpdateHead(){
+        heading.Text=library?"我的番剧":"下载列表";
+        pause.Text=Paused?"继续下载":"暂停下载";pause.Symbol=Paused?"\uE768":"\uE769"; pause.Enabled=!working&&!busy;
+        refresh.Enabled=!working&&!busy&&Linked;
+        rss.PlaceholderText=Linked?"已绑定，保留空白就不会更换链接":"粘贴蜜柑个人 RSS 链接";
+    }
+    void FitColumns(){
+        int[] widths=[210,60,161];
+        for(int n=0;n<3;n++)jobs.Columns[n].Width=LogicalToDeviceUnits(widths[n]);
+        jobs.Columns[3].Width=Math.Max(90,jobs.ClientSize.Width-jobs.Columns.Cast<ColumnHeader>().Take(3).Sum(c=>c.Width)-4);
+    }
+    public void ValidateLayout(string folder){
+        CreateControl();_=Handle;PerformAutoScale();PerformLayout();FitColumns();
+        var report=new List<string>{$"DPI={DeviceDpi} client={ClientSize}"};
+        var c0=new ModeConfig();
+        if(c0.Fast(299,false)||!c0.Fast(300,false)||c0.Fast(310,true)||(c0 with{Choice=Choice.Quiet}).Fast(900,false)||!(c0 with{Choice=Choice.Fast}).Fast(0,true))
+            throw new InvalidOperationException("auto mode test");
+        report.Add($"Mode checks passed, idle {activity.IdleSeconds}, playback {activity.Playback()}");
+        foreach(var c in Controls.OfType<SoftButton>()){
+            var required=TextRenderer.MeasureText(c.Text,c.Font);
+            report.Add($"{c.Text} {c.Bounds} {required} fit={c.Width>=required.Width && c.Height>=required.Height && ClientRectangle.Contains(c.Bounds)}");
+        }
+        File.WriteAllLines(Path.Combine(folder,"layout.txt"),report);
+        tray.Dispose();
+    }
+    public Desk(bool silent,bool test=false){
+        testing=test;
+        SuspendLayout();
+        Font=new Font("Microsoft YaHei UI",10);BackColor=paper;ForeColor=ink;
+        DoubleBuffered=true;Text="米库追番  ·  MikuBangumi";FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;ClientSize=new(DesignWidth,DesignHeight);StartPosition=FormStartPosition.CenterScreen;
+        Side();
+        Caption(heading,"我的番剧",257,26,139,39,ink,17,true);
+        Caption(summary,"",397,34,184,27,muted,9);
+        refresh=Btn("同步",590,28,86,()=>_=Run(false),false,"\uE72C");
+        pause=Btn("暂停下载",683,28,116,()=>_=ToggleDownloads(),false,"\uE769");
+        Btn("蜜柑",806,28,86,()=>Open(site),false,"\uE8A7");
+        var settings=Btn("设置",899,28,88,Settings,false,"\uE713");
+        Tip(refresh,"检查蜜柑订阅更新（F5）");
+        Tip(pause,"只暂停或恢复内置下载，保留单独暂停的集数");
+        Tip(settings,"管理订阅和下载方式");
+        Place(status,258,551,654,29);status.Font=small;
+        Place(elapsed,915,551,72,29);elapsed.Font=small;
+        status.Text=Linked?"正在同步…":"在设置中绑定蜜柑订阅";
+        jobs.Columns.Add("番剧",225);jobs.Columns.Add("集数",62);jobs.Columns.Add("状态",145);jobs.Columns.Add("发布标题",350);
+        Place(jobs,257,127,730,415);jobs.DoubleClick+=(_,_)=>_=Act("play");
+        Tabs();BuildLibrary();CaptureLayout();summary.AutoEllipsis=true;
+        tray.Visible=!test;
+        AutoScaleDimensions=new SizeF(96,96);
+        AutoScaleMode=AutoScaleMode.Dpi;
+        ResumeLayout(true);
+        ArrangeWindow();
+        DpiChanged+=(_,_)=>BeginInvoke(FitWindow);
+        jobs.HandleCreated+=(_,_)=>Glass.ScrollColors(this);
+        jobs.ClientSizeChanged+=(_,_)=>FitColumns();
+        tray.DoubleClick+=(_,_)=>Display();
+        tray.ContextMenuStrip=CreateTrayMenu();
+        FormClosing+=(_,e)=>{
+            if(!quit && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}
+            else{RestoreUploadOnExit();tray.Visible=false;tray.Dispose();}
+        };
+        Shown+=(_,_)=>{Glass.Material(this);FitWindow();if(silent)Hide();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}
+        VisibleChanged+=(_,_)=>{if(Visible && WindowState!=FormWindowState.Minimized)ShowInTaskbar=true;};
+        Resize+=(_,_)=>{if(WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;ArrangeWindow();}};
+        Feed.PreferMirror=prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
+        if(test)return;
+        Shown+=(_,_)=>{if(prefs.Floating)ShowBall(true);};
+        FormClosed+=(_,_)=>ball?.Dispose();
+        clock.Tick+=(_,_)=>{
+            _=Adjust();
+            if(busy)elapsed.Text=(DateTime.Now-started).ToString(@"mm\:ss");
+            if(File.Exists("show.flag")){File.Delete("show.flag");Display();}
+            if(!busy && !working && Linked && DateTime.Now>=next)_=Run(false);
+            if((Visible||prefs.Floating||(!Paused&&applied?.Down==0))&&!working&&!updating&&DateTime.Now>=nextView)_=UpdateJobs();
+        };clock.Start();
+    }
+    async Task Run(bool change){
+        if(busy||working)return;
+        busy=true;started=DateTime.Now;elapsed.Text="00:00";rss.Enabled=false;UpdateHead();Render();
+        bool retry=false;
+        string stage="读取个人订阅";
+        try{
+            string url=change?rss.Text.Trim():Feed.Secret(SecretFile);
+            if(!Feed.Personal(url)){status.Text="请粘贴蜜柑个人 RSS 地址，格式为 https://mikanani.me/RSS/MyBangumi?token=…";return;}
+            if(state.Jobs.Count>0 && !Downloader.Running())Downloader.Launch(Downloader.Exe);
+            var result=await new Sync(state,client).Run(url,t=>{
+                stage=status.Text=t;
+                if(state.Jobs.Count!=rendered)Render();
+            },()=>{
+                if(change){File.WriteAllBytes("personal.new",Feed.Lock(url));File.Move("personal.new",SecretFile,true);rss.Clear();}
+                UpdateHead();
+            },s=>{if(pending.TryAdd(s.Id,s))Render();},Dispatch,IsManual);
+            Sync.Note(result);
+            status.Text=result.Contains("新增")&&!result.Contains("失败")?$"{DateTime.Now:HH:mm} 已同步"+(state.Choices.Count>0?$"  ·  {state.Choices.Count} 集待选":"")+(state.Pending.Values.Any(x=>!state.Wait.ContainsKey(x.Series.Id+"-"+x.Entry.Number))?"  ·  有待处理剧集":""):result;Tip(status,result);
+        }catch(Exception ex){retry=ex is not System.Net.Http.HttpRequestException{StatusCode:System.Net.HttpStatusCode.TooManyRequests};status.Text=stage+" · "+Sync.Explain(ex);Sync.Note(status.Text);}
+        finally{busy=false;pending.Clear();elapsed.Text="";rss.Enabled=true;UpdateHead();next=DateTime.Now.AddMinutes(retry||status.Text.Contains("失败")?5:20);nextView=DateTime.MinValue;Render();}
+    }
+    async Task UpdateJobs(){
+        updating=true;bool sampled=false;
+        try{if(state.Jobs.Count>0 && Downloader.Running()){
+            tasks=(await client.List()).ToDictionary(x=>x.hash);sampled=true;
+            await PromoteRecent();
+        }else tasks.Clear();}catch{tasks.Clear();}
+        finally{
+            // A single failed poll must not erase slow-task history or revoke slots.
+            if(sampled)Tune();
+            else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
+            viewChecked=true;updating=false;Render();nextView=DateTime.Now.AddSeconds(3);
+        }
+    }
+    void Render(){
+        if(library)UpdateShelf();
+        Stats();
+        if(library){rendered=state.Jobs.Count;return;}
+        var selected=jobs.SelectedItems.Cast<ListViewItem>().Select(i=>i.Name).ToHashSet();
+        var focus=jobs.FocusedItem?.Name;
+        
+        int top=jobs.TopItem?.Index??0;
+        jobs.BeginUpdate();
+        var wanted=new List<ListViewItem>();
+        rendered=state.Jobs.Count;
+        if(busy && rendered==0 && pending.Count==0)
+            wanted.Add(new ListViewItem(new[]{"个人订阅","—","读取中","正在查询往期剧集…"}){Name="loading"});
+        foreach(var s in pending.Values.Where(s=>!state.Jobs.Values.Any(j=>j.Name==s.Name)))
+            wanted.Add(new ListViewItem(new[]{s.Name,"—","核对中","正在核对版本…"}){Name="pending-"+s.Id});
+        int Rank(Job j) => tasks.TryGetValue(j.Hash,out var t) ?
+            t.progress>=1 ? 1 : t.state is "downloading" or "forcedDL" ? 0 : t.state=="queuedDL" ? 3 : 2 : 4;
+        foreach(var j in state.Jobs.Values.Where(Match).OrderBy(Rank).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
+            string msg="未连接或已移除";
+            if(tasks.TryGetValue(j.Hash,out var t)){
+                var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MB/s":$"{t.dlspeed/1024d:0.#} KB/s";
+                msg=t.progress>=1?"已完成":t.state switch{
+                    "stoppedDL"=>"已停止","queuedDL"=>"排队中","stalledDL"=>"等待节点","error"=>"错误","missingFiles"=>"文件缺失",
+                    "checkingDL" or "checkingResumeData"=>"正在校验",_=>$"{t.progress:P1} · {rate}"};
+            }else if(busy || !viewChecked)msg="获取状态中";
+            if(state.ExternalJobs.ContainsKey(j.Hash))msg=t is {progress:>0}?$"备份 {t.progress:P1} · 外部":"已交给扩展";
+            var item=new ListViewItem(new[]{j.Name,j.Episode.ToString("00"),msg,j.Title}){Tag=j,Name=j.Hash,ToolTipText=j.Title,ForeColor=Rank(j)==0?accent:ForeColor};
+            wanted.Add(item);
+        }
+        if(wanted.Count==jobs.Items.Count && wanted.Select(x=>x.Name).SequenceEqual(jobs.Items.Cast<ListViewItem>().Select(x=>x.Name))){
+            for(int i=0;i<wanted.Count;i++){
+                var row=jobs.Items[i];
+                if(row.SubItems[2].Text!=wanted[i].SubItems[2].Text)row.SubItems[2].Text=wanted[i].SubItems[2].Text;
+                row.ForeColor=wanted[i].ForeColor;
+            }
+        }else{
+            jobs.Items.Clear();jobs.Items.AddRange(wanted.ToArray());
+            foreach(var item in wanted){
+                if(selected.Contains(item.Name))item.Selected=true;
+                if(item.Name==focus)item.Focused=true;
+            }
+        }
+        jobs.EndUpdate();if(top>0 && jobs.Items.Count>top)jobs.TopItem=jobs.Items[top];UpdateSelection();
+    }
+}
