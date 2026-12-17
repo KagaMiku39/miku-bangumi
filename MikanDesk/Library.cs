@@ -253,10 +253,18 @@ partial class Desk{
                     _=LoadCover(id);
                 }
             }
-            if(map.Length==0)shelf.Controls.Add(new Label{Text=EmptyShelf(),AutoSize=true,ForeColor=muted});
+            if(map.Length==0){
+                shelf.Controls.Add(new Label{Text=EmptyShelf(),AutoSize=true,ForeColor=muted});
+                if(ShowOnboarding())AddOnboardingButton(shelf);
+            }
             ResizePosters();shelf.ResumeLayout(true);
         }
-        if(map.Length==0&&shelf.Controls[0] is Label empty)empty.Text=EmptyShelf();
+        if(map.Length==0&&shelf.Controls[0] is Label empty){
+            empty.Text=EmptyShelf();
+            var onboarding=shelf.Controls.OfType<SoftButton>().FirstOrDefault(b=>b.Text=="去新番表追番");
+            if(onboarding!=null)onboarding.Visible=ShowOnboarding();
+            else if(ShowOnboarding())AddOnboardingButton(shelf);
+        }
         picked.IntersectWith(map.Select(p=>p.Key));
         foreach(var p in shelf.Controls.OfType<Poster>()){
             if(retryCover.TryGetValue(p.Id,out var retry)&&retry<=Environment.TickCount64&&p.Bounds.IntersectsWith(shelf.ClientRectangle))_=LoadCover(p.Id);
@@ -269,6 +277,13 @@ partial class Desk{
             }
         }
         UpdateSelection();
+    }
+    bool ShowOnboarding()=>!Linked&&state.Jobs.Count==0&&DirectStore.All.Count==0&&shelfSeason==0&&shelfDay<0&&search.Text.Trim().Length==0;
+    void AddOnboardingButton(Control parent){
+        var b=new SoftButton{Text="去新番表追番",Symbol="\uE787",BackColor=aqua,ForeColor=Color.White,
+            Width=LogicalToDeviceUnits(176),Height=LogicalToDeviceUnits(37)};
+        b.Click+=(_,_)=>CalendarView();b.AccessibleName="去新番表追番";b.Margin=new Padding(LogicalToDeviceUnits(10),LogicalToDeviceUnits(8),0,0);
+        parent.Controls.Add(b);
     }
     void SetLatest(string id,bool enabled){
         if(busy){status.Text="正在同步，请稍后再修改追更设置。";return;}
