@@ -47,6 +47,7 @@ static class DesktopTests {
         var t=new Transfer(hash,"a","downloading",.5,31,"","",30);
         Check(Desk.ShouldResume(t,[hash])&&Desk.ShouldResume(t with{state="stoppedDL"},[hash])&&
              !Desk.ShouldResume(t,[])&&!Desk.ShouldResume(t with{progress=1},[hash]),"delayed stop and manual stop");
+        Check(Desk.LoginResume(true,true,true)&&!Desk.LoginResume(false,true,true)&&!Desk.LoginResume(true,false,true)&&!Desk.LoginResume(true,true,false),"login resume requires startup and global pause");
         var history=new Dictionary<string,SlowCredit>();
         var stalled=Enumerable.Range(1,5).Select(i=>t with{hash=i.ToString(),state="stalledDL",dlspeed=0}).ToArray();
         int qualified=0;
@@ -244,6 +245,7 @@ partial class Desk{
             }
         }
         ExerciseWindowAndFloat();
+        ExerciseEpisodePlan();
         PickSeason();
         var dropdown=seasonPopup!;
         var panelControl=((ToolStripControlHost)dropdown.Items[0]).Control;
@@ -375,6 +377,35 @@ partial class Desk{
         search.Clear();Switch(true);Hide();
     }
 
+    void ExerciseEpisodePlan(){
+        bool paused=state.DownloadsPaused;
+        state.DownloadsPaused=true;
+        var eps=new List<Episode>();
+        foreach(string id in new[]{"9100","9101"})
+            for(int i=1;i<=3;i++)eps.Add(new(id+"-"+i,id,"测试番剧 "+id,i,"测试标题",id+i,null,null));
+        BeginInvoke((Action)(()=>{
+            var f=Application.OpenForms.Cast<Form>().Single(x=>x.Text=="选集下载");
+            var scope=f.Controls.OfType<ComboBox>().Single();
+            var latest=f.Controls.OfType<CheckBox>().Single(b=>b.Text=="只下载最新一集");
+            var list=f.Controls.OfType<ListView>().Single();
+            scope.SelectedIndex=1;
+            void Click()=>typeof(CheckBox).GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(latest,[EventArgs.Empty]);
+            Click();
+            DesktopTests.Check(list.CheckedItems.Count==1&&((Episode)list.CheckedItems[0].Tag!).Key=="9100-3","first selection only checks the newest episode of this show");
+            Click();DesktopTests.Check(!latest.Checked,"latest can be switched off");
+            Click();scope.SelectedIndex=2;
+            DesktopTests.Check(!latest.Checked,"other title remains independent");
+            scope.SelectedIndex=0;
+            DesktopTests.Check(latest.CheckState==CheckState.Indeterminate,"multi-title mixed rules");
+            using var shot=new Bitmap(f.Width,f.Height);
+            f.DrawToBitmap(shot,new Rectangle(0,0,f.Width,f.Height));shot.Save("plan.png",ImageFormat.Png);
+            f.Controls.OfType<SoftButton>().Single(b=>b.Text=="保存计划").PerformClick();
+        }));
+        SelectEpisodes(false,false,["9100","9101"],eps);
+        var persisted=LibraryPrefs.Read();
+        DesktopTests.Check(state.DownloadsPaused&&persisted.LatestOnly.SetEquals(["9100"])&&persisted.Requested.SetEquals(["9100-3"]),"paused selections survive restart without resuming");
+        state.DownloadsPaused=paused;
+    }
     internal void ExerciseWindowAndFloat(){
         var start=ClientSize;
         var startState=WindowState;
@@ -435,12 +466,26 @@ partial class Desk{
             DesktopTests.Check(!(bool)Field("mini")!&&fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(88)),
                 "float starts as the compact summary card");
             SnapshotFrame("summary");
+            using(var layer=new Bitmap(fw.Width,fw.Height,PixelFormat.Format32bppPArgb))
+            using(var frame=new Bitmap(fw.Width,fw.Height,PixelFormat.Format32bppPArgb)){
+                using var g=Graphics.FromImage(frame);
+                bool stable=true;
+                for(int i=0;i<=24;i++){
+                    float p=i/24f;
+                    g.Clear(Color.Transparent);fw.DrawMotion(g,layer,p,0,false);
+                    int cx=(int)Math.Round((276-235*p)*fw.Width/320);
+                    stable&=frame.GetPixel(cx,fw.Height/2).A==255;
+                    for(int x=0;x<fw.Width;x+=4)
+                        if(Math.Abs(x-cx)>fw.LogicalToDeviceUnits(40)&&frame.GetPixel(x,fw.Height/2).A>0)stable=false;
+                }
+                DesktopTests.Check(stable,"smooth transition has one opaque avatar throughout 25 frames");
+            }
             var summaryRect=new Rectangle(fw.Location,fw.ClientSize);
             Click(160,40);
             DesktopTests.Check((bool)Field("mini")!&&fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(88)),
                 "left click folds the summary into a 76px avatar ball on the fixed card canvas");
             DesktopTests.Check(fw.Bounds==summaryRect,
-                "collapsing keeps the exact window rectangle; only content cross-fades");
+                "collapsing keeps the exact window rectangle; only content moves");
             SnapshotFrame("ball");
             Click(276,44);
             DesktopTests.Check(!(bool)Field("mini")!&&!(bool)Field("expanded")!,"left click restores the previous summary state");

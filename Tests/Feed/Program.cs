@@ -172,8 +172,16 @@ class Tests {
         personal=Rss(Stub(4,5));await Run(dispatch:(_,_)=>Task.FromResult<string?>(null));
         Check(client.Jobs.Count==3&&s.Jobs.Count==4,"qB default dispatch");
         personal=Rss(Stub(5,6));await Run(true);
+        Task<string> Latest()=>new Sync(s,client){ReadUrl=Read,Library=Library,FreeBytes=_=>available,LatestOnly=new HashSet<string>{"42"}}.Run(FeedUri,_=>{});
+        personal=Rss(Stub(6,7)+Stub(7,8));
+        s.DownloadsPaused=true;await Latest();
+        Check(s.Pending.ContainsKey("42-7")&&s.Choices.ContainsKey("42-6")&&s.Choices.ContainsKey("42-5"),"latest only keeps older releases selectable during pause");
+        s.DownloadsPaused=false;await Latest();
+        Check(s.Jobs.ContainsKey("42-7")&&s.Jobs.Count==5,"only the newest of several missed episodes is submitted");
+        personal=Rss(Stub(6,7));await Latest();
+        Check(s.Jobs.Count==5&&!s.Jobs.ContainsKey("42-6"),"late old release cannot outrank a downloaded episode");
         s.Blocked.Add("42");await Run();
-        Check(s.Choices.Count==0&&s.Pending.Count==0&&s.Covered.Count==0&&s.Jobs.Count==4,"local block prevents readding");
+        Check(s.Choices.Count==0&&s.Pending.Count==0&&s.Covered.Count==0&&s.Jobs.Count==5,"local block prevents readding");
     }
     static async Task PartialHistory(){
         var s=new State{DownloadsPaused=true};

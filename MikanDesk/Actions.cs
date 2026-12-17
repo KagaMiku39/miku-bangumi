@@ -18,7 +18,27 @@ partial class Desk{
     static bool Active(Transfer t)=>t.progress<1&&!Stopped(t)&&t.state is not ("error" or "missingFiles");
     static string Reserve(Job j)=>Path.Combine(Path.Combine(Host.Root,".续传备份"),Downloader.Hashes([j.Hash]));
     bool Own(Job j,Transfer t)=>j.Hash==t.hash&&Same(j.Folder,t.save_path)&&!state.ExternalJobs.ContainsKey(j.Hash);
-    Task ToggleDownloads()=>Work(async()=>{
+    internal static bool LoginResume(bool login,bool enabled,bool paused)=>login&&enabled&&paused;
+    async Task ResumeAtLogin(bool login){
+        try{
+            if(!LoginResume(login,login&&LoginShortcut.Enabled(),Paused))return;
+            if(state.Jobs.Count==0){
+                state.DownloadsPaused=false;state.Save();UpdateHead();return;
+            }
+            await ToggleDownloads(true);
+        }catch(Exception ex){Sync.Note("登录恢复失败 · "+Sync.Explain(ex));}
+    }
+    Task ToggleDownloads(bool login=false)=>Work(async()=>{
+        if(login&&!Paused)return;
+        if(login){
+            // qB may accept connections before loading its saved torrents.
+            for(int n=0;n<20&&state.Jobs.Values.Any(j=>prefs.Resume.Contains(j.Hash)&&!tasks.ContainsKey(j.Hash));n++){
+                await Task.Delay(500);
+                tasks=(await client.List()).ToDictionary(t=>t.hash);
+            }
+            if(state.Jobs.Values.Any(j=>prefs.Resume.Contains(j.Hash)&&!tasks.ContainsKey(j.Hash)))
+                throw new InvalidOperationException("提示：下载器尚未加载完毕，已保留暂停状态。");
+        }
         bool stop=!Paused;
         var select=state.Jobs.Values.Where(j=>tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&
             (stop?Active(t):ShouldResume(t,prefs.Resume))).Select(j=>j.Hash).ToArray();
@@ -43,18 +63,32 @@ partial class Desk{
             await client.Play(t);
         }catch{status.Text="没有找到已完成的视频，请打开下载目录检查。";}
     }
-    Task ApplySelection(List<Episode> eps,HashSet<string> yes,bool? follow)=>Work(async()=>{
+    sealed class EpisodeRule(int last,bool latest,bool follow){
+        internal int Last=>last;
+        internal bool Latest=latest,Follow=follow;
+    }
+    void SavePlan(List<Episode> eps,HashSet<string> yes,Dictionary<string,EpisodeRule> rules){
+        foreach(var (id,r) in rules){
+            prefs.SetFollow(id,r.Last,r.Follow);
+            if(r.Latest)prefs.LatestOnly.Add(id);else prefs.LatestOnly.Remove(id);
+        }
+        foreach(var e in eps){
+            prefs.Requested.Remove(e.Key);
+            if(e.Job==null&&yes.Contains(e.Key))prefs.Requested.Add(e.Key);
+        }
+        prefs.Save();
+    }
+    Task ApplySelection(List<Episode> eps,HashSet<string> yes,Dictionary<string,EpisodeRule> rules)=>Work(async()=>{
         if(Paused){status.Text="请先继续下载。";return;}
         var pauseItems=new List<string>();var startItems=new List<string>();
         foreach(var e in eps){
-            if(e.Job is not {} j||!tasks.TryGetValue(e.Hash,out var t)||!Own(j,t))continue;
+            if(rules[e.Id].Latest||e.Job is not {} j||!tasks.TryGetValue(e.Hash,out var t)||!Own(j,t))continue;
             if(!yes.Contains(e.Key)&&Active(t))pauseItems.Add(e.Hash);
             if(yes.Contains(e.Key)&&Stopped(t))startItems.Add(e.Hash);
         }
         if(pauseItems.Count>0)await client.PauseSet(pauseItems,true);
         if(startItems.Count>0)await client.PauseSet(startItems,false);
-        foreach(var group in eps.GroupBy(x=>x.Id))prefs.SetFollow(group.Key,group.Max(x=>x.Number),follow);
-        prefs.Save();
+        SavePlan(eps,yes,rules);
         int fail=0,added=0;long space=new DriveInfo(Path.GetPathRoot(Host.Root)!).AvailableFreeSpace-(20L<<30)-tasks.Values.Sum(x=>x.amount_left);
         var todo=eps.Where(x=>yes.Contains(x.Key)&&x.Job==null).OrderBy(x=>x.Name).ThenBy(x=>x.Number).ToList();
         foreach(var (e,read) in SeedBatch.Ordered(todo,
@@ -82,7 +116,8 @@ partial class Desk{
                 state.Choices.Remove(e.Key);state.Pending.Remove(e.Key);state.Wait.Remove(e.Key);state.Save();added++;
             }catch(Exception ex){fail++;Sync.Note($"手动添加 · {e.Name} 第 {e.Number} 集 · "+Sync.Explain(ex));}
         }
-        status.Text=$"新增 {added} 集，恢复 {startItems.Count} 集，暂停 {pauseItems.Count} 集。"+(fail>0?$"{fail} 集未添加，请查看同步记录。":follow==null?"已保留各番的追更设置。":follow.Value?"后续新集会自动追加。":"后续新集保留在待选列表。");
+        if(prefs.Requested.RemoveWhere(state.Jobs.ContainsKey)>0)prefs.Save();
+        status.Text=$"新增 {added} 集，恢复 {startItems.Count} 集，暂停 {pauseItems.Count} 集。"+(fail>0?$"{fail} 集未添加，请查看同步记录。":"已保存追更设置。");
     });
     async Task Act(string action){
         var selected=Selected().OrderBy(j=>j.Name).ThenBy(j=>j.Episode).ToArray();

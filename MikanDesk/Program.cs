@@ -13,11 +13,12 @@ static class Program {
             return;
         }
         using var single=new Mutex(true,@"Local\MikanDesk.Kaga.01",out bool first);
-        bool silent=args.Contains("--tray");
+        bool login=args.Contains("--tray");
+        bool silent=login||args.Contains("--background");
         if(!first){if(!silent)File.WriteAllText("show.flag","");return;}
         ApplicationConfiguration.Initialize();
         Application.ThreadException+=(_,e)=>{Sync.Note("界面操作失败 · "+Sync.Explain(e.Exception));MessageBox.Show("操作未完成，请查看同步记录。","米库追番");};
-        try{if(Host.FirstRun())Application.Run(new Desk(silent));}catch(Exception ex){MessageBox.Show("米库追番未能启动，请检查程序、下载目录与本机配置。\n"+ex.GetType().Name);}
+        try{if(Host.FirstRun())Application.Run(new Desk(silent,login:login));}catch(Exception ex){MessageBox.Show("米库追番未能启动，请检查程序、下载目录与本机配置。\n"+ex.GetType().Name);}
     }
 }
 partial class Desk:Form{
@@ -73,7 +74,7 @@ partial class Desk:Form{
         File.WriteAllLines(Path.Combine(folder,"layout.txt"),report);
         tray.Dispose();
     }
-    public Desk(bool silent,bool test=false){
+    public Desk(bool silent,bool test=false,bool login=false){
         testing=test;
         SuspendLayout();
         Font=new Font("Microsoft YaHei UI",10);BackColor=paper;ForeColor=ink;
@@ -113,7 +114,10 @@ partial class Desk:Form{
         Resize+=(_,_)=>{if(WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;ArrangeWindow();}};
         Feed.PreferMirror=prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
         if(test)return;
-        Shown+=(_,_)=>{if(prefs.Floating)ShowBall(true);};
+        Shown+=(_,_)=>{
+            if(prefs.Floating)ShowBall(true);
+            _=ResumeAtLogin(login);
+        };
         FormClosed+=(_,_)=>ball?.Dispose();
         clock.Tick+=(_,_)=>{
             _=Adjust();
@@ -132,13 +136,15 @@ partial class Desk:Form{
             string url=change?rss.Text.Trim():Feed.Secret(SecretFile);
             if(!Feed.Personal(url)){status.Text="请粘贴蜜柑个人 RSS 地址，格式为 https://mikanani.me/RSS/MyBangumi?token=…";return;}
             if(state.Jobs.Count>0 && !Downloader.Running())Downloader.Launch(Downloader.Exe);
-            var result=await new Sync(state,client).Run(url,t=>{
+            var result=await new Sync(state,client){LatestOnly=prefs.LatestOnly}.Run(url,t=>{
                 stage=status.Text=t;
                 if(state.Jobs.Count!=rendered)Render();
             },()=>{
                 if(change){File.WriteAllBytes("personal.new",Feed.Lock(url));File.Move("personal.new",SecretFile,true);rss.Clear();}
                 UpdateHead();
             },s=>{if(pending.TryAdd(s.Id,s))Render();},Dispatch,IsManual);
+            if(prefs.Requested.RemoveWhere(key=>state.Jobs.ContainsKey(key)||
+                prefs.LatestOnly.Contains(IdOf(key))&&state.Choices.ContainsKey(key))>0)prefs.Save();
             Sync.Note(result);
             status.Text=result.Contains("新增")&&!result.Contains("失败")?$"{DateTime.Now:HH:mm} 已同步"+(state.Choices.Count>0?$"  ·  {state.Choices.Count} 集待选":"")+(state.Pending.Values.Any(x=>!state.Wait.ContainsKey(x.Series.Id+"-"+x.Entry.Number))?"  ·  有待处理剧集":""):result;Tip(status,result);
         }catch(Exception ex){retry=ex is not System.Net.Http.HttpRequestException{StatusCode:System.Net.HttpStatusCode.TooManyRequests};status.Text=stage+" · "+Sync.Explain(ex);Sync.Note(status.Text);}

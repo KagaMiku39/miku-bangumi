@@ -9,6 +9,8 @@ class LibraryPrefs {
     public bool ManualNew {get;set;}=true;
     public string Engine {get;set;}="Default";
     public Dictionary<string,int> ManualThrough {get;set;}=new();
+    public HashSet<string> LatestOnly {get;set;}=new();
+    public HashSet<string> Requested {get;set;}=new();
     public HashSet<string> Resume {get;set;}=new();
     public Dictionary<string,string> Unsubscribed {get;set;}=new();
     public static LibraryPrefs Read(){
@@ -82,9 +84,7 @@ partial class Desk{
         prefs.Floating=value;prefs.Save();
         if(value){
             if(ball==null){
-                using var avatar=Image.FromFile(File.Exists("miku-ball.jpg")?"miku-ball.jpg":"miku-float.jpg");
-                using var miniAvatar=Image.FromFile(File.Exists("miku-mini.jpg")?"miku-mini.jpg":"miku-ball.jpg");
-                ball=new FloatWindow(Display,()=>ShowBall(false),avatar,miniAvatar);
+                ball=new FloatWindow(Display,()=>ShowBall(false));
             }
             ball.Show();nextView=DateTime.MinValue;
         }else ball?.Hide();
@@ -110,7 +110,7 @@ partial class Desk{
     }
     bool IsManual(Job j){
         var id=IdOf(j.Key);
-        return prefs.Manual(id,j.Episode,state.Jobs.Keys.Any(k=>k.StartsWith(id+"-",StringComparison.Ordinal)));
+        return !prefs.Requested.Contains(j.Key)&&prefs.Manual(id,j.Episode,state.Jobs.Keys.Any(k=>k.StartsWith(id+"-",StringComparison.Ordinal)));
     }
     IEnumerable<Episode> Episodes(){
         foreach(var j in state.Jobs.Values)yield return new(j.Key,IdOf(j.Key),j.Name,j.Episode,j.Title,j.Hash,j,null);

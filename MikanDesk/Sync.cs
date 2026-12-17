@@ -33,6 +33,7 @@ static class SeedBatch {
 class Sync(State state,Downloader client) {
     // Tests supply an in-memory transport and an isolated folder.
     internal Func<string,Task<byte[]>> ReadUrl {get;init;}=Feed.Fetch;
+    internal IReadOnlySet<string> LatestOnly {get;init;}=new HashSet<string>();
     internal string Library {get;init;}=Host.Root;
     internal Func<string,long> FreeBytes {get;init;}=folder=>new DriveInfo(Path.GetPathRoot(folder)!).AvailableFreeSpace;
     public static string Explain(Exception error) => error switch {
@@ -125,6 +126,16 @@ class Sync(State state,Downloader client) {
             if(current.ContainsKey(Group(p.Series)))all.Add((p.Series,p.Entry));
         var active=all.Where(x=>!state.Blocked.Contains(x.series.Id)).ToList();
         var last=active.GroupBy(p=>p.series.Id).ToDictionary(g=>g.Key,g=>g.Max(p=>p.entry.Number));
+        // A partial feed can contain a late release of a much older episode.
+        // Include the local library even when the newest title has left the RSS.
+        foreach(var j in state.Jobs.Values){
+            var id=j.Key.Split('-')[0];
+            if(LatestOnly.Contains(id)&&last.TryGetValue(id,out int n))last[id]=Math.Max(n,j.Episode);
+        }
+        foreach(var p in state.Pending.Values.Concat(state.Choices.Values)){
+            var id=p.Series.Id;
+            if(LatestOnly.Contains(id)&&last.TryGetValue(id,out int n))last[id]=Math.Max(n,p.Entry.Number);
+        }
         var ready=new List<(Job Job,Entry Entry)>();
         int waiting=0,added=0;
         foreach(var (s,e) in Pick(active)){
@@ -137,7 +148,7 @@ class Sync(State state,Downloader client) {
             Job job;
             try{job=new(key,s.Name,e.Number,e.Title,e.Hash,state.FolderFor(s,Library),Feed.ReleaseDay(e));}
             catch(Exception error){errors++;Note($"{s.Name} 第 {e.Number} 集 · "+Explain(error));continue;}
-            if(queueOnly?.Invoke(job)==true){
+            if((LatestOnly.Contains(s.Id)&&e.Number<last[s.Id])||queueOnly?.Invoke(job)==true){
                 state.Choices[key]=state.Pending[key];state.Pending.Remove(key);state.Wait.Remove(key);
                 continue;
             }

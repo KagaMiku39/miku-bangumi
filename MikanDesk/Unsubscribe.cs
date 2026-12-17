@@ -64,7 +64,8 @@ partial class Desk{
             }
         }
         state.Blocked.Add(id);state.ClearPending(id);state.Save();
-        prefs.Unsubscribed[id]=name;prefs.ManualThrough.Remove(id);prefs.Resume.ExceptWith(hashes);prefs.Save();
+        prefs.Unsubscribed[id]=name;prefs.ManualThrough.Remove(id);prefs.Resume.ExceptWith(hashes);
+        prefs.LatestOnly.Remove(id);prefs.Requested.RemoveWhere(k=>k.StartsWith(id+"-",StringComparison.Ordinal));prefs.Save();
         if(hashes.Length>0)await client.RemoveLinks(hashes);
         foreach(var j in mine)state.Jobs.Remove(j.Key);
         state.Save();picked.Clear();

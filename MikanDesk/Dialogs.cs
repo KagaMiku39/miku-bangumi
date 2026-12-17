@@ -57,7 +57,13 @@ partial class Desk{
         frame.SizeChanged+=(_,_)=>{using var p=Glass.Round(frame.ClientRectangle,frame.LogicalToDeviceUnits(10));var old=frame.Region;frame.Region=new Region(p);old?.Dispose();};
         frame.Click+=(_,_)=>source.Focus();frame.SendToBack();
         var mirror=Put(f,new CheckBox{Text="优先使用备用站 mikanime.tv（共享订阅令牌）",Checked=prefs.Mirror},24,117,600,27);
-        var manual=Put(f,new CheckBox{Text="新番先选集",Checked=prefs.ManualNew},24,150,600,27);
+        var manual=Put(f,new CheckBox{Text="新番先选集",Checked=prefs.ManualNew},24,150,165,27);
+        var startup=Put(f,new CheckBox{Text="登录 Windows 时启动",Enabled=!testing},201,150,208,27);
+        try{startup.Checked=!testing&&LoginShortcut.Enabled();}
+        catch{startup.Enabled=false;}
+        bool original=startup.Checked;
+        Say(f,startup.Enabled?"自动继续，单独暂停除外":"无法读取启动项",410,149,215,30);
+        Tip(startup,"登录后恢复全局暂停前的内置下载。普通打开不解除暂停。");
         Say(f,"新任务默认使用",24,193,290,32,true);
         var engine=EngineButtons(f,232,600,prefs.Engine=="Thunder"?1:prefs.Engine=="BitComet"?2:0);
         void Browse(ExternalKind k){
@@ -78,6 +84,10 @@ partial class Desk{
             if(url!=""&&!Feed.Personal(url)){MessageBox.Show(f,"请粘贴蜜柑个人 RSS 链接，需含 MyBangumi 和 token。");return;}
             if(engine()>0&&!External.Installed((ExternalKind)(engine()-1))){MessageBox.Show(f,"未检测到所选扩展，请先安装或定位客户端。");return;}
             if(engine()==1&&prefs.Engine!="Thunder"&&MessageBox.Show(f,"迅雷可能需要逐集确认，设为默认？","迅雷扩展",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            if(startup.Checked!=original){
+                try{LoginShortcut.SetEnabled(startup.Checked);}
+                catch(Exception ex){MessageBox.Show(f,ex.Message,"启动设置未保存");return;}
+            }
             prefs.Engine=engine() switch{1=>"Thunder",2=>"BitComet",_=>"Default"};
             prefs.ManualNew=manual.Checked;prefs.Mirror=mirror.Checked;Feed.PreferMirror=prefs.Mirror;prefs.Save();
             if(url!=""){rss.Text=url;bind=true;}
@@ -112,49 +122,94 @@ partial class Desk{
         if(eps.Count==0){status.Text="暂无可选剧集，请先绑定订阅并检查更新。";return;}
         if(working)return;
         if(!play&&busy){status.Text="正在同步，结束后可选择下载。播放不受影响。";return;}
-        if(!play&&Paused){status.Text="全部下载已暂停，请先点「继续下载」再选择下载。";return;}
         if(play&&ids.Length==1){Playback(eps);return;}
         bool wasWorking=working;working=true;
         try{SelectEpisodes(play,whole,ids,eps);}finally{working=wasWorking;}
     }
     void SelectEpisodes(bool play,bool whole,string[] ids,List<Episode> eps){
-        using var f=Dialog(play?"播放":"选集下载",780,508);
+        using var f=Dialog(play?"播放":"选集下载",780,play?508:548);
         Say(f,ids.Length==1?eps[0].Name:$"共 {ids.Length} 部番剧  ·  {eps.Count} 集",23,14,520,35,true);
         var tally=Say(f,"",551,14,210,35);
         var list=Put(f,new ListView{View=View.Details,FullRowSelect=true,MultiSelect=true,HideSelection=false,CheckBoxes=!play,ShowItemToolTips=true,BorderStyle=BorderStyle.FixedSingle},24,63,732,338);
         list.Columns.Add("番剧",240);list.Columns.Add("集数",64);list.Columns.Add("进度",112);list.Columns.Add("发布版本",285);
         string Status(Episode e)=>state.ExternalJobs.ContainsKey(e.Hash)?"已交给扩展":tasks.TryGetValue(e.Hash,out var t)?t.progress>=1?"可播放":t.state=="stoppedDL"?"已暂停":t.state=="queuedDL"?"排队中":$"{t.progress:P1}":e.Job==null?"待选择":"待检查";
         foreach(var e in eps){
-            bool on=whole||tasks.TryGetValue(e.Hash,out var t)&&t.state!="stoppedDL"||state.ExternalJobs.ContainsKey(e.Hash);
+            bool on=e.Job==null?whole||prefs.Requested.Contains(e.Key):
+                state.ExternalJobs.ContainsKey(e.Hash)||tasks.TryGetValue(e.Hash,out var t)&&(t.progress>=1||!Stopped(t))||prefs.Resume.Contains(e.Hash)||whole&&!Paused;
             list.Items.Add(new ListViewItem(new[]{e.Name,e.Number.ToString("00"),Status(e),e.Title}){Tag=e,Checked=on,ToolTipText=e.Title});
         }
-        void Count()=>tally.Text=play?"双击已完成的剧集播放":$"勾选 {list.CheckedItems.Count} / {eps.Count} 集";
-        void Mark(bool value){list.BeginUpdate();foreach(ListViewItem row in list.Items)row.Checked=value;list.EndUpdate();Count();}
+        var rules=eps.GroupBy(x=>x.Id).ToDictionary(g=>g.Key,g=>new EpisodeRule(g.Max(x=>x.Number),prefs.LatestOnly.Contains(g.Key),prefs.Follow(g.Key)));
+        bool Locked(Episode e)=>e.Job!=null?(Paused||rules[e.Id].Latest):rules[e.Id].Latest&&e.Number<rules[e.Id].Last;
+        bool batch=false;
+        void Count(){if(!batch)tally.Text=play?"双击已完成的剧集播放":$"已勾选 {list.CheckedItems.Count} / {eps.Count} 集";}
+        void Mark(bool value){
+            batch=true;list.BeginUpdate();
+            foreach(ListViewItem row in list.Items)if(!Locked((Episode)row.Tag!))row.Checked=value;
+            list.EndUpdate();batch=false;Count();
+        }
+        list.ItemCheck+=(_,e)=>{if(!batch&&Locked((Episode)list.Items[e.Index].Tag!))e.NewValue=e.CurrentValue;};
         list.ItemChecked+=(_,_)=>Count();
         list.KeyDown+=(_,e)=>{if(e.Control&&e.KeyCode==Keys.A){if(play){foreach(ListViewItem row in list.Items)row.Selected=true;}else Mark(true);e.SuppressKeyPress=true;}};
         Count();
-        bool mixed=ids.Select(prefs.Follow).Distinct().Count()>1;
-        var follow=Put(f,new CheckBox{Text="自动追加后续新集",Visible=!play,ThreeState=mixed,
-            CheckState=mixed?CheckState.Indeterminate:prefs.Follow(ids[0])?CheckState.Checked:CheckState.Unchecked},24,408,225,35);
-        if(!play&&mixed)Tip(follow,"横线表示保留各部番剧原有设置");
+        int bottom=play?450:490;
+        // Scope changes only the rules being edited. Other titles keep their own values.
         if(play){
             void Pick(){if(list.SelectedItems.Count>0&&list.SelectedItems[0].Tag is Episode x){if(tasks.GetValueOrDefault(x.Hash)?.progress>=1){f.Tag=x;f.DialogResult=DialogResult.OK;}else MessageBox.Show(f,"这集还未下载完成。");}}
             list.DoubleClick+=(_,_)=>Pick();Command(f,"播放所选",598,450,157,Pick,true);
         }else{
-            Command(f,"全选",24,450,85,()=>Mark(true));Command(f,"清空",118,450,85,()=>Mark(false));
-            Command(f,"全部下载",482,450,116,()=>{Mark(true);f.DialogResult=DialogResult.OK;});
-            Command(f,"下载所选",610,450,145,()=>f.DialogResult=DialogResult.OK,true);
-            Say(f,"取消勾选会暂停该集，保留进度",452,408,300,35);
+            var scope=Put(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="追更设置适用番剧"},24,412,296,32);
+            var groups=eps.DistinctBy(e=>e.Id).ToArray();
+            bool multi=groups.Length>1;
+            if(multi)scope.Items.Add($"全部 {groups.Length} 部 · 可切换单部");
+            foreach(var e in groups)scope.Items.Add(e.Name);
+            var latest=Put(f,new CheckBox{Text="只下载最新一集"},338,408,185,36);
+            var follow=Put(f,new CheckBox{Text="自动追加后续新集"},536,408,220,36);
+            var note=Say(f,"",24,448,732,31);
+            string[] Scope()=>multi&&scope.SelectedIndex==0?rules.Keys.ToArray():[groups[scope.SelectedIndex-(multi?1:0)].Id];
+            void RefreshRules(){
+                var selection=Scope();
+                CheckState Value(Func<EpisodeRule,bool> pick)=>selection.All(id=>pick(rules[id]))?CheckState.Checked:
+                    selection.Any(id=>pick(rules[id]))?CheckState.Indeterminate:CheckState.Unchecked;
+                latest.CheckState=Value(r=>r.Latest);follow.CheckState=Value(r=>r.Follow);
+                note.Text=(Paused?"已暂停，恢复后同步。":"")+(selection.Any(id=>rules[id].Latest)?
+                    "仅新增每部集号最大的一集，已有任务不变。关闭后可手选补番。":
+                    Paused?"可选择待下载的新集，已有任务不变。":"取消勾选会暂停该集并保留进度。");
+            }
+            void ApplyRule(string[] selection){
+                batch=true;list.BeginUpdate();
+                foreach(ListViewItem row in list.Items){
+                    var ep=(Episode)row.Tag!;
+                    if(!selection.Contains(ep.Id))continue;
+                    var rule=rules[ep.Id];
+                    if(rule.Latest&&ep.Job==null)row.Checked=ep.Number==rule.Last;
+                    if(rule.Latest&&ep.Job!=null)row.Checked=prefs.Resume.Contains(ep.Hash)||state.ExternalJobs.ContainsKey(ep.Hash)||
+                        tasks.TryGetValue(ep.Hash,out var current)&&(current.progress>=1||!Stopped(current));
+                    row.ForeColor=Locked(ep)?muted:ink;
+                }
+                list.EndUpdate();batch=false;Count();RefreshRules();
+            }
+            scope.SelectedIndexChanged+=(_,_)=>RefreshRules();
+            scope.SelectedIndex=0;
+            latest.Click+=(_,_)=>{var ids=Scope();foreach(var id in ids)rules[id].Latest=latest.Checked;ApplyRule(ids);};
+            follow.Click+=(_,_)=>{foreach(var id in Scope())rules[id].Follow=follow.Checked;RefreshRules();};
+            ApplyRule(Scope());
+            Command(f,"全选",24,bottom,85,()=>Mark(true));Command(f,"清空",118,bottom,85,()=>Mark(false));
+            if(!Paused)Command(f,"全部下载",482,bottom,116,()=>{Mark(true);f.DialogResult=DialogResult.OK;});
+            Command(f,Paused?"保存计划":"下载所选",610,bottom,145,()=>f.DialogResult=DialogResult.OK,true);
         }
-        Command(f,"取消",370,450,98,f.Close);
+        Command(f,"取消",370,bottom,98,f.Close);
         ScaleDialog(f);
         f.Shown+=(_,_)=>{int[] widths=[233,60,108,290];for(int n=0;n<4;n++)list.Columns[n].Width=f.LogicalToDeviceUnits(widths[n]);};
+        if(testing)f.Opacity=0;
         var result=f.ShowDialog(this);
         if(result!=DialogResult.OK)return;
         if(play){if(f.Tag is Episode x)_=Play(x.Hash);return;}
         var keys=list.CheckedItems.Cast<ListViewItem>().Select(i=>((Episode)i.Tag!).Key).ToHashSet();
-        bool? auto=follow.CheckState==CheckState.Indeterminate?null:follow.Checked;
-        BeginInvoke((Action)(()=>{_=ApplySelection(eps,keys,auto);}));
+        if(Paused){
+            SavePlan(eps,keys,rules);
+            status.Text="已保存，继续下载后同步。";return;
+        }
+        BeginInvoke((Action)(()=>{_=ApplySelection(eps,keys,rules);}));
     }
     void Playback(List<Episode> eps){
         var first=eps[0];using var f=Dialog("选集播放",745,479);
