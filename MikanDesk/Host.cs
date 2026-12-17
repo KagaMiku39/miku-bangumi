@@ -25,6 +25,18 @@ static class Host {
             if(Port is <1024 or >65535)throw new InvalidDataException();
         }
     }
+    internal static void SetRoot(string input){
+        string p=input.Trim().Trim('"');
+        if(p.Length<4||p.Length>170||p[1]!=':'||p[2]!='\\'||p.IndexOf(':',2)>=0||
+            p.IndexOfAny(new[]{'/', '*','?','<','>','|','"'})>=0)throw new InvalidDataException("下载目录路径无效。");
+        p=p.TrimEnd('\\');
+        foreach(string part in p.Substring(3).Split('\\'))if(part.Trim().Length==0||part.EndsWith(".")||part.EndsWith(" "))throw new InvalidDataException("下载目录名称无效。");
+        p=Path.GetFullPath(p);
+        if(!String.Equals(Path.GetFileName(p),"Anime",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("下载目录末级名称需为 Anime。");
+        if(new DriveInfo(Path.GetPathRoot(p)!).DriveType!=DriveType.Fixed)throw new InvalidDataException("请选择本地固定磁盘。");
+        if(Directory.CreateDirectory(p).Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException("下载目录不能是链接。");
+        File.WriteAllText("library.path",p);Root=p;
+    }
     public static bool FirstRun(){
         Configure();
         string path=@"qb\profile\qBittorrent\config\qBittorrent.ini";

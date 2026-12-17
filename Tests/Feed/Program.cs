@@ -3,6 +3,8 @@ using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 
+// Feed tests run without desktop calendar metadata.
+static class YucFeed { internal static string Name(string id,string fallback)=>fallback; }
 record Transfer(string hash,string save_path,long amount_left);
 class Downloader {
     public readonly List<Transfer> Jobs=new();
@@ -90,7 +92,9 @@ class Tests {
         Throws<InvalidDataException>(()=>Feed.ReadNetwork(FeedUri.Replace("mikanani.me","attacker.test"),true,a,b).GetAwaiter().GetResult(),"unknown host rejected");
         Throws<InvalidDataException>(()=>Feed.ReadNetwork("https://mikanani.me/Home/Episode/../login?token=x",true,a,b).GetAwaiter().GetResult(),"unexpected path rejected");
         Throws<System.Xml.XmlException>(()=>Feed.Parse("<!DOCTYPE rss><rss><channel><title>x</title></channel></rss>"u8.ToArray()),"DTDs rejected");
-        Check(Feed.Parse(Rss(Stub(1,1)+Stub(1,1)+Stub(2,2,"繁日双语")+Stub(3,3,def:"720p")+Stub(4,4).Replace("mikanani.me","other.test"))).Count==1,"duplicate, language, host and quality filtering");
+        Check(Feed.Parse(Rss(Stub(1,1)+Stub(1,1)+Stub(2,2,"繁日双语")+Stub(3,3,def:"720p")+Stub(4,4).Replace("mikanani.me","other.test"))).Count==2,"duplicate, bilingual Traditional fallback, host and quality filtering");
+        Check(Feed.Analyze("[组] 测试番 [02][简中][1080p]").score>Feed.Analyze("[组] 测试番 [02][简日双语][1080p]").score&&Feed.Analyze("[组] 测试番 [02][简日双语][1080p]").score>Feed.Analyze("[组] 测试番 [02][繁中][1080p]").score,"simplified > bilingual > traditional tiers");
+        Check(Feed.Analyze("[组] 测试番 [02][繁中][1080p]").episode==2&&Feed.Analyze("[组] 测试番 [02][日本語][1080p]").episode==0,"Traditional accepted as language floor; Japanese raw rejected");
         Check(Feed.Analyze("[组] 测试番 [01-12][简日双语][1080p]").episode==0,"batch excluded");
         Check(Feed.Analyze("[组] 测试番 S02E09 [简繁日内封字幕][1080p]").score>=100,"bilingual recognized");
         Check(Feed.Analyze("[组] 测试番 S01E09 [简繁日内封字幕][1080p]").key!=Feed.Analyze("[组] 测试番 S02E09 [简繁日内封字幕][1080p]").key,"explicit season labels have independent cache keys");
@@ -146,16 +150,16 @@ class Tests {
         Task<string> Run(bool choose=false,Func<Job,byte[],Task<string?>>? dispatch=null)=>
             new Sync(s,client){ReadUrl=Read,Library=Library,FreeBytes=_=>available}.Run(FeedUri,_=>{},dispatch:dispatch,queueOnly:_=>choose);
         client.Fail=true;await Run();
-        Check(s.Pending.Count==2&&s.Wait.Count==1&&s.Covered.Count==1,"queue and wait survive failure");
+        Check(s.Pending.Count==2&&s.Wait.Count==0&&s.Covered.Count==1,"both eligible Chinese releases survive failed submission");
         s=State.Read();client.Fail=false;await Run();
-        Check(client.Jobs.Count==1&&s.Jobs.Count==1&&s.Pending.Count==1&&s.Wait.Count==1,"retry older episode after restart");
-        Check(histories==1&&pages==1,"waiting does not refetch history");
-        s.Wait["42-2"]=DateTime.UtcNow.AddHours(-13);await Run();
-        Check(client.Jobs.Count==2&&s.Pending.Count==0&&s.Wait.Count==0,"timeout releases subtitled episode");
+        Check(client.Jobs.Count==2&&s.Jobs.Count==2&&s.Pending.Count==0&&s.Wait.Count==0,"retry both eligible episodes after restart");
+        Check(histories==1&&pages==1,"retry does not refetch history");
+        await Run();
+        Check(client.Jobs.Count==2&&s.Pending.Count==0&&s.Wait.Count==0,"eligible simplified release needs no timeout");
         Check(s.Jobs["42-2"].Folder==Path.Combine(Library,"测试番"),"clean name");
         await Run();Check(client.Jobs.Count==2,"no duplicates");
         s.DownloadsPaused=true;
-        personal=Rss(Stub(3,3,"简体"));int connects=client.Connected;await Run(true);
+        personal=Rss(Stub(3,3,"繁体"));int connects=client.Connected;await Run(true);
         Check(s.Choices.Count==1&&s.Wait.Count==0&&client.Connected==connects,"manual episodes visible while paused");
         personal=Rss(Stub(3,4));await Run(true);
         Check(s.Choices["42-3"].Entry.Hash==Hash(4),"better release wins before manual selection");

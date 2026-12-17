@@ -18,7 +18,9 @@ internal static partial class Setup {
     internal const string Product = "米库追番";
     internal const string AppFile = "MikuBangumi.exe";
     internal static readonly string DefaultTarget = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MikanDesk");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MikuBangumi");
+    internal static readonly string DefaultAnimeTarget = Directory.Exists(@"D:\Anime")?@"D:\Anime":Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Anime");
+    internal static string AnimeTarget=null;
     internal static string Target=DefaultTarget;
     internal static string Registered(){
         using(var k=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Reg))
@@ -45,6 +47,22 @@ internal static partial class Setup {
            !(File.Exists(Path.Combine(p,"library.path"))&&File.Exists(Path.Combine(p,"state.json")))&&
            !String.Equals(p,DefaultTarget,StringComparison.OrdinalIgnoreCase))
             throw new IOException("目标文件夹已有其他内容，请选择空文件夹。");
+        return p;
+    }
+    internal static string CheckAnimePath(string input){
+        string p=input.Trim().Trim('"');
+        if(p.TrimEnd('\\').Length<4)throw new IOException("请选择磁盘中的番剧保存文件夹。");
+        if(p.Length<4||p.Length>170||p[1]!=':'||p[2]!='\\'||p.IndexOf(':',2)>=0||
+            p.IndexOfAny(new[]{'/', '*','?','<','>','|','"'})>=0)
+            throw new IOException("请选择本地磁盘上的专用番剧文件夹，路径不超过 170 个字符。");
+        p=p.TrimEnd('\\');
+        foreach(string part in p.Substring(3).Split('\\'))
+            if(part.Trim().Length==0||part.EndsWith(".")||part.EndsWith(" "))throw new IOException("文件夹名称无效。");
+        p=Path.GetFullPath(p);
+        if(!String.Equals(Path.GetFileName(p),"Anime",StringComparison.OrdinalIgnoreCase))throw new IOException("番剧保存文件夹的名称请使用 Anime。");
+        if(new DriveInfo(Path.GetPathRoot(p)).DriveType!=DriveType.Fixed)throw new IOException("请选择本地固定磁盘。");
+        for(var dir=new DirectoryInfo(p);dir!=null;dir=dir.Parent)
+            if(Occupied(dir.FullName))DirectoryOnly(dir.FullName);
         return p;
     }
     private static readonly string[] Files = {
@@ -196,6 +214,11 @@ internal static partial class Setup {
                 }
                 Dependency.Player.Ensure();
                 Commit(root,desktop,startup);
+                if(!String.IsNullOrEmpty(AnimeTarget)){
+                    string anime=CheckAnimePath(AnimeTarget);
+                    Directory.CreateDirectory(anime);
+                    File.WriteAllText(Path.Combine(Target,"library.path"),anime);
+                }
             }
         }finally{CleanStage(parent,root);}
     }

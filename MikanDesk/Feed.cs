@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Xml;
 using System.Xml.Linq;
 using System.Text.RegularExpressions;
@@ -9,7 +10,7 @@ using System.Text.Json;
 
 record Entry(string Title,string Hash,string Url,int Number,int Score,long Size,string SeriesKey);
 record Series(string Id,string Group,string Name);
-record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null);
+record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null,bool Local=false,string FileName="",long Size=0);
 record PendingEntry(Series Series,Entry Entry);
 class FolderConflictException : IOException;
 class State {
@@ -19,6 +20,8 @@ class State {
     public Dictionary<string,DateTime> Wait {get;set;}=new();
     public Dictionary<string,PendingEntry> Pending {get;set;}=new();
     public Dictionary<string,PendingEntry> Choices {get;set;}=new();
+    public Dictionary<string,PendingEntry> Upgrades {get;set;}=new();
+    public Dictionary<string,Job> Replaced {get;set;}=new();
     public HashSet<string> Blocked {get;set;}=new();
     public Dictionary<string,string> ExternalJobs {get;set;}=new();
     public bool DownloadsPaused {get;set;}
@@ -30,7 +33,7 @@ class State {
             throw new InvalidDataException();
         var state=data.Deserialize<State>()??throw new InvalidDataException();
         if(state.Groups==null||state.Jobs==null||state.Wait==null||state.Covered==null||
-            state.Pending==null||state.Choices==null||state.Blocked==null||state.ExternalJobs==null||
+            state.Pending==null||state.Choices==null||state.Upgrades==null||state.Replaced==null||state.Blocked==null||state.ExternalJobs==null||
             state.Groups.Values.Any(s=>s==null||string.IsNullOrEmpty(s.Name))||
             state.Jobs.Any(x=>x.Value==null||x.Value.Key!=x.Key||string.IsNullOrEmpty(x.Value.Folder)||
                 !Regex.IsMatch(x.Value.Hash??"",@"\A[a-fA-F0-9]{40}\z"))||
@@ -72,7 +75,7 @@ class State {
         string key=s.Id+"-";
         var existing=Jobs.Values.Where(j=>j.Key.StartsWith(key,StringComparison.Ordinal)).Select(j=>j.Folder).Distinct(cmp).ToArray();
         if(existing.Length>1)throw new FolderConflictException();
-        var folder=existing.Length>0?existing[0]:Path.Combine(root,Feed.FolderName(s.Name));
+        var folder=existing.Length>0?existing[0]:Path.Combine(root,Feed.FolderName(YucFeed.Name(s.Id,s.Name)));
         if(!Path.IsPathFullyQualified(folder))throw new FolderConflictException();
         folder=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         if(!cmp.Equals(Path.GetDirectoryName(folder),root)||
@@ -99,8 +102,28 @@ static class Feed {
     const string Primary="mikanani.me",Mirror="mikanime.tv";
     public static bool PreferMirror {get;set;}
     static HttpClient Create(bool proxy){
-        var client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseProxy=proxy,
-            UseCookies=false,AutomaticDecompression=DecompressionMethods.All}){
+        var handler=new SocketsHttpHandler{AllowAutoRedirect=false,UseProxy=proxy,
+            UseCookies=false,AutomaticDecompression=DecompressionMethods.All,
+            ConnectTimeout=TimeSpan.FromSeconds(4),PooledConnectionIdleTimeout=TimeSpan.FromMinutes(2)};
+        // Windows may hand out a slow IPv6 route first. Prefer IPv4 for
+        // Mikan/Cloudflare, then fall back to IPv6 if IPv4 cannot connect.
+        handler.ConnectCallback=async (context,token)=>{
+            var addresses=await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host,token);
+            var trials=addresses.Where(a=>a.AddressFamily==AddressFamily.InterNetwork).Take(2)
+                .Concat(addresses.Where(a=>a.AddressFamily==AddressFamily.InterNetworkV6).Take(1));
+            Exception? last=null;
+            foreach(var address in trials){
+                var socket=new Socket(address.AddressFamily,SocketType.Stream,ProtocolType.Tcp){NoDelay=true};
+                try{
+                    using var connect=CancellationTokenSource.CreateLinkedTokenSource(token);
+                    connect.CancelAfter(TimeSpan.FromSeconds(3));
+                    await socket.ConnectAsync(new IPEndPoint(address,context.DnsEndPoint.Port),connect.Token);
+                    return new NetworkStream(socket,true);
+                }catch(Exception error)when(error is SocketException or OperationCanceledException){socket.Dispose();last=error;if(token.IsCancellationRequested)throw;}
+            }
+            throw new HttpRequestException("Mikan endpoint is unreachable",last);
+        };
+        var client=new HttpClient(handler){
             Timeout=TimeSpan.FromSeconds(28),MaxResponseContentBufferSize=6*1024*1024
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("MikanDesk/1.1");
@@ -120,8 +143,12 @@ static class Feed {
         bool rss=Personal(url)||Regex.IsMatch(uri.PathAndQuery,@"\A/RSS/Bangumi\?bangumiId=[0-9]+&subgroupid=[0-9]+\z");
         bool page=Regex.IsMatch(uri.PathAndQuery,@"\A/Home/Episode/[a-f0-9]{40}\z");
         if(!rss&&!page&&!Regex.IsMatch(uri.PathAndQuery,@"\A/Download/[0-9]{8}/[a-fA-F0-9]{40}\.torrent\z"))throw new InvalidDataException();
-        // Only user opt-in allows the private query to reach the second Mikan host.
-        string[] hosts=mirror?[Mirror,Primary,Mirror]:[uri.Host,uri.Host];
+        // Private personal RSS still only uses the mirror after explicit opt-in.
+        // Public metadata has no token, so it can transparently use the faster reachable host.
+        bool privateFeed=Personal(url);
+        string[] hosts=mirror?[Mirror,Primary,Mirror]:
+            privateFeed?[Primary]:
+            uri.Host==Mirror?[Mirror,Primary]:[Primary,Mirror];
         for(int i=0; ;i++){
             bool bypass=mirror&&i==0;
             var destination=new UriBuilder(uri){Host=hosts[i]}.Uri;
@@ -144,15 +171,22 @@ static class Feed {
     static bool Has(string t,string pattern)=>Regex.IsMatch(t,pattern,RegexOptions.IgnoreCase);
     public static (int episode,int score,string key) Analyze(string text) {
         string t=text.Normalize(NormalizationForm.FormKC);
-        if(Has(t,@"合集|全集|合[集輯]|无字幕|無字幕|(?<![简簡])繁日(?!简)|\b(?:NCOP|NCED|OVA|OAD|SP|PV|OP|ED|batch)\b|第?\d{1,4}\s*[~～\-–至]\s*\d{1,4}(?!\d|[pP])") || !Has(t,@"(?<!\d)(?:1080|1440|2160|4320)(?:[pi]|(?!\d))|\b[48]K\b")) return default;
+        // Default ceiling is 1080p: heavier 1440p/4K releases are not auto-selected.
+        if(Has(t,@"合集|全集|合[集輯]|无字幕|無字幕|\b(?:NCOP|NCED|OVA|OAD|SP|PV|OP|ED|batch)\b|第?\d{1,4}\s*[~～\-–至]\s*\d{1,4}(?!\d|[pP])") || !Has(t,@"(?<!\d)1080(?:[pi]|(?!\d))") || Has(t,@"(?<!\d)(?:1440|2160|4320)(?:[pi]|(?!\d))|\b[48]K\b")) return default;
         var matches=Regex.Matches(t,@"(?i)(?:(?<season>S\d{1,2})E|(?:^|\s)E(?:P)?\s*|第\s*|[\[【(]\s*|(?:\s[-–—]\s*))(?<n>[0-9]{1,4})(?:v[2-9])?(?=\s*(?:[话話集回\]】)]|END|\[|【|\(|$|\s))");
         var m=matches.FirstOrDefault(x=>int.TryParse(x.Groups["n"].Value,out var n)&&n is >0 and <1900 and not (720 or 1080 or 1440));
         if(m==null)return default;
         int ep=int.Parse(m.Groups["n"].Value);
         bool simp=Has(t,@"简|簡|(?<![a-z])(?:chs|sc|gb|zh-hans|zh-cn)(?![a-z])");
-        bool dual=Has(t,@"[简簡](?:繁)?(?:中)?(?:日|双语|雙語)|中日|日中|[简簡].{0,8}(?:日文|双语|雙語)|(?:chs|gb)[_+. /-]*(?:jpn?|ja)|双语简");
-        if(!simp&&!dual)return default;
-        int score=(dual ? 100 : 0)+(Has(t,@"2160|4320|[48]K")?30:Has(t,"1440")?15:0)+(Has(t,"内封|內封|外挂|外掛")?8:0)+(Has(t,"HEVC|265|AV1|10bit")?4:0)+(Has(t,@"v[2-9]")?2:0);
+        bool cht=Has(t,@"繁|繁體|繁体|(?<![a-z])(?:cht|tc|big5|zh-hant|zh-tw)(?![a-z])");
+        bool dual=Has(t,@"[简簡](?:繁)?(?:中)?(?:日|双语|雙語)|中日|日中|[简簡].{0,8}(?:日文|双语|雙語)|(?:chs|gb)[_+. /-]*(?:jpn?|ja)|双语简|繁(?:體|体)?(?:日|中日|双语|雙語)|繁.{0,8}(?:日文|双语|雙語)|(?:cht|big5|zht)[_+. /-]*(?:jpn?|ja)");
+        // Hard floor: only Chinese-subtitled releases are accepted. Traditional
+        // Chinese is the lowest accepted tier, never raw/Japanese-only.
+        if(!simp&&!dual&&!cht)return default;
+        // Language hierarchy is strictly above every quality bonus:
+        // pure Simplified (300) > bilingual (200) > Traditional-only (100).
+        int language=dual?200:simp?300:100;
+        int score=language+(Has(t,@"2160|4320|[48]K")?30:Has(t,"1440")?15:0)+(Has(t,"内封|內封|外挂|外掛")?8:0)+(Has(t,"HEVC|265|AV1|10bit")?4:0)+(Has(t,@"v[2-9]")?2:0);
         string key=Regex.Replace(t[..m.Index]+m.Groups["season"].Value,@"\s+","").ToLowerInvariant();
         if(key.Length==0)return default;
         return(ep,score,key);

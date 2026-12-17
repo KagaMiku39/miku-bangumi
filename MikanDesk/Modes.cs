@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 
 enum Choice { Auto, Quiet, Fast }
-record ModeConfig(Choice Choice=Choice.Auto, int IdleMinutes=5, int QuietKiB=1024, int FastJobs=12,
+record ModeConfig(Choice Choice=Choice.Fast, int IdleMinutes=5, int QuietKiB=1024, int FastJobs=12,
     bool RecentFirst=true,bool IdleBoost=true) {
     public static ModeConfig Load(){
         try{

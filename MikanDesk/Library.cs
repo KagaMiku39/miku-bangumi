@@ -5,8 +5,10 @@ using System.Text.RegularExpressions;
 class LibraryPrefs {
     public bool Dark {get;set;}
     public bool Floating {get;set;}=true;
+    public bool MikanEnabled {get;set;}
     public bool Mirror {get;set;}
     public bool ManualNew {get;set;}=true;
+    public string CalendarSource {get;set;}="yuc";
     public string Engine {get;set;}="Default";
     public Dictionary<string,int> ManualThrough {get;set;}=new();
     public HashSet<string> LatestOnly {get;set;}=new();
@@ -37,6 +39,7 @@ sealed class Poster:Control{
     public Poster(string id,string name){
         Id=id;Text=name;AccessibleName=name;AccessibleRole=AccessibleRole.PushButton;
         Cursor=Cursors.Hand;DoubleBuffered=true;ResizeRedraw=true;TabStop=true;SetStyle(ControlStyles.Selectable,true);
+        SetStyle(ControlStyles.StandardClick|ControlStyles.StandardDoubleClick,true);
     }
     protected override void OnPaint(PaintEventArgs e){
         if(OnFirstPaint is {} load){
@@ -46,14 +49,15 @@ sealed class Poster:Control{
         e.Graphics.Clear(Parent!.BackColor);
         Draw(e.Graphics,this,ClientRectangle,Text,Info,Cover,Picked,Focused);
     }
-    internal static void Draw(Graphics g,Control owner,Rectangle bounds,string Text,string Info,Image? Cover,bool Picked,bool Focused){
+    internal static void Draw(Graphics g,Control owner,Rectangle bounds,string Text,string Info,Image? Cover,bool Picked,bool Focused,bool grayText=false){
         int U(int n)=>owner.LogicalToDeviceUnits(n);
         int Width=bounds.Width,Height=bounds.Height;
         var Font=owner.Font;
         var saved=g.Save();
         g.TranslateTransform(bounds.X,bounds.Y);
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        g.InterpolationMode=InterpolationMode.Bilinear;
+        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         int pad=U(3),w=Width-pad*2,h=Height-U(49);
         using var path=new GraphicsPath();
         path.AddRoundedRectangle(new Rectangle(pad,pad,w,h),new Size(U(21),U(21)));
@@ -72,8 +76,19 @@ sealed class Poster:Control{
         }
         using var bold=new Font(Font.FontFamily,10,FontStyle.Bold);
         const TextFormatFlags align=TextFormatFlags.PreserveGraphicsTranslateTransform|TextFormatFlags.PreserveGraphicsClipping|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter;
-        TextRenderer.DrawText(g,Text,bold,new Rectangle(0,h+U(4),Width,U(23)),Desk.ink,align);
-        TextRenderer.DrawText(g,Info,Font,new Rectangle(0,h+U(26),Width,U(20)),Picked?Desk.accent:Desk.muted,align);
+        if(grayText){
+            // Calendar tiles are bitmaps cached at 175% DPI. Grayscale GDI+
+            // text avoids ClearType subpixel fringes that look like a ghosted
+            // second copy of long yuc.wiki titles on those cached tiles.
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            using var format=new StringFormat(StringFormat.GenericTypographic){FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter,LineAlignment=StringAlignment.Center};
+            using var tbrush=new SolidBrush(Desk.ink);using var ibrush=new SolidBrush(Picked?Desk.accent:Desk.muted);
+            g.DrawString(Text,bold,tbrush,new RectangleF(0,h+U(4),Width,U(23)),format);
+            g.DrawString(Info,Font,ibrush,new RectangleF(0,h+U(26),Width,U(20)),format);
+        }else{
+            TextRenderer.DrawText(g,Text,bold,new Rectangle(0,h+U(4),Width,U(23)),Desk.ink,align);
+            TextRenderer.DrawText(g,Info,Font,new Rectangle(0,h+U(26),Width,U(20)),Picked?Desk.accent:Desk.muted,align);
+        }
         g.Restore(saved);
     }
 }
@@ -101,6 +116,7 @@ partial class Desk{
     bool library=true,working,testing;
     string? anchor;
     SoftButton switchView=null!,openShelf=null!;
+    SoftButton addMagnet=null!,jobMagnet=null!;
     string site=>Feed.PreferMirror?"https://mikanime.tv":"https://mikanani.me";
     void Tip(Control c,string t)=>tips.SetToolTip(c,t);
     static string IdOf(string key){
@@ -113,11 +129,12 @@ partial class Desk{
         return !prefs.Requested.Contains(j.Key)&&prefs.Manual(id,j.Episode,state.Jobs.Keys.Any(k=>k.StartsWith(id+"-",StringComparison.Ordinal)));
     }
     IEnumerable<Episode> Episodes(){
-        foreach(var j in state.Jobs.Values)yield return new(j.Key,IdOf(j.Key),j.Name,j.Episode,j.Title,j.Hash,j,null);
+        foreach(var j in state.Jobs.Values){var id=IdOf(j.Key);yield return new(j.Key,id,YucFeed.Name(id,j.Name),j.Episode,j.Title,j.Hash,j,null);}
+        if(!testing&&!prefs.MikanEnabled)yield break;
         foreach(var p in state.Choices.Concat(state.Pending).DistinctBy(p=>p.Key)){
             if(state.Jobs.ContainsKey(p.Key))continue;
             var s=p.Value.Series;var e=p.Value.Entry;
-            yield return new(p.Key,s.Id,s.Name,e.Number,e.Title,e.Hash,null,p.Value);
+            yield return new(p.Key,s.Id,YucFeed.Name(s.Id,s.Name),e.Number,e.Title,e.Hash,null,p.Value);
         }
     }
     Dictionary<string,string> Shows()=>Episodes().Where(e=>!state.Blocked.Contains(e.Id)||e.Job!=null)
@@ -132,18 +149,20 @@ partial class Desk{
         Caption(hints,"",484,78,194,35,muted,9);
         openShelf=Btn("播放",257,598,102,()=>OpenSelection(true),true,"\uE768");
         shelfActions.AddRange([openShelf,Btn("选集下载",368,598,117,()=>OpenSelection(false),icon:"\uE896"),
-            Btn("全部下载",494,598,110,()=>OpenSelection(false,true)),Btn("退订",901,598,86,Unsubscribe,icon:"\uE8F8"),
-            Btn("打开目录",771,598,119,()=>Open(Host.Root),icon:"\uED25")]);
+            Btn("计划下载",494,598,110,PlanDownloads),Btn("退订",901,598,86,Unsubscribe,icon:"\uE8F8"),
+            Btn("打开目录",771,598,119,OpenFolderMenu,icon:"\uED25")]);
         shelfActions[3].ForeColor=pink;shelfActions[3].BackColor=rose;
         shelfActions.Add(calendar);
         BuildSchedule();
         Tip(shelfActions[1],"勾选要保留下载的集数。未勾选的已有任务只暂停，不删除文件。");
-        Tip(shelfActions[2],"打开当前筛选结果的选集面板并预选全部，确认后才会添加或恢复下载。");
-        Tip(shelfActions[3],"打开蜜柑对应番剧页面。确认网站退订后，可将本地番剧移到回收站。");
+        Tip(shelfActions[2],"全部最新/从第1集补齐：可并发波次或按番逐部，支持调番顺序、全局与单番集数方向。");
+        Tip(shelfActions[3],"取消直连追番，保留已添加的下载和文件。");
+        addMagnet=Btn("添加磁链",610,598,116,AddDownloadDialog);shelfActions.Add(addMagnet);Tip(addMagnet,"粘贴磁力链接，添加到内置下载器");
         jobActions.AddRange([Btn("播放",257,598,90,()=>_=Act("play"),true,"\uE768"),
             Btn("暂停",355,598,83,()=>_=Act("stop"),icon:"\uE769"),Btn("继续",446,598,83,()=>_=Act("resume"),icon:"\uE768"),
             Btn("下载方式",537,598,109,()=>_=Act("change")),Btn("选集下载",654,598,115,()=>OpenSelection(false)),
-            Btn("打开目录",868,598,119,()=>_=Act("folder"),icon:"\uED25")]);
+            Btn("打开目录",868,598,119,OpenFolderMenu,icon:"\uED25")]);
+        jobMagnet=Btn("添加磁链",774,598,88,AddDownloadDialog);jobActions.Add(jobMagnet);Tip(jobMagnet,"粘贴磁力链接，添加到内置下载器");
         jobs.SelectedIndexChanged+=(_,_)=>UpdateSelection();
         var menu=new ContextMenuStrip();
         foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
@@ -160,6 +179,8 @@ partial class Desk{
         switchView.Text=library?"下载列表":"番剧库";
         foreach(var b in shelfActions)b.Visible=library;
         foreach(var b in jobActions)b.Visible=!library;
+        bool room=ClientSize.Width>=LogicalToDeviceUnits(DesignWidth);
+        addMagnet.Visible=library&&room;jobMagnet.Visible=!library&&room;
         filter=0;search.Clear();UpdateHead();Render();
         if(library)shelf.Focus();else {FitColumns();jobs.Focus();}
     }
@@ -194,7 +215,11 @@ partial class Desk{
     }
     void UpdateShelf(){
         var groups=Episodes().Where(e=>!state.Blocked.Contains(e.Id)||e.Job!=null).GroupBy(e=>e.Id).ToDictionary(g=>g.Key);
-        var map=groups.Values.Select(g=>(Key:g.Key,Name:g.First().Name)).Where(p=>VisibleShow(p.Key,p.Name)).OrderBy(p=>p.Name).ToArray();
+        // A directly-followed show is visible immediately, even before its first
+        // new episode after subscribing has been published/downloaded.
+        var waitingIds=DirectStore.All.Values.Where(s=>!groups.ContainsKey(s.Id)).ToDictionary(s=>s.Id,s=>s.Title);
+        var map=groups.Values.Select(g=>(Key:g.Key,Name:g.First().Name)).Concat(waitingIds.Select(p=>(Key:p.Key,Name:p.Value)))
+            .Where(p=>VisibleShow(p.Key,p.Name)).OrderBy(p=>p.Name).ToArray();
         var cards=shelf.Controls.OfType<Poster>().ToArray();
         if(!cards.Select(p=>p.Id).SequenceEqual(map.Select(p=>p.Key)) || (cards.Length==0&&shelf.Controls.Count==0)){
             shelf.SuspendLayout();
@@ -205,13 +230,20 @@ partial class Desk{
                 shelf.Controls.Add(p);Tip(p,name);
                 p.Click+=(_,_)=>PickPoster(p);
                 var menu=new TrayStrip();
-                var latest=new ToolStripMenuItem("只下载最新一集"){Tag=1};
+                var latest=new ToolStripMenuItem("只追最新集"){Tag=1};
                 menu.Items.Add(latest);
-                menu.Opening+=(_,_)=>{latest.Checked=prefs.LatestOnly.Contains(id);latest.Enabled=!busy&&!working;};
+                menu.Items.Add(new ToolStripSeparator());
+                var planItem=new ToolStripMenuItem("下载计划…");
+                menu.Items.Add(planItem);
+                menu.Opening+=(_,_)=>{latest.Checked=prefs.LatestOnly.Contains(id);latest.Enabled=!busy&&!working;planItem.Enabled=DirectStore.All.ContainsKey(id)&&!busy&&!working&&!directPlanning;};
                 latest.Click+=(_,_)=>SetLatest(id,!prefs.LatestOnly.Contains(id));
+                planItem.Click+=(_,_)=>{picked.Clear();picked.Add(id);UpdateShelf();PlanDownloads();};
                 p.ContextMenuStrip=menu;
                 p.Disposed+=(_,_)=>menu.Dispose();
-                p.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Space){e.SuppressKeyPress=true;PickPoster(p);}};
+                p.DoubleClick+=(_,_)=>{
+                    picked.Clear();picked.Add(p.Id);anchor=p.Id;UpdateShelf();OpenSelection(true);
+                };
+                p.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Space){e.SuppressKeyPress=true;picked.Clear();picked.Add(p.Id);anchor=p.Id;UpdateShelf();OpenSelection(true);}};
                 if(p.Cover==null)
                 {
                     p.OnFirstPaint=()=>_=LoadCover(id);
@@ -227,10 +259,10 @@ partial class Desk{
         picked.IntersectWith(map.Select(p=>p.Key));
         foreach(var p in shelf.Controls.OfType<Poster>()){
             if(retryCover.TryGetValue(p.Id,out var retry)&&retry<=Environment.TickCount64&&p.Bounds.IntersectsWith(shelf.ClientRectangle))_=LoadCover(p.Id);
-            var list=groups[p.Id];
-            int done=list.Count(e=>tasks.GetValueOrDefault(e.Hash)?.progress>=1);
+            var list=groups.TryGetValue(p.Id,out var existing)?existing.ToArray():Array.Empty<Episode>();
+            int done=list.Count(e=>e.Job?.Local==true||tasks.GetValueOrDefault(e.Hash) is {progress:>=1});
             string day=ScheduleOf(p.Id) is {} a?CalendarGrid.Week[a.Day]+" · ":"";
-            string info=$"{day}{done}/{list.Count()} 集"+(list.Any(e=>state.Choices.ContainsKey(e.Key))?" · 待选":"");
+            string info=waitingIds.ContainsKey(p.Id)?day+"等待新集":$"{day}{done}/{list.Length} 集"+(list.Any(e=>state.Choices.ContainsKey(e.Key))?" · 待选":"");
             if(p.Info!=info||p.Picked!=picked.Contains(p.Id)){
                 p.Info=info;p.Picked=picked.Contains(p.Id);p.Invalidate();
             }
@@ -239,7 +271,7 @@ partial class Desk{
     }
     void SetLatest(string id,bool enabled){
         if(busy){status.Text="正在同步，请稍后再修改追更设置。";return;}
-        int last=Episodes().Where(e=>e.Id==id).Max(e=>e.Number);
+        int last=Episodes().Where(e=>e.Id==id).Select(e=>e.Number).DefaultIfEmpty(0).Max();
         if(enabled){
             prefs.LatestOnly.Add(id);
             prefs.SetFollow(id,Math.Max(0,last-1),true);
@@ -261,9 +293,8 @@ partial class Desk{
             foreach(var id in ids.GetRange(Math.Min(a,b),Math.Abs(a-b)+1))picked.Add(id);
         }else if(ModifierKeys.HasFlag(Keys.Control)){
             if(!picked.Add(p.Id))picked.Remove(p.Id);anchor=p.Id;
-        }else{
-            picked.Clear();picked.Add(p.Id);anchor=p.Id;UpdateShelf();OpenSelection(true);return;
-        }
+        }else if(!picked.Add(p.Id))picked.Remove(p.Id);
+        else anchor=p.Id;
         UpdateShelf();
     }
     void UpdateSelection(){
@@ -272,7 +303,7 @@ partial class Desk{
     }
     Job[] Selected()=>jobs.SelectedItems.Cast<ListViewItem>().Select(i=>i.Tag).OfType<Job>().ToArray();
     protected override bool ProcessCmdKey(ref Message m,Keys key){
-        if(key==Keys.F5){_=Run(false);return true;}
+        if(key==Keys.F5){_=RefreshAll();return true;}
         if(key==(Keys.Control|Keys.F)){search.Focus();search.SelectAll();return true;}
         if(key==(Keys.Control|Keys.Tab)){Switch(!library);return true;}
         if(key==Keys.Escape){if(search.Text.Length>0)search.Clear();else{picked.Clear();jobs.SelectedItems.Clear();UpdateShelf();}return true;}

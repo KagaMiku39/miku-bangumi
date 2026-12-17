@@ -7,7 +7,8 @@ using System.Security.Cryptography;
 using System.Text;
 
 record Transfer(string hash,string name,string state,double progress,long dlspeed,string content_path,string save_path,long amount_left,
-    long upspeed=0,long creation_date=0,int priority=0);
+    long upspeed=0,long creation_date=0,int priority=0,long downloaded=0,long uploaded=0,long num_seeds=0,long num_leechs=0,
+    double availability=0,long eta=0,long total_size=0);
 class Downloader {
     const int DefaultReadAttempts=4,StartupAttempts=24;
     readonly HttpClient api;
@@ -48,7 +49,9 @@ class Downloader {
     }
     async Task WaitReady(){
         Exception? last=null;
-        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        // Cold qBittorrent starts (first run / antivirus scan / GeoDB init) can
+        // take >12s. Keep retrying for 30s instead of failing the first add.
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(30));
         for(int i=0;i<StartupAttempts&&!deadline.IsCancellationRequested;i++){
             try{using var r=await api.GetAsync("app/version",deadline.Token);
                 if(!Transient(r.StatusCode))return;
@@ -69,6 +72,18 @@ class Downloader {
         var values=hashes.Distinct().ToArray();
         if(values.Length==0||values.Any(h=>h.Length!=40||!h.All(char.IsAsciiHexDigit)))throw new InvalidDataException();
         return string.Join('|',values);
+    }
+    // One-shot magnet submission for the manual-add dialog. It is deliberately
+    // not wrapped by Read() retry logic, so a POST is never replayed.
+    public async Task AddMagnet(string magnet,string folder,string hash,bool stopped){
+        if(Hashes([hash])!=hash.ToLowerInvariant())throw new InvalidDataException();
+        using var resp=await api.PostAsync("torrents/add",new FormUrlEncodedContent(new Dictionary<string,string>{
+            ["urls"]=magnet,["savepath"]=folder,["autoTMM"]="false",["stopped"]=stopped?"true":"false",["tags"]="MikanManual"
+        }));
+        resp.EnsureSuccessStatusCode();
+        string text=await resp.Content.ReadAsStringAsync();
+        if(text.Contains("Fails",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+        if(text.TrimStart().StartsWith('{')&&JsonSerializer.Deserialize<JsonElement>(text).TryGetProperty("failure_count",out var fail)&&fail.GetInt32()>0)throw new InvalidDataException();
     }
     public Task Stop(string hash)=>PauseSet([hash],true);
     public Task Prioritize(string hash)=>Post("torrents/topPrio",new(){["hashes"]=Hashes([hash])});
@@ -105,13 +120,23 @@ class Downloader {
     }
     public async Task<Transfer[]> List()=>await Read<Transfer[]>("torrents/info")??[];
     public async Task SetProfile(Profile target){
+        bool fast=target.Down==0;
+        int connections=fast?1000:200,perTorrent=fast?200:40,uploads=fast?100:8,uploadsPerTorrent=fast?20:2;
         async Task<bool> Matches(){
             var p=await Read<JsonElement>("app/preferences");
             return p.GetProperty("dl_limit").GetInt32()==target.Down && p.GetProperty("up_limit").GetInt32()==target.Up
-                && p.GetProperty("max_active_downloads").GetInt32()==target.Jobs && p.GetProperty("max_active_torrents").GetInt32()==target.Jobs+1;
+                && p.GetProperty("max_active_downloads").GetInt32()==target.Jobs && p.GetProperty("max_active_torrents").GetInt32()==target.Jobs+1
+                && p.GetProperty("max_connec").GetInt32()==connections&&p.GetProperty("max_connec_per_torrent").GetInt32()==perTorrent
+                && p.GetProperty("max_uploads").GetInt32()==uploads&&p.GetProperty("max_uploads_per_torrent").GetInt32()==uploadsPerTorrent;
         }
         if(await Matches())return;
-        var settings=new{dl_limit=target.Down,up_limit=target.Up,max_active_downloads=target.Jobs,max_active_torrents=target.Jobs+1};
+        // Full-speed mode removes the download cap and raises qB connection and
+        // upload-slot ceilings so more peers can be used concurrently. Quiet mode
+        // restores conservative limits. 256 KiB/s upload reciprocity is retained.
+        var settings=new Dictionary<string,object?>{["dl_limit"]=target.Down,["up_limit"]=target.Up,
+            ["max_active_downloads"]=target.Jobs,["max_active_torrents"]=target.Jobs+1,
+            ["max_connec"]=connections,["max_connec_per_torrent"]=perTorrent,
+            ["max_uploads"]=uploads,["max_uploads_per_torrent"]=uploadsPerTorrent};
         await Post("app/setPreferences",new(){["json"]=JsonSerializer.Serialize(settings)});
         if(!await Matches())throw new InvalidOperationException();
     }

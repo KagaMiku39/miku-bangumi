@@ -91,8 +91,12 @@ partial class Desk {
             foreach(var a in schedules[key].Values)latestSchedule.TryAdd(a.Id,a);
         if(library)Render();
     }
-    Airing? ScheduleOf(string id)=>shelfSeason==0?latestSchedule.GetValueOrDefault(id):
-        schedules.GetValueOrDefault(shelfSeason)?.GetValueOrDefault(id);
+    Airing? ScheduleOf(string id){
+        if(DirectStore.All.TryGetValue(id,out var sub)&&(shelfSeason==0||shelfSeason==sub.Season))
+            return new Airing(id,sub.Title,sub.Cover,Math.Clamp(sub.Day,0,7),"");
+        var found=shelfSeason==0?latestSchedule.GetValueOrDefault(id):schedules.GetValueOrDefault(shelfSeason)?.GetValueOrDefault(id);
+        return found??(shelfSeason==0?YucFeed.Meta(id):null);
+    }
     bool VisibleShow(string id,string name){
         var airing=ScheduleOf(id);
         return (shelfSeason==0||airing!=null)&&(shelfDay<0||airing?.Day==shelfDay)
@@ -100,6 +104,7 @@ partial class Desk {
     }
     // Read only verified public season files. A series can air in several seasons.
     async Task PrimeSchedule(){
+        if(!prefs.MikanEnabled)return;
         try{
             var cache=await Task.Run(Seasons.LocalIndex);
             if(IsDisposed)return;
@@ -114,7 +119,7 @@ partial class Desk {
         var token=seasonLoad.Token;
         int season=shelfSeason==0?Quarter(DateTime.Today):shelfSeason;
         readingSchedule=true;scheduleError="";Render();
-        if(testing){readingSchedule=false;UpdateShelf();return;}
+        if(testing||!prefs.MikanEnabled){readingSchedule=false;UpdateShelf();return;}
         try{
             var (rows,_)=await Task.Run(()=>Seasons.Read(season,token),token);
             if(!token.IsCancellationRequested&&!IsDisposed)IndexSeason(season,rows);
@@ -126,12 +131,12 @@ partial class Desk {
         }
     }
     string EmptyShelf(){
-        if(!Linked&&state.Jobs.Count==0)return "打开「设置」绑定蜜柑订阅";
+        if(!Linked&&state.Jobs.Count==0&&DirectStore.All.Count==0)return "打开新番表，点封面即可追番";
         if(shelfSeason!=0||shelfDay>=0){
             if(readingSchedule)return "正在读取蜜柑排期…";
             if(scheduleError!="")return scheduleError;
             return shelfDay>=0?"这一天没有匹配的番剧，切换到「全部星期」查看其他番剧":"当前筛选下没有番剧";
         }
-        return search.Text.Length>0?"没有匹配的番剧":Linked?"正在同步番剧…":"打开「设置」绑定蜜柑订阅";
+        return search.Text.Length>0?"没有匹配的番剧":Linked?"正在同步番剧…":"打开新番表，选择要追的番剧";
     }
 }

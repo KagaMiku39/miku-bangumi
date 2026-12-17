@@ -56,11 +56,13 @@ class Sync(State state,Downloader client) {
         }catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
     }
     public static IEnumerable<(Series series,Entry entry)> Pick(IEnumerable<(Series series,Entry entry)> candidates) =>
-        candidates.GroupBy(p=>(p.series.Id,p.entry.Number)).Select(g=>g.OrderByDescending(p=>p.entry.Score).ThenByDescending(p=>p.entry.Size).First()).OrderBy(p=>p.series.Name).ThenBy(p=>p.entry.Number);
+        candidates.GroupBy(p=>(p.series.Id,p.entry.Number)).Select(g=>g.OrderByDescending(p=>p.entry.Score).ThenByDescending(p=>p.entry.Size).First())
+            .OrderByDescending(p=>p.entry.Score>=300?3:p.entry.Score>=200?2:p.entry.Score>=100?1:0).ThenByDescending(p=>p.entry.Number).ThenBy(p=>p.series.Name);
 
-    // Keep at most three requests in flight. Only the caller updates State and UI.
+    // Metadata/history pages are independent read-only GETs. Use up to eight at
+    // once to cut first-sync latency without flooding Mikan.
     static async Task<int> Gather<T,R>(IEnumerable<T> sources,Func<T,Task<R>> fetch,
-        Action<T,R> accept,Action<T,Exception> failed,Action<int> progress){
+        Action<T,R> accept,Action<T,Exception> failed,Action<int> progress,int maxActive=8){
         int errors=0,done=0;
         var work=new Queue<T>(sources);
         async Task<(T Item,R? Result,Exception? Error)> TryOne(T item){
@@ -69,7 +71,7 @@ class Sync(State state,Downloader client) {
         }
         var active=new List<Task<(T Item,R? Result,Exception? Error)>>();
         while(work.Count>0||active.Count>0){
-            while(work.Count>0&&active.Count<3)active.Add(TryOne(work.Dequeue()));
+            while(work.Count>0&&active.Count<maxActive)active.Add(TryOne(work.Dequeue()));
             var completed=await Task.WhenAny(active);
             active.Remove(completed);
             var result=await completed;
@@ -104,15 +106,17 @@ class Sync(State state,Downloader client) {
             if(current.TryAdd(Group(s),s))preview?.Invoke(s);
             all.AddRange(g.Select(e=>(s,e)));
         },(_,e)=>Note("识别字幕组 · "+Explain(e)),n=>status($"核对订阅 {n}/{groups.Length}"));
-        var history=current.Values.Where(s=>!state.Covered.Contains(Group(s))).ToArray();
+        var history=current.Values.Where(s=>!state.Covered.Contains(Group(s))&&!LatestOnly.Contains(s.Id)).ToArray();
         var covered=new HashSet<string>();
         if(history.Length>0){
             status($"查询往期 0/{history.Length}");
             errors+=await Gather(history,async s=>Feed.Parse(await ReadUrl(Feed.History(host,s))),(s,older)=>{
+                // A successful empty history is still complete: remember it so
+                // later syncs do not spend seconds re-querying the same group.
+                covered.Add(Group(s));
                 if(state.Blocked.Contains(s.Id))return;
                 if(older.Count==0){Note($"查询往期 · {s.Name} 暂无符合条件的旧集");return;}
                 all.AddRange(older.Select(e=>(s,e)));
-                covered.Add(Group(s));
             },(s,e)=>Note($"查询往期 · {s.Name} · {Explain(e)}"),n=>status($"查询往期 {n}/{history.Length}"));
         }
         // Complete history and pending choices are committed together. A later download
@@ -140,13 +144,20 @@ class Sync(State state,Downloader client) {
         int waiting=0,added=0;
         foreach(var (s,e) in Pick(active)){
             string key=Key(s,e);
-            if(state.Jobs.ContainsKey(key)||!hashes.Add(e.Hash)){
+            if(state.Jobs.TryGetValue(key,out var incumbent)){
+                state.Pending.Remove(key);state.Wait.Remove(key);state.Choices.Remove(key);
+                if(!incumbent.Local&&!state.ExternalJobs.ContainsKey(incumbent.Hash)&&e.Hash!=incumbent.Hash&&
+                    (e.Score>Feed.Analyze(incumbent.Title).score||e.Score==Feed.Analyze(incumbent.Title).score&&e.Size>incumbent.Size))
+                    state.Upgrades[key]=new(s,e);
+                continue;
+            }
+            if(!hashes.Add(e.Hash)){
                 state.Pending.Remove(key);state.Wait.Remove(key);state.Choices.Remove(key);
                 continue;
             }
             state.Pending[key]=new(s,e);
             Job job;
-            try{job=new(key,s.Name,e.Number,e.Title,e.Hash,state.FolderFor(s,Library),Feed.ReleaseDay(e));}
+            try{job=new(key,s.Name,e.Number,e.Title,e.Hash,state.FolderFor(s,Library),Feed.ReleaseDay(e),false,"",e.Size);}
             catch(Exception error){errors++;Note($"{s.Name} 第 {e.Number} 集 · "+Explain(error));continue;}
             if((LatestOnly.Contains(s.Id)&&e.Number<last[s.Id])||queueOnly?.Invoke(job)==true){
                 state.Choices[key]=state.Pending[key];state.Pending.Remove(key);state.Wait.Remove(key);
@@ -208,6 +219,6 @@ class Sync(State state,Downloader client) {
         }
         if(latest.Count==0)return "已连接，订阅里暂时没有符合画质和字幕要求的单集。";
         string paused=state.DownloadsPaused?"下载已暂停，":"";
-        return $"{paused}已检查 {last.Count} 部，新增 {added} 集，待选 {state.Choices.Count} 集，等双语 {waiting} 集"+(errors>0?$"，{errors} 项失败，下轮重试。详见同步记录。":"。");
+        return $"{paused}已检查 {last.Count} 部，新增 {added} 集，待选 {state.Choices.Count} 集"+(errors>0?$"，{errors} 项失败，下轮重试。详见同步记录。":"。");
     }
 }

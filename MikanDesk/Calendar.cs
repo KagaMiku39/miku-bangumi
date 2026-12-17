@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text.RegularExpressions;
 
-record Airing(string Id,string Name,string Cover,int Day,string Updated);
+record Airing(string Id,string Name,string Cover,int Day,string Updated,string MikanId="",bool Openable=false);
 static class Seasons {
     static string Take(string s,string pattern)=>Regex.Match(s,pattern,RegexOptions.Singleline,TimeSpan.FromMilliseconds(250)).Groups[1].Value;
     public static List<Airing> Parse(string html){
@@ -99,6 +99,8 @@ partial class Desk {
     void CalendarView()=>OpenCalendar(DateTime.Today);
     void OpenCalendar(DateTime initial,Action<string>? navigate=null){
         navigate??=Open;
+        bool mikan=testing||prefs.MikanEnabled;
+        string searchSite=mikan?"蜜柑":"动漫花园";
         using var f=Dialog("新番表",906,650);
         f.FormBorderStyle=FormBorderStyle.Sizable;f.MaximizeBox=true;
         int year=initial.Year,q=(initial.Month-1)/3,day=-1;
@@ -108,15 +110,34 @@ partial class Desk {
         var query=new TextBox{PlaceholderText="搜索番剧",Font=Font,ForeColor=ink,MaxLength=150};
         var field=Put(f,new SearchField(query),602,16,279,36);
         using var hint=new ToolTip{ShowAlways=true};
-        hint.SetToolTip(field,"输入筛选本季，按 Enter 在蜜柑搜索");
-        hint.SetToolTip(query,"按 Enter 在蜜柑搜索");
+        hint.SetToolTip(field,$"输入筛选本季，按 Enter 在{searchSite}搜索");
+        hint.SetToolTip(query,$"按 Enter 在{searchSite}搜索");
         string summary="";
         var grid=Put(f,new CalendarGrid{BackColor=paper,Font=small,LoadImages=!testing},18,118,870,470);
         grid.Describe=name=>info.Text=name??summary;
-        grid.OpenTitle=id=>navigate(site+"/Home/Bangumi/"+id);
+        grid.IsFollowed=IsDirectSubscribed;
+        async Task ToggleDirect(Airing a){
+            string key=TitleMatch.Key(a.Name);
+            var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
+            if(existing!=null){
+                DirectStore.All.Remove(existing.Id);DirectStore.Save();grid.RefreshTiles();
+                summary=info.Text=$"已取消追番 · {a.Name}";return;
+            }
+            int season=Season();try{season=int.Parse(a.Id.Split('-')[1]);}catch{}
+            string id=DirectId(a.Name);
+            var sub=new DirectSubscription{Id=id,Title=a.Name,Query=DirectQuery(a.Name),Season=season,Day=a.Day,Cover=a.Cover,Baseline=-1};
+            DirectStore.All[id]=sub;DirectStore.Save();grid.RefreshTiles();
+            summary=info.Text=$"已追《{a.Name}》· 正在确认当前集号…";
+            await EstablishDirectBaseline(sub);
+            if(f.IsDisposed||!DirectStore.All.TryGetValue(id,out var current)||current!=sub)return;
+            grid.RefreshTiles();
+            if(sub.Baseline>=0)summary=info.Text=$"已追《{a.Name}》· 从第 {sub.Baseline+1} 集起只自动追新集";
+            else summary=info.Text=$"已追《{a.Name}》· 来源暂时不可用，稍后自动重试";
+        }
+        Airing[] rows=[];
+        grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)_=ToggleDirect(row);};
         var quarters=new List<SoftButton>();var days=new List<SoftButton>();
         CancellationTokenSource fetch=new();
-        Airing[] rows=[];
         bool cached=false;
         void SelectTab(SoftButton b,bool on){b.BackColor=on?aqua:soft;b.ForeColor=on?Color.White:ink;}
         void Filter(bool reset=true){
@@ -126,8 +147,8 @@ partial class Desk {
             if(reset)grid.Bind(day<0&&key.Length==0?rows:rows.Where(a=>(day<0||a.Day==day)&&
                 a.Name.Contains(key,StringComparison.OrdinalIgnoreCase)).ToArray());
             int count=grid.Items.Count;
-            info.Text=summary=count==0?(key.Length==0?"暂无番剧":"没有匹配的番剧，按 Enter 在蜜柑搜索"):
-                $"蜜柑  ·  {count} 部"+(cached?"  ·  离线缓存":"")+(key.Length>0?"  ·  Enter 在蜜柑搜索":"");
+            info.Text=summary=count==0?(key.Length==0?"暂无番剧":$"未匹配，按 Enter 在{searchSite}搜索"):
+                (testing||mikan&&prefs.CalendarSource=="mikan"?"蜜柑":"yuc.wiki")+$"  ·  {count} 部"+(cached?"  ·  离线缓存":"")+(key.Length>0?$"  ·  Enter 在{searchSite}搜索":"");
         }
         query.TextChanged+=(_,_)=>Filter();
         f.KeyDown+=(_,e)=>{
@@ -135,7 +156,7 @@ partial class Desk {
             if(e.KeyData==Keys.Enter&&query.Focused){
                 e.SuppressKeyPress=true;
                 var value=query.Text.Trim();
-                if(value.Length>0)navigate(site+"/Home/Search?searchstr="+Uri.EscapeDataString(value));
+                if(value.Length>0)navigate((mikan?site+"/Home/Search?searchstr=":Dmhy+"topics/list?keyword=")+Uri.EscapeDataString(value));
             }
         };
         async Task Load(){
@@ -143,22 +164,32 @@ partial class Desk {
             var token=fetch.Token;
             years.Text=year+" 年";rows=[];grid.Bind([],seasonChanged:true);
             for(int i=0;i<4;i++)SelectTab(quarters[i],q==i);
-            Filter();info.Text=summary="正在读取蜜柑…";
+            bool useYuc=!testing&&(!mikan||prefs.CalendarSource!="mikan");
+            Filter();info.Text=summary=useYuc?"正在读取 yuc.wiki…":"正在读取蜜柑…";
             int requested=Season();
-            void ShowRows(List<Airing> items,bool offline){
+            void ShowRows(List<Airing> items,bool offline,List<Airing>? indexRows=null){
                 if(token.IsCancellationRequested)return;
                 var ordered=items.OrderBy(a=>a.Day==0?8:a.Day).ToArray();
                 bool changed=!rows.SequenceEqual(ordered);
                 cached=offline;rows=ordered;
-                IndexSeason(requested,items);
+                var scheduled=items.Where(a=>a.Openable&&a.MikanId.Length>0).Select(a=>a with{Id=a.MikanId}).ToList();
+                if(mikan)IndexSeason(requested,scheduled.Count>0?scheduled:(indexRows??items));
                 Filter(changed);
             }
-            if(!testing&&schedules.TryGetValue(requested,out var memory))ShowRows(memory.Values.ToList(),false);
+            if(!useYuc&&schedules.TryGetValue(requested,out var memory))ShowRows(memory.Values.ToList(),false);
             try{
-                IProgress<List<Airing>> preview=new Progress<List<Airing>>(items=>ShowRows(items,true));
-                var result=await Task.Run(()=>Seasons.Read(requested,token,preview.Report),token);
-                ShowRows(result.Item1,result.Item2);
-            }catch{if(!token.IsCancellationRequested)info.Text=summary="蜜柑暂无数据或连接失败，点季度重试";}
+                if(!useYuc){
+                    IProgress<List<Airing>> preview=new Progress<List<Airing>>(items=>ShowRows(items,true));
+                    var result=await Task.Run(()=>Seasons.Read(requested,token,preview.Report),token);
+                    ShowRows(result.Item1,result.Item2);
+                }else{
+                    IProgress<List<Airing>> preview=new Progress<List<Airing>>(items=>{
+                        if(!token.IsCancellationRequested){rows=items.OrderBy(a=>a.Day==0?8:a.Day).ToArray();Filter();}
+                    });
+                    var result=await Task.Run(()=>YucFeed.Read(requested,token,preview.Report,mikan),token);
+                    ShowRows(result.Rows,result.Offline,result.Mikan);
+                }
+            }catch{if(!token.IsCancellationRequested)info.Text=summary=(useYuc?"yuc.wiki":"蜜柑")+"暂无数据或连接失败，点季度重试";}
         }
         Command(f,"‹",22,16,47,()=>{if(year>2012){year--;_=Load();}});
         Command(f,"›",164,16,47,()=>{if(year<DateTime.Today.Year+1){year++;_=Load();}});
@@ -170,7 +201,7 @@ partial class Desk {
             int n=i;
             days.Add(Command(f,i==-1?"全部":CalendarGrid.Week[i],22+(i+1)*96,66,90,()=>{if(day!=n){day=n;Filter();}}));
         }
-        var siteButton=Command(f,"打开蜜柑",709,598,172,()=>navigate(site));
+        var siteButton=Command(f,mikan?"打开蜜柑":"打开动漫花园",709,598,172,()=>navigate(mikan?site:Dmhy));
         if(testing)f.Opacity=0;
         ScaleDialog(f);
         void Reflow(){

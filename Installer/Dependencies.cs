@@ -5,6 +5,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography.X509Certificates;
+using System.Reflection;
 
 internal sealed class Dependency {
     internal readonly string Label;
@@ -63,6 +64,13 @@ internal sealed class Dependency {
         return false;
     }
     private void Fetch(string file){
+        if(this==Player){
+            using(var bundled=Assembly.GetExecutingAssembly().GetManifestResourceStream("PlayerSetup")){
+                if(bundled==null)throw new IOException("安装器没有内置 PotPlayer 安装包，请重新获取向导。");
+                using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write))bundled.CopyTo(output);
+            }
+            return;
+        }
 #if SANDBOX
         if(this!=Player)throw new IOException("Optional dependency unavailable in offline test.");
         File.Copy(@"C:\Kit\PotPlayerSetup64.exe",file);

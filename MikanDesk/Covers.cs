@@ -39,8 +39,10 @@ static class Covers {
         return client;
     }
     static readonly HttpClient direct=PublicClient(false),system=PublicClient(true);
+
     // Reuse a working public route for this batch of covers. Private feeds use separate clients.
     sealed record Route(HttpClient Client,string Host,bool Mirror,long Until);
+    internal static volatile bool MikanEnabled;
     static volatile Route? recent;
     internal static void RouteWorked(HttpClient client,string host){
         if(host=="mikanime.tv"&&!Feed.PreferMirror)return;
@@ -54,6 +56,7 @@ static class Covers {
         return routes;
     }
     static IEnumerable<(HttpClient Client,string Host)> Routes(){
+        if(!MikanEnabled)yield break;
         if(Feed.PreferMirror)yield return (direct,"mikanime.tv");
         yield return (direct,"mikanani.me");
         if(Feed.PreferMirror)yield return (system,"mikanime.tv");
@@ -63,7 +66,10 @@ static class Covers {
     static readonly Dictionary<string,TaskCompletionSource> loading=new();
     public static async Task<Image?> Load(string id,string? poster=null,CancellationToken token=default){
         if(id==null||!Regex.IsMatch(id,@"\A[1-9][0-9]{0,8}\z"))return null;
-        if(poster!=null&&!ValidCover(poster))return null;
+        if(poster!=null&&!ValidCover(poster)&&!YucUrl(poster))return null;
+        return await SharedLoad(id,poster,token).ConfigureAwait(false);
+    }
+    static async Task<Image?> SharedLoad(string id,string? poster,CancellationToken token){
         // The library and calendar may request the same poster at startup.
         // Waiters own independent clones and can cancel without stopping the producer.
         TaskCompletionSource flight;
@@ -84,10 +90,19 @@ static class Covers {
         }catch{return null;}
         finally{lock(loading)loading.Remove(id);flight.TrySetResult();}
     }
+    // yuc.wiki supplies public Bilibili-hosted thumbnails. Accept only that
+    // fixed HTTPS host/path shape; never fetch arbitrary URLs from page data.
+    static bool YucUrl(string url)=>Regex.IsMatch(url,@"\Ahttps://i0\.hdslb\.com/bfs/new_dyn/[0-9a-f]{32,64}\.(?:jpg|png)\z");
+    internal static async Task<Image?> LoadYuc(string id,string url,CancellationToken token=default){
+        if(!Regex.IsMatch(id,@"\Ayuc-[0-9]{6}-[0-9]{1,4}\z")||!YucUrl(url))return null;
+        // Row numbers change when a season is edited. Cache by the image URL instead.
+        string key="yuc-"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(url)));
+        return await SharedLoad(key,url,token).ConfigureAwait(false);
+    }
     static async Task<Image?> Fetch(string id,string? poster,CancellationToken token){
         var dir=Directory.CreateDirectory("covers");
         if(dir.Attributes.HasFlag(FileAttributes.ReparsePoint))return null;
-        string path=Path.Combine(dir.FullName,id+".jpg");
+        string path=Path.Combine(dir.FullName,id+".v3.jpg");
         var file=new FileInfo(path);
         if(file.Exists && file.Attributes.HasFlag(FileAttributes.ReparsePoint))return null;
         if(file.Exists && file.Length is >0 and <=MaxBytes){
@@ -102,17 +117,33 @@ static class Covers {
             finally{disk.Release();}
         }
         await slots.WaitAsync(token);
-        try{return Cached(id)??await Download(id,poster,path,token);}
+        try{
+            var fresh=Cached(id)??await Download(id,poster,path,token);
+            if(fresh!=null)return fresh;
+            // Preserve offline readability: an older small thumbnail may still be used if no route works.
+            foreach(string fallback in new[]{".uhd.jpg",".hq.jpg",".jpg"}){
+                string legacy=Path.Combine(dir.FullName,id+fallback);
+                if(File.Exists(legacy)&&new FileInfo(legacy).Length is >0 and <=MaxBytes)
+                    try{return Remember(id,Decode(await File.ReadAllBytesAsync(legacy,token)));}catch(Exception e) when(e is IOException or ArgumentException or InvalidDataException or OutOfMemoryException or UnauthorizedAccessException){}
+            }
+            return null;
+        }
         finally{slots.Release();}
     }
     static async Task<Image?> Download(string id,string? poster,string path,CancellationToken token){
-        var routes=PosterSources.For(id).Select(s=>(web:direct,host:s.Host,alt:(string?)s.Path))
-            .Concat(PublicRoutes().Select(s=>(web:s.Client,host:s.Host,alt:(string?)null)));
+        bool yuc=poster!=null&&YucUrl(poster);
+        var sources=yuc?[]:PosterSources.For(id).ToArray();
+        // Original yuc images first, then Mikan's original poster (large on the
+        // public CDN), then Bangumi as an additional fallback source.
+        var routes=sources.Where(s=>s.Host=="i0.hdslb.com").Select(s=>(web:direct,host:s.Host,alt:(string?)s.Path))
+            .Concat(PublicRoutes().Select(s=>(web:s.Client,host:s.Host,alt:(string?)null)))
+            .Concat(sources.Where(s=>s.Host!="i0.hdslb.com").Select(s=>(web:direct,host:s.Host,alt:(string?)s.Path)));
+        if(yuc)routes=new[]{system,direct}.Select(client=>(web:client,host:"i0.hdslb.com",alt:(string?)poster!["https://i0.hdslb.com".Length..]));
         foreach(var (web,host,alt) in routes){
             token.ThrowIfCancellationRequested();
             try{
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
-                deadline.CancelAfter(alt==null?6500:2200);
+                deadline.CancelAfter(yuc?3500:alt==null?6500:2200);
                 string relative=alt??poster??await FindPoster(web,host,id,deadline.Token);
                 var data=await ImageBytes(web,host,relative,deadline.Token);
                 using var picture=Decode(data);
@@ -120,8 +151,12 @@ static class Covers {
                 // Cache a thumbnail, keeping in-memory and disk storage bounded even for large source files.
                 string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
                 try{
-                    using(var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write))
-                        picture.Save(output,ImageFormat.Jpeg);
+                    using(var output=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write)){
+                        var codec=Array.Find(ImageCodecInfo.GetImageEncoders(),c=>c.MimeType=="image/jpeg")!;
+                        using var quality=new EncoderParameters(1);
+                        quality.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,92L);
+                        picture.Save(output,codec,quality);
+                    }
                     File.Move(tmp,path,true);
                     TrimDisk(new DirectoryInfo(Path.GetDirectoryName(path)!),path);
                 }finally{if(File.Exists(tmp))File.Delete(tmp);}
@@ -149,7 +184,7 @@ static class Covers {
     internal static void Sweep(DirectoryInfo dir,string keep,long budget){
         try{
             if(dir.Attributes.HasFlag(FileAttributes.ReparsePoint))return;
-            var files=dir.EnumerateFiles("*.jpg").Where(f=>Regex.IsMatch(f.Name,@"\A[1-9][0-9]{0,8}\.jpg\z")
+            var files=dir.EnumerateFiles("*.jpg").Where(f=>Regex.IsMatch(f.Name,@"\A(?:[1-9][0-9]{0,8}(?:\.(?:hq|uhd|v3))?|yuc-[A-F0-9]{64}\.v3)\.jpg\z")
                 &&!f.Attributes.HasFlag(FileAttributes.ReparsePoint)).OrderByDescending(f=>f.LastWriteTimeUtc).ToList();
             long total=files.Sum(f=>f.Length);
             for(int i=files.Count-1;i>=0&&total>budget;i--){
@@ -200,7 +235,7 @@ static class Covers {
         using var stream=new MemoryStream(bytes,false);
         using var source=Image.FromStream(stream,false,false);
         if(source.Width<40 || source.Height<40 || (long)source.Width*source.Height>24000000L)throw new InvalidDataException();
-        double scale=Math.Min(1.0,Math.Min(360d/source.Width,520d/source.Height));
+        double scale=Math.Min(1.0,Math.Min(900d/source.Width,1300d/source.Height));
         return new Bitmap(source,new Size((int)Math.Round(source.Width*scale),(int)Math.Round(source.Height*scale)));
     }
 }

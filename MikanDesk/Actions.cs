@@ -30,7 +30,11 @@ partial class Desk{
     }
     Task ToggleDownloads(bool login=false)=>Work(async()=>{
         if(login&&!Paused)return;
-        if(login){
+        // Work holds the working flag, so no new submission can start during pause.
+        await directSubmission.WaitAsync();
+        try{tasks=(await client.List()).ToDictionary(t=>t.hash);}
+        finally{directSubmission.Release();}
+        if(login||Paused){
             // qB may accept connections before loading its saved torrents.
             for(int n=0;n<20&&state.Jobs.Values.Any(j=>prefs.Resume.Contains(j.Hash)&&!tasks.ContainsKey(j.Hash));n++){
                 await Task.Delay(500);
@@ -59,6 +63,11 @@ partial class Desk{
     }
     async Task Play(string hash){
         try{
+            if(state.Jobs.Values.FirstOrDefault(j=>j.Local&&string.Equals(j.Hash,hash,StringComparison.OrdinalIgnoreCase)) is {} local){
+                string file=Path.Combine(local.Folder,local.FileName);
+                if(!File.Exists(file)){status.Text="本地视频文件已不存在，请重新扫描下载目录。";return;}
+                Host.Play(file);return;
+            }
             if(!tasks.TryGetValue(hash,out var t)||t.progress<1){status.Text="该集尚未完成，下载后即可播放。";return;}
             await client.Play(t);
         }catch{status.Text="没有找到已完成的视频，请打开下载目录检查。";}
@@ -121,12 +130,13 @@ partial class Desk{
     });
     async Task Act(string action){
         var selected=Selected().OrderBy(j=>j.Name).ThenBy(j=>j.Episode).ToArray();
+        if(action=="folder"&&selected.Length==0){OpenFolderMenu();return;}
         if(selected.Length==0){status.Text="请先在下载列表中选择剧集。";return;}
         var first=selected[0];
         if(action=="play"){if(selected.Length==1)await Play(first.Hash);else OpenSelection(true);return;}
         if(action=="folder"||action=="copy"){
             try{
-                string path=state.FolderFor(new(IdOf(first.Key),"",first.Name));
+                string path=first.Local?first.Folder:state.FolderFor(new(IdOf(first.Key),"",first.Name));
                 if(action=="copy"){Clipboard.SetText(path);status.Text="已复制本地目录。";}
                 else Open(Directory.Exists(path)?path:Host.Root);
             }catch{status.Text="无法打开或复制该路径。";}return;

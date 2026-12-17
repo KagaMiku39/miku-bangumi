@@ -43,7 +43,8 @@ try{
     $result="$deliver\$Task.$worker.md"
     if($state.runs.Contains($Task) -or (Test-Path -LiteralPath $result)){throw '同一编号只可执行一次'}
     $day=Get-Date -Format yyyy-MM-dd
-    $spent=@($state.runs.Values|Where-Object {$_.day -eq $day -and $_.worker -eq $worker}).Count
+    # Only confirmed pre-authentication failures are exempt. Unknown failures still count.
+    $spent=@($state.runs.Values|Where-Object {$_.day -eq $day -and $_.worker -eq $worker -and !($_.status -eq 'failed' -and $_.failure -eq 'preauth')}).Count
     if($spent -ge $(if($worker -eq 'codex'){1}else{2})){throw '今日调用上限已到，交还主控'}
     $start=[Diagnostics.ProcessStartInfo]::new()
     $start.UseShellExecute=$false;$start.CreateNoWindow=$true
@@ -54,7 +55,8 @@ try{
         if(!(Test-Path -LiteralPath "$dir\dsh.cmd")){throw '缺少 DSH CLI'}
         $start.FileName="$env:SystemRoot\System32\cmd.exe"
         $start.Environment['MIKU_DSH_BIN']=$dir
-        $start.Arguments='/d /s /c ""%MIKU_DSH_BIN%\dsh.cmd" headless --permission-mode read-only --approval-policy never -"'
+        $start.Environment['MIKU_DSH_PROFILE']="$PSScriptRoot\flash-review.yml"
+        $start.Arguments='/d /s /c ""%MIKU_DSH_BIN%\dsh.cmd" headless --patch "%MIKU_DSH_PROFILE%" --permission-mode read-only --approval-policy never -"'
     }else{
         $start.FileName=(Get-Command codex.exe -CommandType Application|Select-Object -First 1).Source
         $start.Arguments='-a never exec --ephemeral --skip-git-repo-check --sandbox read-only -'

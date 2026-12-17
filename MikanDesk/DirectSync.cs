@@ -1,0 +1,234 @@
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
+
+class DirectSubscription {
+    public string Id {get;set;}="";
+    public string Title {get;set;}="";
+    public string Query {get;set;}="";
+    public int Season {get;set;}
+    public int Day {get;set;}
+    public string Cover {get;set;}="";
+    public int Baseline {get;set;}=-1;
+    public DateTime LastAttemptUtc {get;set;}
+    public string LastError {get;set;}="";
+}
+static class DirectStore {
+    const string FileName="direct-subs.json";
+    internal static Dictionary<string,DirectSubscription> All {get;private set;}=Load();
+    static Dictionary<string,DirectSubscription> Load(){
+        try{if(File.Exists(FileName))return JsonSerializer.Deserialize<Dictionary<string,DirectSubscription>>(File.ReadAllBytes(FileName))??new();}
+        catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}
+        return new();
+    }
+    internal static void Save(){
+        string tmp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{File.WriteAllBytes(tmp,JsonSerializer.SerializeToUtf8Bytes(All));File.Move(tmp,FileName,true);}
+        finally{if(File.Exists(tmp))File.Delete(tmp);}
+    }
+}
+record DirectRelease(string Source,string Title,string Hash,string TorrentUrl,string Magnet,int Episode,int Score,long Size,int Seeders=0);
+
+partial class Desk {
+    static readonly HttpClient DirectHttp=CreateDirectHttp();
+
+    bool directWorking;
+    readonly SemaphoreSlim directSubmission=new(1,1);
+    static HttpClient CreateDirectHttp(){
+        var handler=new SocketsHttpHandler{AllowAutoRedirect=true,UseCookies=false,UseProxy=true,
+            AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(5),
+            PooledConnectionIdleTimeout=TimeSpan.FromMinutes(2)};
+        var client=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=4<<20};
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.11");
+        return client;
+    }
+    static string NormTitle(string s){
+        var b=new StringBuilder(s.Length);
+        foreach(char c in s.Normalize(NormalizationForm.FormKC).ToLowerInvariant())if(char.IsLetterOrDigit(c))b.Append(c);
+        return b.ToString();
+    }
+    static string DirectQuery(string title){
+        int cut=title.IndexOfAny(['～','~','·','：',':','，','。','！','？','（','(']);
+        string q=(cut>1?title[..cut]:title).Trim();
+        // Search engines match the full keyword string. Long light-novel titles
+        // therefore need a distinctive short prefix, not the whole title.
+        if(q.Length>12)q=q[..12];
+        return q;
+    }
+    static string DirectId(string title){
+        uint n=BitConverter.ToUInt32(SHA256.HashData(Encoding.UTF8.GetBytes(TitleMatch.Key(title))),0);
+        return (800000000u+(n%79000000u)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+    static int LangTier(int score)=>score>=300?3:score>=200?2:score>=100?1:0;
+    static long ParseSize(string text){
+        var m=Regex.Match(text,@"([0-9]+(?:\.[0-9]+)?)\s*(K|M|G|T)?i?B",RegexOptions.IgnoreCase);
+        if(!m.Success||!double.TryParse(m.Groups[1].Value,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out double v))return 0;
+        double mul=m.Groups[2].Value.ToUpperInvariant() switch{"K"=>1024d,"M"=>1048576d,"G"=>1073741824d,"T"=>1099511627776d,_=>1d};
+        return (long)(v*mul);
+    }
+    static async Task<List<DirectRelease>> NyaaReleases(DirectSubscription sub,CancellationToken token){
+        string url="https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(sub.Query)+"&c=1_0&f=0";
+        byte[] data=await DirectHttp.GetByteArrayAsync(url,token).ConfigureAwait(false);
+        using var stream=new MemoryStream(data);using var reader=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=4*1024*1024});
+        var doc=XDocument.Load(reader);var result=new List<DirectRelease>();
+        foreach(var item in doc.Descendants("item")){
+            string title=item.Element("title")?.Value??"";
+            if(!RelevantDirect(sub.Title,title))continue;
+            var a=Feed.Analyze(title);if(a.episode<=0)continue;
+            string hash=item.Elements().FirstOrDefault(e=>e.Name.LocalName=="infoHash")?.Value.Trim().ToLowerInvariant()??"";
+            if(!Regex.IsMatch(hash,@"\A[0-9a-f]{40}\z"))continue;
+            string link=item.Element("link")?.Value??"";
+            if(!Uri.TryCreate(link,UriKind.Absolute,out var u)||u.Scheme!="https"||!u.IsDefaultPort||u.Host!="nyaa.si"||!u.AbsolutePath.StartsWith("/download/",StringComparison.Ordinal))continue;
+            long size=ParseSize(item.Elements().FirstOrDefault(e=>e.Name.LocalName=="size")?.Value??"");
+            int.TryParse(item.Elements().FirstOrDefault(e=>e.Name.LocalName=="seeders")?.Value,out int seeders);
+            result.Add(new("NYAA",title,hash,u.ToString(),"",a.episode,a.score,size,seeders));
+        }
+        return result;
+    }
+    static async Task<List<DirectRelease>> DmhyReleases(DirectSubscription sub,CancellationToken token){
+        string url="https://www.dmhy.org/topics/list?keyword="+Uri.EscapeDataString(sub.Query);
+        string html=await DirectHttp.GetStringAsync(url,token).ConfigureAwait(false);
+        var result=new List<DirectRelease>();
+        foreach(Match row in Regex.Matches(html,@"<tr\b[^>]*>[\s\S]*?</tr>",RegexOptions.IgnoreCase)){
+            string block=row.Value;if(!block.Contains("topics/view/",StringComparison.OrdinalIgnoreCase))continue;
+            var mag=Regex.Match(block,@"href=""(magnet:\?[^""]+)""",RegexOptions.IgnoreCase);
+            if(!mag.Success)continue;
+            string magnet=System.Net.WebUtility.HtmlDecode(mag.Groups[1].Value);
+            if(!TryMagnetHash(magnet,out string hash))continue;
+            var titleMatch=Regex.Match(block,@"<td\s+class=""title""[^>]*>[\s\S]*?<a\s+href=""/topics/view/[^""]+""[^>]*>([\s\S]*?)</a>",RegexOptions.IgnoreCase);
+            if(!titleMatch.Success)continue;
+            string title=Regex.Replace(titleMatch.Groups[1].Value,@"<[^>]+>","").Trim();
+            title=System.Net.WebUtility.HtmlDecode(title);
+            if(!RelevantDirect(sub.Title,title))continue;
+            var a=Feed.Analyze(title);if(a.episode<=0)continue;
+            var size=Regex.Match(block,@"</a>\s*</td>\s*<td[^>]*align=""center""[^>]*>([^<]*?(?:KB|MB|GB|TB|B))\s*</td>",RegexOptions.IgnoreCase);
+            result.Add(new("动漫花园",title,hash,"",magnet,a.episode,a.score,ParseSize(size.Groups[1].Value)));
+        }
+        return result;
+    }
+    static bool RelevantDirect(string subscribed,string candidate){
+        string a=NormTitle(subscribed),b=NormTitle(candidate);
+        if(a.Length<3||b.Length<3)return false;
+        if(b.Contains(a,StringComparison.Ordinal))return true;
+        // Torrent names often append a Japanese/English title. Compare against the
+        // first slash-separated title fragment without the release-group prefix.
+        foreach(string part in candidate.Split('/')){
+            int end=part.LastIndexOf(']');string stem=end>=0?part[(end+1)..]:part;
+            string n=NormTitle(stem);
+            if(n.Length>=3&&(n.Contains(a,StringComparison.Ordinal)||a.Contains(n,StringComparison.Ordinal)&&n.Length>=Math.Min(a.Length,8)))return true;
+        }
+        return false;
+    }
+    async Task EstablishDirectBaseline(DirectSubscription sub){
+        sub.LastAttemptUtc=DateTime.UtcNow;
+        try{
+            var (rows,error)=await FetchDirect(sub,CancellationToken.None);
+            if(rows.Count==0&&error.Length>0){sub.LastError=error;return;}
+            sub.Baseline=rows.Count==0?0:rows.Max(r=>r.Episode);sub.LastError="";
+            YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);
+            _=EnsureDirectCover(sub);
+            Sync.Note($"直接订阅基线 · {sub.Title} · 第 {sub.Baseline} 集（只自动追之后的新集）");
+        }catch(Exception ex){sub.LastError=Sync.Explain(ex);}
+        DirectStore.Save();
+        if(!IsDisposed){Render();if(library)UpdateShelf();}
+    }
+    async Task EnsureDirectCover(DirectSubscription sub){
+        if(sub.Cover.Length==0)return;
+        using var cover=await Covers.Load(sub.Id,sub.Cover);
+    }
+    async Task SyncDirect(bool manual=false){
+        if(directWorking||busy||working)return;
+        if(DirectPlanStore.Data.Active){if(manual)status.Text="计划结束后会自动检查新集。";return;}
+        if(DirectStore.All.Count==0){if(manual)status.Text="还没有直接追番。打开新番表，点卡片即可追番。";return;}
+        directWorking=true;
+        try{
+            var due=DirectStore.All.Values.Where(s=>manual||
+                (s.Baseline<0?DateTime.UtcNow-s.LastAttemptUtc>=TimeSpan.FromSeconds(20):DateTime.UtcNow-s.LastAttemptUtc>=TimeSpan.FromMinutes(15))).ToArray();
+            if(due.Length==0)return;
+            foreach(var sub in due){
+                if(sub.Baseline<0){await EstablishDirectBaseline(sub);continue;}
+                sub.LastAttemptUtc=DateTime.UtcNow;
+                if(manual)status.Text=$"正在查找新集 · {sub.Title}";
+                var (rows,error)=await FetchDirect(sub,CancellationToken.None);
+                if(rows.Count==0&&error.Length>0){sub.LastError=error;DirectStore.Save();continue;}
+                sub.LastError="";
+                var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
+                chosen.RemoveAll(r=>state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
+                bool added=false;
+                if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
+                    await client.Connect();
+                    int before=state.Jobs.Count;
+                    await AddDirectReleases(sub,chosen);
+                    added=state.Jobs.Count>before;
+                }
+                state.Save();DirectStore.Save();
+                if(added){Render();if(library)UpdateShelf();}
+            }
+            if(manual)status.Text=DirectStore.All.Values.Any(s=>s.LastError.Length>0)?"部分来源暂时不可用，稍后重试。":"追番表已刷新。";
+        }catch(Exception ex){if(manual)status.Text=Sync.Explain(ex);Sync.Note("直接订阅 · "+Sync.Explain(ex));}
+        finally{directWorking=false;nextView=DateTime.MinValue;}
+    }
+    async Task RefreshAll(){
+        if(Linked)await Run(false);
+        await SyncDirect(true);
+    }
+    // Manual download for a directly-followed show that has no jobs yet.
+    // all=false takes only the current newest episode; all=true backfills every
+    // currently available episode from the public sources.
+    async Task DownloadDirectAvailable(string[] ids,bool all){
+        if(directWorking||busy||working||Paused)return;
+        directWorking=true;int added=0;string note="";
+        try{
+            await client.Connect();
+            foreach(string id in ids){
+                if(!DirectStore.All.TryGetValue(id,out var sub))continue;
+                if(sub.Baseline<0){await EstablishDirectBaseline(sub);if(sub.Baseline<0){note=sub.LastError.Length>0?sub.LastError:"来源暂时不可用";continue;}}
+                status.Text=$"正在检索可下载集数 · {sub.Title}";
+                var (rows,error)=await FetchDirect(sub,CancellationToken.None);
+                if(rows.Count==0&&error.Length>0){note=error;sub.LastError=error;DirectStore.Save();continue;}
+                var episodes=ChooseEpisodes(rows,BestDirectRelease,latestOnly:!all);
+                if(episodes.Count==0){note="来源里暂未找到已播出集数";continue;}
+                int before=state.Jobs.Count;
+                await AddDirectReleases(sub,episodes);
+                added+=state.Jobs.Count-before;
+            }
+            state.Save();DirectStore.Save();Render();if(library)UpdateShelf();
+            status.Text=added>0?$"已把 {added} 集加入内置下载。":note.Length>0?"未能添加："+note:"这些集已在下载列表中。";
+        }catch(Exception ex){status.Text=Sync.Explain(ex);Sync.Note("直接手动下载 · "+Sync.Explain(ex));}
+        finally{directWorking=false;nextView=DateTime.MinValue;}
+    }
+    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen){
+        var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
+        var series=new Series(sub.Id,"direct",sub.Title);
+        foreach(var r in chosen){
+            if(Paused||working||!DirectStore.All.ContainsKey(sub.Id))return;
+            string key=sub.Id+"-"+r.Episode;if(state.Jobs.ContainsKey(key))continue;
+            try{
+                Directory.CreateDirectory(folder);
+                byte[]? seed=null;
+                if(r.Source=="NYAA"){
+                    seed=await DirectHttp.GetByteArrayAsync(r.TorrentUrl,CancellationToken.None);
+                    TorrentGuard.Inspect(seed,r.Hash);Downloader.StoreSeed(r.Hash,seed);
+                }
+                if(Paused||working||!DirectStore.All.ContainsKey(sub.Id))return;
+                await directSubmission.WaitAsync();
+                try{
+                    if(working||Paused||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
+                    if(state.Jobs.ContainsKey(key))continue;
+                    if(seed==null)await client.AddMagnet(r.Magnet,folder,r.Hash,false);
+                    else await client.Add(seed,folder,r.Hash);
+                    state.Groups[sub.Id+"#direct"]=series;
+                    state.Jobs[key]=new Job(key,sub.Title,r.Episode,r.Title,r.Hash,folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size);
+                    state.Save();
+                }finally{directSubmission.Release();}
+                YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);_=EnsureDirectCover(sub);
+                Sync.Note($"直接订阅新增 · {sub.Title} 第 {r.Episode} 集 · {r.Title}");
+            }catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or ArgumentException){sub.LastError=Sync.Explain(ex);Sync.Note($"直接订阅添加失败 · {sub.Title} 第 {r.Episode} 集 · {sub.LastError}");}
+        }
+    }
+    static bool IsDirectSubscribed(Airing a)=>DirectStore.All.Values.Any(s=>TitleMatch.Key(s.Title)==TitleMatch.Key(a.Name));
+}

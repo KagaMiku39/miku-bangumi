@@ -1,4 +1,5 @@
 // One scroll surface, independent of the number of titles in a season.
+using System.Drawing.Drawing2D;
 sealed class CalendarGrid : ScrollableControl {
     readonly ToolTip titles=new(){ShowAlways=true,InitialDelay=200,ReshowDelay=50,AutoPopDelay=30000,StripAmpersands=false};
     readonly Dictionary<string,Image> images=new();
@@ -6,8 +7,10 @@ sealed class CalendarGrid : ScrollableControl {
     readonly Dictionary<string,Airing> painted=new();
     readonly Dictionary<string,CancellationTokenSource> pending=new();
     readonly HashSet<string> failed=new();
+    Image? mark;bool triedMark;
     internal Action<string?>? Describe;
     internal Action<string>? OpenTitle;
+    internal Func<Airing,bool>? IsFollowed;
     internal bool LoadImages=true;
     internal IReadOnlyList<Airing> Items {get;private set;}=[];
     internal static readonly string[] Week=["其他","周一","周二","周三","周四","周五","周六","周日"];
@@ -29,6 +32,10 @@ sealed class CalendarGrid : ScrollableControl {
     }
     protected override void OnResize(EventArgs e){base.OnResize(e);MeasureGrid();}
     internal void Bind(IReadOnlyList<Airing> rows,bool seasonChanged=false){
+        // A late metadata match can change a badge without changing a single poster.
+        if(!seasonChanged&&rows.Count==Items.Count&&rows.Select((a,i)=>a.Id==Items[i].Id&&a.Cover==Items[i].Cover).All(x=>x)){
+            Items=rows;Invalidate();return;
+        }
         Hover(-1);Items=rows;current=0;
         AutoScrollPosition=Point.Empty;MeasureGrid();Invalidate();
         ReleaseImages();
@@ -46,8 +53,9 @@ sealed class CalendarGrid : ScrollableControl {
         tiles.Clear();
         painted.Clear();
     }
+    internal void RefreshTiles(){ReleaseTiles();Invalidate();}
     protected override void Dispose(bool disposing){
-        if(disposing){ReleaseImages();ReleaseTiles();titles.Dispose();}
+        if(disposing){ReleaseImages();ReleaseTiles();titles.Dispose();mark?.Dispose();}
         base.Dispose(disposing);
     }
     int Hit(Point point){
@@ -99,7 +107,9 @@ sealed class CalendarGrid : ScrollableControl {
         using var source=new CancellationTokenSource();
         pending.Add(a.Id,source);
         try{
-            var img=await Covers.Load(a.Id,a.Cover,source.Token);
+            var img=a.Cover.StartsWith("https://i0.hdslb.com/",StringComparison.Ordinal)
+                ?await Covers.LoadYuc(a.Id,a.Cover,source.Token)
+                :await Covers.Load(a.Id,a.Cover,source.Token);
             if(source.IsCancellationRequested||IsDisposed){img?.Dispose();return;}
             if(img==null){failed.Add(a.Id);return;}
             if(tiles.Remove(a.Id,out var old))old.Tile.Dispose();
@@ -139,7 +149,34 @@ sealed class CalendarGrid : ScrollableControl {
                 using var g=Graphics.FromImage(tile);
                 g.Clear(BackColor);
                 var info=Week[a.Day]+(a.Updated==""?"":"  ·  "+a.Updated+" 更新");
-                Poster.Draw(g,this,new Rectangle(Point.Empty,rect.Size),a.Name,info,images.GetValueOrDefault(a.Id),false,focus);
+                Poster.Draw(g,this,new Rectangle(Point.Empty,rect.Size),a.Name,info,images.GetValueOrDefault(a.Id),false,focus,true);
+                if(IsFollowed?.Invoke(a)==true){
+                    g.SmoothingMode=SmoothingMode.AntiAlias;
+                    var badge=new Rectangle(LogicalToDeviceUnits(8),LogicalToDeviceUnits(8),LogicalToDeviceUnits(62),LogicalToDeviceUnits(25));
+                    using var shape=new GraphicsPath();shape.AddRoundedRectangle(badge,new Size(LogicalToDeviceUnits(10),LogicalToDeviceUnits(10)));
+                    using var brush=new SolidBrush(Color.FromArgb(232,0,137,135));g.FillPath(brush,shape);
+                    using var font=new Font(Font.FontFamily,8.5f,FontStyle.Bold);
+                    TextRenderer.DrawText(g,"✓ 已追",font,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
+                }
+                if(a.Openable){
+                    if(!triedMark){
+                        triedMark=true;
+                        try{using var art=Image.FromFile("miku-mini.jpg");mark=new Bitmap(art);}catch(Exception ex) when(ex is IOException or ArgumentException or OutOfMemoryException or UnauthorizedAccessException){}
+                    }
+                    if(mark!=null){
+                        g.SmoothingMode=SmoothingMode.AntiAlias;
+                        int d=LogicalToDeviceUnits(26),gap=LogicalToDeviceUnits(4),ringWidth=Math.Max(1,LogicalToDeviceUnits(2));
+                        var spot=new Rectangle(rect.Width-d-gap,LogicalToDeviceUnits(5),d,d);
+                        using var rim=new SolidBrush(Color.FromArgb(246,255,255,255));
+                        g.FillEllipse(rim,spot);
+                        using var pen=new Pen(Color.FromArgb(0,145,143),ringWidth);
+                        g.DrawEllipse(pen,spot);
+                        var inner=new Rectangle(spot.X+ringWidth+1,spot.Y+ringWidth+1,spot.Width-2*ringWidth-2,spot.Height-2*ringWidth-2);
+                        using var texture=new TextureBrush(mark,WrapMode.Clamp);
+                        using var scale=new Matrix(inner.Width/(float)mark.Width,0,0,inner.Height/(float)mark.Height,inner.X,inner.Y);
+                        texture.Transform=scale;g.FillEllipse(texture,inner);
+                    }
+                }
                 tiles[a.Id]=hit=(tile,focus);
                 // A placeholder must never mask a cancelled or failed image load.
                 if(!LoadImages||a.Cover==""||images.ContainsKey(a.Id))painted[a.Id]=a;

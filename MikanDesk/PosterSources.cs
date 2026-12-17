@@ -13,7 +13,7 @@ static class PosterSources {
     static readonly HttpClient web=new(new HttpClientHandler{
         UseCookies=false,AllowAutoRedirect=false,UseProxy=false,AutomaticDecompression=DecompressionMethods.All
     }){Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=2<<20};
-    static PosterSources()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.1");
+    static PosterSources()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
     internal static string Key(string name){
         var s=name.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
         s=Regex.Replace(s,@"第\s*([0-9一二三四五六七八九十]+)\s*期","第$1季");
@@ -36,7 +36,7 @@ static class PosterSources {
             var part=block[..Math.Min(block.Length,1100)];
             var pic=Regex.Match(part,"data-src=\"https://i0\\.hdslb\\.com(/bfs/new_dyn/[0-9a-f]{32,56}\\.jpg)\"");
             var title=Regex.Match(part.Replace("<br>"," ").Replace("<br/>"," "),"class=\"date_title_*\">([^<]{2,300})</td>");
-            if(pic.Success&&title.Success)pairs.Add((WebUtility.HtmlDecode(title.Groups[1].Value),new("i0.hdslb.com",pic.Groups[1].Value+"@240w.jpg")));
+            if(pic.Success&&title.Success)pairs.Add((WebUtility.HtmlDecode(title.Groups[1].Value),new("i0.hdslb.com",pic.Groups[1].Value)));
         }
         return Unique(pairs);
     }

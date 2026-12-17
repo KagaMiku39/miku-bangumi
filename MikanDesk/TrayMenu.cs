@@ -18,6 +18,8 @@ partial class Desk {
         Add("全速",()=>Change(config with{Choice=Choice.Fast}),Choice.Fast);
         menu.Items.Add(new ToolStripSeparator());
         Add("下载目录",()=>Open(Host.Root));
+        Add("添加下载…",()=>{Display();AddDownloadDialog();});
+        Add("动漫花园",OpenDmhy);
         Add("设置",Settings);
         Add("退出",()=>{quit=true;Close();});
         void RefreshItems(){

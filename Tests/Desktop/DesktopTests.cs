@@ -7,6 +7,32 @@ static class DesktopTests {
         if(!ok)throw new InvalidDataException(label);
         Console.WriteLine("ok "+label);passed++;
     }
+    static void RunPlanCases(DirectRelease sample,Transfer t){
+        DirectRelease Ep(int n)=>sample with{Episode=n,Hash=n.ToString("x40")};
+        DirectRelease Best(IEnumerable<DirectRelease> group)=>group.MaxBy(Desk.DirectUtility)!;
+        var rows=new[]{Ep(0),Ep(10),Ep(11),Ep(12),Ep(12) with{Seeders=60,Hash=new string('b',40)}};
+        var fresh=Desk.ChooseEpisodes(rows,Best,after:11);
+        Check(fresh.Count==1&&fresh[0].Episode==12&&fresh[0].Seeders==60,"subscription floor and cross-source episode dedup");
+        Check(Desk.ChooseEpisodes(rows,Best,after:12).Count==0,"no automatic backfill when no new episode exists");
+        Check(Desk.ChooseEpisodes(rows,Best,latestOnly:true).Single().Episode==12,"explicit latest includes post-subscription release");
+        Check(Desk.ChooseEpisodes(rows,Best,after:9,latestOnly:true).Single().Episode==12,"latest-only picks newest of several missed updates");
+        var all=Desk.ChooseEpisodes(rows,Best);
+        Check(all.Select(r=>r.Episode).SequenceEqual(new[]{10,11,12}),"explicit full plan includes old and new episodes");
+        var shows=new Dictionary<string,List<DirectRelease>>{{"A",all},{"B",all}};
+        bool Skip(string id,int n)=>id=="A"&&n==12||id=="B"&&n==11;
+        var q=Desk.BuildQueue(["B","A","A"],shows,true,true,new(),Skip);
+        Check(q.Select(e=>(e.SubscriptionId,e.Episode,e.Wave)).SequenceEqual(new[]{("B",12,0),("A",11,0),("B",10,1),("A",10,1)}),"skip completed before ranking and preserve show order");
+        var seq=Desk.BuildQueue(["B","A"],shows,false,true,new(){{"A","asc"}},Skip);
+        Check(seq.Select(e=>e.Episode).SequenceEqual(new[]{12,10,10,11}),"sequential per-show ascending override");
+        Check(Desk.SkipExisting(null,t with{progress=1})&&Desk.SkipExisting(null,t with{state="stoppedDL"})&&
+              Desk.SkipExisting(null,t with{state="pausedDL"})&&!Desk.SkipExisting(null,t),"skip completed and separately paused tasks while retaining active transfers");
+        var saved=new Job("A-3","A",3,"saved","c","");
+        Check(Desk.SkipExisting(saved,null),"cold start retains saved active job when qB task list is not loaded");
+        Check(!Desk.PlanSettled(false,saved,null)&&Desk.PlanSettled(false,saved,t with{hash="c",progress=1})&&
+              Desk.PlanSettled(false,saved,t with{hash="c",state="pausedDL",progress=.4})&&Desk.PlanSettled(true,null,null),
+              "plan waits for active saved job, advances past completed or individually paused job");
+    }
+
     [STAThread]
     static void Main(string[] args){
         ApplicationConfiguration.Initialize();
@@ -45,6 +71,27 @@ static class DesktopTests {
         }
         Check(Downloader.Hashes([hash,hash])==hash,"restrict task actions");
         var t=new Transfer(hash,"a","downloading",.5,31,"","",30);
+        var gardenRows=Desk.ParseGarden("测试番",Encoding.UTF8.GetBytes("""
+            {"resources":[
+              {"title":"[Test] 测试番 [02] [1080p] [简体]","type":"动画","size":123456,"magnet":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&tr=https://invalid.example"},
+              {"title":"[Test] 测试番 [03] [2160p] [简体]","type":"动画","size":123456,"magnet":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},
+              {"title":"[Test] 其他番 [02] [1080p] [简体]","type":"动画","size":123456,"magnet":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}
+            """));
+        Check(gardenRows.Count==1&&gardenRows[0].Episode==2&&gardenRows[0].Magnet=="magnet:?xt=urn:btih:"+new string('0',40),"garden strips extra parameters and excludes wrong title or resolution");
+        var original=gardenRows.Single() with{Source="NYAA",Seeders=31};
+        Check(Desk.MergeReleases([gardenRows[0],original]).Single()==original,"cross-provider duplicate keeps swarm metadata");
+        RunPlanCases(original,t);
+        var speed=new DirectSpeeds("test-rates.json");
+        var sampleJobs=new[]{new Job("1-1","series",1,"[Test] title","a",""),new Job("1-2","series",2,"[Test] title","b","")};
+        var transfers=sampleJobs.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,dlspeed=9*1048576});
+        for(int i=0;i<8;i++)speed.Observe(sampleJobs.Take(1),transfers);
+        Check(speed.Bonus("[Test] next")==0,"one transfer cannot bias a group");
+        for(int i=0;i<8;i++)speed.Observe(sampleJobs,transfers);
+        Check(new DirectSpeeds("test-rates.json").Bonus("【TEST】next")==6&&speed.Bonus("[Other] next")==0,"local full speed history bounded and grouped");
+        var release=new DirectRelease("test","a","a","","",1,300,1,5);
+        Check(Desk.DirectUtility(release)>Desk.DirectUtility(release with{Score=100,Seeders=20})&&
+            Desk.DirectUtility(release)<Desk.DirectUtility(release with{Score=100,Seeders=25}),"speed can outrank subtitle preference");
+
         Check(Desk.ShouldResume(t,[hash])&&Desk.ShouldResume(t with{state="stoppedDL"},[hash])&&
              !Desk.ShouldResume(t,[])&&!Desk.ShouldResume(t with{progress=1},[hash]),"delayed stop and manual stop");
         Check(Desk.LoginResume(true,true,true)&&!Desk.LoginResume(false,true,true)&&!Desk.LoginResume(true,false,true)&&!Desk.LoginResume(true,true,false),"login resume requires startup and global pause");
@@ -277,6 +324,11 @@ partial class Desk{
         DesktopTests.Check(shelf.Controls.OfType<Poster>().Single().Id=="8000","library summer Tuesday");
         DesktopTests.Check(summary.Text=="1 部  ·  2 集可播放","library summary counts only the filtered shelf");
         SelectSeason(202610);
+        DirectStore.All["820000000"]=new(){Id="820000000",Title="直连",Day=2,Season=202610};
+        DesktopTests.Check(VisibleShow("820000000","直连"),"direct subscription matches its own quarter and weekday");
+        DirectStore.All["820000000"].Season=202607;
+        DesktopTests.Check(!VisibleShow("820000000","直连"),"direct subscription outside selected quarter");
+        DirectStore.All.Remove("820000000");
         DesktopTests.Check(shelf.Controls.OfType<Poster>().Single().Id=="8001","library autumn Tuesday");
         search.Text="春日";
         DesktopTests.Check(!shelf.Controls.OfType<Poster>().Any(),"combined search and schedule");
@@ -404,7 +456,7 @@ partial class Desk{
         BeginInvoke((Action)(()=>{
             var f=Application.OpenForms.Cast<Form>().Single(x=>x.Text=="选集下载");
             var scope=f.Controls.OfType<ComboBox>().Single();
-            var latest=f.Controls.OfType<CheckBox>().Single(b=>b.Text=="只下载最新一集");
+            var latest=f.Controls.OfType<CheckBox>().Single(b=>b.Text=="只追最新集");
             var list=f.Controls.OfType<ListView>().Single();
             scope.SelectedIndex=1;
             void Click()=>typeof(CheckBox).GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(latest,[EventArgs.Empty]);

@@ -238,7 +238,7 @@ partial class Desk {
         var list=state.Jobs.Values.Select(j=>tasks.GetValueOrDefault(j.Hash)).OfType<Transfer>().ToList();
         long rate=list.Sum(t=>t.dlspeed);
         speed.Text=rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";
-        int done=list.Count(t=>t.progress>=1),active=list.Count(t=>t.state is "downloading" or "forcedDL" or "stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
+        int done=list.Count(t=>t.progress>=1)+state.Jobs.Values.Count(j=>j.Local),active=list.Count(t=>t.state is "downloading" or "forcedDL" or "stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
         counts.Text=$"下载中 {active}  ·  排队 {queued}";
         if(ball?.Visible==true){
             var details=state.Jobs.Values.Where(j=>!state.ExternalJobs.ContainsKey(j.Hash)&&
@@ -252,7 +252,7 @@ partial class Desk {
             var visible=shelf.Controls.OfType<Poster>().ToArray();
             var shown=visible.Select(p=>p.Id).ToHashSet();
             int ready=state.Jobs.Values.Where(j=>shown.Contains(IdOf(j.Key)))
-                .Select(j=>tasks.GetValueOrDefault(j.Hash)).Count(t=>t is {progress:>=1});
+                .Count(j=>j.Local||tasks.GetValueOrDefault(j.Hash) is {progress:>=1});
             string full=$"{visible.Length} 部  ·  {ready} 集可播放";
             // At the minimum window width the header keeps the useful counts
             // and drops only the trailing word instead of showing an ellipsis.
@@ -267,8 +267,9 @@ partial class Desk {
         string q=search.Text.Trim();
         if(q.Length>0 && !(j.Name+j.Title).Contains(q,StringComparison.OrdinalIgnoreCase))return false;
         if(filter==0)return true;
+        if(filter==3)return j.Local||tasks.TryGetValue(j.Hash,out var done)&&done.progress>=1;
         return tasks.TryGetValue(j.Hash,out var t) && filter switch{
             1=>t.state is "downloading" or "forcedDL" or "stalledDL",
-            2=>t.state=="queuedDL",3=>t.progress>=1,_=>true};
+            2=>t.state=="queuedDL",_=>true};
     }
 }

@@ -1,6 +1,24 @@
 partial class Desk{
     void Unsubscribe(){
         if(working||busy){status.Text="同步结束后可退订。";return;}
+        var direct=DirectStore.All.Values.Where(x=>picked.Count==0||picked.Contains(x.Id)).ToArray();
+        if(direct.Length>0){
+            if(picked.Count>1){status.Text="请选择一部番剧";return;}
+            using var confirm=Dialog("取消追番",466,194);
+            var shows=Put(confirm,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},22,22,422,34);
+            foreach(var row in direct)shows.Items.Add(row.Title);
+            shows.SelectedIndex=0;
+            Say(confirm,"不再自动下载新集。已添加的任务和文件会保留。",22,68,422,36);
+            Command(confirm,"返回",194,128,104,confirm.Close);
+            Command(confirm,"取消追番",310,128,134,()=>confirm.DialogResult=DialogResult.OK,true);
+            ScaleDialog(confirm);
+            if(confirm.ShowDialog(this)==DialogResult.OK){
+                DirectStore.All.Remove(direct[shows.SelectedIndex].Id);DirectStore.Save();
+                picked.Clear();Render();status.Text="已取消追番，已添加的任务保留。";
+            }
+            return;
+        }
+        if(!prefs.MikanEnabled){status.Text="请选择正在追的番剧。";return;}
         var map=Shows();
         if(map.Count==0){status.Text="暂无可退订的番剧";return;}
         if(picked.Count>1){status.Text="每次请选择一部番剧";return;}

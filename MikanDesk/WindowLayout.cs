@@ -51,6 +51,8 @@ partial class Desk {
                     if(c==status)w+=dx;
                     else if(r.X>=771)x+=dx;
                 }
+                if(c==addMagnet){c.Visible=dx>=0&&library;}
+                if(c==jobMagnet){c.Visible=dx>=0&&!library;}
                 c.SetBounds(x+offset.X,y+offset.Y,w,h);
             }
         }finally{ResumeLayout(true);arrangingWindow=false;}

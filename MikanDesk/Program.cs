@@ -24,6 +24,7 @@ static class Program {
 partial class Desk:Form{
     const string SecretFile="personal.bin";
     readonly State state=State.Read();
+    readonly DirectSpeeds speeds=new();
     readonly Downloader client=new();
     readonly TextBox rss=new(){UseSystemPasswordChar=true,PlaceholderText="粘贴蜜柑的个人 RSS 链接（含 token）"};
     readonly Label status=new(){AutoEllipsis=true,ForeColor=muted,BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};
@@ -37,7 +38,7 @@ partial class Desk:Form{
     DateTime next=DateTime.Now,nextView=DateTime.Now;
     bool busy,updating,quit,viewChecked;
     bool Paused=>state.DownloadsPaused;
-    bool Linked=>File.Exists(SecretFile);
+    bool Linked=>prefs.MikanEnabled&&File.Exists(SecretFile);
     Dictionary<string,Transfer> tasks=new();
     readonly Dictionary<string,Series> pending=new();
     int rendered;
@@ -52,8 +53,12 @@ partial class Desk:Form{
     void UpdateHead(){
         heading.Text=library?"我的番剧":"下载列表";
         pause.Text=Paused?"继续下载":"暂停下载";pause.Symbol=Paused?"\uE768":"\uE769"; pause.Enabled=!working&&!busy;
-        refresh.Enabled=!working&&!busy&&Linked;
+        refresh.Enabled=!working&&!busy;
         rss.PlaceholderText=Linked?"已绑定，保留空白就不会更换链接":"粘贴蜜柑个人 RSS 链接";
+    }
+    void HideTransientTips(){
+        if(IsDisposed)return;
+        try{tips.Active=false;tips.Active=true;}catch(ObjectDisposedException){}
     }
     void FitColumns(){
         int[] widths=[210,60,161];
@@ -63,7 +68,8 @@ partial class Desk:Form{
     public void ValidateLayout(string folder){
         CreateControl();_=Handle;PerformAutoScale();PerformLayout();FitColumns();
         var report=new List<string>{$"DPI={DeviceDpi} client={ClientSize}"};
-        var c0=new ModeConfig();
+        if(new ModeConfig().Choice!=Choice.Fast)throw new InvalidOperationException("default mode test");
+        var c0=new ModeConfig(Choice.Auto);
         if(c0.Fast(299,false)||!c0.Fast(300,false)||c0.Fast(310,true)||(c0 with{Choice=Choice.Quiet}).Fast(900,false)||!(c0 with{Choice=Choice.Fast}).Fast(0,true))
             throw new InvalidOperationException("auto mode test");
         report.Add($"Mode checks passed, idle {activity.IdleSeconds}, playback {activity.Playback()}");
@@ -82,20 +88,22 @@ partial class Desk:Form{
         Side();
         Caption(heading,"我的番剧",257,26,139,39,ink,17,true);
         Caption(summary,"",397,34,184,27,muted,9);
-        refresh=Btn("同步",590,28,86,()=>_=Run(false),false,"\uE72C");
-        pause=Btn("暂停下载",683,28,116,()=>_=ToggleDownloads(),false,"\uE769");
-        Btn("蜜柑",806,28,86,()=>Open(site),false,"\uE8A7");
-        var settings=Btn("设置",899,28,88,Settings,false,"\uE713");
-        Tip(refresh,"检查蜜柑订阅更新（F5）");
-        Tip(pause,"只暂停或恢复内置下载，保留单独暂停的集数");
+        refresh=Btn("同步",590,28,74,()=>_=RefreshAll(),false,"\uE72C");
+        pause=Btn("暂停下载",668,28,104,()=>_=ToggleDownloads(),false,"\uE769");
+        var garden=Btn("花园",854,28,70,OpenDmhy,false,"\uE8A7");
+        var settings=Btn("设置",932,28,70,Settings,false,"\uE713");
+        Tip(refresh,"检查追番更新（F5）");
+        Tip(pause,"全局暂停或继续内置下载（番剧库和下载列表都可用），保留单独暂停的集数");
         Tip(settings,"管理订阅和下载方式");
+        Tip(garden,"打开动漫花园");
         Place(status,258,551,654,29);status.Font=small;
         Place(elapsed,915,551,72,29);elapsed.Font=small;
-        status.Text=Linked?"正在同步…":"在设置中绑定蜜柑订阅";
+        status.Text=Linked?"正在同步…":"打开新番表，点卡片即可追番。";
         jobs.Columns.Add("番剧",225);jobs.Columns.Add("集数",62);jobs.Columns.Add("状态",145);jobs.Columns.Add("发布标题",350);
         Place(jobs,257,127,730,415);jobs.DoubleClick+=(_,_)=>_=Act("play");
         Tabs();BuildLibrary();CaptureLayout();summary.AutoEllipsis=true;
         tray.Visible=!test;
+        Deactivate+=(_,_)=>HideTransientTips();
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
         ResumeLayout(true);
@@ -112,11 +120,13 @@ partial class Desk:Form{
         Shown+=(_,_)=>{Glass.Material(this);FitWindow();if(silent)Hide();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}
         VisibleChanged+=(_,_)=>{if(Visible && WindowState!=FormWindowState.Minimized)ShowInTaskbar=true;};
         Resize+=(_,_)=>{if(WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;ArrangeWindow();}};
-        Feed.PreferMirror=prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
+        Covers.MikanEnabled=testing||prefs.MikanEnabled;Feed.PreferMirror=prefs.MikanEnabled&&prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
         if(test)return;
         Shown+=(_,_)=>{
             if(prefs.Floating)ShowBall(true);
             _=ResumeAtLogin(login);
+            _=SyncDirect(false);
+            if(!testing&&!silent)BeginInvoke((Action)(()=>CalendarView()));
         };
         FormClosed+=(_,_)=>ball?.Dispose();
         clock.Tick+=(_,_)=>{
@@ -124,10 +134,13 @@ partial class Desk:Form{
             if(busy)elapsed.Text=(DateTime.Now-started).ToString(@"mm\:ss");
             if(File.Exists("show.flag")){File.Delete("show.flag");Display();}
             if(!busy && !working && Linked && DateTime.Now>=next)_=Run(false);
-            if((Visible||prefs.Floating||(!Paused&&applied?.Down==0))&&!working&&!updating&&DateTime.Now>=nextView)_=UpdateJobs();
+            if(!busy&&!working&&!directWorking)_=SyncDirect(false);
+            if(!busy&&!working&&!directWorking&&!directPlanning&&!Paused)_=AdvanceDirectPlan();
+            if((DirectPlanStore.Data.Active||Visible||prefs.Floating||(!Paused&&applied?.Down==0))&&!working&&!directPlanning&&!updating&&DateTime.Now>=nextView)_=UpdateJobs();
         };clock.Start();
     }
     async Task Run(bool change){
+        if(!prefs.MikanEnabled)return;
         if(busy||working)return;
         busy=true;started=DateTime.Now;elapsed.Text="00:00";rss.Enabled=false;UpdateHead();Render();
         bool retry=false;
@@ -158,10 +171,14 @@ partial class Desk:Form{
         }else tasks.Clear();}catch{tasks.Clear();}
         finally{
             // A single failed poll must not erase slow-task history or revoke slots.
-            if(sampled)Tune();
+            if(sampled){
+                Tune();
+                if(!Paused&&applied?.Down==0)speeds.Observe(state.Jobs.Values.Where(j=>DirectStore.All.ContainsKey(IdOf(j.Key))),tasks);
+            }
             else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
             viewChecked=true;updating=false;Render();nextView=DateTime.Now.AddSeconds(3);
         }
+        if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
     void Render(){
         if(library)UpdateShelf();
@@ -178,18 +195,19 @@ partial class Desk:Form{
             wanted.Add(new ListViewItem(new[]{"个人订阅","—","读取中","正在查询往期剧集…"}){Name="loading"});
         foreach(var s in pending.Values.Where(s=>!state.Jobs.Values.Any(j=>j.Name==s.Name)))
             wanted.Add(new ListViewItem(new[]{s.Name,"—","核对中","正在核对版本…"}){Name="pending-"+s.Id});
-        int Rank(Job j) => tasks.TryGetValue(j.Hash,out var t) ?
+        int Rank(Job j) => j.Local ? 1 : tasks.TryGetValue(j.Hash,out var t) ?
             t.progress>=1 ? 1 : t.state is "downloading" or "forcedDL" ? 0 : t.state=="queuedDL" ? 3 : 2 : 4;
         foreach(var j in state.Jobs.Values.Where(Match).OrderBy(Rank).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
-            string msg="未连接或已移除";
-            if(tasks.TryGetValue(j.Hash,out var t)){
+            string msg=j.Local?"已完成":"未连接或已移除";
+            if(!j.Local&&tasks.TryGetValue(j.Hash,out var t)){
                 var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MB/s":$"{t.dlspeed/1024d:0.#} KB/s";
                 msg=t.progress>=1?"已完成":t.state switch{
                     "stoppedDL"=>"已停止","queuedDL"=>"排队中","stalledDL"=>"等待节点","error"=>"错误","missingFiles"=>"文件缺失",
                     "checkingDL" or "checkingResumeData"=>"正在校验",_=>$"{t.progress:P1} · {rate}"};
             }else if(busy || !viewChecked)msg="获取状态中";
-            if(state.ExternalJobs.ContainsKey(j.Hash))msg=t is {progress:>0}?$"备份 {t.progress:P1} · 外部":"已交给扩展";
-            var item=new ListViewItem(new[]{j.Name,j.Episode.ToString("00"),msg,j.Title}){Tag=j,Name=j.Hash,ToolTipText=j.Title,ForeColor=Rank(j)==0?accent:ForeColor};
+            if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";
+            string shownName=YucFeed.Name(IdOf(j.Key),j.Name);
+            var item=new ListViewItem(new[]{shownName,j.Episode.ToString("00"),msg,j.Title}){Tag=j,Name=j.Hash,ToolTipText=j.Title,ForeColor=Rank(j)==0?accent:ForeColor};
             wanted.Add(item);
         }
         if(wanted.Count==jobs.Items.Count && wanted.Select(x=>x.Name).SequenceEqual(jobs.Items.Cast<ListViewItem>().Select(x=>x.Name))){

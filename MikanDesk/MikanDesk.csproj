@@ -5,7 +5,7 @@
     <ApplicationIcon>miku.ico</ApplicationIcon>
     <AssemblyName>MikuBangumi</AssemblyName>
     <Product>MikuBangumi · 米库追番</Product>
-    <Version>0.3.1</Version>
+    <Version>0.3.11</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

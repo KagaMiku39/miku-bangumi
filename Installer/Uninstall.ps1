@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch]$SandboxTest)
+param([switch]$SandboxTest,[switch]$ClearAnime,[switch]$RemoveComponents,[switch]$Silent)
 $ErrorActionPreference='Stop'
 $regSubKey='Software\Microsoft\Windows\CurrentVersion\Uninstall\MikuBangumi'
 function Get-NormalizedDirectory([string]$path,[string]$label){
@@ -31,11 +31,112 @@ Add-Type -AssemblyName System.Windows.Forms
 function Assert-MikuPath([string]$path){
     if((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Unsafe link $path"}
 }
+function Get-MikuAnimeDirectory([string]$installDir){
+    $pointer=Join-Path $installDir 'library.path'
+    if(Test-Path -LiteralPath $pointer -PathType Leaf){
+        Assert-MikuPath $pointer
+        $raw=[IO.File]::ReadAllText($pointer).Trim()
+        if($raw){return (Get-NormalizedDirectory $raw 'Anime directory')}
+    }
+    if([IO.Directory]::Exists('D:\Anime') -and (Test-Path -LiteralPath (Join-Path $installDir 'state.json') -PathType Leaf)){return 'D:\Anime'}
+    $videos=[Environment]::GetFolderPath('MyVideos')
+    if([string]::IsNullOrWhiteSpace($videos)){$videos=Join-Path $env:USERPROFILE 'Videos'}
+    return [IO.Path]::GetFullPath((Join-Path $videos 'Anime'))
+}
+function Test-MikuAnimeDirectory([string]$dir,[string]$installDir){
+    $dir=Get-NormalizedDirectory $dir 'Anime directory'
+    if([IO.Path]::GetFileName($dir) -ine 'Anime'){throw "Refusing to clear a directory not named Anime: $dir"}
+    if([string]::Equals($dir,$installDir,[StringComparison]::OrdinalIgnoreCase)){throw 'Refusing to clear the installation directory.'}
+    if($installDir.StartsWith($dir+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Refusing to clear an ancestor of the installation directory.'}
+    if([IO.Directory]::Exists($dir)){
+        Assert-MikuPath $dir
+        $stack=[Collections.Generic.Stack[string]]::new()
+        $stack.Push($dir)
+        while($stack.Count -gt 0){
+            $current=$stack.Pop()
+            foreach($entry in [IO.Directory]::GetFileSystemEntries($current)){
+                $item=Get-Item -LiteralPath $entry -Force
+                if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Unsafe link inside anime directory: $entry"}
+                if($item.PSIsContainer){$stack.Push($item.FullName)}
+            }
+        }
+    }
+    return $dir
+}
+function Clear-MikuAnimeDirectory([string]$dir){
+    if(-not [IO.Directory]::Exists($dir)){return}
+    foreach($entry in [IO.Directory]::GetFileSystemEntries($dir)){
+        $item=Get-Item -LiteralPath $entry -Force
+        if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw "Unsafe link inside anime directory: $entry"}
+        if($item.PSIsContainer){
+            Clear-MikuAnimeDirectory $item.FullName
+            [IO.Directory]::Delete($item.FullName,$false)
+        }else{[IO.File]::Delete($item.FullName)}
+    }
+}
+function Get-MikuComponents(){
+    $defs=@(
+        @{Name='PotPlayer';Ids=@('PotPlayer-64','PotPlayer','PotPlayer64')},
+        @{Name='迅雷';Ids=@('thunder_is1','Thunder')},
+        @{Name='比特彗星';Ids=@('BitComet')}
+    )
+    $found=@()
+    foreach($def in $defs){
+        $seen=$false
+        foreach($id in $def.Ids){
+            if($seen){break}
+            foreach($hive in @([Microsoft.Win32.RegistryHive]::CurrentUser,[Microsoft.Win32.RegistryHive]::LocalMachine)){
+                if($seen){break}
+                foreach($view in @([Microsoft.Win32.RegistryView]::Registry64,[Microsoft.Win32.RegistryView]::Registry32)){
+                    if($seen){break}
+                    $base=[Microsoft.Win32.RegistryKey]::OpenBaseKey($hive,$view)
+                    try{
+                        $key=$base.OpenSubKey("Software\Microsoft\Windows\CurrentVersion\Uninstall\$id",$false)
+                        if($null -ne $key){
+                            try{
+                                $command=[string]$key.GetValue('QuietUninstallString')
+                                if([string]::IsNullOrWhiteSpace($command)){$command=[string]$key.GetValue('UninstallString')}
+                                if(-not [string]::IsNullOrWhiteSpace($command)){
+                                    $found+=[pscustomobject]@{Name=$def.Name;Command=$command.Trim()}
+                                    $seen=$true
+                                }
+                            }finally{$key.Dispose()}
+                        }
+                    }finally{$base.Dispose()}
+                }
+            }
+        }
+    }
+    return $found
+}
 try{
     Assert-MikuPath $homeDir
     $receipt=Join-Path $homeDir '.miku-owned-v1'
     Assert-MikuPath $receipt
-    if(!$SandboxTest -and [Windows.Forms.MessageBox]::Show('卸载米库追番？将保留视频、下载进度、订阅、设置及独立安装的软件。','米库追番','YesNo','Question') -ne 'Yes'){exit 0}
+    if(!$Silent -and !$SandboxTest -and [Windows.Forms.MessageBox]::Show('卸载米库追番？将彻底清理程序目录内的缓存、订阅、下载记录和设置；番剧视频默认保留，接下来可选择是否同时清空番剧目录。','米库追番','YesNo','Question') -ne 'Yes'){exit 0}
+    $animeDir=$null
+    if($ClearAnime -or !$SandboxTest){
+        try{
+            $candidate=Get-MikuAnimeDirectory $homeDir
+            if(!$Silent -and -not $ClearAnime -and [IO.Directory]::Exists($candidate)){
+                $answer=[Windows.Forms.MessageBox]::Show("是否同时清空番剧目录？`n`n$candidate`n`n将删除该目录内全部番剧、未完成文件和子目录，无法恢复。默认不清理。",'米库追番 · 卸载选项','YesNo','Warning',[Windows.Forms.MessageBoxDefaultButton]::Button2)
+                $ClearAnime=$answer -eq 'Yes'
+            }
+            if($ClearAnime){$animeDir=Test-MikuAnimeDirectory $candidate $homeDir}
+        }catch{
+            $ClearAnime=$false
+            if(!$Silent -and !$SandboxTest){[void][Windows.Forms.MessageBox]::Show("无法清空番剧目录：$($_.Exception.Message)`n`n番剧文件未删除，将继续卸载程序本身。",'米库追番 · 卸载选项','OK','Warning')}
+        }
+    }
+    $components=@()
+    if($RemoveComponents -or !$SandboxTest){
+        try{$components=@(Get-MikuComponents)}catch{$components=@()}
+        if(!$Silent -and !$SandboxTest -and !$PSBoundParameters.ContainsKey('RemoveComponents') -and $components.Count -gt 0){
+            $names=($components|ForEach-Object{$_.Name}) -join '、'
+            $answer=[Windows.Forms.MessageBox]::Show("是否同时调用官方卸载程序，卸载检测到的组件？`n`n$names`n`n组件可能被其他软件共用，默认保留。",'米库追番 · 卸载选项','YesNo','Question',[Windows.Forms.MessageBoxDefaultButton]::Button2)
+            $RemoveComponents=$answer -eq 'Yes'
+        }
+    }
     $allowed=@('MikuBangumi.exe','使用说明.txt','miku.jpg','miku-float.jpg','miku-ball.jpg','miku-mini.jpg','miku-tray.ico','qb/qbittorrent.exe','qb/qt.conf','qb/translations/qtbase_zh_CN.qm','qb/COPYING','qb/SOURCE.txt','Uninstall.ps1')
     foreach($sub in 'qb','qb\translations'){
         $part=Join-Path $homeDir $sub
@@ -64,11 +165,46 @@ try{
     }
     Remove-Item -LiteralPath $receipt
     if($PSCommandPath -in $files){Remove-Item -LiteralPath $PSCommandPath}
-    foreach($dir in (Join-Path $homeDir 'qb\translations'),(Join-Path $homeDir 'qb'),$homeDir){
-        if([IO.Directory]::Exists($dir) -and ![IO.Directory]::GetFileSystemEntries($dir).Length){[IO.Directory]::Delete($dir,$false)}
+    # Full clean uninstall: remove every remaining cache/config/credential/state
+    # item from this verified install directory, then the directory itself.
+    # Downloaded videos live in the separately selected Anime folder and are
+    # only cleared by the explicit opt-in above.
+    try{Clear-MikuAnimeDirectory $homeDir;[IO.Directory]::Delete($homeDir,$false)}
+    catch{throw "米库追番程序文件已卸载，但程序数据未完全清理：$($_.Exception.Message)。请确认米库和内置 qB 已退出后重试。"}
+    if($ClearAnime -and $animeDir){
+        try{Clear-MikuAnimeDirectory $animeDir}
+        catch{throw "米库追番已卸载，但清空番剧目录未完成：$($_.Exception.Message)"}
+    }
+    if($RemoveComponents -and $components.Count -gt 0){
+        $failedComponents=@()
+        foreach($component in $components){
+            try{
+                $rawCommand=$component.Command.Trim()
+                if(Test-Path -LiteralPath $rawCommand.Trim('"') -PathType Leaf){$uninstaller=$rawCommand.Trim('"')}
+                else{$uninstaller=($rawCommand -replace '^"([^"]+)".*$','$1' -replace '^([^\s]+)\s.*$','$1').Trim('"')}
+                if(!(Test-Path -LiteralPath $uninstaller -PathType Leaf)){$failedComponents+=$component.Name;continue}
+                $folder=Split-Path -Parent $uninstaller
+                $p=Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -WindowStyle Hidden
+                $limit=[DateTime]::UtcNow.AddSeconds(75)
+                while([DateTime]::UtcNow -lt $limit -and (Test-Path -LiteralPath $folder)){
+                    Start-Sleep -Milliseconds 400
+                }
+                # Some NSIS uninstallers finish after the launcher exits. Remove
+                # only a verified leftover application directory, never a root.
+                if(Test-Path -LiteralPath $folder){
+                    Start-Sleep -Seconds 2
+                    try{if((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Reparse point'}
+                        if((Split-Path -Leaf $folder) -in @('PotPlayer','Thunder','BitComet','Program')){Remove-Item -LiteralPath $folder -Recurse -Force}
+                    }catch{}
+                }
+                if(Test-Path -LiteralPath $folder){$failedComponents+=$component.Name}
+            }catch{$failedComponents+=$component.Name}
+        }
+        if($failedComponents.Count -gt 0){throw ('米库追番已卸载，但以下组件未完成自动卸载，请在 Windows 应用设置中手动处理：'+($failedComponents -join '、'))}
     }
 }catch{
-    if(!$SandboxTest){[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'卸载未完成')}
+    if($Silent){[Console]::Error.WriteLine($_.Exception.Message)}
+    elseif(!$SandboxTest){[void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'卸载未完成')}
     else{Write-Output $_.Exception.Message}
     exit 1
 }

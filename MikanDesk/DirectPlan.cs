@@ -1,0 +1,181 @@
+using System.Text.Json;
+
+class PlanEpisode {
+    public string SubscriptionId {get;set;}="";
+    public int Episode {get;set;}
+    public int Wave {get;set;}
+    public string Title {get;set;}="";
+    public string Hash {get;set;}="";
+    public string Source {get;set;}="";
+    public string TorrentUrl {get;set;}="";
+    public string Magnet {get;set;}="";
+    public int Score {get;set;}
+    public long Size {get;set;}
+    public int Seeders {get;set;}
+    public bool Failed {get;set;}
+}
+class DirectPlanState {
+    public int Skipped {get;set;}
+    public bool Active {get;set;}
+    public string Strategy {get;set;}="waves";
+    public bool NewestFirst {get;set;}=true;
+    public List<string> ShowOrder {get;set;}=new();
+    public Dictionary<string,string> Directions {get;set;}=new();
+    public List<PlanEpisode> Queue {get;set;}=new();
+}
+static class DirectPlanStore {
+    const string FileName="direct-plan.json";
+    internal static DirectPlanState Data {get;private set;}=Load();
+    static DirectPlanState Load(){
+        try{if(File.Exists(FileName))return JsonSerializer.Deserialize<DirectPlanState>(File.ReadAllBytes(FileName))??new();}
+        catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}
+        return new();
+    }
+    internal static void Save(){
+        string tmp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{File.WriteAllBytes(tmp,JsonSerializer.SerializeToUtf8Bytes(Data));File.Move(tmp,FileName,true);}
+        finally{if(File.Exists(tmp))File.Delete(tmp);}
+    }
+    internal static void EnsureOrder(){
+        Data.ShowOrder.RemoveAll(id=>!DirectStore.All.ContainsKey(id));
+        foreach(string id in DirectStore.All.Keys)if(!Data.ShowOrder.Contains(id))Data.ShowOrder.Add(id);
+    }
+}
+
+partial class Desk {
+    bool directPlanning;
+    // Speed-first weighted utility. One seeder is roughly one speed unit;
+    // language is a bounded bonus rather than an absolute tier:
+    // Simplified +18 seeder-equivalents, Bilingual +10, Traditional +0.
+    // A much faster Traditional release can therefore win when Simplified is
+    // too slow, while near-equal speed still favours Chinese preferences.
+    internal static double DirectUtility(DirectRelease r){
+        int tier=LangTier(r.Score);
+        double language=tier>=3?18.0:tier==2?10.0:0.0;
+        double quality=Math.Min(8,r.Score%100)*0.15;
+        return r.Seeders+language+quality;
+    }
+    DirectRelease BestDirectRelease(IEnumerable<DirectRelease> rows)=>rows
+        .OrderByDescending(r=>DirectUtility(r)+speeds.Bonus(r.Title)).ThenByDescending(r=>r.Score).ThenByDescending(r=>r.Size).First();
+    static DirectRelease PlanRelease(PlanEpisode p)=>new(p.Source,p.Title,p.Hash,p.TorrentUrl,p.Magnet,p.Episode,p.Score,p.Size,p.Seeders);
+    // Only automatic follow uses the subscription baseline. Explicit requests
+    // see every eligible episode, including those released after subscribing.
+    internal static List<DirectRelease> ChooseEpisodes(IEnumerable<DirectRelease> rows,
+        Func<IEnumerable<DirectRelease>,DirectRelease> best,int after=0,bool latestOnly=false){
+        var groups=rows.Where(r=>r.Episode>after&&r.Episode>0).GroupBy(r=>r.Episode).OrderBy(g=>g.Key);
+        return (latestOnly?groups.TakeLast(1):groups).Select(best).ToList();
+    }
+
+    internal static List<PlanEpisode> BuildQueue(IEnumerable<string> ids,
+        Dictionary<string,List<DirectRelease>> available,bool waves,bool newestFirst,
+        Dictionary<string,string> directions,Func<string,int,bool> skip){
+        List<PlanEpisode> result=[];
+        foreach(string id in ids.Distinct()){
+            if(!available.TryGetValue(id,out var eps))continue;
+            bool desc=directions.TryGetValue(id,out var value)?value=="desc":newestFirst;
+            int rank=0;
+            foreach(var r in desc?eps.OrderByDescending(x=>x.Episode):eps.OrderBy(x=>x.Episode)){
+                if(skip(id,r.Episode))continue;
+                result.Add(FromRelease(id,r,waves?rank++:0));
+            }
+        }
+        // Stable ordering retains the chosen show order inside each round.
+        return waves?result.OrderBy(x=>x.Wave).ToList():result;
+    }
+
+    // A saved job is already owned by qB even when the cold-start task list has
+    // not arrived yet. Never re-enqueue it from an empty in-memory snapshot.
+    internal static bool SkipExisting(Job? job,Transfer? task)=>
+        job!=null||task!=null&&(task.progress>=1||Stopped(task));
+    internal static bool PlanSettled(bool failed,Job? job,Transfer? task)=>
+        failed||job!=null&&(job.Local||task!=null&&(task.progress>=1||Stopped(task)));
+
+    async Task StartDirectPlan(string[] ids,string strategy,bool newestFirst,List<string> order,Dictionary<string,string> directions){
+        if(directWorking||directPlanning||busy||working||Paused){status.Text="当前有操作进行中或下载已暂停，请稍后重试。";return;}
+        directWorking=true;
+        try{
+            var cfg=DirectPlanStore.Data;
+            DirectPlanStore.EnsureOrder();
+            var ordered=ids.Where(id=>DirectStore.All.ContainsKey(id)).Distinct().ToArray();
+            if(ordered.Length==0){status.Text="没有可计划的追番。";return;}
+            var available=new Dictionary<string,List<DirectRelease>>();
+            // Keep UI state on the WinForms context. Network requests may finish
+            // out of order, but BuildQueue always takes the user's original order.
+            int completed=0;
+            async Task Search(string id){
+                if(!DirectStore.All.TryGetValue(id,out var sub))return;
+                if(sub.Baseline<0)await EstablishDirectBaseline(sub);
+                if(sub.Baseline<0||Paused)return;
+                var (rows,error)=await FetchDirect(sub,CancellationToken.None,reuse:true);
+                if(DirectStore.All.GetValueOrDefault(id)!=sub)return;
+                sub.LastError=error;
+                var ep=ChooseEpisodes(rows,BestDirectRelease);
+                if(ep.Count>0)available[id]=ep;
+                status.Text=$"已检索 {++completed}/{ordered.Length} 部";
+            }
+            status.Text=$"正在检索 {ordered.Length} 部番剧…";
+            foreach(var pair in ordered.Chunk(2)){
+                await Task.WhenAll(pair.Select(Search));
+                if(Paused){status.Text="下载已暂停，未更改计划。";return;}
+            }
+            DirectStore.Save();
+            if(available.Count==0){status.Text="来源暂时没有可计划的集数，请稍后重试。";return;}
+            if(cfg.Active&&available.Count<ordered.Length){status.Text="部分番剧未查到资源，已保留原计划。";return;}
+            bool Skip(string id,int episode){
+                if(!DirectStore.All.ContainsKey(id)||state.Blocked.Contains(id))return true;
+                var job=state.Jobs.GetValueOrDefault(id+"-"+episode);
+                return SkipExisting(job,job==null?null:tasks.GetValueOrDefault(job.Hash));
+            }
+            var queue=BuildQueue(ordered,available,strategy=="waves",newestFirst,directions,Skip);
+            if(Paused||queue.Count==0){status.Text=Paused?"下载已暂停，未更改计划。":"没有待下载的集数，已保留单独暂停的任务。";return;}
+            cfg.Strategy=strategy;cfg.NewestFirst=newestFirst;cfg.ShowOrder=order;cfg.Directions=directions;
+            cfg.Skipped=0;cfg.Queue=queue;cfg.Active=queue.Count>0;DirectPlanStore.Save();
+            status.Text=$"下载计划已开始 · {available.Count} 部 · {queue.Count} 集";
+            Render();
+        }catch(Exception ex){status.Text="下载计划创建失败："+Sync.Explain(ex);Sync.Note("直接下载计划 · "+Sync.Explain(ex));}
+        finally{directWorking=false;nextView=DateTime.MinValue;}
+        await AdvanceDirectPlan();
+    }
+    static PlanEpisode FromRelease(string id,DirectRelease r,int wave)=>new(){SubscriptionId=id,Episode=r.Episode,Wave=wave,Title=r.Title,Hash=r.Hash,
+        Source=r.Source,TorrentUrl=r.TorrentUrl,Magnet=r.Magnet,Score=r.Score,Size=r.Size,Seeders=r.Seeders};
+    async Task AdvanceDirectPlan(){
+        if(directPlanning||directWorking||busy||working||updating||Paused)return;
+        var cfg=DirectPlanStore.Data;if(!cfg.Active||cfg.Queue.Count==0)return;
+        directPlanning=true;
+        try{
+            int wave=cfg.Strategy=="waves"?cfg.Queue.Min(x=>x.Wave):0;
+            var current=cfg.Strategy=="waves"?cfg.Queue.Where(x=>x.Wave==wave).ToList():cfg.Queue.Take(1).ToList();
+            static string Key(PlanEpisode e)=>e.SubscriptionId+"-"+e.Episode;
+            bool connected=false;
+            if(!Downloader.Running()){await client.Connect();connected=true;}
+            foreach(var item in current){
+                if(Paused||working||busy)return;
+                if(item.Failed||state.Jobs.ContainsKey(Key(item)))continue;
+                if(!DirectStore.All.TryGetValue(item.SubscriptionId,out var sub)||state.Blocked.Contains(item.SubscriptionId)){
+                    item.Failed=true;DirectPlanStore.Save();continue;
+                }
+                if(!connected){await client.Connect();connected=true;}
+                if(Paused||working||busy)return;
+                await AddDirectReleases(sub,[PlanRelease(item)]);
+                if(!state.Jobs.ContainsKey(Key(item))){
+                    if(Paused||working||busy)return;
+                    item.Failed=true;DirectPlanStore.Save();DirectStore.Save();
+                }
+            }
+            if(connected)nextView=DateTime.MinValue;
+            bool Settled(PlanEpisode item)=>PlanSettled(item.Failed,
+                state.Jobs.GetValueOrDefault(Key(item)),tasks.GetValueOrDefault(state.Jobs.GetValueOrDefault(Key(item))?.Hash??""));
+            bool done=current.All(Settled);
+            if(done){
+                cfg.Queue.RemoveAll(current.Contains);
+                cfg.Active=cfg.Queue.Count>0;
+                cfg.Skipped+=current.Count(x=>x.Failed||!state.Jobs.TryGetValue(Key(x),out var job)||
+                    !job.Local&&tasks.TryGetValue(job.Hash,out var t)&&Stopped(t)&&t.progress<1);
+                status.Text=cfg.Active?$"准备下一轮 · 剩余 {cfg.Queue.Count} 集":cfg.Skipped==0?"下载计划已完成":$"计划结束 · 跳过 {cfg.Skipped} 集，请查看同步记录";
+                DirectPlanStore.Save();Render();
+            }else status.Text=cfg.Strategy=="waves"?$"第 {wave+1} 轮 · 同时下载 {current.Count(x=>!x.Failed)} 部 · 剩余 {cfg.Queue.Count} 集":
+                $"按番下载 · {DirectStore.All.GetValueOrDefault(current[0].SubscriptionId)?.Title} 第 {current[0].Episode} 集";
+        }catch(Exception ex){Sync.Note("直接计划调度 · "+Sync.Explain(ex));}
+        finally{directPlanning=false;}
+    }
+}
