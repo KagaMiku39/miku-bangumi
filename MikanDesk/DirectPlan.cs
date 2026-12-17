@@ -51,9 +51,18 @@ partial class Desk {
     // too slow, while near-equal speed still favours Chinese preferences.
     internal static double DirectUtility(DirectRelease r){
         int tier=LangTier(r.Score);
-        double language=tier>=3?18.0:tier==2?10.0:0.0;
+        // GPT review: language is a tie-breaker, not strong enough to let a slow
+        // unknown-swarm release beat a healthy known-swarm one.
+        double language=tier>=3?6.0:tier==2?3.0:0.0;
         double quality=Math.Min(8,r.Score%100)*0.15;
-        return r.Seeders+language+quality;
+        // Nyaa reports live swarm size. Use saturating log growth instead of raw
+        // seeders; unknown-swarm rows are penalized rather than treated as zero.
+        bool known=r.Source=="NYAA";
+        double swarm=known?6*Math.Log2(1+r.Seeders):-6;
+        // 1080p only is already enforced. Among them prefer releases around or
+        // below 400MiB; a >1GiB file starts slower and needs more pieces.
+        double sizeCost=r.Size>=100L*1024*1024?Math.Clamp(3*Math.Log2(r.Size/(400d*1024*1024)),-2.0,8.0):0;
+        return swarm+language+quality-sizeCost;
     }
     DirectRelease BestDirectRelease(IEnumerable<DirectRelease> rows)=>rows
         .OrderByDescending(r=>DirectUtility(r)+speeds.Bonus(r.Title)).ThenByDescending(r=>r.Score).ThenByDescending(r=>r.Size).First();

@@ -89,8 +89,12 @@ static class DesktopTests {
         for(int i=0;i<8;i++)speed.Observe(sampleJobs,transfers);
         Check(new DirectSpeeds("test-rates.json").Bonus("【TEST】next")==6&&speed.Bonus("[Other] next")==0,"local full speed history bounded and grouped");
         var release=new DirectRelease("test","a","a","","",1,300,1,5);
-        Check(Desk.DirectUtility(release)>Desk.DirectUtility(release with{Score=100,Seeders=20})&&
-            Desk.DirectUtility(release)<Desk.DirectUtility(release with{Score=100,Seeders=25}),"speed can outrank subtitle preference");
+        Check(Desk.DirectUtility(release with{Source="NYAA"})>Desk.DirectUtility(release with{Source="NYAA",Score=100})&&
+            Desk.DirectUtility(release with{Source="NYAA",Seeders=5})<Desk.DirectUtility(release with{Source="NYAA",Seeders=20,Score=100}),
+            "same swarm favours Simplified; healthy bilingual swarm outranks a thin Simplified swarm");
+        Check(Desk.DirectUtility(release with{Source="NYAA"})>Desk.DirectUtility(release with{Source="AnimeGarden"})&&
+            Desk.DirectUtility(release with{Source="NYAA",Size=600L<<20})>Desk.DirectUtility(release with{Source="NYAA",Size=1200L<<20}),
+            "known swarm beats unknown source and smaller 1080p release wins source tie");
 
         Check(Desk.ShouldResume(t,[hash])&&Desk.ShouldResume(t with{state="stoppedDL"},[hash])&&
              !Desk.ShouldResume(t,[])&&!Desk.ShouldResume(t with{progress=1},[hash]),"delayed stop and manual stop");
