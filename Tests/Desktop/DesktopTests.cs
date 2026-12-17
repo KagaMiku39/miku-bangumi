@@ -1,4 +1,5 @@
 using System.Drawing.Imaging;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 static class DesktopTests {
@@ -8,6 +9,10 @@ static class DesktopTests {
         Console.WriteLine("ok "+label);passed++;
     }
     static void RunPlanCases(DirectRelease sample,Transfer t){
+        string[] order=["A","B"];
+        Check(Desk.DirectPlanScope(order,[]).SetEquals(order),"no selection defaults to all direct subscriptions");
+        Check(Desk.DirectPlanScope(order,["rss"]).Count==0,"non-direct selection never expands to all subscriptions");
+        Check(Desk.DirectPlanScope(order,["rss","B"]).SetEquals(["B"]),"mixed selection includes only picked direct subscriptions");
         DirectRelease Ep(int n)=>sample with{Episode=n,Hash=n.ToString("x40")};
         DirectRelease Best(IEnumerable<DirectRelease> group)=>group.MaxBy(Desk.DirectUtility)!;
         var rows=new[]{Ep(0),Ep(10),Ep(11),Ep(12),Ep(12) with{Seeders=60,Hash=new string('b',40)}};
@@ -243,14 +248,76 @@ static class DesktopTests {
             }
         }
         state.Save();
-        using var desk=new Desk(false,true);
+        var poll=new PlanPoll();
+        using var http=new HttpClient(poll){BaseAddress=new Uri("http://fake.invalid/")};
+        using var desk=new Desk(new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         desk.Exercise(cache);
+        desk.ExerciseDirectPlan(poll);
         desk.ValidateLayout(root);
         Check(!File.ReadAllText("layout.txt").Contains("fit=False"),"button measurements");
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }
+sealed class PlanPoll:HttpMessageHandler{
+    internal TaskCompletionSource<Transfer> Reply=null!;
+    internal int Lists;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
+        string path=request.RequestUri!.AbsolutePath;
+        if(path is "/app/version" or "/auth/login")return new(){Content=new StringContent("Ok.")};
+        if(path!="/torrents/info")throw new InvalidOperationException(path);
+        Lists++;
+        var current=await Reply.Task;
+        return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(new[]{current}),Encoding.UTF8,"application/json")};
+    }
+}
 partial class Desk{
+    internal Desk(Downloader testClient):this(false,true){client=testClient;}
+    internal void ExerciseDirectPlan(PlanPoll poll){
+        foreach(string id in new[]{"8000","8001"})DirectStore.All[id]=new(){Id=id,Title=id};
+        picked.Clear();picked.UnionWith(["8000","8002"]);
+        BeginInvoke((Action)(()=>{
+            var dialog=OwnedForms.Single(f=>f.Text=="下载计划");
+            var scope=dialog.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="下载范围");
+            var list=dialog.Controls.OfType<ListBox>().Single();
+            DesktopTests.Check(scope.Text.Contains("已选 2 部")&&scope.Text.Contains("直连追番 1 部")&&
+                list.Items.Count==1&&list.Items[0]!.ToString()!.Contains("8000"),"mixed plan shows actual count and only the eligible title");
+            scope.SelectedIndex=1;
+            DesktopTests.Check(list.Items.Count==2,"expanding a mixed plan requires choosing all direct subscriptions");
+            dialog.Close();
+        }));
+        PlanDownloads();
+        picked.Clear();picked.Add("8002");
+        // A regression must fail the assertion instead of hanging in a hidden dialog.
+        BeginInvoke((Action)(()=>OwnedForms.FirstOrDefault(f=>f.Text=="下载计划")?.Close()));
+        PlanDownloads();
+        DesktopTests.Check(status.Text.Contains("没有直连追番"),"ineligible selection explains why planning is blocked");
+        picked.Clear();Switch(false);
+        var cfg=DirectPlanStore.Data;
+        cfg.Active=true;cfg.Queue.Add(new(){SubscriptionId="8000",Episode=1});
+        var job=state.Jobs["8000-1"] with{Title="[Plan] test"};
+        state.Jobs[job.Key]=job;applied=config.Get(true);
+        void Pass(int n,bool due){
+            nextView=due?DateTime.MinValue:DateTime.MaxValue;
+            newSample=false;
+            var current=new Transfer(job.Hash,job.Title,"downloading",n/5d,n*1048576,"",job.Folder,1);
+            poll.Reply=new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pass=AdvanceDirectPlan();
+            DesktopTests.Check(directPlanning,"async plan owns the poll "+n);
+            poll.Reply.SetResult(current);
+            var deadline=Environment.TickCount64+5000;
+            while(!pass.IsCompleted&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(1);}
+            DesktopTests.Check(pass.IsCompletedSuccessfully&&!directPlanning&&poll.Lists==n&&tasks[job.Hash]==current&&
+                newSample==due,"plan uses one live list per pass and tunes only when due "+n);
+            if(due)DesktopTests.Check(viewChecked&&nextView>DateTime.Now&&speed.Text.StartsWith($"{(double)n:0.00} MiB/s")&&
+                jobs.Items[job.Hash]!.SubItems[2].Text.Contains($"{current.progress:P1}"),"ongoing plan renders fresh speed and progress "+n);
+        }
+        Pass(1,true);Pass(2,false);Pass(3,true);
+        DesktopTests.Check(cfg.Active&&!File.Exists("direct-speeds.json"),"intermediate scheduler poll does not double-sample");
+        Pass(4,true);
+        DesktopTests.Check(cfg.Active&&File.ReadAllText("direct-speeds.json").Contains(job.Hash),"full-speed observations persist during an active plan");
+        Pass(5,false);
+        DesktopTests.Check(!cfg.Active&&cfg.Queue.Count==0,"completion advances immediately between view refreshes");
+    }
     internal void Exercise(string? cache){
         DesktopTests.Check(shelfDay==Weekday(DateTime.Today)&&dayBox.Text.Contains("今天")&&
             Weekday(new DateTime(2026,12,20))==7,"startup weekday and Sunday mapping");

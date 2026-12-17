@@ -297,6 +297,8 @@ partial class Desk{
         else anchor=p.Id;
         UpdateShelf();
     }
+    internal static HashSet<string> DirectPlanScope(IEnumerable<string> order,HashSet<string> picked)=>
+        order.Where(id=>picked.Count==0||picked.Contains(id)).ToHashSet();
     void UpdateSelection(){
         hints.Text=picked.Count==0?"":"已选 "+picked.Count+" 部";
         if(!library&&jobActions.Count>0)jobActions[0].Text=jobs.SelectedItems.Count>1?"选集":"播放";

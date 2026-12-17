@@ -170,15 +170,19 @@ partial class Desk:Form{
             await PromoteRecent();
         }else tasks.Clear();}catch{tasks.Clear();}
         finally{
-            // A single failed poll must not erase slow-task history or revoke slots.
-            if(sampled){
-                Tune();
-                if(!Paused&&applied?.Down==0)speeds.Observe(state.Jobs.Values.Where(j=>DirectStore.All.ContainsKey(IdOf(j.Key))),tasks);
-            }
-            else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
-            viewChecked=true;updating=false;Render();nextView=DateTime.Now.AddSeconds(3);
+            updating=false;
+            RefreshJobView(sampled);
         }
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
+    }
+    void RefreshJobView(bool sampled){
+        // A single failed poll must not erase slow-task history or revoke slots.
+        if(sampled){
+            Tune();
+            if(!Paused&&applied?.Down==0)speeds.Observe(state.Jobs.Values.Where(j=>DirectStore.All.ContainsKey(IdOf(j.Key))),tasks);
+        }
+        else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
+        viewChecked=true;Render();nextView=DateTime.Now.AddSeconds(3);
     }
     void Render(){
         if(library)UpdateShelf();

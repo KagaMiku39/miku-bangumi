@@ -4,14 +4,18 @@ partial class Desk {
         DirectPlanStore.EnsureOrder();
         var cfg=DirectPlanStore.Data;
         var order=cfg.ShowOrder.ToList();
-        if(order.Count==0){status.Text="请先在新番表点封面追番。";return;}
-        var selected=order.Where(picked.Contains).ToHashSet();
+        var selected=DirectPlanScope(order,picked);
+        if(selected.Count==0){
+            status.Text=picked.Count==0?"请先在新番表点封面追番。":"所选番剧中没有直连追番，无法创建计划。请选择直连番剧或按 Esc 清空选择。";
+            return;
+        }
         var overrides=new Dictionary<string,string>(cfg.Directions);
         using var f=Dialog("下载计划",656,504);
         Say(f,"下载范围",24,18,90,30,true);
         var scope=Put(f,new ComboBox{AccessibleName="下载范围",DropDownStyle=ComboBoxStyle.DropDownList},122,20,510,32);
-        if(selected.Count>0&&selected.Count<order.Count)scope.Items.Add($"已选番剧 · {selected.Count} 部");
-        scope.Items.Add($"全部追番 · {order.Count} 部");scope.SelectedIndex=0;
+        if(picked.Count>0)scope.Items.Add($"已选 {picked.Count} 部 · 参与计划的直连追番 {selected.Count} 部");
+        if(picked.Count==0||selected.Count<order.Count)scope.Items.Add($"全部直连追番 · {order.Count} 部");
+        scope.SelectedIndex=0;
         Say(f,"下载方式",24,62,90,30,true);
         var strategy=Put(f,new ComboBox{AccessibleName="下载方式",DropDownStyle=ComboBoxStyle.DropDownList},122,64,244,32);
         strategy.Items.AddRange(["多部并发","按番逐部"]);strategy.SelectedIndex=cfg.Strategy=="sequential"?1:0;
@@ -40,7 +44,7 @@ partial class Desk {
         void RefreshList(){
             string? keep=Current();
             list.BeginUpdate();list.Items.Clear();
-            visible=order.Where(id=>scope.SelectedIndex==scope.Items.Count-1||selected.Contains(id)).ToList();
+            visible=order.Where(id=>scope.SelectedIndex>0||selected.Contains(id)).ToList();
             foreach(string id in visible){
                 string label=Desc(id)?"新 → 旧":"旧 → 新";
                 list.Items.Add($" {list.Items.Count+1:00}    {label}    {(overrides.ContainsKey(id)?"单独":"默认")}    {DirectStore.All[id].Title}");

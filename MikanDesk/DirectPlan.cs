@@ -160,6 +160,8 @@ partial class Desk {
             // delay a completed wave or make an already finished item look stuck.
             await client.Connect();
             tasks=(await client.List()).ToDictionary(t=>t.hash);
+            // This pass owns the poll while directPlanning blocks UpdateJobs.
+            if(!working&&DateTime.Now>=nextView)RefreshJobView(sampled:true);
             foreach(var item in current){
                 if(Paused||working||busy)return;
                 if(item.Failed||state.Jobs.ContainsKey(Key(item)))continue;
@@ -168,12 +170,13 @@ partial class Desk {
                 }
                 if(Paused||working||busy)return;
                 await AddDirectReleases(sub,[PlanRelease(item)]);
+                // The pre-submission snapshot cannot show the new transfer.
+                nextView=DateTime.MinValue;
                 if(!state.Jobs.ContainsKey(Key(item))){
                     if(Paused||working||busy)return;
                     item.Failed=true;DirectPlanStore.Save();DirectStore.Save();
                 }
             }
-            nextView=DateTime.MinValue;
             bool Settled(PlanEpisode item)=>PlanSettled(item.Failed,
                 state.Jobs.GetValueOrDefault(Key(item)),tasks.GetValueOrDefault(state.Jobs.GetValueOrDefault(Key(item))?.Hash??""));
             bool done=current.All(Settled);
