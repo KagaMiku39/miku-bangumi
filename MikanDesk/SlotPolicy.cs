@@ -25,6 +25,19 @@ static class SlotPolicy {
         }
         return Qualified(history,active);
     }
+    // Try at most two spare slots if the whole queue is starved at startup.
+    // Keep the existing overall cap and cooldown. Never stop or reorder a task.
+    internal static int Starved(IEnumerable<Transfer> list,ref long since,long now){
+        var rows=list.ToArray();
+        var active=rows.Where(Active).ToArray();
+        int waiting=rows.Count(t=>t.state=="queuedDL"&&t.progress<1);
+        if(active.Length<BaseJobs||waiting==0||active.Sum(t=>t.dlspeed)>=256*1024||
+            active.Count(t=>t.dlspeed<8192)<BaseJobs/2){
+            since=-1;return 0;
+        }
+        if(since<0)since=now;
+        return now-since>=30000?Math.Min(2,waiting+active.Length-BaseJobs):0;
+    }
     static int Qualified(IEnumerable<KeyValuePair<string,SlowCredit>> history,IEnumerable<Transfer> active){
         var hashes=active.Select(t=>t.hash).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return Math.Min(MaxExtra,history.Count(p=>p.Value.CreditMs>=SlowMs&&hashes.Contains(p.Key)));

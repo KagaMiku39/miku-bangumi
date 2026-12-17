@@ -153,6 +153,7 @@ partial class Desk {
                 IndexSeason(requested,items);
                 Filter(changed);
             }
+            if(!testing&&schedules.TryGetValue(requested,out var memory))ShowRows(memory.Values.ToList(),false);
             try{
                 IProgress<List<Airing>> preview=new Progress<List<Airing>>(items=>ShowRows(items,true));
                 var result=await Task.Run(()=>Seasons.Read(requested,token,preview.Report),token);

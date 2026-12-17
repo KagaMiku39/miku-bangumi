@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 if($env:USERNAME -ne 'WDAGUtilityAccount' -or !(Test-Path C:\Results\ready.txt)){throw 'Windows Sandbox only'}
 $log='C:\Results\check.txt'
 function Confirm-MikuTest([bool]$ok,[string]$name){

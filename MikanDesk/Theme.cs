@@ -113,7 +113,7 @@ partial class Desk {
     }
     readonly Dictionary<string,SlowCredit> slowCredit=new();
     int extraSlots;
-    long nextTune;
+    long nextTune,starvedSince=-1;
     readonly IdleUpload idleUpload=new();
     bool newSample;
     int uploadCap=IdleUpload.Base;
@@ -131,14 +131,14 @@ partial class Desk {
         newSample=true;
         long now=Environment.TickCount64;
         if(Paused||applied?.Down!=0||config.FastJobs!=12){
-            extraSlots=0;slowCredit.Clear();nextTune=0;return;
+            starvedSince=-1;extraSlots=0;slowCredit.Clear();nextTune=0;return;
         }
-        if(tasks.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;return;}
+        if(tasks.Count==0){starvedSince=-1;extraSlots=0;slowCredit.Clear();nextTune=0;return;}
         SlotPolicy.Observe(slowCredit,tasks.Values,now);
         // Low-speed time is sticky: a brief speed burst only drains credit slowly.
         // A newly promoted download can empty the queue; active-count headroom
         // keeps its extra slot while the original slow tasks are still stalled.
-        int wanted=SlotPolicy.DesiredSlots(slowCredit,tasks.Values);
+        int wanted=Math.Max(SlotPolicy.DesiredSlots(slowCredit,tasks.Values),SlotPolicy.Starved(tasks.Values,ref starvedSince,now));
         if(now<nextTune||wanted==extraSlots)return;
         extraSlots=wanted;nextTune=now+120000;
     }

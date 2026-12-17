@@ -48,6 +48,24 @@ static class DesktopTests {
         Check(Desk.ShouldResume(t,[hash])&&Desk.ShouldResume(t with{state="stoppedDL"},[hash])&&
              !Desk.ShouldResume(t,[])&&!Desk.ShouldResume(t with{progress=1},[hash]),"delayed stop and manual stop");
         Check(Desk.LoginResume(true,true,true)&&!Desk.LoginResume(false,true,true)&&!Desk.LoginResume(true,false,true)&&!Desk.LoginResume(true,true,false),"login resume requires startup and global pause");
+        var coldQueue=Enumerable.Range(0,15).Select(n=>t with{state=n<12?"downloading":"queuedDL",dlspeed=5000}).ToArray();
+        long since=-1;
+        Check(SlotPolicy.Starved(coldQueue,ref since,5000)==0&&SlotPolicy.Starved(coldQueue,ref since,34999)==0&&SlotPolicy.Starved(coldQueue,ref since,35000)==2,"slow startup adds two bounded slots after 30s");
+        Check(SlotPolicy.Starved(coldQueue.Select(a=>a with{dlspeed=500000}),ref since,45000)==0&&since<0,"healthy throughput resets acceleration");
+        Check(PosterSources.Key("测试！ 第二季")==PosterSources.Key("测试 第２季")&&PosterSources.Key("测试 第二季")!=PosterSources.Key("测试 第一季"),"poster match tolerates punctuation but preserves seasons");
+        var json="""[{"items":[{"name_cn":"星空","images":{"common":"http://lain.bgm.tv/pic/cover/c/ab/cd/123_abc.jpg"}},{"name_cn":"恶意","images":{"common":"https://lain.bgm.tv.evil.invalid/pic/cover/c/ab/cd/123_abc.jpg"}}]}]""";
+        var pics=PosterSources.Bangumi(Encoding.UTF8.GetBytes(json));
+        Check(pics.Count==1&&pics["星空"].Host=="lain.bgm.tv","only exact trusted image hosts");
+        string WikiRow(string id)=>"<div class=\"div_date\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+id+".jpg\"><td class=\"date_title_\">星空</td>";
+        var row1=WikiRow(new string('a',40));
+        Check(PosterSources.Wiki(row1).Count==1&&PosterSources.Wiki(row1+WikiRow(new string('b',40))).Count==0,"ambiguous wiki cover is skipped");
+        if(Environment.GetEnvironmentVariable("MIKU_POSTER_SAMPLE") is string dataset){
+            var wiki=PosterSources.Wiki(File.ReadAllText(Path.Combine(dataset,"yuc.html")));
+            var bg=PosterSources.Bangumi(File.ReadAllBytes(Path.Combine(dataset,"calendar.json")));
+            var shows=Seasons.Parse(File.ReadAllText(Path.Combine(dataset,"season.html")));
+            var titles=shows.Select(a=>PosterSources.Key(a.Name)).GroupBy(k=>k).Where(g=>g.Count()==1).Select(g=>g.Key).ToArray();
+            Console.WriteLine($"poster coverage: total {shows.Count}, wiki {titles.Count(wiki.ContainsKey)}, bgm {titles.Count(bg.ContainsKey)}, combined {titles.Count(t=>wiki.ContainsKey(t)||bg.ContainsKey(t))}");
+        }
         var history=new Dictionary<string,SlowCredit>();
         var stalled=Enumerable.Range(1,5).Select(i=>t with{hash=i.ToString(),state="stalledDL",dlspeed=0}).ToArray();
         int qualified=0;

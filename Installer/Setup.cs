@@ -225,13 +225,13 @@ internal sealed class Window : Form {
         Add(new TextBox {ReadOnly=true, BackColor=Color.WhiteSmoke,BorderStyle=BorderStyle.FixedSingle},
             Setup.Target,28,107,478,31);
         Add(desktop,"桌面快捷方式",28,146,218,30);
-        Add(startup,"登录后自动在托盘运行",249,146,260,30);
+        Add(startup,"登录后启动并继续下载",249,146,260,30);
         Add(thunder,"选装迅雷",28,184,218,30);
         Add(comet,"选装比特彗星",249,184,260,30);
         Add(new Label{ForeColor=Color.SlateGray},"缺少的播放器和选装软件将从官网下载并校验，可能需要确认。\r\nBT 下载时会上传。卸载保留视频、进度、设置和独立软件。",28,226,478,64);
         Add(bar,"",28,297,478,10);
         bar.Visible=false;
-        Add(status,"首次运行时请在「订阅设置」绑定自己的蜜柑订阅。",28,319,478,72);
+        Add(status,"首次运行时请在「设置」绑定自己的蜜柑订阅。",28,319,478,72);
         status.ForeColor=Teal;
         Add(cancel,"取消",237,404,107,39);
         Add(next,"安装",356,404,150,39);
@@ -249,7 +249,10 @@ internal sealed class Window : Form {
         FormClosing+=delegate(object sender,FormClosingEventArgs e) {if(busy && e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
         if(Directory.Exists(Setup.Target)){
             title.Text="安装或更新米库追番";
-            status.Text="将保留现有下载与设置。更新前请退出米库追番。";
+            status.Text="将保留现有下载与设置。更新前请从托盘退出米库追番。";
+            if(File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),Setup.Product+".lnk"))){
+                startup.Text="保留现有启动项";startup.Enabled=false;
+            }
         }
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;

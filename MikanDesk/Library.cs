@@ -204,6 +204,13 @@ partial class Desk{
                 var p=new Poster(id,name){Font=small,Cover=covers.GetValueOrDefault(id)};
                 shelf.Controls.Add(p);Tip(p,name);
                 p.Click+=(_,_)=>PickPoster(p);
+                var menu=new TrayStrip();
+                var latest=new ToolStripMenuItem("只下载最新一集"){Tag=1};
+                menu.Items.Add(latest);
+                menu.Opening+=(_,_)=>{latest.Checked=prefs.LatestOnly.Contains(id);latest.Enabled=!busy&&!working;};
+                latest.Click+=(_,_)=>SetLatest(id,!prefs.LatestOnly.Contains(id));
+                p.ContextMenuStrip=menu;
+                p.Disposed+=(_,_)=>menu.Dispose();
                 p.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Space){e.SuppressKeyPress=true;PickPoster(p);}};
                 if(p.Cover==null)
                 {
@@ -229,6 +236,21 @@ partial class Desk{
             }
         }
         UpdateSelection();
+    }
+    void SetLatest(string id,bool enabled){
+        if(busy){status.Text="正在同步，请稍后再修改追更设置。";return;}
+        int last=Episodes().Where(e=>e.Id==id).Max(e=>e.Number);
+        if(enabled){
+            prefs.LatestOnly.Add(id);
+            prefs.SetFollow(id,Math.Max(0,last-1),true);
+            prefs.Requested.RemoveWhere(k=>k.StartsWith(id+"-",StringComparison.Ordinal)&&k!=id+"-"+last);
+        }else{
+            prefs.LatestOnly.Remove(id);
+            prefs.SetFollow(id,last,null);
+        }
+        prefs.Save();next=DateTime.Now;
+        status.Text=enabled?"已开启最新集追更，已有任务不变。":"已关闭仅最新集，往期可手动补选。";
+        UpdateShelf();
     }
     void PickPoster(Poster p){
         if(ModifierKeys.HasFlag(Keys.Shift)&&anchor!=null){

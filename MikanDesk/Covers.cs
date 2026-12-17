@@ -10,7 +10,7 @@ static class Covers {
     const int MaxBytes=5*1024*1024;
     const long DiskBudget=300L<<20;
     static long nextSweep;
-    static readonly SemaphoreSlim slots=new(3),disk=new(4);
+    static readonly SemaphoreSlim slots=new(5),disk=new(4);
     // Keep a small decoded working set. Each caller owns its own disposable clone.
     static readonly Dictionary<string,(Image Image,long Tick)> warm=new();
     static Image? Cached(string id){
@@ -106,13 +106,17 @@ static class Covers {
         finally{slots.Release();}
     }
     static async Task<Image?> Download(string id,string? poster,string path,CancellationToken token){
-        foreach(var (web,host) in PublicRoutes()){
+        var routes=PosterSources.For(id).Select(s=>(web:direct,host:s.Host,alt:(string?)s.Path))
+            .Concat(PublicRoutes().Select(s=>(web:s.Client,host:s.Host,alt:(string?)null)));
+        foreach(var (web,host,alt) in routes){
             token.ThrowIfCancellationRequested();
             try{
-                string relative=poster??await FindPoster(web,host,id,token);
-                var data=await ImageBytes(web,host,relative,token);
+                using var deadline=CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(alt==null?6500:2200);
+                string relative=alt??poster??await FindPoster(web,host,id,deadline.Token);
+                var data=await ImageBytes(web,host,relative,deadline.Token);
                 using var picture=Decode(data);
-                RouteWorked(web,host);
+                if(alt==null)RouteWorked(web,host);
                 // Cache a thumbnail, keeping in-memory and disk storage bounded even for large source files.
                 string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
                 try{
@@ -122,7 +126,7 @@ static class Covers {
                     TrimDisk(new DirectoryInfo(Path.GetDirectoryName(path)!),path);
                 }finally{if(File.Exists(tmp))File.Delete(tmp);}
                 return Remember(id,(Image)picture.Clone());
-            }catch(Exception e) when(e is HttpRequestException or TaskCanceledException or InvalidDataException or ArgumentException or IOException or OutOfMemoryException){}
+            }catch(Exception e) when(e is HttpRequestException or OperationCanceledException or InvalidDataException or ArgumentException or IOException or OutOfMemoryException){}
         }
         return null;
     }

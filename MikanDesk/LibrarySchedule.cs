@@ -81,6 +81,7 @@ partial class Desk {
         menu.Show(dayBox,new Point(0,dayBox.Height));
     }
     void IndexSeason(int season,List<Airing> list){
+        if(!testing)PosterSources.Prime(season,list);
         schedules[season]=list.ToDictionary(a=>a.Id);
         RefreshScheduleIndex();
     }
@@ -103,6 +104,7 @@ partial class Desk {
             var cache=await Task.Run(Seasons.LocalIndex);
             if(IsDisposed)return;
             foreach(var (season,rows) in cache)schedules.TryAdd(season,rows.ToDictionary(a=>a.Id));
+            if(schedules.TryGetValue(Quarter(DateTime.Today),out var today))PosterSources.Prime(Quarter(DateTime.Today),today.Values);
             RefreshScheduleIndex();
         }catch(IOException){}catch(UnauthorizedAccessException){}
         if(!IsDisposed&&shelfSeason==0)await ReadSchedule();

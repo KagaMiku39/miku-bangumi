@@ -218,6 +218,9 @@ partial class Desk{
         int done=eps.Count(e=>tasks.GetValueOrDefault(e.Hash)?.progress>=1);
         Say(f,$"共 {eps.Count} 集  ·  {done} 集可播放",222,20,365,35,true);
         
+        var latest=Put(f,new CheckBox{Text="只下载最新一集",Checked=prefs.LatestOnly.Contains(first.Id),Enabled=!busy},22,369,195,32);
+        Tip(latest,"开启后自动追更新集，保留已有下载。修改立即保存。");
+        latest.CheckedChanged+=(_,_)=>SetLatest(first.Id,latest.Checked);
         var grid=Put(f,new ShelfPanel(),222,70,500,321);
         foreach(var ep in eps){
             bool ready=tasks.GetValueOrDefault(ep.Hash)?.progress>=1;
