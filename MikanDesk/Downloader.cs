@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Net;
 using System.Text.Json;
 using System.Diagnostics;
 using System.Security.Cryptography;
@@ -8,7 +9,21 @@ using System.Text;
 record Transfer(string hash,string name,string state,double progress,long dlspeed,string content_path,string save_path,long amount_left,
     long upspeed=0,long creation_date=0,int priority=0);
 class Downloader {
-    readonly HttpClient api=new(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){BaseAddress=new($"http://127.0.0.1:{Host.Port}/api/v2/"),Timeout=TimeSpan.FromSeconds(12)};
+    const int DefaultReadAttempts=4,StartupAttempts=24;
+    readonly HttpClient api;
+    readonly Func<bool> runningCheck;
+    readonly Action startEngine;
+    readonly Func<string> readSecret;
+    readonly Func<TimeSpan,Task> pause;
+    readonly int readAttempts;
+    readonly TimeSpan retryDelay;
+    public Downloader():this(new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){BaseAddress=new($"http://127.0.0.1:{Host.Port}/api/v2/"),Timeout=TimeSpan.FromSeconds(12)},Running,()=>Launch(Exe),()=>Feed.Secret("qb.key"),ms=>Task.Delay(ms),DefaultReadAttempts,TimeSpan.FromMilliseconds(180)){}
+    internal Downloader(HttpClient http,Func<bool> running,Action launch,Func<string> secret,Func<TimeSpan,Task> wait,int attempts=DefaultReadAttempts,TimeSpan? delay=null){
+        if(attempts<1)throw new ArgumentOutOfRangeException(nameof(attempts));
+        if(delay<TimeSpan.Zero)throw new ArgumentOutOfRangeException(nameof(delay));
+        api=http;runningCheck=running;startEngine=launch;readSecret=secret;pause=wait;
+        readAttempts=attempts;retryDelay=delay??TimeSpan.FromMilliseconds(180);
+    }
     public static string Exe=>Path.GetFullPath(@"qb\qbittorrent.exe");
     public static bool Running()=>Process.GetProcessesByName("qbittorrent").Any(p=>{try{return p.MainModule?.FileName==Exe;}catch{return false;}});
     public static void Launch(string exe,params string[] args){
@@ -26,14 +41,27 @@ class Downloader {
     async Task Authenticate(int expired) {
         await login.WaitAsync();
         try{
-            if(session!=expired&&Running())return;
+            if(session!=expired&&runningCheck())return;
             await Login();
             session++;
         }finally{login.Release();}
     }
+    async Task WaitReady(){
+        Exception? last=null;
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        for(int i=0;i<StartupAttempts&&!deadline.IsCancellationRequested;i++){
+            try{using var r=await api.GetAsync("app/version",deadline.Token);
+                if(!Transient(r.StatusCode))return;
+                last=new HttpRequestException("下载器尚未就绪",null,r.StatusCode); }
+            catch(Exception ex) when(ex is HttpRequestException or TaskCanceledException){last=ex;}
+            if(i+1<StartupAttempts&&!deadline.IsCancellationRequested)await pause(TimeSpan.FromMilliseconds(500));
+        }
+        throw new HttpRequestException("内置 qBittorrent 启动后仍未就绪。",last);
+    }
     async Task Login(){
-        if(!Running()){Launch(Exe); for(int i=0;i<24;i++){await Task.Delay(500);try{using var r=await api.GetAsync("app/version");break;}catch(HttpRequestException){}}}
-        await Post("auth/login",new(){["username"]="mikandesk",["password"]=Feed.Secret("qb.key")});
+        if(!runningCheck())startEngine();
+        await WaitReady();
+        await Post("auth/login",new(){["username"]="mikandesk",["password"]=readSecret()});
         using var check=await api.GetAsync("app/version");
         check.EnsureSuccessStatusCode();
     }
@@ -48,16 +76,31 @@ class Downloader {
     public Task PauseSet(IEnumerable<string> hashes,bool stop)=>Post("torrents/"+(stop?"stop":"start"),new(){["hashes"]=Hashes(hashes)});
     public Task RemoveLinks(IEnumerable<string> hashes)=>Post("torrents/delete",new(){["hashes"]=Hashes(hashes),["deleteFiles"]="false"});
     public async Task<string[]> Files(string hash){
-        var files=await api.GetFromJsonAsync<JsonElement[]>("torrents/files?hash="+Hashes([hash]));
+        var files=await Read<JsonElement[]>("torrents/files?hash="+Hashes([hash]));
         return files!.Select(x=>x.GetProperty("name").GetString()!).ToArray();
     }
-    // Retry read-only calls once on expiry. Never replay a mutation on a transport error.
+    static bool Transient(HttpStatusCode? status)=>status is null or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests
+        or HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
+    // Only read-only GETs use this loop. Mutations go through Post (or one-shot
+    // PostAsync) and are deliberately never retried on transport/status errors.
     async Task<T?> Read<T>(string path){
         int observed=session;
-        try{return await api.GetFromJsonAsync<T>(path);}
-        catch(HttpRequestException ex) when(ex.StatusCode==System.Net.HttpStatusCode.Forbidden){
-            await Authenticate(observed);
-            return await api.GetFromJsonAsync<T>(path);
+        for(int attempt=1;;attempt++){
+            try{return await api.GetFromJsonAsync<T>(path);}
+            catch(HttpRequestException ex) when(ex.StatusCode==HttpStatusCode.Forbidden){
+                if(attempt>=readAttempts)throw;
+                await Authenticate(observed);
+                observed=session;
+                await pause(TimeSpan.FromTicks(retryDelay.Ticks<<(attempt-1)));
+            }
+            catch(HttpRequestException ex) when(Transient(ex.StatusCode)){
+                if(attempt>=readAttempts)throw;
+                await pause(TimeSpan.FromTicks(retryDelay.Ticks<<(attempt-1)));
+            }
+            catch(TaskCanceledException){
+                if(attempt>=readAttempts)throw;
+                await pause(TimeSpan.FromTicks(retryDelay.Ticks<<(attempt-1)));
+            }
         }
     }
     public async Task<Transfer[]> List()=>await Read<Transfer[]>("torrents/info")??[];
@@ -110,14 +153,14 @@ class Downloader {
         string check="torrents/info?hashes="+Hashes([hash]);
         for(int i=0;i<13;i++){
             await Task.Delay(i==0?60:i==1?140:420);
-            var added=await api.GetFromJsonAsync<Transfer[]>(check);
+            var added=await Read<Transfer[]>(check);
             if(added?.Any(t=>t.hash==hash)==true)return;
         }
         throw new IOException();
     }
     public async Task Play(Transfer t){
         if(t.progress<1)throw new InvalidOperationException();
-        var files=await api.GetFromJsonAsync<JsonElement[]>("torrents/files?hash="+t.hash);
+        var files=await Read<JsonElement[]>("torrents/files?hash="+t.hash);
         var media=files!.OrderByDescending(x=>x.GetProperty("size").GetInt64()).Select(x=>Path.GetFullPath(Path.Combine(t.save_path,x.GetProperty("name").GetString()!))).First(f=>f.StartsWith(Host.Prefix,StringComparison.OrdinalIgnoreCase)&&File.Exists(f)&&Path.GetExtension(f).ToLowerInvariant() is ".mp4" or ".mkv" or ".webm" or ".ts" or ".m4v");
         Host.Play(media);
     }
