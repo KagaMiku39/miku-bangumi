@@ -13,7 +13,7 @@ try{
     $receipt=Join-Path $homeDir '.miku-owned-v1'
     Assert-MikuPath $receipt
     if(!$SandboxTest -and [Windows.Forms.MessageBox]::Show('卸载米库追番？将保留视频、下载进度、订阅、设置及独立安装的软件。','米库追番','YesNo','Question') -ne 'Yes'){exit 0}
-    $allowed=@('MikuBangumi.exe','使用说明.txt','miku.jpg','miku-float.jpg','qb/qbittorrent.exe','qb/qt.conf','qb/translations/qtbase_zh_CN.qm','qb/COPYING','qb/SOURCE.txt','Uninstall.ps1')
+    $allowed=@('MikuBangumi.exe','使用说明.txt','miku.jpg','miku-float.jpg','miku-ball.jpg','miku-mini.jpg','miku-tray.ico','qb/qbittorrent.exe','qb/qt.conf','qb/translations/qtbase_zh_CN.qm','qb/COPYING','qb/SOURCE.txt','Uninstall.ps1')
     foreach($sub in 'qb','qb\translations'){
         $part=Join-Path $homeDir $sub
         if(Test-Path -LiteralPath $part){Assert-MikuPath $part}

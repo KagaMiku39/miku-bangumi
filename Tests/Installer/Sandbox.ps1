@@ -21,6 +21,8 @@ try{
     $null=New-Item -ItemType Directory -Path $local
     $bin=Join-Path $local 'TestSetup.exe'
     $target="$env:LOCALAPPDATA\MikanDesk"
+    $assets=@('miku.jpg','miku-float.jpg','miku-ball.jpg','miku-mini.jpg','miku-tray.ico')
+    $newAssets=@('miku-ball.jpg','miku-mini.jpg','miku-tray.ico')
     $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MikuBangumi'
     $pot="$env:ProgramFiles\DAUM\PotPlayer\PotPlayerMini64.exe"
     $alt="$env:ProgramFiles\PotPlayer\PotPlayerMini64.exe"
@@ -47,6 +49,7 @@ try{
     Confirm-MikuTest ((Get-FileHash $app).Hash -eq (Get-FileHash C:\Kit\clean\MikuBangumi.exe).Hash -and (Test-Path $reg)) 'app hash and registration'
     Confirm-MikuTest ((Get-FileHash $qb).Hash -eq (Get-FileHash C:\Kit\clean\qb\qbittorrent.exe).Hash) 'isolated engine'
     Confirm-MikuTest ((Test-Path $link) -and (Test-Path $auto)) 'desktop and startup'
+    foreach($asset in $assets){Confirm-MikuTest (Test-Path -LiteralPath "$target\$asset") "installed resource $asset"}
     $qtime=(Get-Item $qb).LastWriteTimeUtc
     $fixture=@('state.json','library.json','modes.json','qb\profile\fixture','seeds\fixture','covers\fixture','calendar\fixture','personal.bin','qb.key','Anime\episode.mp4')
     foreach($rel in $fixture){
@@ -54,11 +57,22 @@ try{
         $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
         [IO.File]::WriteAllText($path,'sample')
     }
+    # Simulate an upgrade from a release without the new assets.
+    $receiptPath=Join-Path $target '.miku-owned-v1'
+    [string[]]$oldReceipt=@([IO.File]::ReadAllLines($receiptPath) | Where-Object {
+        $parts=$_ -split ' ',2
+        $parts.Count -eq 2 -and $parts[1] -notin $newAssets
+    })
+    [IO.File]::WriteAllLines($receiptPath,$oldReceipt,(New-Object Text.UTF8Encoding($false)))
+    foreach($asset in $newAssets){Move-Item -LiteralPath "$target\$asset" -Destination "$local\$asset"}
     Invoke-MikuSetup 0
+    $updated=[IO.File]::ReadAllLines($receiptPath)
+    foreach($asset in $newAssets){Confirm-MikuTest (@($updated | Where-Object {$_.EndsWith(" $asset")}).Count -eq 1) "upgrade records ownership of $asset"}
     Confirm-MikuTest (((Get-Item $qb).LastWriteTimeUtc -eq $qtime) -and ((Get-Item $pot).LastWriteTimeUtc -eq $before)) 'upgrade skips installed engines and player'
     [IO.File]::WriteAllText("$target\使用说明.txt",'custom')
     $result=Start-Process $ps -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}\Uninstall.ps1"' -f $target),'-SandboxTest') -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput C:\Results\remove.txt
     Confirm-MikuTest ($result.ExitCode -eq 0 -and !(Test-Path $app) -and !(Test-Path $qb) -and !(Test-Path $reg) -and !(Test-Path $link) -and !(Test-Path $auto)) 'uninstall removes owned files, links and registration'
+    Confirm-MikuTest (@($assets | Where-Object {Test-Path -LiteralPath (Join-Path $target $_)}).Count -eq 0) 'uninstall removes shipped image and icon resources'
     foreach($rel in $fixture){Confirm-MikuTest ([IO.File]::ReadAllText((Join-Path $target $rel)) -eq 'sample') "preserved $rel"}
     Confirm-MikuTest ((Test-Path $pot) -and [IO.File]::ReadAllText("$target\使用说明.txt") -eq 'custom') 'kept player and modified document'
     Move-Item -LiteralPath "$target\使用说明.txt" -Destination "$local\custom.txt"

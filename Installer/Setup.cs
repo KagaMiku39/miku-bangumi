@@ -20,7 +20,7 @@ internal static partial class Setup {
     internal static readonly string Target = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MikanDesk");
     private static readonly string[] Files = {
-        AppFile, "使用说明.txt", "miku.jpg", "miku-float.jpg", "qb/qbittorrent.exe", "qb/qt.conf",
+        AppFile, "使用说明.txt", "miku.jpg", "miku-float.jpg", "miku-ball.jpg", "miku-mini.jpg", "miku-tray.ico", "qb/qbittorrent.exe", "qb/qt.conf",
         "qb/translations/qtbase_zh_CN.qm", "qb/COPYING", "qb/SOURCE.txt","Uninstall.ps1"
     };
     private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);

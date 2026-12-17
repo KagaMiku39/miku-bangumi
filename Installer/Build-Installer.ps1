@@ -20,7 +20,7 @@ if ([IO.Path]::GetExtension($output) -ne '.exe' -or (Test-Path -LiteralPath $out
 }
 # Positive list only: do not recurse through a publish tree containing runtime data.
 $helpName = (-join [char[]](0x4f7f, 0x7528, 0x8bf4, 0x660e)) + '.txt'
-$files = @('MikuBangumi.exe', $helpName, 'miku.jpg', 'miku-float.jpg', 'qb/qbittorrent.exe', 'qb/qt.conf',
+$files = @('MikuBangumi.exe', $helpName, 'miku.jpg', 'miku-float.jpg', 'miku-ball.jpg', 'miku-mini.jpg', 'miku-tray.ico', 'qb/qbittorrent.exe', 'qb/qt.conf',
            'qb/translations/qtbase_zh_CN.qm', 'qb/COPYING', 'qb/SOURCE.txt','Uninstall.ps1')
 function Confirm-BundleFile([string]$Relative) {
     if($Relative -eq 'Uninstall.ps1'){return (Join-Path $PSScriptRoot $Relative)}
