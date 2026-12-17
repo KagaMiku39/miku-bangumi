@@ -116,7 +116,7 @@ partial class Desk{
     bool library=true,working,testing;
     string? anchor;
     SoftButton switchView=null!,openShelf=null!;
-    SoftButton addMagnet=null!,jobMagnet=null!;
+    SoftButton planButton=null!,addMagnet=null!,jobMagnet=null!;
     string site=>Feed.PreferMirror?"https://mikanime.tv":"https://mikanani.me";
     void Tip(Control c,string t)=>tips.SetToolTip(c,t);
     static string IdOf(string key){
@@ -148,8 +148,9 @@ partial class Desk{
         
         Caption(hints,"",484,78,194,35,muted,9);
         openShelf=Btn("播放",257,598,102,()=>OpenSelection(true),true,"\uE768");
+        planButton=Btn("计划下载",494,598,110,PlanDownloads);
         shelfActions.AddRange([openShelf,Btn("选集下载",368,598,117,()=>OpenSelection(false),icon:"\uE896"),
-            Btn("计划下载",494,598,110,PlanDownloads),Btn("退订",901,598,86,Unsubscribe,icon:"\uE8F8"),
+            planButton,Btn("退订",901,598,86,Unsubscribe,icon:"\uE8F8"),
             Btn("打开目录",771,598,119,OpenFolderMenu,icon:"\uED25")]);
         shelfActions[3].ForeColor=pink;shelfActions[3].BackColor=rose;
         shelfActions.Add(calendar);
@@ -302,6 +303,12 @@ partial class Desk{
     void UpdateSelection(){
         hints.Text=picked.Count==0?"":"已选 "+picked.Count+" 部";
         if(!library&&jobActions.Count>0)jobActions[0].Text=jobs.SelectedItems.Count>1?"选集":"播放";
+        var plan=DirectPlanStore.Data;
+        string planText=plan.Active&&plan.Queue.Count>0?$"计划中 {plan.Queue.Count} 集":"计划下载";
+        bool highlight=plan.Active&&plan.Queue.Count>0;
+        if(planButton.Text!=planText)planButton.Text=planText;
+        planButton.BackColor=highlight?mint:soft;planButton.ForeColor=highlight?accent:ink;
+        Tip(planButton,highlight?$"下载计划进行中，剩余 {plan.Queue.Count} 集；点击可查看、替换或结束计划。":"全部最新/从第1集补齐：支持并发波次或逐部补番。");
     }
     Job[] Selected()=>jobs.SelectedItems.Cast<ListViewItem>().Select(i=>i.Tag).OfType<Job>().ToArray();
     protected override bool ProcessCmdKey(ref Message m,Keys key){

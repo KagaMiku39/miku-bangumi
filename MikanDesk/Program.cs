@@ -206,7 +206,7 @@ partial class Desk:Form{
             if(!j.Local&&tasks.TryGetValue(j.Hash,out var t)){
                 var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MB/s":$"{t.dlspeed/1024d:0.#} KB/s";
                 msg=t.progress>=1?"已完成":t.state switch{
-                    "stoppedDL"=>"已停止","queuedDL"=>"排队中","stalledDL"=>"等待节点","error"=>"错误","missingFiles"=>"文件缺失",
+                "stoppedDL"=>"已暂停","queuedDL"=>"排队中","stalledDL"=>"等待节点","error"=>"错误","missingFiles"=>"文件缺失",
                     "checkingDL" or "checkingResumeData"=>"正在校验",_=>$"{t.progress:P1} · {rate}"};
             }else if(busy || !viewChecked)msg="获取状态中";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";
