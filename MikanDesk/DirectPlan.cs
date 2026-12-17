@@ -19,6 +19,9 @@ class DirectPlanState {
     public bool Active {get;set;}
     public string Strategy {get;set;}="waves";
     public bool NewestFirst {get;set;}=true;
+    public bool Backfill {get;set;}=true;
+    public DateTime WaveStartedUtc {get;set;}
+    public DateTime LastBackfillUtc {get;set;}
     public List<string> ShowOrder {get;set;}=new();
     public Dictionary<string,string> Directions {get;set;}=new();
     public List<PlanEpisode> Queue {get;set;}=new();
@@ -138,7 +141,7 @@ partial class Desk {
             var queue=BuildQueue(ordered,available,strategy=="waves",newestFirst,directions,Skip);
             if(Paused||queue.Count==0){status.Text=Paused?"下载已暂停，未更改计划。":"没有待下载的集数，已保留单独暂停的任务。";return;}
             cfg.Strategy=strategy;cfg.NewestFirst=newestFirst;cfg.ShowOrder=order;cfg.Directions=directions;
-            cfg.Skipped=0;cfg.Queue=queue;cfg.Active=queue.Count>0;DirectPlanStore.Save();
+            cfg.Skipped=0;cfg.Queue=queue;cfg.Active=queue.Count>0;cfg.WaveStartedUtc=DateTime.UtcNow;cfg.LastBackfillUtc=DateTime.MinValue;DirectPlanStore.Save();
             status.Text=$"下载计划已开始 · {available.Count} 部 · {queue.Count} 集";
             Render();
         }catch(Exception ex){status.Text="下载计划创建失败："+Sync.Explain(ex);Sync.Note("直接下载计划 · "+Sync.Explain(ex));}
@@ -183,12 +186,34 @@ partial class Desk {
             if(done){
                 cfg.Queue.RemoveAll(current.Contains);
                 cfg.Active=cfg.Queue.Count>0;
+                cfg.WaveStartedUtc=DateTime.UtcNow;cfg.LastBackfillUtc=DateTime.MinValue;
                 cfg.Skipped+=current.Count(x=>x.Failed||!state.Jobs.TryGetValue(Key(x),out var job)||
                     !job.Local&&tasks.TryGetValue(job.Hash,out var t)&&Stopped(t)&&t.progress<1);
                 status.Text=cfg.Active?$"准备下一轮 · 剩余 {cfg.Queue.Count} 集":cfg.Skipped==0?"下载计划已完成":$"计划结束 · 跳过 {cfg.Skipped} 集，请查看同步记录";
                 DirectPlanStore.Save();Render();
-            }else status.Text=cfg.Strategy=="waves"?$"第 {wave+1} 轮 · 同时下载 {current.Count(x=>!x.Failed)} 部 · 剩余 {cfg.Queue.Count} 集":
-                $"按番下载 · {DirectStore.All.GetValueOrDefault(current[0].SubscriptionId)?.Title} 第 {current[0].Episode} 集";
+            }else{
+                // Optional elasticity: never changes which latest episodes start
+                // first. Only after they have run >=30s, unrestricted mode is
+                // under 17MiB/s, and fewer than 8 tasks are active may one next
+                // layer task enter every 10s. Strict users can turn it off.
+                if(cfg.Strategy=="waves"&&cfg.Backfill&&applied?.Down==0&&DateTime.UtcNow-cfg.WaveStartedUtc>=TimeSpan.FromSeconds(30)&&
+                    DateTime.UtcNow-cfg.LastBackfillUtc>=TimeSpan.FromSeconds(10)){
+                    var ourHashes=state.Jobs.Values.Select(j=>j.Hash).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var live=tasks.Values.Where(t=>ourHashes.Contains(t.hash)).ToArray();
+                    int active=live.Count(t=>t.progress<1&&t.state is not ("stoppedDL" or "pausedDL" or "error" or "missingFiles"));
+                    double total=live.Where(t=>t.progress<1).Sum(t=>t.dlspeed)/1048576d;
+                    if(active<8&&total<17){
+                        var next=cfg.Queue.Where(x=>x.Wave>wave&&!x.Failed).FirstOrDefault(x=>!state.Jobs.ContainsKey(x.SubscriptionId+"-"+x.Episode));
+                        if(next!=null&&DirectStore.All.TryGetValue(next.SubscriptionId,out var nextSub)){
+                            cfg.LastBackfillUtc=DateTime.UtcNow;DirectPlanStore.Save();
+                            await AddDirectReleases(nextSub,[PlanRelease(next)]);
+                            nextView=DateTime.MinValue;
+                        }
+                    }
+                }
+                status.Text=cfg.Strategy=="waves"?$"第 {wave+1} 轮 · 同时下载 {current.Count(x=>!x.Failed)} 部 · 剩余 {cfg.Queue.Count} 集"+(cfg.Backfill?" · 空闲补位开":""):
+                    $"按番下载 · {DirectStore.All.GetValueOrDefault(current[0].SubscriptionId)?.Title} 第 {current[0].Episode} 集";
+            }
         }catch(Exception ex){Sync.Note("直接计划调度 · "+Sync.Explain(ex));}
         finally{directPlanning=false;}
     }

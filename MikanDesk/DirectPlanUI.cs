@@ -10,7 +10,7 @@ partial class Desk {
             return;
         }
         var overrides=new Dictionary<string,string>(cfg.Directions);
-        using var f=Dialog("下载计划",656,504);
+        using var f=Dialog("下载计划",656,536);
         Say(f,"下载范围",24,18,90,30,true);
         var scope=Put(f,new ComboBox{AccessibleName="下载范围",DropDownStyle=ComboBoxStyle.DropDownList},122,20,510,32);
         if(picked.Count>0)scope.Items.Add($"已选 {picked.Count} 部 · 参与计划的直连追番 {selected.Count} 部");
@@ -55,15 +55,16 @@ partial class Desk {
         list.SelectedIndexChanged+=(_,_)=>Buttons();
         foreach(var c in new[]{scope,strategy,direction})c.SelectedIndexChanged+=(_,_)=>RefreshList();
         RefreshList();
-        Say(f,cfg.Active?$"当前计划剩余 {cfg.Queue.Count} 集。替换或结束计划会保留已添加的任务。":"下载 1080p 中文字幕版，跳过已完成和单独暂停的集数。",24,391,608,30);
-        if(cfg.Active)Command(f,"结束计划",24,442,112,()=>{
+        var backfill=Put(f,new CheckBox{Text="空闲补位：最新集全部先并发；30秒后仍低于17MiB/s时提前补下一轮，最多8并发",Checked=cfg.Backfill},24,390,608,30);
+        Say(f,cfg.Active?$"当前计划剩余 {cfg.Queue.Count} 集。替换或结束计划会保留已添加的任务。":"下载 1080p 中文字幕版，跳过已完成和单独暂停的集数。",24,422,608,30);
+        if(cfg.Active)Command(f,"结束计划",24,472,112,()=>{
             if(directPlanning||directWorking){hint.Text="正在添加任务，请稍后重试。";return;}
             cfg.Active=false;cfg.Queue.Clear();DirectPlanStore.Save();status.Text="计划已结束，已添加的任务保留。";f.Close();
         });
-        Command(f,"取消",380,442,98,f.Close);
-        var start=Command(f,cfg.Active?"替换计划":"开始下载",492,442,140,()=>{
+        Command(f,"取消",380,472,98,f.Close);
+        var start=Command(f,cfg.Active?"替换计划":"开始下载",492,472,140,()=>{
             if(Paused||directWorking||directPlanning||busy||working){hint.Text=Paused?"请先在主窗口继续下载。":"正在处理任务，请稍后重试。";return;}
-            f.Close();
+            cfg.Backfill=backfill.Checked;DirectPlanStore.Save();f.Close();
             _=StartDirectPlan(visible.ToArray(),strategy.SelectedIndex==0?"waves":"sequential",direction.SelectedIndex==0,order,overrides);
         },true);
         if(Paused){start.Enabled=false;hint.Text="下载已暂停，请先在主窗口继续下载。";}
