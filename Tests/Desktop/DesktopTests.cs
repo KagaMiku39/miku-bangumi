@@ -83,10 +83,6 @@ static class DesktopTests {
               {"title":"[Test] 其他番 [02] [1080p] [简体]","type":"动画","size":123456,"magnet":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}
             """));
         Check(gardenRows.Count==1&&gardenRows[0].Episode==2&&gardenRows[0].Magnet=="magnet:?xt=urn:btih:"+new string('0',40),"garden strips extra parameters and excludes wrong title or resolution");
-        var bareMagnet="magnet:?xt=urn:btih:"+new string('0',40);
-        var trackedGarden=Desk.WithPublicTrackers(bareMagnet);
-        Check(trackedGarden.StartsWith(bareMagnet+"&tr=http%3A%2F%2F")&&trackedGarden.Contains("udp%3A%2F%2Ftracker.sylphix.com%3A6969%2Fannounce")&&
-              Desk.WithPublicTrackers(trackedGarden)==trackedGarden,"AnimeGarden bare magnet gets curated public trackers once");
         var original=gardenRows.Single() with{Source="NYAA",Seeders=31};
         Check(Desk.MergeReleases([gardenRows[0],original]).Single()==original,"cross-provider duplicate keeps swarm metadata");
         RunPlanCases(original,t);

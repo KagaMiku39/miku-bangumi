@@ -1,33 +1,6 @@
 using System.Text.Json;
 
 partial class Desk {
-    // Snapshot from the user-supplied DeSireFire/animeTrackerList AT_best.txt
-    // (2026-12-18 fetch). Only used for AnimeGarden magnets that contain no
-    // tracker at all; private-tracker candidates and wss entries are omitted.
-    // Source: https://github.com/DeSireFire/animeTrackerList
-    static readonly string[] PublicAnimeTrackers=[
-        "http://tracker.gbitt.info/announce","https://tracker.lilithraws.cf/announce",
-        "https://tracker1.520.jp/announce","https://tr.burnabyhighstar.com/announce",
-        "http://tk.greedland.net/announce","http://trackme.theom.nz:80/announce",
-        "https://tracker.foreverpirates.co:443/announce","http://tracker3.ctix.cn:8080/announce",
-        "https://tracker.loligirl.cn/announce","https://tr.abir.ga/announce",
-        "http://tracker.electro-torrent.pl/announce","http://1337.abcvg.info/announce",
-        "https://trackme.theom.nz:443/announce","https://tracker.tamersunion.org:443/announce",
-        "https://tr.abiir.top/announce","https://tracker.kuroy.me:443/announce",
-        "https://1337.abcvg.info:443/announce","http://torrentsmd.com:8080/announce",
-        "https://tracker.gbitt.info/announce","udp://tracker.sylphix.com:6969/announce"
-    ];
-    internal static string WithPublicTrackers(string magnet){
-        if(!magnet.StartsWith("magnet:?",StringComparison.OrdinalIgnoreCase)||
-            magnet.Contains("&tr=",StringComparison.OrdinalIgnoreCase))return magnet;
-        var extra=new System.Text.StringBuilder(magnet);
-        foreach(string tracker in PublicAnimeTrackers){
-            if(!Uri.TryCreate(tracker,UriKind.Absolute,out var uri)||
-                uri.Scheme is not ("http" or "https" or "udp")||string.IsNullOrEmpty(uri.Host))continue;
-            extra.Append("&tr=").Append(Uri.EscapeDataString(tracker));
-        }
-        return extra.ToString();
-    }
     static async Task<List<DirectRelease>> GardenReleases(DirectSubscription sub,CancellationToken token){
         string url="https://api.animes.garden/resources?page=1&pageSize=80&search="+Uri.EscapeDataString(sub.Query);
         byte[] bytes=await DirectHttp.GetByteArrayAsync(url,token).ConfigureAwait(false);
