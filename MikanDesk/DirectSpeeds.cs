@@ -4,7 +4,9 @@ using System.Text.RegularExpressions;
 // One sample per transfer, only during unrestricted downloads. No URLs or titles on disk.
 sealed class DirectSpeeds {
     internal record Sample(string Group,double Rate,DateTime At);
-    readonly Dictionary<string,(int Count,double Sum)> window=new();
+    // Per-transfer robust rate: median of up to eight full-speed observations.
+    // Avoids one stall/burst deciding a subtitle group's history.
+    readonly Dictionary<string,List<double>> window=new();
     readonly Dictionary<string,Sample> history=new();
     readonly string path;
     internal DirectSpeeds(string path="direct-speeds.json"){
@@ -23,8 +25,13 @@ sealed class DirectSpeeds {
     internal double Bonus(string title){
         string group=Group(title);
         if(group.Length==0)return 0;
-        var rates=history.Values.Where(s=>s.Group==group).OrderByDescending(s=>s.At).Take(6).Select(s=>s.Rate).ToArray();
-        return rates.Length<2?0:Math.Clamp((rates.Average()-2)*2,-4,6);
+        var rates=history.Values.Where(s=>s.Group==group).OrderByDescending(s=>s.At).Take(10).Select(s=>s.Rate).OrderBy(x=>x).ToArray();
+        if(rates.Length<3)return 0;
+        double median=rates.Length%2==1?rates[rates.Length/2]:(rates[rates.Length/2-1]+rates[rates.Length/2])/2;
+        // Weak, bounded signal: needs 3 distinct transfers before affecting a
+        // group and never overwhelms live Nyaa swarm size or language weights.
+        double strength=Math.Clamp(3*Math.Log2((median+0.5)/2.5),-4,4);
+        return strength*rates.Length/(rates.Length+5.0);
     }
     internal void Observe(IEnumerable<Job> jobs,Dictionary<string,Transfer> tasks){
         bool changed=false;
@@ -32,10 +39,12 @@ sealed class DirectSpeeds {
             if(history.ContainsKey(j.Hash)||!tasks.TryGetValue(j.Hash,out var t)||t.state!="downloading"||
                 t.progress<0.03||t.progress>0.95||t.dlspeed<=0)continue;
             string group=Group(j.Title);if(group.Length==0)continue;
-            var (n,sum)=window.GetValueOrDefault(j.Hash);
-            sum+=t.dlspeed/1048576d;
-            if(++n<8){window[j.Hash]=(n,sum);continue;}
-            window.Remove(j.Hash);history[j.Hash]=new(group,sum/n,DateTime.UtcNow);changed=true;
+            if(!window.TryGetValue(j.Hash,out var samples))window[j.Hash]=samples=[];
+            samples.Add(t.dlspeed/1048576d);
+            if(samples.Count<8)continue;
+            window.Remove(j.Hash);samples.Sort();
+            double rate=samples.Count%2==1?samples[samples.Count/2]:(samples[samples.Count/2-1]+samples[samples.Count/2])/2;
+            history[j.Hash]=new(group,rate,DateTime.UtcNow);changed=true;
         }
         if(!changed)return;
         while(history.Count>256)history.Remove(history.MinBy(p=>p.Value.At).Key);

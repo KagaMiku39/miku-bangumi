@@ -82,12 +82,15 @@ static class DesktopTests {
         Check(Desk.MergeReleases([gardenRows[0],original]).Single()==original,"cross-provider duplicate keeps swarm metadata");
         RunPlanCases(original,t);
         var speed=new DirectSpeeds("test-rates.json");
-        var sampleJobs=new[]{new Job("1-1","series",1,"[Test] title","a",""),new Job("1-2","series",2,"[Test] title","b","")};
+        var sampleJobs=new[]{new Job("1-1","series",1,"[Test] title","a",""),new Job("1-2","series",2,"[Test] title","b",""),new Job("1-3","series",3,"[Test] title","c","")};
         var transfers=sampleJobs.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,dlspeed=9*1048576});
         for(int i=0;i<8;i++)speed.Observe(sampleJobs.Take(1),transfers);
         Check(speed.Bonus("[Test] next")==0,"one transfer cannot bias a group");
+        var restoredSpeed=new DirectSpeeds("test-rates.json");
+        Check(restoredSpeed.Bonus("【TEST】next")==0,"two transfers are not enough to bias a group");
         for(int i=0;i<8;i++)speed.Observe(sampleJobs,transfers);
-        Check(new DirectSpeeds("test-rates.json").Bonus("【TEST】next")==6&&speed.Bonus("[Other] next")==0,"local full speed history bounded and grouped");
+        double expected=4.0*3/8.0;
+        Check(Math.Abs(new DirectSpeeds("test-rates.json").Bonus("【TEST】next")-expected)<1e-9&&speed.Bonus("[Other] next")==0,"three robust full-speed transfers give bounded, persisted group bonus");
         var release=new DirectRelease("test","a","a","","",1,300,1,5);
         Check(Desk.DirectUtility(release with{Source="NYAA"})>Desk.DirectUtility(release with{Source="NYAA",Score=100})&&
             Desk.DirectUtility(release with{Source="NYAA",Seeders=5})<Desk.DirectUtility(release with{Source="NYAA",Seeders=20,Score=100}),
