@@ -43,7 +43,7 @@ partial class Desk {
             AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(5),
             PooledConnectionIdleTimeout=TimeSpan.FromMinutes(2)};
         var client=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=4<<20};
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.11");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
         return client;
     }
     static string NormTitle(string s){

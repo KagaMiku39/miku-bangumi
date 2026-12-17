@@ -62,7 +62,7 @@ static class YucFeed {
     static readonly HttpClient web=new(new HttpClientHandler{
         AllowAutoRedirect=false,UseCookies=false,UseProxy=false,AutomaticDecompression=DecompressionMethods.All
     }){Timeout=TimeSpan.FromSeconds(15),MaxResponseContentBufferSize=4<<20};
-    static YucFeed()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.11");
+    static YucFeed()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
     static string CacheFile(int season){
         var dir=Directory.CreateDirectory("calendar");
         if(dir.Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException();
