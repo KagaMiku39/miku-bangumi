@@ -1,0 +1,117 @@
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+
+sealed partial class FloatWindow {
+    // The card is a separate layer. Only one fully opaque face is ever drawn.
+    readonly record struct Pose(float Card,float Details);
+    Pose from,to,current;
+    bool morphing,alignBottom;
+    long morphStart;
+    double duration;
+    readonly System.Windows.Forms.Timer morph=new(){Interval=10};
+    Bitmap? cardLayer;
+    readonly ImageAttributes fade=new();
+    readonly ColorMatrix opacity=new();
+    Pose CurrentPose()=>morphing?current:new(mini?0:1,expanded&&!mini?1:0);
+    int DetailHeight=>ListTop+Row*Math.Min(capacity,Math.Max(1,active.Length))+Footer;
+
+    void StopMorph(){
+        morph.Stop();morphing=false;
+        cardLayer?.Dispose();cardLayer=null;
+    }
+    void ChangeGeometry(Pose before){
+        if(!Visible||!IsHandleCreated||dragging||!SystemInformation.IsMenuAnimationEnabled){Arrange();return;}
+        StopMorph();
+        from=current=before;to=CurrentPose();
+        float distance=Math.Max(Math.Abs(to.Card-from.Card),Math.Abs(to.Details-from.Details));
+        if(distance<.001f){Arrange();return;}
+        var area=Screen.FromPoint(saved).WorkingArea;
+        capacity=Math.Clamp(((int)(area.Height/ScaleFactor)-ListTop-Footer)/Row,1,12);
+        page=Math.Clamp(page,0,Pages-1);
+        bool details=from.Details>0||to.Details>0;
+        int height=details?DetailHeight:CardHeight;
+        var canvas=LogicalToDeviceUnits(new Size(W,height));
+        var target=LogicalToDeviceUnits(new Size(W,H));
+        alignBottom=area.Bottom-Bottom<Top-area.Top;
+        int bottom=Bottom;
+        int Y(int h)=>Math.Clamp(alignBottom?bottom-h:Top,area.Top,Math.Max(area.Top,area.Bottom-h));
+        saved=new Point(Left,Y(target.Height));
+        var frame=new Rectangle(Left,Y(canvas.Height),canvas.Width,canvas.Height);
+        // Hold one native surface for the transition, including the details drawer.
+        // Revealing rows with a clip avoids stretching text or allocating a DIB per tick.
+        morphing=true;
+        Bounds=frame;
+        cardLayer=new Bitmap(canvas.Width,canvas.Height,PixelFormat.Format32bppPArgb);
+        using(var g=Graphics.FromImage(cardLayer)){
+            Prepare(g,canvas,height);
+            DrawCard(g,height,details);
+        }
+        duration=Math.Max(85,310*distance);
+        morphStart=Stopwatch.GetTimestamp();
+        PresentMotion();morph.Start();
+    }
+    void MorphTick(){
+        if(!morphing||IsDisposed||Disposing||!Visible){StopMorph();return;}
+        float t=(float)(Stopwatch.GetElapsedTime(morphStart).TotalMilliseconds/duration);
+        if(t>=1){Arrange();return;}
+        float p=t*t*(3-2*t);
+        current=new(from.Card+(to.Card-from.Card)*p,from.Details+(to.Details-from.Details)*p);
+        PresentMotion();
+    }
+    void PresentMotion(){
+        if(surface?.Frame.Size!=ClientSize){
+            surface?.Dispose();surface=new LayeredSurface(ClientSize);
+        }
+        using(var g=Graphics.FromImage(surface.Frame)){
+            g.Clear(Color.Transparent);
+            DrawMotion(g,cardLayer!,current.Card,current.Details,alignBottom);
+        }
+        if(!surface.Present(Handle,Location))throw new System.ComponentModel.Win32Exception();
+    }
+    static void Prepare(Graphics g,Size canvas,int height){
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+        g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        g.ScaleTransform(canvas.Width/(float)CardWidth,canvas.Height/(float)height);
+    }
+    internal void DrawMotion(Graphics g,Bitmap layer,float card,float details,bool bottom){
+        int header=LogicalToDeviceUnits(CardHeight);
+        int visible=header+(int)Math.Round((layer.Height-header)*details);
+        int y=bottom?layer.Height-visible:0;
+        var state=g.Save();
+        g.SetClip(new Rectangle(0,y,layer.Width,visible));
+        if(card>0){
+            // Matrix33 is alpha. Matrix44 is the homogeneous coordinate.
+            opacity.Matrix33=card*card*(3-2*card);
+            fade.SetColorMatrix(opacity);
+            g.DrawImage(layer,new Rectangle(0,y,layer.Width,visible),0,0,layer.Width,visible,GraphicsUnit.Pixel,fade);
+        }
+        g.TranslateTransform(0,y);
+        Prepare(g,new Size(layer.Width,header),CardHeight);
+        DrawFace(g,card);
+        g.Restore(state);
+    }
+    void DrawFace(Graphics g,float card){
+        float radius=BallSize/2f-5*card;
+        float cx=W-BallMargin-BallSize/2f+(41-(W-BallMargin-BallSize/2f))*card;
+        float x=cx-radius,y=CardHeight/2f-radius,d=2*radius;
+        using var rim=new LinearGradientBrush(new PointF(x,y),new PointF(x+d,y+d),Color.FromArgb(112,218,213),Color.FromArgb(66,168,191));
+        g.FillEllipse(rim,x+.5f,y+.5f,d-1,d-1);
+        g.FillEllipse(Brushes.White,x+2,y+2,d-4,d-4);
+        float inset=3-2*card;
+        Avatar(g,x+inset,y+inset,d-2*inset);
+        if(card>.7f){
+            int alpha=(int)Math.Clamp(255*(card-.7f)/.3f,0,255);
+            using var edge=new SolidBrush(Color.FromArgb(alpha,Color.White));
+            using var dot=new SolidBrush(Color.FromArgb(alpha,active.Length==0?muted:Color.FromArgb(13,187,164)));
+            g.FillEllipse(edge,cx+14,60,14,14);g.FillEllipse(dot,cx+16,62,10,10);
+        }
+    }
+    internal void DrawFrame(Graphics g,Size? surfaceSize=null){
+        g.Clear(Color.Transparent);
+        Prepare(g,surfaceSize??ClientSize,H);
+        if(!mini)DrawCard(g,H,expanded);
+        DrawFace(g,mini?0:1);
+    }
+}
