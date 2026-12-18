@@ -8,17 +8,20 @@ class BangumiSubject {
     public int Id {get;set;}
     public string Name {get;set;}="";
     public string NameCn {get;set;}="";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? MatchedAlias {get;set;}
     public double Score {get;set;}
     public int Rank {get;set;}
     public int Total {get;set;}
     public string Summary {get;set;}="";
     public List<string> Tags {get;set;}=new();
 }
-// Public Bangumi metadata for hover enrichment. No account, cookie or token.
+// Shared public metadata. Only exact identities may reach calendar details.
 static class BangumiInfo {
     const string FileName="bangumi-info.json";
     static readonly HttpClient web=new(new SocketsHttpHandler{UseProxy=true,UseCookies=false,AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(4)}){Timeout=TimeSpan.FromSeconds(10),MaxResponseContentBufferSize=1<<20};
     static readonly Dictionary<string,BangumiSubject?> cache=Load();
+    static readonly Dictionary<string,BangumiSubject> recentAliases=new();
     static readonly Dictionary<string,Task<BangumiSubject?>> pending=new();
     static BangumiInfo()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
     static Dictionary<string,BangumiSubject?> Load(){
@@ -31,10 +34,18 @@ static class BangumiInfo {
         var key=Exact(title);
         return subject.Id>0&&key.Length>0&&(key==Exact(subject.Name)||key==Exact(subject.NameCn));
     }
-    internal static Task<BangumiSubject?> Get(string title,DateTime freshSince=default){
+    internal static async Task<BangumiSubject?> Get(string title,DateTime freshSince=default){
+        var subject=await GetForAliases(title,freshSince).ConfigureAwait(false);
+        return subject is {VerifiedAnime:true}&&Matches(title,subject)?subject:null;
+    }
+    internal static Task<BangumiSubject?> GetForAliases(string title,DateTime freshSince=default){
         string key=Exact(title);
         lock(cache)if(cache.TryGetValue(key,out var hit)&&hit is {VerifiedAnime:true}&&hit.VerifiedUtc>=freshSince&&Matches(title,hit))return Task.FromResult<BangumiSubject?>(hit);
         lock(pending){
+            // AliasCache waits only two seconds. Let a late response serve
+            // the next baseline check without persisting it as a detail hit.
+            if(recentAliases.TryGetValue(key,out var recent)&&recent.VerifiedUtc>=freshSince&&
+                recent.VerifiedUtc>=DateTime.UtcNow.AddMinutes(-3))return Task.FromResult<BangumiSubject?>(recent);
             if(pending.TryGetValue(key,out var running))return running;
             var task=Fetch(title,key);
             if(!task.IsCompleted)pending[key]=task;
@@ -44,35 +55,90 @@ static class BangumiInfo {
     static async Task<BangumiSubject?> Fetch(string title,string key){
         try{
             using var body=new StringContent(JsonSerializer.Serialize(new{keyword=title,filter=new{type=new[]{2}}}),Encoding.UTF8,"application/json");
-            using var response=await web.PostAsync("https://api.bgm.tv/v0/search/subjects?limit=5&offset=0",body).ConfigureAwait(false);
+            using var response=await web.PostAsync("https://api.bgm.tv/v0/search/subjects?limit=10&offset=0",body).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             using var json=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false));
             if(!json.RootElement.TryGetProperty("data",out var data)||data.ValueKind!=JsonValueKind.Array)return null;
-            BangumiSubject? best=null;
-            foreach(var item in data.EnumerateArray()){
-                if(!item.TryGetProperty("id",out var idElement)||!idElement.TryGetInt32(out int id))continue;
-                if(!item.TryGetProperty("type",out var typeElement)||!typeElement.TryGetInt32(out int type)||type!=2)continue;
-                string name=Field(item,"name"),cn=Field(item,"name_cn");
-                var subject=new BangumiSubject{Id=id,Name=name,NameCn=cn,Summary=Field(item,"summary")};
-                if(!Matches(title,subject))continue;
-                if(best!=null&&best.Id!=id)return null;
-                subject.VerifiedAnime=true;
-                subject.VerifiedUtc=DateTime.UtcNow;
-                if(subject.Summary.Length>500)subject.Summary=subject.Summary[..500];
-                if(item.TryGetProperty("rating",out var rating)){
-                    if(rating.TryGetProperty("score",out var sc)&&sc.TryGetDouble(out double s))subject.Score=s;
-                    if(rating.TryGetProperty("rank",out var rk)&&rk.TryGetInt32(out int r))subject.Rank=r;
-                    if(rating.TryGetProperty("total",out var total)&&total.TryGetInt32(out int n))subject.Total=n;
-                }
-                if(item.TryGetProperty("tags",out var tags)&&tags.ValueKind==JsonValueKind.Array)
-                    foreach(var tag in tags.EnumerateArray().Take(5)){string t=Field(tag,"name");if(t.Length>0)subject.Tags.Add(t);}
-                best=subject;
+            var best=SelectSubject(title,data,out var incomplete);
+            if(incomplete!=null){
+                // Some search rows omit infobox. Confirm just one plausible TV
+                // candidate, never infer identity from relevance or rank.
+                using var detail=JsonDocument.Parse(await web.GetByteArrayAsync(
+                    $"https://api.bgm.tv/v0/subjects/{incomplete.Id}").ConfigureAwait(false));
+                best=ConfirmAlias(title,incomplete,detail.RootElement);
             }
+            // The calendar's persistent cache must never acquire search-only identities.
             if(best==null)return null;
+            if(!Matches(title,best)){
+                lock(pending){
+                    if(recentAliases.Count>=128)recentAliases.Remove(recentAliases.MinBy(p=>p.Value.VerifiedUtc).Key);
+                    recentAliases[key]=best;
+                }
+                return best;
+            }
             lock(cache){cache[key]=best;try{File.WriteAllBytes(FileName+".tmp",JsonSerializer.SerializeToUtf8Bytes(cache));File.Move(FileName+".tmp",FileName,true);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}}
             return best;
         }catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or IOException){return null;}
         finally{lock(pending)pending.Remove(key);}
+    }
+    static string? MatchingAlias(string title,JsonElement item){
+        if(!item.TryGetProperty("infobox",out var box)||box.ValueKind!=JsonValueKind.Array)return null;
+        foreach(var entry in box.EnumerateArray()){
+            if(entry.ValueKind!=JsonValueKind.Object||Field(entry,"key")!="别名"||!entry.TryGetProperty("value",out var value))continue;
+            if(value.ValueKind==JsonValueKind.String&&AliasIndex.SameAlias(title,value.GetString()!))return value.GetString();
+            if(value.ValueKind!=JsonValueKind.Array)continue;
+            foreach(var row in value.EnumerateArray()){
+                if(row.ValueKind!=JsonValueKind.Object)continue;
+                string alias=Field(row,"v");
+                if(AliasIndex.SameAlias(title,alias))return alias;
+            }
+        }
+        return null;
+    }
+    static int AnimeId(JsonElement item){
+        if(item.ValueKind!=JsonValueKind.Object||!item.TryGetProperty("id",out var idElement)||
+            idElement.ValueKind!=JsonValueKind.Number||!idElement.TryGetInt32(out int id)||id<=0)return 0;
+        return item.TryGetProperty("type",out var typeElement)&&typeElement.ValueKind==JsonValueKind.Number&&
+            typeElement.TryGetInt32(out int type)&&type==2?id:0;
+    }
+    internal static BangumiSubject? ConfirmAlias(string title,BangumiSubject candidate,JsonElement detail){
+        if(AnimeId(detail)!=candidate.Id||Field(detail,"name")!=candidate.Name||
+            Field(detail,"name_cn")!=candidate.NameCn)return null;
+        candidate.MatchedAlias=MatchingAlias(title,detail);
+        return candidate.MatchedAlias!=null&&AliasIndex.MatchesSubject(title,candidate)?candidate:null;
+    }
+    internal static BangumiSubject? SelectSubject(string title,JsonElement data,out BangumiSubject? incomplete){
+        incomplete=null;
+        Dictionary<int,BangumiSubject> exact=new(),expanded=new(),missing=new();
+        foreach(var item in data.EnumerateArray()){
+            int id=AnimeId(item);
+            if(id==0)continue;
+            var subject=new BangumiSubject{Id=id,Name=Field(item,"name"),NameCn=Field(item,"name_cn"),
+                VerifiedAnime=true,VerifiedUtc=DateTime.UtcNow};
+            if(!Matches(title,subject)){
+                if(Field(item,"platform") is not ("" or "TV" or "WEB"))continue;
+                subject.MatchedAlias=MatchingAlias(title,item);
+                if(AliasIndex.MatchesSubject(title,subject))expanded[id]=subject;
+                else if(Field(item,"platform")=="TV"&&AliasIndex.CanExpand(title,subject)&&
+                    (!item.TryGetProperty("infobox",out var box)||box.ValueKind==JsonValueKind.Null||
+                     box.ValueKind==JsonValueKind.Array&&box.GetArrayLength()==0))
+                    missing[id]=subject;
+                continue;
+            }
+            subject.Summary=Field(item,"summary");
+            if(subject.Summary.Length>500)subject.Summary=subject.Summary[..500];
+            if(item.TryGetProperty("rating",out var rating)&&rating.ValueKind==JsonValueKind.Object){
+                if(rating.TryGetProperty("score",out var sc)&&sc.TryGetDouble(out double s))subject.Score=s;
+                if(rating.TryGetProperty("rank",out var rk)&&rk.TryGetInt32(out int r))subject.Rank=r;
+                if(rating.TryGetProperty("total",out var total)&&total.TryGetInt32(out int n))subject.Total=n;
+            }
+            if(item.TryGetProperty("tags",out var tags)&&tags.ValueKind==JsonValueKind.Array)
+                foreach(var tag in tags.EnumerateArray().Take(5)){string t=Field(tag,"name");if(t.Length>0)subject.Tags.Add(t);}
+            exact[id]=subject;
+        }
+        var candidates=exact.Count!=0?exact:expanded;
+        if(candidates.Count==0&&missing.Count==1)incomplete=missing.Values.Single();
+        return candidates.Count==1?candidates.Values.Single():null;
     }
     static string Field(JsonElement row,string key)=>row.TryGetProperty(key,out var value)&&value.ValueKind==JsonValueKind.String?value.GetString()??"":"";
     internal static string Display(string title,BangumiSubject info){

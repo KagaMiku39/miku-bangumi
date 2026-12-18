@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 record AliasRecord(string Id,string Title,int BangumiId,string Name,string NameCn,
-    string[] Aliases,string Source,DateTime ExpiresUtc);
+    string[] Aliases,string Source,DateTime ExpiresUtc,string? MatchedAlias=null);
 
 sealed class AliasCache(string path="direct-aliases.json",string moegirl="moegirl-aliases.json"){
     readonly Dictionary<string,AliasRecord> records=Read(path);
@@ -48,8 +48,8 @@ sealed class AliasCache(string path="direct-aliases.json",string moegirl="moegir
         }
         BangumiSubject? subject=null;
         if(row is {Source:"Bangumi"}&&row.Id==id&&row.Title==title&&row.ExpiresUtc>now){
-            subject=new(){VerifiedAnime=true,Id=row.BangumiId,Name=row.Name,NameCn=row.NameCn};
-            if(!BangumiInfo.Matches(title,subject))subject=null;
+            subject=new(){VerifiedAnime=true,Id=row.BangumiId,Name=row.Name,NameCn=row.NameCn,MatchedAlias=row.MatchedAlias};
+            if(!AliasIndex.MatchesSubject(title,subject))subject=null;
         }
         if(subject==null){
             try{
@@ -58,7 +58,7 @@ sealed class AliasCache(string path="direct-aliases.json",string moegirl="moegir
                 var since=row==null?default:now.AddDays(-7);
                 subject=await lookup(title,since).WaitAsync(TimeSpan.FromSeconds(2),token).ConfigureAwait(false);
             }catch(Exception ex)when(ex is TimeoutException or System.Net.Http.HttpRequestException or IOException){}
-            if(subject is not {VerifiedAnime:true}||!BangumiInfo.Matches(title,subject)){
+            if(subject==null||!AliasIndex.MatchesSubject(title,subject)){
                 lock(records){
                     if(misses.Count>=128)misses.Remove(misses.MinBy(p=>p.Value).Key);
                     misses[(id,title)]=Environment.TickCount64+15000;
@@ -66,7 +66,7 @@ sealed class AliasCache(string path="direct-aliases.json",string moegirl="moegir
                 return new(id,title);
             }
             lock(records)misses.Remove((id,title));
-            Save(new(id,title,subject.Id,subject.Name,subject.NameCn,[],"Bangumi",now.AddDays(7)));
+            Save(new(id,title,subject.Id,subject.Name,subject.NameCn,[],"Bangumi",now.AddDays(7),subject.MatchedAlias));
         }
         return new(id,title,subject,MoegirlAliases(id,title,subject,now));
     }
@@ -97,6 +97,40 @@ sealed class AliasIndex {
         }
         return number;
     }
+    // Only search may expand a shortened calendar title. Keep season markers
+    // intact here: Key() deliberately removes them for release comparison.
+    static readonly Regex Related=new(
+        @"迷你动画|迷你動畫|ミニアニメ|短篇|番外|特别篇|特別篇|特別編|総集編|总集篇|[续續続][作篇集編]|映画|"+
+        @"第[零一二三四五六七八九十百两兩\d]+(?:[季期部章篇]|クール)|(?:part|season)[\divx]+|(?:ova|oad|cm|pv|movie|ii|iii|iv|[0-9]+)$",
+        RegexOptions.CultureInvariant);
+    static string Compact(string s)=>new(Normalize(s).Where(char.IsLetterOrDigit).ToArray());
+    internal static bool SameAlias(string title,string alias)=>
+        alias.Length is >0 and <=300&&Compact(title)==Compact(alias);
+    internal static bool CanExpand(string title,BangumiSubject subject){
+        if(Compact(title).Length<5)return false;
+        foreach(string name in new[]{title,subject.Name,subject.NameCn}){
+            if(string.IsNullOrEmpty(name))continue;
+            if(name.Length>300||name.Any(char.IsControl))return false;
+            string s=Normalize(name).Trim();
+            if(SeasonOf(s)!=0||Sequel.IsMatch(s)||Related.IsMatch(Compact(s)))return false;
+        }
+        return true;
+    }
+    internal static bool MatchesSubject(string title,BangumiSubject subject){
+        if(!subject.VerifiedAnime||subject.Id<=0)return false;
+        if(BangumiInfo.Matches(title,subject))return true;
+        if(!CanExpand(title,subject))return false;
+        string key=Compact(title);
+        // A proper prefix needs more evidence than a complete normalized name.
+        bool allowPrefix=key.Length>=6&&key.Count(c=>c is >= '\u4e00' and <= '\u9fff')>=4;
+        bool MatchesName(string? name){
+            if(string.IsNullOrWhiteSpace(name))return false;
+            string full=Compact(name);
+            return full==key||allowPrefix&&full.StartsWith(key,StringComparison.Ordinal)&&!char.IsDigit(full[key.Length]);
+        }
+        return MatchesName(subject.Name)||MatchesName(subject.NameCn)||
+            subject.MatchedAlias is string alias&&SameAlias(title,alias);
+    }
     internal AliasIndex(string id,string title,BangumiSubject? subject=null,string[]? extras=null){
         Id=id;
         int expected=SeasonOf(Normalize(title));
@@ -104,7 +138,7 @@ sealed class AliasIndex {
         List<string> all=[title];
         List<string> optional=[];
         int subjectId=0;
-        if(subject is {VerifiedAnime:true}&&BangumiInfo.Matches(title,subject)){
+        if(subject!=null&&MatchesSubject(title,subject)){
             subjectId=subject.Id;
             bool Eligible(string other){
                 if(string.IsNullOrWhiteSpace(other)||other.Length>300||other.Any(char.IsControl))return false;
@@ -121,15 +155,16 @@ sealed class AliasIndex {
         extraKeys=optional.Distinct().Order(StringComparer.Ordinal).ToArray();
         Version=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{subjectId,names,extraKeys})));
     }
-    internal string? Alternate(string query){
-        string original=Key(Normalize(names[0])),primary=Key(Normalize(query));
+    internal string? Alternate(string query)=>Alternates(query).FirstOrDefault();
+    internal IEnumerable<string> Alternates(string query){
+        string original=Key(Normalize(names[0]));
+        HashSet<string> seen=[Key(Normalize(query))];
         foreach(string name in names.Skip(1)){
             if(Key(Normalize(name))==original)continue;
-            string q=Desk.DirectQuery(name);
+            string q=Desk.DirectQuery(name.Replace('‧','·')).TrimEnd();
             string k=Key(Normalize(q));
-            if(k.Length>=3&&k!=primary)return q;
+            if(k.Length>=3&&seen.Add(k))yield return q;
         }
-        return null;
     }
     static bool Close(string a,string b){
         if(a.Length<3||a.Length!=b.Length)return false;
