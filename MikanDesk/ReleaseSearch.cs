@@ -2,40 +2,77 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Xml;
 
+record SearchResult(List<DirectRelease> Rows,string Error);
+
+sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func<long> clock){
+    record struct Key(string Id,string Version,string Query);
+    readonly Dictionary<Key,(long Until,SearchResult Result)> recentFeeds=new();
+    readonly Dictionary<Key,Task<SearchResult>> pending=new();
+
+    internal Task<SearchResult> Get(AliasIndex index,string query,CancellationToken token){
+        token.ThrowIfCancellationRequested();
+        var key=new Key(index.Id,index.Version,query);
+        lock(recentFeeds){
+            if(recentFeeds.TryGetValue(key,out var hit)&&hit.Until>clock())return Task.FromResult(hit.Result);
+            recentFeeds.Remove(key);
+            if(!pending.TryGetValue(key,out var task)){
+                task=Run(index,key);
+                if(!task.IsCompleted)pending[key]=task;
+            }
+            // A caller cancels only its wait. The shared request owns its timeout.
+            return task.WaitAsync(token);
+        }
+    }
+    async Task<SearchResult> Run(AliasIndex index,Key key){
+        try{
+            var result=await search(index,key.Query).ConfigureAwait(false);
+            if(result.Error.Length==0)lock(recentFeeds){
+                if(recentFeeds.Count>=32)recentFeeds.Remove(recentFeeds.MinBy(x=>x.Value.Until).Key);
+                recentFeeds[key]=(clock()+(result.Rows.Count==0?15000:60000),result);
+            }
+            return result;
+        }finally{lock(recentFeeds)pending.Remove(key);}
+    }
+    internal async Task<SearchResult> Find(AliasIndex index,string query,int after,CancellationToken token){
+        var first=await Get(index,query,token).ConfigureAwait(false);
+        // Explicit plans start at 1. Automatic follow only needs episodes above
+        // the saved baseline. An old prefix alone cannot satisfy that request.
+        var episodes=first.Rows.Where(r=>r.Episode>after).Select(r=>r.Episode).Distinct().ToArray();
+        if(episodes.Length>0&&episodes.Max()-after==episodes.Length)return first;
+        if(index.Alternate(query) is not string other)return first;
+        var extra=await Get(index,other,token).ConfigureAwait(false);
+        string error=string.Join("，",new[]{first.Error,extra.Error}.Where(e=>e.Length>0).Distinct());
+        return new(Desk.MergeReleases(first.Rows.Concat(extra.Rows)),error);
+    }
+}
+
 partial class Desk {
-    // Limit concurrent titles. Each index gets one independent request per title.
     static readonly SemaphoreSlim DirectGate=new(2,2);
-    static readonly Dictionary<(string Title,string Query),(long Until,List<DirectRelease> Rows)> recentFeeds=new();
+    static readonly AliasCache DirectAliases=new();
+    static readonly ReleaseCache Releases=new(SearchSources,()=>Environment.TickCount64);
     internal static List<DirectRelease> MergeReleases(IEnumerable<DirectRelease> all)=>
         all.GroupBy(r=>r.Hash,StringComparer.OrdinalIgnoreCase)
            .Select(g=>g.OrderByDescending(x=>x.Seeders).ThenByDescending(x=>x.Source=="NYAA")
                .ThenByDescending(x=>x.Source=="动漫花园").First()).ToList();
 
-    static async Task<(List<DirectRelease> Releases,string Error)> FetchDirect(DirectSubscription sub,CancellationToken token,bool reuse=false){
-        await DirectGate.WaitAsync(token);
+    static async Task<SearchResult> FetchDirect(DirectSubscription sub,CancellationToken token,int after=0){
+        var index=await DirectAliases.Resolve(sub.Id,sub.Title,token,BangumiInfo.Get).ConfigureAwait(false);
+        return await Releases.Find(index,sub.Query,after,token).ConfigureAwait(false);
+    }
+    static async Task<SearchResult> SearchSources(AliasIndex index,string query){
+        await DirectGate.WaitAsync().ConfigureAwait(false);
         try{
-            var key=(sub.Title,sub.Query);
-            lock(recentFeeds){
-                if(reuse&&recentFeeds.TryGetValue(key,out var hit)&&hit.Until>Environment.TickCount64)return (hit.Rows,"");
-                recentFeeds.Remove(key);
-            }
-            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(7));
-            async Task<(List<DirectRelease> Rows,string Error)> Query(string name,Func<DirectSubscription,CancellationToken,Task<List<DirectRelease>>> fetch){
-                try{return (await fetch(sub,timeout.Token).ConfigureAwait(false),"");}
+            using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(7));
+            async Task<SearchResult> Query(string name,Func<AliasIndex,string,CancellationToken,Task<List<DirectRelease>>> fetch){
+                try{return new(await fetch(index,query,timeout.Token).ConfigureAwait(false),"");}
                 catch(Exception ex)when(ex is HttpRequestException or XmlException or InvalidDataException or OperationCanceledException or JsonException or ArgumentException){
-                    return ([],name+" 暂时不可用");
+                    return new([],name+" 暂时不可用");
                 }
             }
-            var results=await Task.WhenAll(Query("NYAA",NyaaReleases),Query("动漫花园",DmhyReleases),Query("AnimeGarden",GardenReleases));
-            token.ThrowIfCancellationRequested();
+            var results=await Task.WhenAll(Query("NYAA",NyaaReleases),Query("动漫花园",DmhyReleases),Query("AnimeGarden",GardenReleases)).ConfigureAwait(false);
             var rows=MergeReleases(results.SelectMany(x=>x.Rows));
             string error=string.Join("，",results.Select(x=>x.Error).Where(e=>e.Length>0));
-            if(rows.Count>0&&error.Length==0)lock(recentFeeds){
-                if(recentFeeds.Count>=32)recentFeeds.Remove(recentFeeds.MinBy(x=>x.Value.Until).Key);
-                recentFeeds[key]=(Environment.TickCount64+60000,rows);
-            }
-            return (rows,error);
+            return new(rows,error);
         }finally{DirectGate.Release();}
     }
 }

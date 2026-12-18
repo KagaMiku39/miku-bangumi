@@ -4,6 +4,7 @@ using System.Text.Json;
 
 class BangumiSubject {
     public bool VerifiedAnime {get;set;}
+    public DateTime VerifiedUtc {get;set;}
     public int Id {get;set;}
     public string Name {get;set;}="";
     public string NameCn {get;set;}="";
@@ -30,9 +31,9 @@ static class BangumiInfo {
         var key=Exact(title);
         return subject.Id>0&&key.Length>0&&(key==Exact(subject.Name)||key==Exact(subject.NameCn));
     }
-    internal static Task<BangumiSubject?> Get(string title){
+    internal static Task<BangumiSubject?> Get(string title,DateTime freshSince=default){
         string key=Exact(title);
-        lock(cache)if(cache.TryGetValue(key,out var hit)&&hit is {VerifiedAnime:true}&&Matches(title,hit))return Task.FromResult<BangumiSubject?>(hit);
+        lock(cache)if(cache.TryGetValue(key,out var hit)&&hit is {VerifiedAnime:true}&&hit.VerifiedUtc>=freshSince&&Matches(title,hit))return Task.FromResult<BangumiSubject?>(hit);
         lock(pending){
             if(pending.TryGetValue(key,out var running))return running;
             var task=Fetch(title,key);
@@ -56,6 +57,7 @@ static class BangumiInfo {
                 if(!Matches(title,subject))continue;
                 if(best!=null&&best.Id!=id)return null;
                 subject.VerifiedAnime=true;
+                subject.VerifiedUtc=DateTime.UtcNow;
                 if(subject.Summary.Length>500)subject.Summary=subject.Summary[..500];
                 if(item.TryGetProperty("rating",out var rating)){
                     if(rating.TryGetProperty("score",out var sc)&&sc.TryGetDouble(out double s))subject.Score=s;
