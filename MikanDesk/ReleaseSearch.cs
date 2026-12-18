@@ -34,15 +34,17 @@ sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func
         }finally{lock(recentFeeds)pending.Remove(key);}
     }
     internal async Task<SearchResult> Find(AliasIndex index,string query,int after,CancellationToken token){
-        var first=await Get(index,query,token).ConfigureAwait(false);
+        var result=await Get(index,query,token).ConfigureAwait(false);
         // Explicit plans start at 1. Automatic follow only needs episodes above
         // the saved baseline. An old prefix alone cannot satisfy that request.
-        var episodes=first.Rows.Where(r=>r.Episode>after).Select(r=>r.Episode).Distinct().ToArray();
-        if(episodes.Length>0&&episodes.Max()-after==episodes.Length)return first;
-        if(index.Alternate(query) is not string other)return first;
-        var extra=await Get(index,other,token).ConfigureAwait(false);
-        string error=string.Join("，",new[]{first.Error,extra.Error}.Where(e=>e.Length>0).Distinct());
-        return new(Desk.MergeReleases(first.Rows.Concat(extra.Rows)),error);
+        foreach(string other in index.Alternates(query)){
+            var episodes=result.Rows.Where(r=>r.Episode>after).Select(r=>r.Episode).Distinct().ToArray();
+            if(episodes.Length>0&&episodes.Max()-after==episodes.Length)break;
+            var extra=await Get(index,other,token).ConfigureAwait(false);
+            string error=string.Join("，",new[]{result.Error,extra.Error}.Where(e=>e.Length>0).Distinct());
+            result=new(Desk.MergeReleases(result.Rows.Concat(extra.Rows)),error);
+        }
+        return result;
     }
 }
 
@@ -56,7 +58,7 @@ partial class Desk {
                .ThenByDescending(x=>x.Source=="动漫花园").First()).ToList();
 
     static async Task<SearchResult> FetchDirect(DirectSubscription sub,CancellationToken token,int after=0){
-        var index=await DirectAliases.Resolve(sub.Id,sub.Title,token,BangumiInfo.Get).ConfigureAwait(false);
+        var index=await DirectAliases.Resolve(sub.Id,sub.Title,token,BangumiInfo.GetForAliases).ConfigureAwait(false);
         return await Releases.Find(index,sub.Query,after,token).ConfigureAwait(false);
     }
     static async Task<SearchResult> SearchSources(AliasIndex index,string query){

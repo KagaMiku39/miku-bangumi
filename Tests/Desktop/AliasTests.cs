@@ -3,7 +3,76 @@ using System.Text;
 using System.Text.Json;
 
 static partial class DesktopTests {
+    static async Task RunShortTitleCases(){
+        const string nia="乱世千金 倪亚‧利斯顿",council="脑洞学生会";
+        const string full="乱世千金倪亚‧利斯顿转生为娇弱千金的弑神武人华丽无双录";
+        const string jp="凶乱令嬢ニア・リストン 病弱令嬢に転生した神殺しの武人の華麗なる無双録";
+        var tv=new{id=624085,type=2,name=jp,name_cn=full,platform="TV"};
+        var other=new{id=554779,type=2,name="生徒会にも穴はある！",name_cn="学生会也有洞！",
+            infobox=new[]{new{key="别名",value=new[]{new{v="脑洞学生会！"}}}}};
+        static BangumiSubject? Search(string title,params object[] data)=>
+            BangumiInfo.SelectSubject(title,JsonSerializer.SerializeToElement(data),out _);
+        var first=Search(nia,tv with{id=1,type=1},tv with{id=2,name_cn=nia+" 迷你动画"},tv,tv);
+        var second=Search(council,other,other with{id=3,name="生徒会にも穴はある！アニメCM"});
+        Check(first?.Id==tv.id&&second?.Id==other.id&&!BangumiInfo.Matches(nia,first)&&
+            !BangumiInfo.Matches(council,second),"search-only prefix and official alias cannot authorize details");
+        Check(Search(nia,tv,tv with{id=3,name_cn=nia+"另一部作品"})==null&&
+            Search(council,other,other with{id=2})==null&&Search(nia,tv with{id=0})==null&&
+            Search(council,other with{type=1})==null,"reject ambiguous, invalid and non-animation candidates");
+        Check(Search("乱世千金",tv)==null&&Search("倪亚·利斯顿转生",tv)==null&&
+            Search(council,other with{infobox=[new{key="原作",value=new[]{new{v=council}}}]})==null&&
+            Search(council,other with{infobox=[new{key="别名",value=new[]{new{v=council+" 动画CM"}}}]})==null,
+            "no short prefixes, infixes, other infobox fields or partial aliases");
+        Check(new[]{" 第二季","2"," II"," Part 2","外传","剧场版"," S02"," 迷你动画"}.All(suffix=>
+            Search(nia,tv with{name_cn=full+suffix})==null&&Search(nia,tv with{name=jp+suffix})==null),
+            "season, sequel or short film in either name prevents expansion");
+        var exact=tv with{id=9,name_cn=nia};
+        Check(Search(nia,tv,exact)?.Id==9&&Search(nia,exact,exact with{id=8})==null,
+            "unique exact identity wins and ambiguous exact identities fail closed");
+        var incomplete=new{other.id,other.type,other.name,other.name_cn,platform="TV"};
+        var noBox=BangumiInfo.SelectSubject(council,JsonSerializer.SerializeToElement(new[]{incomplete}),out var candidate);
+        Check(noBox==null&&candidate!=null&&
+            BangumiInfo.ConfirmAlias(council,candidate,JsonSerializer.SerializeToElement(other with{id=7}))==null&&
+            BangumiInfo.ConfirmAlias(council,candidate,JsonSerializer.SerializeToElement(other with{type=1}))==null&&
+            BangumiInfo.ConfirmAlias(council,candidate,JsonSerializer.SerializeToElement(other))?.Id==other.id,
+            "missing infobox needs the same animation ID, names and explicit alias in detail");
+        BangumiInfo.SelectSubject(council,JsonSerializer.SerializeToElement(new[]{incomplete,incomplete with{id=7}}),out candidate);
+        Check(candidate==null,"do not guess which missing infobox to request");
+        foreach(string title in new[]{"FX战士久留美","某暗部的少女共栖","名侦探光之美少女"}){
+            var match=Search(title,new{id=1,type=2,name_cn=title},new{id=2,type=2,name_cn=title+" 第二季"});
+            Check(match?.Id==1&&BangumiInfo.Matches(title,match),"exact calendar identity retained "+title);
+        }
+        foreach(var (title,subject,release,queries) in new[]{
+            (nia,first,$"[组] {full.Replace('‧','·')} / Kyouran Reijou Nia Liston - 10 [WebRip 1080p][简繁日内封字幕]",
+                new[]{"凶乱令嬢ニア・リストン","乱世千金倪亚"}),
+            (council,second,"[组] 学生会也有洞！ / Seitokai ni mo Ana wa Aru！ [10][1080P][简繁内封]",
+                new[]{"生徒会にも穴はある","学生会也有洞"})
+        }){
+            string path="short-"+subject!.Id+".json";
+            var index=await new AliasCache(path).Resolve("81",title,default,(_,_)=>Task.FromResult<BangumiSubject?>(subject));
+            var hit=await new AliasCache(path).Resolve("81",title,default,(_,_)=>throw new Exception("unexpected cache miss"));
+            Check(index.Id=="81"&&hit.Version==index.Version&&hit.Alternates(title).SequenceEqual(queries)&&
+                hit.Analyze(release).episode==10&&new AliasIndex("81",title).Analyze(release).episode==0,
+                "cold and persisted aliases recognize full bilingual release "+title);
+            List<string> calls=[];
+            var feeds=new ReleaseCache((_,query)=>{
+                calls.Add(query);
+                int episode=query==title?3:query==queries[0]?1:2;
+                return Task.FromResult(new SearchResult([new("NYAA",release,episode.ToString("x40"),"","",episode,300,1)],""));
+            },()=>0);
+            var filled=await feeds.Find(hit,title,0,default);
+            Check(filled.Rows.Count==3&&calls.SequenceEqual([title,..queries]),"Japanese then Chinese queries fill gaps "+title);
+            calls.Clear();
+            var empty=new ReleaseCache((_,query)=>{
+                calls.Add(query);
+                return Task.FromResult(query==title?new SearchResult([],""):filled);
+            },()=>0);
+            var recovered=await empty.Find(hit,title,0,default);
+            Check(recovered.Rows.Count==3&&calls.SequenceEqual([title,queries[0]]),"empty primary stops after complete Japanese result "+title);
+        }
+    }
     static async Task RunAliasCases(){
+        await RunShortTitleCases();
         const string cn="月光旅人",jp="月の旅人";
         var verified=new BangumiSubject{VerifiedAnime=true,Id=42,Name=jp,NameCn=cn};
         var index=new AliasIndex("81",cn,verified);
