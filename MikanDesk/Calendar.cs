@@ -171,6 +171,34 @@ partial class Desk {
         }
         Airing[] rows=[];
         grid.ToggleFollow=row=>_=ToggleDirect(row);
+        async Task DownloadFromCalendar(Airing a,bool alsoFollow){
+            if(Paused){summary=info.Text="下载已暂停，请先点顶部的「继续下载」。";return;}
+            string key=TitleMatch.Key(a.Name);
+            var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
+            if(existing==null&&alsoFollow){await ToggleDirect(a);existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);}
+            if(existing==null){
+                int season=Season();try{season=int.Parse(a.Id.Split('-')[1]);}catch{}
+                string id=DirectId(a.Name);
+                var one=new DirectSubscription{Id=id,Title=a.Name,Query=DirectQuery(a.Name),Season=season,Day=a.Day,Cover=a.Cover,Baseline=-1};
+                DirectStore.All[id]=one;DirectStore.Save();
+                try{await DownloadDirectAvailable([id],false);}
+                finally{DirectStore.All.Remove(id);DirectStore.Save();grid.RefreshTiles();}
+                summary=info.Text=$"已请求下载《{a.Name}》最新一集 · 不加入追番";
+                return;
+            }
+            await DownloadDirectAvailable([existing.Id],false);
+        }
+        grid.DownloadLatest=row=>_=DownloadFromCalendar(row,false);
+        grid.FollowAndDownload=row=>_=DownloadFromCalendar(row,true);
+        grid.ChooseDownload=row=>_=ChooseFromCalendar(row);
+        async Task ChooseFromCalendar(Airing a){
+            if(Paused){summary=info.Text="下载已暂停，请先点顶部的「继续下载」。";return;}
+            string key=TitleMatch.Key(a.Name);
+            var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
+            if(existing==null){await ToggleDirect(a);existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);}
+            if(existing==null)return;
+            picked.Clear();picked.Add(existing.Id);UpdateShelf();Switch(true);OpenSelection(false);
+        }
         grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)_=Details(row);};
         var quarters=new List<SoftButton>();
         var days=new Dictionary<int,SoftButton>();

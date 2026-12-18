@@ -11,6 +11,9 @@ sealed class CalendarGrid : ScrollableControl {
     internal Action<string?>? Describe;
     internal Action<string>? OpenTitle;
     internal Action<Airing>? ToggleFollow;
+    internal Action<Airing>? DownloadLatest;
+    internal Action<Airing>? FollowAndDownload;
+    internal Action<Airing>? ChooseDownload;
     internal readonly ContextMenuStrip actions=new(){ShowImageMargin=false};
     internal Func<Airing,bool>? IsFollowed;
     internal bool LoadImages=true;
@@ -19,11 +22,14 @@ sealed class CalendarGrid : ScrollableControl {
     internal int TileCount=>tiles.Count;
     internal int ImageCount=>images.Count;
     int current,hover=-1;
+    readonly System.Windows.Forms.Timer followDelay=new(){Interval=260};
+    Airing? followPending;
     int Step=>LogicalToDeviceUnits(208);
     int Cell=>LogicalToDeviceUnits(140);
     int Columns=>Math.Max(1,(Width-SystemInformation.VerticalScrollBarWidth)/Cell);
     public CalendarGrid(){
         DoubleBuffered=true;AutoScroll=true;TabStop=true;ResizeRedraw=true;
+        followDelay.Tick+=(_,_)=>{followDelay.Stop();var row=followPending;followPending=null;if(row!=null&&Items.Contains(row))ToggleFollow?.Invoke(row);};
         AccessibleRole=AccessibleRole.List;
         SetStyle(ControlStyles.Selectable|ControlStyles.StandardDoubleClick,true);
         AccessibleDescription="方向键选择，Enter 查看详情，空格切换追番，Shift+F10 打开菜单";
@@ -82,9 +88,15 @@ sealed class CalendarGrid : ScrollableControl {
         if(i<0||e.Button is not (MouseButtons.Left or MouseButtons.Right))return;
         current=i;Focus();DescribeCurrent();
         if(e.Button==MouseButtons.Right)ShowActions(e.Location);
+        else if(e.Clicks==1){
+            followDelay.Stop();followPending=Items[i];
+            followDelay.Start();
+        }
     }
     protected override void OnMouseDoubleClick(MouseEventArgs e){
         base.OnMouseDoubleClick(e);
+        followDelay.Stop();
+        followPending=null;
         int i=Hit(e.Location);
         if(e.Button==MouseButtons.Left&&i>=0&&i==current)OpenTitle?.Invoke(Items[i].Id);
     }
@@ -96,6 +108,9 @@ sealed class CalendarGrid : ScrollableControl {
         actions.Items.Add(followed?"取消追番 (&F)":"追番 (&F)",null,(_,_)=>{
             if(Items.Contains(row)&&(IsFollowed?.Invoke(row)==true)==followed)ToggleFollow?.Invoke(row);
         });
+        actions.Items.Add("下载最新一集（不追番）",null,(_,_)=>DownloadLatest?.Invoke(row));
+        actions.Items.Add("追番并下载最新一集",null,(_,_)=>FollowAndDownload?.Invoke(row));
+        actions.Items.Add("追番并选集下载…",null,(_,_)=>ChooseDownload?.Invoke(row));
         actions.Items.Add("Bangumi 详情 (&B)",null,(_,_)=>OpenTitle?.Invoke(row.Id));
         actions.Show(this,point);
     }

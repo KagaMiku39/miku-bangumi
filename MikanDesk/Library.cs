@@ -121,7 +121,6 @@ partial class Desk{
     bool working,testing;
     string? anchor;
     readonly List<SoftButton> navigation=new();
-    SoftButton openShelf=null!;
     SoftButton planButton=null!,addMagnet=null!,jobMagnet=null!;
     string site=>Feed.PreferMirror?"https://mikanime.tv":"https://mikanani.me";
     void Tip(Control c,string t)=>tips.SetToolTip(c,t);
@@ -152,22 +151,15 @@ partial class Desk{
         navigation.Add(Btn("我的番剧",370,78,105,()=>Switch(true)));
         navigation.Add(Btn("下载列表",483,78,105,()=>Switch(false)));
         Caption(hints,"",578,124,194,35,muted,9);
-        openShelf=Btn("播放",257,598,102,()=>OpenSelection(true),true,"\uE768");
-        planButton=Btn("计划下载",494,598,110,PlanDownloads);
-        shelfActions.AddRange([openShelf,Btn("选集下载",368,598,117,()=>OpenSelection(false),icon:"\uE896"),
-            planButton,Btn("退订",901,598,86,Unsubscribe,icon:"\uE8F8"),
+        planButton=Btn("下载…",257,598,120,PlanDownloads,true,"\uE896");
+        shelfActions.AddRange([planButton,Btn("退订",901,598,86,Unsubscribe,icon:"\uE8F8"),
             Btn("打开目录",771,598,119,OpenFolderMenu,icon:"\uED25")]);
-        shelfActions[3].ForeColor=pink;shelfActions[3].BackColor=rose;
+        shelfActions[1].ForeColor=pink;shelfActions[1].BackColor=rose;
         BuildSchedule();
-        Tip(shelfActions[1],"勾选要保留下载的集数。未勾选的已有任务只暂停，不删除文件。");
-        Tip(shelfActions[2],"全部最新/从第1集补齐：可并发波次或按番逐部，支持调番顺序、全局与单番集数方向。");
-        Tip(shelfActions[3],"取消直连追番，保留已添加的下载和文件。");
-        addMagnet=Btn("添加磁链",610,598,116,AddDownloadDialog);shelfActions.Add(addMagnet);Tip(addMagnet,"粘贴磁力链接，添加到内置下载器");
-        jobActions.AddRange([Btn("播放",257,598,90,()=>_=Act("play"),true,"\uE768"),
-            Btn("暂停",355,598,83,()=>_=Act("stop"),icon:"\uE769"),Btn("继续",446,598,83,()=>_=Act("resume"),icon:"\uE768"),
-            Btn("下载方式",537,598,109,()=>_=Act("change")),Btn("选集下载",654,598,115,()=>OpenSelection(false)),
-            Btn("打开目录",868,598,119,OpenFolderMenu,icon:"\uED25")]);
-        jobMagnet=Btn("添加磁链",774,598,88,AddDownloadDialog);jobActions.Add(jobMagnet);Tip(jobMagnet,"粘贴磁力链接，添加到内置下载器");
+        Tip(planButton,"默认全选当前番剧并下载最新一集；可取消部分后进入下载设置调整范围、集序和并发。");
+        Tip(shelfActions[1],"取消直连追番，保留已添加的下载和文件。");
+        jobActions.AddRange([Btn("清空下载",257,598,120,()=>_=ClearCompletedDownloads()),
+            Btn("打开目录",771,598,119,OpenFolderMenu,icon:"\uED25")]);
         jobs.SelectedIndexChanged+=(_,_)=>UpdateSelection();
         var menu=new ContextMenuStrip();
         foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
@@ -194,8 +186,6 @@ partial class Desk{
         (search.Parent as SearchField)?.Align();
         foreach(var b in shelfActions)b.Visible=library;
         foreach(var b in jobActions)b.Visible=downloads;
-        bool room=ClientSize.Width>=LogicalToDeviceUnits(DesignWidth);
-        addMagnet.Visible=library&&room;jobMagnet.Visible=downloads&&room;
         filter=0;search.Clear();UpdateHead();Render();ArrangeWindow();
         if(home){EnsureCalendar();calendarGrid.RefreshTiles();calendarGrid.Focus();}
         else if(library)shelf.Focus();else {FitColumns();jobs.Focus();}
@@ -332,13 +322,7 @@ partial class Desk{
         order.Where(id=>picked.Count==0||picked.Contains(id)).ToHashSet();
     void UpdateSelection(){
         hints.Text=picked.Count==0?"":"已选 "+picked.Count+" 部";
-        if(!library&&jobActions.Count>0)jobActions[0].Text=jobs.SelectedItems.Count>1?"选集":"播放";
-        var plan=DirectPlanStore.Data;
-        string planText=plan.Active&&plan.Queue.Count>0?$"计划中 {plan.Queue.Count} 集":"计划下载";
-        bool highlight=plan.Active&&plan.Queue.Count>0;
-        if(planButton.Text!=planText)planButton.Text=planText;
-        planButton.BackColor=highlight?mint:soft;planButton.ForeColor=highlight?accent:ink;
-        Tip(planButton,highlight?$"下载计划进行中，剩余 {plan.Queue.Count} 集；点击可查看、替换或结束计划。":"全部最新/从第1集补齐：支持并发波次或逐部补番。");
+        planButton.BackColor=aqua;planButton.ForeColor=Color.White;
     }
     Job[] Selected()=>jobs.SelectedItems.Cast<ListViewItem>().Select(i=>i.Tag).OfType<Job>().ToArray();
     protected override bool ProcessCmdKey(ref Message m,Keys key){
