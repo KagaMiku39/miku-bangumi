@@ -135,6 +135,16 @@ static partial class DesktopTests {
         Check(outcome.Result=="complete"&&outcome.Bytes==6291456&&new DirectShadow("test-shadow.json").Outcomes[shadowJob.Hash].Result=="complete",
             "shadow settles completed fast transfer and persists outcome");
         Check(speed.Bonus(shadowJob.Title)==new DirectSpeeds("test-rates.json").Bonus(shadowJob.Title),"shadow observations never alter ranking history");
+        var autoJob=shadowJob with{Origin=JobOrigin.AutoFollow};
+        var zeroSeen=new DirectShadow.Outcome{Result="active",Bytes=0,FirstByteMs=-1,ZeroSeconds=120};
+        var zeroTask=Track(0,0) with{progress=0,state="downloading"};
+        Check(!DirectSwitchPolicy.CanSwitch(false,autoJob,zeroTask,zeroSeen,false,false,false,0,false)&&
+              DirectSwitchPolicy.CanSwitch(true,autoJob,zeroTask,zeroSeen,false,false,false,0,false)&&
+              !DirectSwitchPolicy.CanSwitch(true,autoJob,zeroTask with{downloaded=1},zeroSeen,false,false,false,0,false)&&
+              !DirectSwitchPolicy.CanSwitch(true,autoJob with{Origin=JobOrigin.ManualMagnet},zeroTask,zeroSeen,false,false,false,0,false)&&
+              !DirectSwitchPolicy.CanSwitch(true,autoJob,zeroTask,zeroSeen,false,false,false,1,false)&&
+              !DirectSwitchPolicy.CanSwitch(true,autoJob,zeroTask,zeroSeen,true,false,false,0,false),
+              "B0 auto-switch requires explicit opt-in, auto-follow direct job, active zero-byte 120s, and no prior attempt");
         var weakJob=sampleJobs[1];var weakShadow=new DirectShadow("test-weak-shadow.json");
         for(int i=0;i<=32;i++)weakShadow.Observe([weakJob],new Dictionary<string,Transfer>{{weakJob.Hash,t with{hash=weakJob.Hash,state="downloading",progress=.1,downloaded=0,dlspeed=0}}},shadowAt.AddSeconds(3*i));
         var weakReview=weakShadow.WeakForReview(shadowAt.AddSeconds(100)).ToArray();
