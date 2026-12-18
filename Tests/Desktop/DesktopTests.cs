@@ -111,6 +111,7 @@ static partial class DesktopTests {
             !BangumiInfo.Matches("测试",new(){Id=0,NameCn="测试"})&&
             BangumiInfo.Matches("测试",new(){Id=3,Name="测试"}),"details require matching title and positive ID");
         RunAliasCases().GetAwaiter().GetResult();
+        RunSwitchCases().GetAwaiter().GetResult();
         var speed=new DirectSpeeds("test-rates.json");
         var sampleJobs=new[]{new Job("1-1","series",1,"[Test] title","a",""),new Job("1-2","series",2,"[Test] title","b",""),new Job("1-3","series",3,"[Test] title","c","")};
         var transfers=sampleJobs.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,dlspeed=9*1048576});
@@ -305,6 +306,7 @@ static partial class DesktopTests {
         using var desk=new Desk(new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         desk.Exercise(cache);
         desk.ExerciseDirectPlan(poll);
+        desk.ExerciseSwitchGates();
         desk.ValidateLayout(root);
         Check(!File.ReadAllText("layout.txt").Contains("fit=False"),"button measurements");
         Console.WriteLine("Desktop tests passed "+passed);

@@ -8,7 +8,7 @@ using System.Text;
 
 record Transfer(string hash,string name,string state,double progress,long dlspeed,string content_path,string save_path,long amount_left,
     long upspeed=0,long creation_date=0,int priority=0,long downloaded=0,long uploaded=0,long num_seeds=0,long num_leechs=0,
-    double availability=0,long eta=0,long total_size=0);
+    double availability=0,long eta=0,long total_size=0,long dl_limit=0,long completed=0,long downloaded_session=0);
 class Downloader {
     // 64 attempts × 500ms ≈ 31.5s covers the full 30s deadline when qB rejects
     // connections immediately; the linked deadline still caps slower probes.
@@ -121,7 +121,16 @@ class Downloader {
             }
         }
     }
-    public async Task<Transfer[]> List()=>await Read<Transfer[]>("torrents/info")??[];
+    internal event Action<Transfer[]>? Listed;
+    public async Task<Transfer[]> List(){
+        var rows=await Read<Transfer[]>("torrents/info")??[];
+        Listed?.Invoke(rows);
+        return rows;
+    }
+    internal async Task<bool> UnrestrictedDownload(){
+        var info=await Read<JsonElement>("transfer/info");
+        return info.TryGetProperty("dl_rate_limit",out var limit)&&limit.TryGetInt64(out long value)&&value==0;
+    }
     public async Task SetProfile(Profile target){
         bool fast=target.Down==0;
         int connections=fast?1000:200,perTorrent=fast?200:40,uploads=fast?100:8,uploadsPerTorrent=fast?20:2;

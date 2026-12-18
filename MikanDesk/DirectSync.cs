@@ -168,7 +168,7 @@ partial class Desk {
         using var cover=await Covers.Load(sub.Id,sub.Cover);
     }
     async Task SyncDirect(bool manual=false){
-        if(directWorking||busy||working)return;
+        if(switchRunning||directWorking||busy||working)return;
         if(DirectPlanStore.Data.Active){if(manual)status.Text="计划结束后会自动检查新集。";return;}
         if(DirectStore.All.Count==0){if(manual)status.Text="还没有直接追番。打开新番表，右键卡片即可追番。";return;}
         directWorking=true;
@@ -207,7 +207,7 @@ partial class Desk {
     // all=false takes only the current newest episode; all=true backfills every
     // currently available episode from the public sources.
     async Task DownloadDirectAvailable(string[] ids,bool all){
-        if(directWorking||busy||working||Paused)return;
+        if(switchRunning||directWorking||busy||working||Paused)return;
         directWorking=true;int added=0;string note="";
         try{
             await client.Connect();

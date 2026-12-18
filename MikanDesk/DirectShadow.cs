@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-// Shadow measurement only: never participates in selection or scoring yet.
+// Aggregate measurements. B0 maintains a separate uninterrupted sampling clock.
 sealed class DirectShadow {
     internal sealed class Outcome {
         public string Hash {get;set;}="";
@@ -35,9 +35,18 @@ sealed class DirectShadow {
         }catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}
     }
     internal IReadOnlyDictionary<string,Outcome> Outcomes=>outcomes;
+    internal void Supersede(Job old,Job next,DateTime now){
+        if(!outcomes.TryGetValue(old.Hash,out var previous))
+            outcomes[old.Hash]=previous=new Outcome{Hash=old.Hash,Group=DirectSpeeds.Group(old.Title),Size=old.Size};
+        Finalize(previous,"superseded",now);
+        progress.Remove(old.Hash);progress.Remove(next.Hash);
+        outcomes[next.Hash]=new Outcome{Hash=next.Hash,Group=DirectSpeeds.Group(next.Title),Size=next.Size,StartedUtc=now};
+        Save();
+    }
     internal void Observe(IEnumerable<Job> jobs,IDictionary<string,Transfer> tasks,DateTime? nowUtc=null){
         DateTime now=nowUtc??DateTime.UtcNow;
-        var direct=jobs.Where(j=>!j.Local).ToDictionary(j=>j.Hash,StringComparer.OrdinalIgnoreCase);
+        var direct=jobs.Where(j=>!j.Local).DistinctBy(j=>j.Hash,StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(j=>j.Hash,StringComparer.OrdinalIgnoreCase);
         int concurrent=tasks.Values.Count(t=>t.progress<1&&t.state is "downloading" or "forcedDL" or "stalledDL");
         bool changed=false;
         foreach(var (hash,job) in direct){

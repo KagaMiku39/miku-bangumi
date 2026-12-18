@@ -154,6 +154,7 @@ partial class Desk {
             string key=TitleMatch.Key(a.Name);
             var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
             if(existing!=null){
+                ResetSwitchWatch();
                 DirectStore.All.Remove(existing.Id);DirectStore.Save();grid.RefreshTiles();
                 summary=info.Text=$"已取消追番 · {a.Name}";return;
             }

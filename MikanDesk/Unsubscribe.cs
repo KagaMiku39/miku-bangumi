@@ -13,6 +13,7 @@ partial class Desk{
             Command(confirm,"取消追番",310,128,134,()=>confirm.DialogResult=DialogResult.OK,true);
             ScaleDialog(confirm);
             if(confirm.ShowDialog(this)==DialogResult.OK){
+                ResetSwitchWatch();
                 DirectStore.All.Remove(direct[shows.SelectedIndex].Id);DirectStore.Save();
                 picked.Clear();Render();status.Text="已取消追番，已添加的任务保留。";
             }

@@ -118,9 +118,15 @@ partial class Desk{
             foreach(var b in sourceButtons)b.Visible=on;
         }
         var extra=Command(f,"更多选项",24,463,127,()=>more.Show(Cursor.Position));
+        var autoSwitch=Put(f,new CheckBox{Text="弱源死种自动换源（实验，默认关闭）",Checked=prefs.AutoSwitchWeakSource},168,463,455,36);
         f.Disposed+=(_,_)=>more.Dispose();
         apply=Command(f,"保存",450,523,174,()=>{
             string url=extension?source.Text.Trim():"";
+            if(autoSwitch.Checked&&!prefs.AutoSwitchWeakSource&&MessageBox.Show(f,
+                "仅直接追番的自动任务连续活跃 120 秒且始终零字节时尝试换源，每集最多一次。\n新旧任务可能同时下载并额外占用磁盘。保留旧任务和文件，不自动删除。异常时需手动检查内置下载器。\n\n确认开启？",
+                "实验功能风险确认",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
+                autoSwitch.Checked=false;return;
+            }
             if(url!=""&&!Feed.Personal(url)){MessageBox.Show(f,"请粘贴蜜柑个人 RSS 链接，需含 MyBangumi 和 token。");return;}
             if(engine()>0&&!External.Installed((ExternalKind)(engine()-1))){MessageBox.Show(f,"未检测到所选扩展，请先安装或定位客户端。");return;}
             if(engine()==1&&prefs.Engine!="Thunder"&&MessageBox.Show(f,"迅雷可能需要逐集确认，设为默认？","迅雷扩展",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
@@ -135,7 +141,11 @@ partial class Desk{
             prefs.Engine=engine() switch{1=>"Thunder",2=>"BitComet",_=>"Default"};
             prefs.MikanEnabled=extension;Covers.MikanEnabled=extension;
             prefs.ManualNew=manual.Checked;prefs.Mirror=mirror.Checked;Feed.PreferMirror=extension&&prefs.Mirror;
-            prefs.CalendarSource=calendarSource==1?"mikan":"yuc";prefs.Save();
+            prefs.CalendarSource=calendarSource==1?"mikan":"yuc";
+            bool previous=prefs.AutoSwitchWeakSource;
+            prefs.AutoSwitchWeakSource=autoSwitch.Checked;
+            try{prefs.Save();}catch{prefs.AutoSwitchWeakSource=previous;throw;}
+            if(previous!=autoSwitch.Checked)ResetSwitchWatch();
             if(url!=""){rss.Text=url;bind=true;}
             f.DialogResult=DialogResult.OK;
         },true);
@@ -152,8 +162,9 @@ partial class Desk{
         ExtensionChanged();
         Command(f,"取消",322,523,112,f.Close);
         source.Enabled=apply.Enabled=!busy&&!working;
-        if(busy||working)Say(f,"正在处理任务，结束后可保存。",168,463,290,36);
+        if(busy||working){autoSwitch.Visible=false;Say(f,"正在处理任务，结束后可保存。",168,463,290,36);}
         ScaleDialog(f);
+        ResetSwitchWatch();
         bool old=working;working=true;
         try{if(f.ShowDialog(this)!=DialogResult.OK)return;}finally{working=old;}
         if(!prefs.MikanEnabled){seasonLoad?.Cancel();rss.Clear();readingSchedule=false;scheduleError="";}

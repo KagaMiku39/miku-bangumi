@@ -110,6 +110,7 @@ partial class Desk {
         }
     }
     void Change(ModeConfig changed){
+        ResetSwitchWatch();
         config=changed;config.Save();StyleModes();checkAgain=DateTime.MinValue;
         _=Adjust();
     }
@@ -117,7 +118,7 @@ partial class Desk {
     int extraSlots;
     long nextTune,starvedSince=-1;
     readonly IdleUpload idleUpload=new();
-    bool newSample;
+    bool newSample,limitingDownload;
     int uploadCap=IdleUpload.Base;
     // The upload trial belongs to this running helper. Never leave qB with
     // the temporary 320 KiB/s ceiling after the helper exits.
@@ -153,6 +154,8 @@ partial class Desk {
                 &&idle>=Math.Max(0,config.IdleMinutes*60-60)&&activity.Playback();
             bool fast=config.Fast(idle,playback);
             var target=config.Get(fast);
+            limitingDownload=target.Down!=0;
+            if(limitingDownload)ResetSwitchWatch();
             if(!Paused&&fast&&config.FastJobs==12)target=target with{Jobs=12+extraSlots};
             bool trial=config.IdleBoost&&fast&&!Paused&&!playback&&idle>=config.IdleMinutes*60
                 &&tasks.Values.Any(t=>t.state=="queuedDL");

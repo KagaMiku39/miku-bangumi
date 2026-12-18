@@ -133,7 +133,8 @@ partial class Desk {
     }
 
     async Task StartDirectPlan(string[] ids,string strategy,bool newestFirst,List<string> order,Dictionary<string,string> directions){
-        if(directWorking||directPlanning||busy||working||Paused){status.Text="当前有操作进行中或下载已暂停，请稍后重试。";return;}
+        if(switchRunning||directWorking||directPlanning||busy||working||Paused){status.Text="当前有操作进行中或下载已暂停，请稍后重试。";return;}
+        ResetSwitchWatch();
         directWorking=true;
         try{
             var cfg=DirectPlanStore.Data;

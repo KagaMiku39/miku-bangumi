@@ -13,11 +13,18 @@ record Series(string Id,string Group,string Name);
 enum JobOrigin { Legacy, AutoFollow, ManualPlan, ManualMagnet, Backfill, DirectSelection }
 record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null,bool Local=false,string FileName="",long Size=0,JobOrigin Origin=JobOrigin.Legacy);
 record PendingEntry(Series Series,Entry Entry);
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<DirectSwitchPhase>))]
+enum DirectSwitchPhase { Prepared, Submitted, Verified, Switched, Uncertain }
+record DirectSwitch(Job OldJob,Job NewJob,DirectSwitchPhase Phase,DateTime AttemptUtc,string LastError=""){
+    public bool Pending()=>Phase is DirectSwitchPhase.Prepared or DirectSwitchPhase.Submitted or DirectSwitchPhase.Verified;
+}
 class FolderConflictException : IOException;
 class State {
     public Dictionary<string,Series> Groups {get;set;}=new();
     public HashSet<string> Covered {get;set;}=new();
     public Dictionary<string,Job> Jobs {get;set;}=new();
+    // Archive old jobs here, never in Replaced (which authorizes file cleanup).
+    public Dictionary<string,DirectSwitch> DirectSwitches {get;set;}=new();
     public Dictionary<string,DateTime> Wait {get;set;}=new();
     public Dictionary<string,PendingEntry> Pending {get;set;}=new();
     public Dictionary<string,PendingEntry> Choices {get;set;}=new();
@@ -36,7 +43,12 @@ class State {
             throw new InvalidDataException();
         var state=data.Deserialize<State>()??throw new InvalidDataException();
         state.AutomaticOrder??=new();
-        if(state.Groups==null||state.Jobs==null||state.Wait==null||state.Covered==null||
+        if(state.DirectSwitches==null||state.DirectSwitches.Any(p=>!Regex.IsMatch(p.Key,@"\A[0-9]{1,12}-[1-9][0-9]*\z")||
+            p.Value?.OldJob?.Key!=p.Key||p.Value.AttemptUtc==default||
+            p.Value.NewJob?.Key!=p.Key||!Enum.IsDefined(p.Value.Phase)||
+            !Regex.IsMatch(p.Value.OldJob.Hash??"",@"\A[a-fA-F0-9]{40}\z")||
+            !Regex.IsMatch(p.Value.NewJob.Hash??"",@"\A[a-fA-F0-9]{40}\z"))||
+            state.Groups==null||state.Jobs==null||state.Wait==null||state.Covered==null||
             state.Pending==null||state.Choices==null||state.Upgrades==null||state.Replaced==null||state.Blocked==null||state.ExternalJobs==null||
             state.Groups.Values.Any(s=>s==null||string.IsNullOrEmpty(s.Name))||
             state.Jobs.Any(x=>x.Value==null||x.Value.Key!=x.Key||string.IsNullOrEmpty(x.Value.Folder)||

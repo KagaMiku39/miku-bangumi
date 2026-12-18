@@ -6,7 +6,49 @@ static class DirectSwitchPolicy {
         bool paused,bool working,bool planActive,int previousAttempts,bool candidateAlreadyUsed){
         if(!enabled||paused||working||planActive||previousAttempts!=0||candidateAlreadyUsed)return false;
         if(job==null||job.Local||job.Origin!=JobOrigin.AutoFollow)return false;
-        if(task==null||task.progress>0||task.downloaded>0||task.state is not ("downloading" or "forcedDL" or "stalledDL"))return false;
+        if(!ActiveZero(task))return false;
         return seen!=null&&seen.Result=="active"&&seen.Bytes==0&&seen.FirstByteMs<0&&seen.ZeroSeconds>=ZeroSeconds;
     }
+    internal static bool ActiveZero(Transfer? t)=>t is {
+        progress:0,downloaded:0,completed:0,downloaded_session:0,dlspeed:0,dl_limit:0 or -1,
+        state:"downloading" or "forcedDL" or "stalledDL"};
+
+    internal static bool Used(State state,IEnumerable<Transfer> tasks,string hash){
+        bool Match(string other)=>hash.Equals(other,StringComparison.OrdinalIgnoreCase);
+        return tasks.Any(t=>Match(t.hash))||state.Jobs.Values.Any(j=>Match(j.Hash))||
+            state.ExternalJobs.Keys.Any(Match)||state.Replaced.Values.Any(j=>Match(j.Hash))||
+            state.DirectSwitches.Values.Any(s=>Match(s.NewJob.Hash)||Match(s.OldJob.Hash));
+    }
+
+    // Six utility points correspond to doubling (1 + seeders). Use the stronger
+    // of qB's connected seeders and the old release's current NYAA report.
+    internal const double MinimumGain=6;
+    internal static DirectRelease? Choose(Job job,Transfer old,AliasIndex index,IReadOnlyList<DirectRelease> rows,
+        Func<string,double> bonus,Func<string,bool> used){
+        var prior=index.Analyze(job.Title);
+        if(prior.episode!=job.Episode||prior.score<100||job.Episode<=0)return null;
+        bool Original(DirectRelease r)=>job.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase);
+        int swarm=rows.Where(r=>Original(r)&&r.Source=="NYAA").Select(r=>r.Seeders).DefaultIfEmpty().Max();
+        swarm=Math.Max(swarm,(int)Math.Clamp(old.num_seeds,0,int.MaxValue-1));
+        double Utility(DirectRelease r)=>Desk.DirectUtility(r)+bonus(r.Title);
+        double baseline=Utility(new("NYAA",job.Title,job.Hash,"","",job.Episode,prior.score,job.Size,swarm));
+        return rows.Where(r=>r.Source=="NYAA"&&r.Episode==job.Episode&&r.Seeders>=5&&r.Score/100>=prior.score/100&&
+            !Original(r)&&r.Hash.Length==40&&r.Hash.All(char.IsAsciiHexDigit)&&
+            index.Analyze(r.Title)==(r.Episode,r.Score)&&Utility(r)>=baseline+MinimumGain&&!used(r.Hash))
+            .OrderByDescending(Utility).ThenByDescending(r=>r.Seeders).FirstOrDefault();
+    }
+}
+
+// Process-local, monotonic. A lost poll, sleep or restart cannot contribute
+// time to a later run. The aggregate shadow still serves read-only advice.
+sealed class DirectSwitchWatch {
+    readonly Dictionary<string,(long Start,long Last)> samples=new();
+    internal void Reset()=>samples.Clear();
+    internal void Observe(string hash,bool valid,long now){
+        if(!valid){samples.Remove(hash);return;}
+        samples[hash]=samples.TryGetValue(hash,out var prior)&&now-prior.Last is >=0 and <=10000
+            ?(prior.Start,now):(now,now);
+    }
+    internal bool Ready(string hash,long now)=>samples.TryGetValue(hash,out var run)&&
+        now-run.Last is >=0 and <=10000&&run.Last-run.Start>=DirectSwitchPolicy.ZeroSeconds*1000;
 }

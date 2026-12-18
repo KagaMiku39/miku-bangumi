@@ -8,6 +8,7 @@ class LibraryPrefs {
     public bool MikanEnabled {get;set;}
     public bool Mirror {get;set;}
     public bool ManualNew {get;set;}=true;
+    public bool AutoSwitchWeakSource {get;set;}
     public string CalendarSource {get;set;}="yuc";
     public string Engine {get;set;}="Default";
     public Dictionary<string,int> ManualThrough {get;set;}=new();

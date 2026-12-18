@@ -1,8 +1,13 @@
 partial class Desk{
     async Task Work(Func<Task> action){
         if(working||busy){status.Text="正在同步或处理其他任务，请稍后再试。";return;}
+        ResetSwitchWatch();
         working=true;UpdateHead();
         try{
+            if(switchRunning){
+                await directSubmission.WaitAsync();
+                directSubmission.Release();
+            }
             await client.Connect();
             tasks=(await client.List()).ToDictionary(t=>t.hash);
             await action();
@@ -44,9 +49,12 @@ partial class Desk{
                 throw new InvalidOperationException("提示：下载器尚未加载完毕，已保留暂停状态。");
         }
         bool stop=!Paused;
-        var select=state.Jobs.Values.Where(j=>tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&
+        // A global pause also covers a submitted candidate. Only tracked jobs
+        // may be resumed automatically, never an uncertain or archived task.
+        var pauseOnly=state.DirectSwitches.Values.Where(s=>s.Phase!=DirectSwitchPhase.Switched).Select(s=>s.NewJob);
+        var select=state.Jobs.Values.Concat(stop?pauseOnly:[]).Where(j=>tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&
             (stop?Active(t):ShouldResume(t,prefs.Resume))).Select(j=>j.Hash).ToArray();
-        if(stop){prefs.Resume=select.ToHashSet();prefs.Save();}
+        if(stop){prefs.Resume=state.Jobs.Values.Select(j=>j.Hash).Intersect(select).ToHashSet();prefs.Save();}
         if(select.Length>0)await client.PauseSet(select,stop);
         state.DownloadsPaused=stop;state.Save();
         if(!stop){prefs.Resume.Clear();prefs.Save();next=DateTime.Now;}
@@ -136,7 +144,8 @@ partial class Desk{
         if(action=="play"){if(selected.Length==1)await Play(first.Hash);else OpenSelection(true);return;}
         if(action=="folder"||action=="copy"){
             try{
-                string path=first.Local?first.Folder:state.FolderFor(new(IdOf(first.Key),"",first.Name));
+                bool switchedSeries=state.DirectSwitches.Values.Any(s=>s.Phase==DirectSwitchPhase.Switched&&IdOf(s.OldJob.Key)==IdOf(first.Key));
+                string path=first.Local||switchedSeries?first.Folder:state.FolderFor(new(IdOf(first.Key),"",first.Name));
                 if(action=="copy"){Clipboard.SetText(path);status.Text="已复制本地目录。";}
                 else Open(Directory.Exists(path)?path:Host.Root);
             }catch{status.Text="无法打开或复制该路径。";}return;

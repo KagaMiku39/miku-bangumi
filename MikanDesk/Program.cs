@@ -116,13 +116,14 @@ partial class Desk:Form{
         tray.ContextMenuStrip=CreateTrayMenu();
         FormClosing+=(_,e)=>{
             if(!quit && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}
-            else{RestoreUploadOnExit();tray.Visible=false;tray.Dispose();}
+            else{quit=true;RestoreUploadOnExit();tray.Visible=false;tray.Dispose();}
         };
         Shown+=(_,_)=>{Glass.Material(this);FitWindow();if(silent)Hide();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}
         VisibleChanged+=(_,_)=>{if(Visible && WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;EnsureCalendar();}};
         Resize+=(_,_)=>{if(WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;ArrangeWindow();}};
         Covers.MikanEnabled=testing||prefs.MikanEnabled;Feed.PreferMirror=prefs.MikanEnabled&&prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
         if(test)return;
+        client.Listed+=RememberDirectData;
         Shown+=(_,_)=>{
             if(prefs.Floating)ShowBall(true);
             _=ResumeAtLogin(login);
@@ -134,15 +135,16 @@ partial class Desk:Form{
             _=Adjust();
             if(busy)elapsed.Text=(DateTime.Now-started).ToString(@"mm\:ss");
             if(File.Exists("show.flag")){File.Delete("show.flag");Display();}
-            if(!busy && !working && Linked && DateTime.Now>=next)_=Run(false);
-            if(!busy&&!working&&!directWorking)_=SyncDirect(false);
+            if(!switchRunning&&!busy && !working && Linked && DateTime.Now>=next)_=Run(false);
+            if(!switchRunning&&!busy&&!working&&!directWorking)_=SyncDirect(false);
             if(!busy&&!working&&!directWorking&&!directPlanning&&!Paused)_=AdvanceDirectPlan();
             if((DirectPlanStore.Data.Active||Visible||prefs.Floating||(!Paused&&applied?.Down==0))&&!working&&!directPlanning&&!updating&&DateTime.Now>=nextView)_=UpdateJobs();
         };clock.Start();
     }
     async Task Run(bool change){
         if(!prefs.MikanEnabled)return;
-        if(busy||working)return;
+        if(busy||working||switchRunning)return;
+        ResetSwitchWatch();
         busy=true;started=DateTime.Now;elapsed.Text="00:00";rss.Enabled=false;UpdateHead();Render();
         bool retry=false;
         string stage="读取个人订阅";
@@ -165,18 +167,22 @@ partial class Desk:Form{
         finally{busy=false;pending.Clear();elapsed.Text="";rss.Enabled=true;UpdateHead();next=DateTime.Now.AddMinutes(retry||status.Text.Contains("失败")?5:20);nextView=DateTime.MinValue;Render();}
     }
     async Task UpdateJobs(){
-        updating=true;bool sampled=false;
+        updating=true;bool sampled=false,unrestricted=false;
         try{if(state.Jobs.Count>0 && Downloader.Running()){
+            if(SwitchAllowed()){
+                try{unrestricted=await client.UnrestrictedDownload();}
+                catch(Exception){ResetSwitchWatch();}
+            }
             tasks=(await client.List()).ToDictionary(x=>x.hash);sampled=true;
-            await PromoteRecent();
+            if(!state.DirectSwitches.Values.Any(s=>s.Pending()))await PromoteRecent();
         }else tasks.Clear();}catch{tasks.Clear();}
         finally{
             updating=false;
-            RefreshJobView(sampled);
+            RefreshJobView(sampled,unrestricted);
         }
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
-    void RefreshJobView(bool sampled){
+    void RefreshJobView(bool sampled,bool unrestricted=false){
         // A single failed poll must not erase slow-task history or revoke slots.
         if(sampled){
             Tune();
@@ -188,6 +194,7 @@ partial class Desk:Form{
             }
         }
         else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
+        ObserveSwitches(sampled,unrestricted);
         viewChecked=true;Render();nextView=DateTime.Now.AddSeconds(3);
     }
     async Task AdviseWeakSource(string hash){
@@ -195,6 +202,7 @@ partial class Desk:Form{
             var job=state.Jobs.Values.FirstOrDefault(j=>j.Hash==hash);if(job==null)return;
             if(!DirectStore.All.TryGetValue(IdOf(job.Key),out var sub))return;
             var result=await FetchDirect(sub,CancellationToken.None,Math.Max(0,job.Episode-1));
+            if(state.Jobs.GetValueOrDefault(job.Key)!=job||state.DirectSwitches.GetValueOrDefault(job.Key)?.Pending()==true)return;
             var better=result.Rows.Where(r=>r.Episode==job.Episode&&!r.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase)&&
                 !state.Jobs.Values.Any(j=>j.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase)))
                 .OrderByDescending(r=>DirectUtility(r)+speeds.Bonus(r.Title)).ThenByDescending(r=>r.Score).ThenBy(r=>r.Size).FirstOrDefault();
