@@ -11,7 +11,8 @@ static class PosterSources {
     static readonly ConcurrentDictionary<string,Source> yuc=new(),bgm=new();
     static readonly ConcurrentDictionary<int,Lazy<Task>> sessions=new();
     static readonly HttpClient web=new(new HttpClientHandler{
-        UseCookies=false,AllowAutoRedirect=false,UseProxy=false,AutomaticDecompression=DecompressionMethods.All
+        // Public poster/index metadata follows the system proxy; BT peers do not.
+        UseCookies=false,AllowAutoRedirect=false,UseProxy=true,AutomaticDecompression=DecompressionMethods.All
     }){Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=2<<20};
     static PosterSources()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
     internal static string Key(string name){
