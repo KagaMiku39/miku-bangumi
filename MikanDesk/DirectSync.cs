@@ -19,15 +19,30 @@ class DirectSubscription {
 }
 static class DirectStore {
     const string FileName="direct-subs.json";
+    const string Backup=FileName+".bak";
+    static bool recovered;
     internal static Dictionary<string,DirectSubscription> All {get;private set;}=Load();
     static Dictionary<string,DirectSubscription> Load(){
-        try{if(File.Exists(FileName))return JsonSerializer.Deserialize<Dictionary<string,DirectSubscription>>(File.ReadAllBytes(FileName))??new();}
-        catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}
-        return new();
+        if(!File.Exists(FileName)&&!File.Exists(Backup))return new();
+        try{return ReadFile(FileName);}
+        catch(Exception ex)when(ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException){
+            if(!File.Exists(Backup))throw new InvalidDataException("direct-subs.json 损坏且无可用备份",ex);
+            var result=ReadFile(Backup);recovered=true;return result;
+        }
+    }
+    static Dictionary<string,DirectSubscription> ReadFile(string path){
+        var data=JsonSerializer.Deserialize<Dictionary<string,DirectSubscription>>(File.ReadAllBytes(path))??throw new InvalidDataException();
+        if(data.Any(x=>x.Value==null||x.Value.Id!=x.Key||string.IsNullOrWhiteSpace(x.Value.Title)))throw new InvalidDataException();
+        return data;
     }
     internal static void Save(){
         string tmp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try{File.WriteAllBytes(tmp,JsonSerializer.SerializeToUtf8Bytes(All));File.Move(tmp,FileName,true);}
+        try{
+            using(var fs=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){JsonSerializer.Serialize(fs,All);fs.Flush(true);}
+            if(File.Exists(FileName))File.Replace(tmp,FileName,recovered?FileName+".corrupt":Backup);
+            else File.Move(tmp,FileName);
+            recovered=false;
+        }
         finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
 }

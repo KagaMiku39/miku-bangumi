@@ -31,15 +31,30 @@ class DirectPlanState {
 }
 static class DirectPlanStore {
     const string FileName="direct-plan.json";
+    const string Backup=FileName+".bak";
+    static bool recovered;
     internal static DirectPlanState Data {get;private set;}=Load();
     static DirectPlanState Load(){
-        try{if(File.Exists(FileName))return JsonSerializer.Deserialize<DirectPlanState>(File.ReadAllBytes(FileName))??new();}
-        catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}
-        return new();
+        if(!File.Exists(FileName)&&!File.Exists(Backup))return new();
+        try{return ReadFile(FileName);}
+        catch(Exception ex)when(ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException){
+            if(!File.Exists(Backup))throw new InvalidDataException("direct-plan.json 损坏且无可用备份",ex);
+            var result=ReadFile(Backup);recovered=true;return result;
+        }
+    }
+    static DirectPlanState ReadFile(string path){
+        var data=JsonSerializer.Deserialize<DirectPlanState>(File.ReadAllBytes(path))??throw new InvalidDataException();
+        if(data.ShowOrder==null||data.Directions==null||data.Queue==null||data.Queue.Any(x=>x==null||string.IsNullOrEmpty(x.SubscriptionId)||string.IsNullOrEmpty(x.Hash)))throw new InvalidDataException();
+        return data;
     }
     internal static void Save(){
         string tmp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try{File.WriteAllBytes(tmp,JsonSerializer.SerializeToUtf8Bytes(Data));File.Move(tmp,FileName,true);}
+        try{
+            using(var fs=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){JsonSerializer.Serialize(fs,Data);fs.Flush(true);}
+            if(File.Exists(FileName))File.Replace(tmp,FileName,recovered?FileName+".corrupt":Backup);
+            else File.Move(tmp,FileName);
+            recovered=false;
+        }
         finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
     internal static void EnsureOrder(){
