@@ -14,6 +14,11 @@ class DirectSubscription {
     public int Day {get;set;}
     public string Cover {get;set;}="";
     public int Baseline {get;set;}=-1;
+    // Number of consecutive clean-but-empty index replies before accepting a
+    // genuinely unreleased show as baseline 0. A transient empty response must
+    // not silently turn old episodes into "new" episodes.
+    public int EmptyBaselineChecks {get;set;}
+    public DateTime LastEmptyBaselineUtc {get;set;}
     public DateTime LastAttemptUtc {get;set;}
     public string LastError {get;set;}="";
 }
@@ -129,7 +134,25 @@ partial class Desk {
         try{
             var (rows,error)=await FetchDirect(sub,CancellationToken.None);
             if(rows.Count==0&&error.Length>0){sub.LastError=error;return;}
-            sub.Baseline=rows.Count==0?0:rows.Max(r=>r.Episode);sub.LastError="";
+            var usable=rows.Where(r=>r.Episode>0).ToArray();
+            if(usable.Length==0){
+                sub.LastError="";
+                var now=DateTime.UtcNow;
+                // Empty successes are cached for 15s. Only count genuinely
+                // separated checks; immediate retries hitting that cache must
+                // not confirm baseline 0 three times in a few milliseconds.
+                if(sub.LastEmptyBaselineUtc!=default&&now-sub.LastEmptyBaselineUtc<TimeSpan.FromSeconds(20)){
+                    sub.Baseline=-1;DirectStore.Save();if(!IsDisposed){Render();if(library)UpdateShelf();}return;
+                }
+                sub.LastEmptyBaselineUtc=now;sub.EmptyBaselineChecks++;
+                if(sub.EmptyBaselineChecks<3){
+                    sub.Baseline=-1;
+                    Sync.Note($"直接订阅基线待确认 · {sub.Title} · 暂未找到已播集（{sub.EmptyBaselineChecks}/3）");
+                    DirectStore.Save();if(!IsDisposed){Render();if(library)UpdateShelf();}return;
+                }
+                sub.Baseline=0;
+            }else{sub.Baseline=usable.Max(r=>r.Episode);sub.EmptyBaselineChecks=0;sub.LastEmptyBaselineUtc=default;}
+            sub.LastError="";
             YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);
             _=EnsureDirectCover(sub);
             Sync.Note($"直接订阅基线 · {sub.Title} · 第 {sub.Baseline} 集（只自动追之后的新集）");
