@@ -2,7 +2,7 @@ using System.Drawing.Imaging;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
-static class DesktopTests {
+static partial class DesktopTests {
     static int passed;
     internal static void Check(bool ok,string label){
         if(!ok)throw new InvalidDataException(label);
@@ -110,6 +110,7 @@ static class DesktopTests {
         Check(!BangumiInfo.Matches("测试 第二季",new(){Id=3,NameCn="测试"})&&
             !BangumiInfo.Matches("测试",new(){Id=0,NameCn="测试"})&&
             BangumiInfo.Matches("测试",new(){Id=3,Name="测试"}),"details require matching title and positive ID");
+        RunAliasCases().GetAwaiter().GetResult();
         var speed=new DirectSpeeds("test-rates.json");
         var sampleJobs=new[]{new Job("1-1","series",1,"[Test] title","a",""),new Job("1-2","series",2,"[Test] title","b",""),new Job("1-3","series",3,"[Test] title","c","")};
         var transfers=sampleJobs.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,dlspeed=9*1048576});

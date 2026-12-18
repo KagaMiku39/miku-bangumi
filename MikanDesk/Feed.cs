@@ -173,7 +173,9 @@ static class Feed {
         }
     }
     static bool Has(string t,string pattern)=>Regex.IsMatch(t,pattern,RegexOptions.IgnoreCase);
-    public static (int episode,int score,string key) Analyze(string text) {
+    public static (int episode,int score,string key) Analyze(string text)=>Analyze(text,out _);
+    internal static (int episode,int score,string key) Analyze(string text,out string stem) {
+        stem="";
         string t=text.Normalize(NormalizationForm.FormKC);
         // Default ceiling is 1080p: heavier 1440p/4K releases are not auto-selected.
         if(Has(t,@"合集|全集|合[集輯]|无字幕|無字幕|\b(?:NCOP|NCED|OVA|OAD|SP|PV|OP|ED|batch)\b|第?\d{1,4}\s*[~～\-–至]\s*\d{1,4}(?!\d|[pP])") || !Has(t,@"(?<!\d)1080(?:[pi]|(?!\d))") || Has(t,@"(?<!\d)(?:1440|2160|4320)(?:[pi]|(?!\d))|\b[48]K\b")) return default;
@@ -191,7 +193,8 @@ static class Feed {
         // pure Simplified (300) > bilingual (200) > Traditional-only (100).
         int language=dual?200:simp?300:100;
         int score=language+(Has(t,@"2160|4320|[48]K")?30:Has(t,"1440")?15:0)+(Has(t,"内封|內封|外挂|外掛")?8:0)+(Has(t,"HEVC|265|AV1|10bit")?4:0)+(Has(t,@"v[2-9]")?2:0);
-        string key=Regex.Replace(t[..m.Index]+m.Groups["season"].Value,@"\s+","").ToLowerInvariant();
+        stem=t[..m.Index]+m.Groups["season"].Value;
+        string key=Regex.Replace(stem,@"\s+","").ToLowerInvariant();
         if(key.Length==0)return default;
         return(ep,score,key);
     }

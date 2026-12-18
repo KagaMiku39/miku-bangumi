@@ -61,17 +61,12 @@ partial class Desk {
         client.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
         return client;
     }
-    static string NormTitle(string s){
-        var b=new StringBuilder(s.Length);
-        foreach(char c in s.Normalize(NormalizationForm.FormKC).ToLowerInvariant())if(char.IsLetterOrDigit(c))b.Append(c);
-        return b.ToString();
-    }
-    static string DirectQuery(string title){
+    internal static string DirectQuery(string title){
         int cut=title.IndexOfAny(['～','~','·','：',':','，','。','！','？','（','(']);
         string q=(cut>1?title[..cut]:title).Trim();
         // Search engines match the full keyword string. Long light-novel titles
         // therefore need a distinctive short prefix, not the whole title.
-        if(q.Length>12)q=q[..12];
+        if(q.Length>12)q=q[..(char.IsHighSurrogate(q[11])?11:12)];
         return q;
     }
     static string DirectId(string title){
@@ -85,15 +80,17 @@ partial class Desk {
         double mul=m.Groups[2].Value.ToUpperInvariant() switch{"K"=>1024d,"M"=>1048576d,"G"=>1073741824d,"T"=>1099511627776d,_=>1d};
         return (long)(v*mul);
     }
-    static async Task<List<DirectRelease>> NyaaReleases(DirectSubscription sub,CancellationToken token){
-        string url="https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(sub.Query)+"&c=1_0&f=0";
+    static async Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token){
+        string url="https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(query)+"&c=1_0&f=0";
         byte[] data=await DirectHttp.GetByteArrayAsync(url,token).ConfigureAwait(false);
+        return ParseNyaa(index,data);
+    }
+    internal static List<DirectRelease> ParseNyaa(AliasIndex index,byte[] data){
         using var stream=new MemoryStream(data);using var reader=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=4*1024*1024});
         var doc=XDocument.Load(reader);var result=new List<DirectRelease>();
         foreach(var item in doc.Descendants("item")){
             string title=item.Element("title")?.Value??"";
-            if(!RelevantDirect(sub.Title,title))continue;
-            var a=Feed.Analyze(title);if(a.episode<=0)continue;
+            var a=index.Analyze(title);if(a.episode<=0)continue;
             string hash=item.Elements().FirstOrDefault(e=>e.Name.LocalName=="infoHash")?.Value.Trim().ToLowerInvariant()??"";
             if(!Regex.IsMatch(hash,@"\A[0-9a-f]{40}\z"))continue;
             string link=item.Element("link")?.Value??"";
@@ -104,9 +101,12 @@ partial class Desk {
         }
         return result;
     }
-    static async Task<List<DirectRelease>> DmhyReleases(DirectSubscription sub,CancellationToken token){
-        string url="https://www.dmhy.org/topics/list?keyword="+Uri.EscapeDataString(sub.Query);
+    static async Task<List<DirectRelease>> DmhyReleases(AliasIndex index,string query,CancellationToken token){
+        string url="https://www.dmhy.org/topics/list?keyword="+Uri.EscapeDataString(query);
         string html=await DirectHttp.GetStringAsync(url,token).ConfigureAwait(false);
+        return ParseDmhy(index,html);
+    }
+    internal static List<DirectRelease> ParseDmhy(AliasIndex index,string html){
         var result=new List<DirectRelease>();
         foreach(Match row in Regex.Matches(html,@"<tr\b[^>]*>[\s\S]*?</tr>",RegexOptions.IgnoreCase)){
             string block=row.Value;if(!block.Contains("topics/view/",StringComparison.OrdinalIgnoreCase))continue;
@@ -118,25 +118,11 @@ partial class Desk {
             if(!titleMatch.Success)continue;
             string title=Regex.Replace(titleMatch.Groups[1].Value,@"<[^>]+>","").Trim();
             title=System.Net.WebUtility.HtmlDecode(title);
-            if(!RelevantDirect(sub.Title,title))continue;
-            var a=Feed.Analyze(title);if(a.episode<=0)continue;
+            var a=index.Analyze(title);if(a.episode<=0)continue;
             var size=Regex.Match(block,@"</a>\s*</td>\s*<td[^>]*align=""center""[^>]*>([^<]*?(?:KB|MB|GB|TB|B))\s*</td>",RegexOptions.IgnoreCase);
             result.Add(new("动漫花园",title,hash,"",magnet,a.episode,a.score,ParseSize(size.Groups[1].Value)));
         }
         return result;
-    }
-    static bool RelevantDirect(string subscribed,string candidate){
-        string a=NormTitle(subscribed),b=NormTitle(candidate);
-        if(a.Length<3||b.Length<3)return false;
-        if(b.Contains(a,StringComparison.Ordinal))return true;
-        // Torrent names often append a Japanese/English title. Compare against the
-        // first slash-separated title fragment without the release-group prefix.
-        foreach(string part in candidate.Split('/')){
-            int end=part.LastIndexOf(']');string stem=end>=0?part[(end+1)..]:part;
-            string n=NormTitle(stem);
-            if(n.Length>=3&&(n.Contains(a,StringComparison.Ordinal)||a.Contains(n,StringComparison.Ordinal)&&n.Length>=Math.Min(a.Length,8)))return true;
-        }
-        return false;
     }
     async Task EstablishDirectBaseline(DirectSubscription sub){
         sub.LastAttemptUtc=DateTime.UtcNow;
@@ -168,7 +154,7 @@ partial class Desk {
                 if(sub.Baseline<0){await EstablishDirectBaseline(sub);continue;}
                 sub.LastAttemptUtc=DateTime.UtcNow;
                 if(manual)status.Text=$"正在查找新集 · {sub.Title}";
-                var (rows,error)=await FetchDirect(sub,CancellationToken.None);
+                var (rows,error)=await FetchDirect(sub,CancellationToken.None,sub.Baseline);
                 if(rows.Count==0&&error.Length>0){sub.LastError=error;DirectStore.Save();continue;}
                 sub.LastError="";
                 var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
@@ -203,9 +189,7 @@ partial class Desk {
                 if(!DirectStore.All.TryGetValue(id,out var sub))continue;
                 if(sub.Baseline<0){await EstablishDirectBaseline(sub);if(sub.Baseline<0){note=sub.LastError.Length>0?sub.LastError:"来源暂时不可用";continue;}}
                 status.Text=$"正在检索可下载集数 · {sub.Title}";
-                // Manual selection benefits from the same 60s successful-result
-                // memo used by plan construction; automatic sync stays fresh.
-                var (rows,error)=await FetchDirect(sub,CancellationToken.None,reuse:true);
+                var (rows,error)=await FetchDirect(sub,CancellationToken.None);
                 if(rows.Count==0&&error.Length>0){note=error;sub.LastError=error;DirectStore.Save();continue;}
                 var episodes=ChooseEpisodes(rows,BestDirectRelease,latestOnly:!all);
                 if(episodes.Count==0){note="来源里暂未找到已播出集数";continue;}

@@ -1,0 +1,177 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+record AliasRecord(string Id,string Title,int BangumiId,string Name,string NameCn,
+    string[] Aliases,string Source,DateTime ExpiresUtc);
+
+sealed class AliasCache(string path="direct-aliases.json",string moegirl="moegirl-aliases.json"){
+    readonly Dictionary<string,AliasRecord> records=Read(path);
+    readonly Dictionary<(string Id,string Title),long> misses=new();
+    static Dictionary<string,AliasRecord> Read(string file){
+        try{
+            var info=new FileInfo(file);
+            if(info.Exists&&info.Length<=1<<20&&!info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                return JsonSerializer.Deserialize<Dictionary<string,AliasRecord>>(File.ReadAllBytes(file))??new();
+        }catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}
+        return new();
+    }
+    void Save(AliasRecord row){
+        lock(records){
+            records[row.Id]=row;
+            if(records.Count>512)records.Remove(records.MinBy(p=>p.Value?.ExpiresUtc??default).Key);
+            string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try{
+                try{File.WriteAllBytes(tmp,JsonSerializer.SerializeToUtf8Bytes(records));File.Move(tmp,path,true);}
+                finally{if(File.Exists(tmp))File.Delete(tmp);}
+            }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
+        }
+    }
+    // Optional, manually curated offline adapter. The file itself opts in. Never
+    // let an additional name establish identity or outlive the verified subject.
+    string[] MoegirlAliases(string id,string title,BangumiSubject subject,DateTime now){
+        if(!File.Exists(moegirl))return [];
+        var row=Read(moegirl).GetValueOrDefault(id);
+        return row is {Source:"Moegirl",Aliases:{Length:>0 and <=8}}&&row.Id==id&&row.Title==title&&
+            row.BangumiId==subject.Id&&row.Name==subject.Name&&row.NameCn==subject.NameCn&&row.ExpiresUtc>now
+            ?row.Aliases:[];
+    }
+    internal async Task<AliasIndex> Resolve(string id,string title,CancellationToken token,
+        Func<string,DateTime,Task<BangumiSubject?>> lookup){
+        token.ThrowIfCancellationRequested();
+        DateTime now=DateTime.UtcNow;
+        AliasRecord? row;
+        lock(records){
+            if(misses.TryGetValue((id,title),out long until)&&until>Environment.TickCount64)return new(id,title);
+            row=records.GetValueOrDefault(id);
+        }
+        BangumiSubject? subject=null;
+        if(row is {Source:"Bangumi"}&&row.Id==id&&row.Title==title&&row.ExpiresUtc>now){
+            subject=new(){VerifiedAnime=true,Id=row.BangumiId,Name=row.Name,NameCn=row.NameCn};
+            if(!BangumiInfo.Matches(title,subject))subject=null;
+        }
+        if(subject==null){
+            try{
+                // Reuse the calendar's verified result and in-flight search. A slow
+                // metadata request can still warm its cache after our wait ends.
+                var since=row==null?default:now.AddDays(-7);
+                subject=await lookup(title,since).WaitAsync(TimeSpan.FromSeconds(2),token).ConfigureAwait(false);
+            }catch(Exception ex)when(ex is TimeoutException or System.Net.Http.HttpRequestException or IOException){}
+            if(subject is not {VerifiedAnime:true}||!BangumiInfo.Matches(title,subject)){
+                lock(records){
+                    if(misses.Count>=128)misses.Remove(misses.MinBy(p=>p.Value).Key);
+                    misses[(id,title)]=Environment.TickCount64+15000;
+                }
+                return new(id,title);
+            }
+            lock(records)misses.Remove((id,title));
+            Save(new(id,title,subject.Id,subject.Name,subject.NameCn,[],"Bangumi",now.AddDays(7)));
+        }
+        return new(id,title,subject,MoegirlAliases(id,title,subject,now));
+    }
+}
+
+// One immutable snapshot per search. Never use release normalization for DirectId.
+sealed class AliasIndex {
+    static readonly Regex Season=new(
+        @"第\s*(?<n>[0-9]{1,2}|[一二两兩三四五六七八九十])\s*[季期]|(?<![a-z])(?:season[ ._-]*|s)(?<n>[0-9]{1,2})(?![0-9])|(?<n>[0-9]{1,2})(?:st|nd|rd|th)\s+season\b",
+        RegexOptions.CultureInvariant);
+    static readonly Regex Sequel=new(@"剧场版|劇場版|外传|外傳|续篇|続編|最终季|最終季|完结篇|完結篇|\b(?:movie|final season|part[ ._-]*[0-9ivx]+|ii|iii|iv)\b|\s[2-9]\s*(?=[/|]|$)");
+    readonly int season;
+    readonly string[] keys;
+    readonly string[] names;
+    readonly string[] extraKeys;
+    internal string Version {get;}
+    internal string Id {get;}
+
+    static string Normalize(string s)=>s.Normalize(NormalizationForm.FormKC).ToLowerInvariant().Replace('_',' ');
+    static string Key(string s)=>new(Season.Replace(s,"").Where(char.IsLetterOrDigit).ToArray());
+    static int SeasonOf(string s){
+        int number=0;
+        foreach(Match match in Season.Matches(s)){
+            string n=match.Groups["n"].Value;
+            if(!int.TryParse(n,out int value))value=n is "两" or "兩"?2:"零一二三四五六七八九十".IndexOf(n);
+            if(value<=0||number!=0&&value!=number)return -1;
+            number=value;
+        }
+        return number;
+    }
+    internal AliasIndex(string id,string title,BangumiSubject? subject=null,string[]? extras=null){
+        Id=id;
+        int expected=SeasonOf(Normalize(title));
+        season=expected==0?1:expected;
+        List<string> all=[title];
+        List<string> optional=[];
+        int subjectId=0;
+        if(subject is {VerifiedAnime:true}&&BangumiInfo.Matches(title,subject)){
+            subjectId=subject.Id;
+            bool Eligible(string other){
+                if(string.IsNullOrWhiteSpace(other)||other.Length>300||other.Any(char.IsControl))return false;
+                string s=Normalize(other);
+                int n=SeasonOf(s);
+                return (n==0||n==season)&&Key(s).Length>=3;
+            }
+            foreach(string name in new[]{subject.Name,subject.NameCn}.Where(Eligible))all.Add(name.Trim());
+            // Only verified bilingual names can generate queries or fuzzy matches.
+            foreach(string name in (extras??[]).Where(Eligible))optional.Add(Key(Normalize(name)));
+        }
+        names=all.DistinctBy(Normalize).ToArray();
+        keys=names.Select(n=>Key(Normalize(n))).Distinct().ToArray();
+        extraKeys=optional.Distinct().Order(StringComparer.Ordinal).ToArray();
+        Version=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{subjectId,names,extraKeys})));
+    }
+    internal string? Alternate(string query){
+        string original=Key(Normalize(names[0])),primary=Key(Normalize(query));
+        foreach(string name in names.Skip(1)){
+            if(Key(Normalize(name))==original)continue;
+            string q=Desk.DirectQuery(name);
+            string k=Key(Normalize(q));
+            if(k.Length>=3&&k!=primary)return q;
+        }
+        return null;
+    }
+    static bool Close(string a,string b){
+        if(a.Length<3||a.Length!=b.Length)return false;
+        if(a==b)return true;
+        // One internal spelling difference on a long title. Preserve boundaries and digits.
+        if(a.Length<10)return false;
+        bool changed=false;
+        for(int i=0;i<a.Length;i++){
+            if(a[i]==b[i])continue;
+            if(changed||i<2||i>=a.Length-2||char.IsDigit(a[i])||char.IsDigit(b[i]))return false;
+            changed=true;
+        }
+        return true;
+    }
+    internal bool MatchesStem(string stem)=>MatchesStem(stem,Normalize(stem));
+    bool MatchesStem(string stem,string full){
+        string s=Normalize(stem).Trim();
+        int n=SeasonOf(full);
+        if(n<0||(n==0?1:n)!=season)return false;
+        // Drop leading group/date tags, retaining a final bracketed title.
+        s=Season.Replace(s,"").Replace("[]","").Replace("【】","").Trim();
+        while(s.StartsWith('[')||s.StartsWith('【')){
+            int end=s.IndexOfAny([']','】']);
+            if(end<0||end==s.Length-1)break;
+            s=s[(end+1)..].TrimStart();
+        }
+        bool sequel=Sequel.IsMatch(s)||Sequel.IsMatch(Season.Replace(full,""));
+        bool Matches(string part){
+            if(sequel&&!Sequel.IsMatch(part))return false;
+            string key=Key(part);
+            return extraKeys.Contains(key)||keys.Any(k=>sequel?k==key&&k.Length>=3:Close(k,key));
+        }
+        // A slash can also be part of the official name.
+        return Matches(s)||s.IndexOfAny(['/','|'])>=0&&s.Split(['/','|']).Any(Matches);
+    }
+    internal (int episode,int score) Analyze(string title){
+        if(title.Length>512)return default;
+        string full=Normalize(title);
+        // Disambiguate "第 2 季" from an episode and "Season 2 - 03" from a batch.
+        string input=Season.Replace(full,m=>m.Index+m.Length<full.Length&&full[m.Index+m.Length]=='e'
+            ?m.Value:"第"+m.Groups["n"].Value+"季");
+        var a=Feed.Analyze(input,out string stem);
+        return a.episode>0&&MatchesStem(stem,full)?(a.episode,a.score):default;
+    }
+}

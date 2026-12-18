@@ -148,7 +148,7 @@ partial class Desk {
                 if(!DirectStore.All.TryGetValue(id,out var sub))return;
                 if(sub.Baseline<0)await EstablishDirectBaseline(sub);
                 if(sub.Baseline<0||Paused)return;
-                var (rows,error)=await FetchDirect(sub,CancellationToken.None,reuse:true);
+                var (rows,error)=await FetchDirect(sub,CancellationToken.None);
                 if(DirectStore.All.GetValueOrDefault(id)!=sub)return;
                 sub.LastError=error;
                 var ep=ChooseEpisodes(rows,BestDirectRelease);
