@@ -36,6 +36,20 @@ static class DesktopTests {
         Check(!Desk.PlanSettled(false,saved,null)&&Desk.PlanSettled(false,saved,t with{hash="c",progress=1})&&
               Desk.PlanSettled(false,saved,t with{hash="c",state="pausedDL",progress=.4})&&Desk.PlanSettled(true,null,null),
               "plan waits for active saved job, advances past completed or individually paused job");
+        var stalled=new PlanEpisode{SubscriptionId="A",Episode=1,LastProgress=.2};
+        var at=new DateTime(2026,12,18,0,0,0,DateTimeKind.Utc);
+        Desk.ObservePlanProgress(stalled,t with{state="downloading",progress=.2},at);
+        Desk.ObservePlanProgress(stalled,t with{state="downloading",progress=.2},at.AddSeconds(179));
+        Check(!stalled.Deferred,"under180s no-progress stays active");
+        Desk.ObservePlanProgress(stalled,t with{state="downloading",progress=.2},at.AddSeconds(180));
+        Check(stalled.Deferred,"180s active no-progress defers only that episode");
+        var queued=new PlanEpisode{SubscriptionId="A",Episode=2};
+        Desk.ObservePlanProgress(queued,t with{state="queuedDL",progress=0},at);
+        Desk.ObservePlanProgress(queued,t with{state="downloading",progress=.1},at.AddMinutes(10));
+        Check(!queued.Deferred,"queue wait never counts as stall");
+        var erred=new PlanEpisode{SubscriptionId="A",Episode=3};
+        Desk.ObservePlanProgress(erred,t with{state="error",progress=.4},at);
+        Check(erred.Deferred,"terminal qB error defers instead of blocking wave");
     }
 
     [STAThread]

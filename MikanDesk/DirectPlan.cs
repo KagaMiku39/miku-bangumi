@@ -13,6 +13,9 @@ class PlanEpisode {
     public long Size {get;set;}
     public int Seeders {get;set;}
     public bool Failed {get;set;}
+    public bool Deferred {get;set;}
+    public double LastProgress {get;set;}
+    public DateTime LastProgressUtc {get;set;}
 }
 class DirectPlanState {
     public int Skipped {get;set;}
@@ -101,6 +104,18 @@ partial class Desk {
         job!=null||task!=null&&(task.progress>=1||Stopped(task));
     internal static bool PlanSettled(bool failed,Job? job,Transfer? task)=>
         failed||job!=null&&(job.Local||task!=null&&(task.progress>=1||Stopped(task)));
+    // A dead or permanently errored episode must not block every later wave.
+    // Queued/checking/paused time never counts; only 180s with an active
+    // download state and no progress advancement defers the episode.
+    internal static void ObservePlanProgress(PlanEpisode item,Transfer? task,DateTime now){
+        if(item.Failed||item.Deferred||task==null||task.progress>=1||Stopped(task))return;
+        if(task.state is "error" or "missingFiles"){item.Deferred=true;return;}
+        if(task.state is not ("downloading" or "forcedDL" or "stalledDL"))return;
+        if(item.LastProgressUtc==default||task.progress>item.LastProgress+0.0001){
+            item.LastProgress=task.progress;item.LastProgressUtc=now;return;
+        }
+        if(now-item.LastProgressUtc>=TimeSpan.FromSeconds(180))item.Deferred=true;
+    }
 
     async Task StartDirectPlan(string[] ids,string strategy,bool newestFirst,List<string> order,Dictionary<string,string> directions){
         if(directWorking||directPlanning||busy||working||Paused){status.Text="当前有操作进行中或下载已暂停，请稍后重试。";return;}
@@ -180,14 +195,20 @@ partial class Desk {
                     item.Failed=true;DirectPlanStore.Save();DirectStore.Save();
                 }
             }
-            bool Settled(PlanEpisode item)=>PlanSettled(item.Failed,
+            var now=DateTime.UtcNow;
+            foreach(var item in current){
+                if(!state.Jobs.TryGetValue(Key(item),out var progressJob))continue;
+                ObservePlanProgress(item,tasks.GetValueOrDefault(progressJob.Hash),now);
+                if(item.Deferred)Sync.Note($"计划延后 · {DirectStore.All.GetValueOrDefault(item.SubscriptionId)?.Title} 第 {item.Episode} 集 · 异常或180秒无进度");
+            }
+            bool Settled(PlanEpisode item)=>item.Deferred||PlanSettled(item.Failed,
                 state.Jobs.GetValueOrDefault(Key(item)),tasks.GetValueOrDefault(state.Jobs.GetValueOrDefault(Key(item))?.Hash??""));
             bool done=current.All(Settled);
             if(done){
                 cfg.Queue.RemoveAll(current.Contains);
                 cfg.Active=cfg.Queue.Count>0;
                 cfg.WaveStartedUtc=DateTime.UtcNow;cfg.LastBackfillUtc=DateTime.MinValue;
-                cfg.Skipped+=current.Count(x=>x.Failed||!state.Jobs.TryGetValue(Key(x),out var job)||
+                cfg.Skipped+=current.Count(x=>x.Failed||x.Deferred||!state.Jobs.TryGetValue(Key(x),out var job)||
                     !job.Local&&tasks.TryGetValue(job.Hash,out var t)&&Stopped(t)&&t.progress<1);
                 status.Text=cfg.Active?$"准备下一轮 · 剩余 {cfg.Queue.Count} 集":cfg.Skipped==0?"下载计划已完成":$"计划结束 · 跳过 {cfg.Skipped} 集，请查看同步记录";
                 DirectPlanStore.Save();Render();
