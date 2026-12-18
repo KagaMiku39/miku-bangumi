@@ -10,6 +10,8 @@ sealed class CalendarGrid : ScrollableControl {
     Image? mark;bool triedMark;
     internal Action<string?>? Describe;
     internal Action<string>? OpenTitle;
+    internal Action<Airing>? ToggleFollow;
+    internal readonly ContextMenuStrip actions=new(){ShowImageMargin=false};
     internal Func<Airing,bool>? IsFollowed;
     internal bool LoadImages=true;
     internal IReadOnlyList<Airing> Items {get;private set;}=[];
@@ -23,7 +25,8 @@ sealed class CalendarGrid : ScrollableControl {
     public CalendarGrid(){
         DoubleBuffered=true;AutoScroll=true;TabStop=true;ResizeRedraw=true;
         AccessibleRole=AccessibleRole.List;
-        SetStyle(ControlStyles.Selectable,true);
+        SetStyle(ControlStyles.Selectable|ControlStyles.StandardDoubleClick,true);
+        AccessibleDescription="方向键选择，Enter 查看详情，空格切换追番，Shift+F10 打开菜单";
     }
     internal Rectangle Card(int i)=>new(i%Columns*Cell+LogicalToDeviceUnits(5),
         i/Columns*Step+AutoScrollPosition.Y,LogicalToDeviceUnits(130),LogicalToDeviceUnits(202));
@@ -55,7 +58,7 @@ sealed class CalendarGrid : ScrollableControl {
     }
     internal void RefreshTiles(){ReleaseTiles();Invalidate();}
     protected override void Dispose(bool disposing){
-        if(disposing){ReleaseImages();ReleaseTiles();titles.Dispose();mark?.Dispose();}
+        if(disposing){ReleaseImages();ReleaseTiles();actions.Dispose();titles.Dispose();mark?.Dispose();}
         base.Dispose(disposing);
     }
     int Hit(Point point){
@@ -66,7 +69,7 @@ sealed class CalendarGrid : ScrollableControl {
     void Hover(int i){
         if(hover==i)return;
         hover=i;Cursor=i<0?Cursors.Default:Cursors.Hand;
-        titles.SetToolTip(this,i<0?null:Items[i].Name);
+        titles.SetToolTip(this,i<0?null:Items[i].Name+"\n右键追番或取消 · 双击查看 Bangumi 详情");
         Describe?.Invoke(i<0?null:Items[i].Name);
     }
     protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);Hover(Hit(e.Location));}
@@ -76,8 +79,25 @@ sealed class CalendarGrid : ScrollableControl {
     protected override void OnMouseClick(MouseEventArgs e){
         base.OnMouseClick(e);
         int i=Hit(e.Location);
-        if(i<0||e.Button!=MouseButtons.Left)return;
-        current=i;Invalidate();OpenTitle?.Invoke(Items[i].Id);
+        if(i<0||e.Button is not (MouseButtons.Left or MouseButtons.Right))return;
+        current=i;Focus();DescribeCurrent();
+        if(e.Button==MouseButtons.Right)ShowActions(e.Location);
+    }
+    protected override void OnMouseDoubleClick(MouseEventArgs e){
+        base.OnMouseDoubleClick(e);
+        int i=Hit(e.Location);
+        if(e.Button==MouseButtons.Left&&i>=0&&i==current)OpenTitle?.Invoke(Items[i].Id);
+    }
+    void ShowActions(Point point){
+        var row=Items[current];
+        actions.AccessibleName=row.Name;
+        bool followed=IsFollowed?.Invoke(row)==true;
+        while(actions.Items.Count>0)actions.Items[0].Dispose();
+        actions.Items.Add(followed?"取消追番 (&F)":"追番 (&F)",null,(_,_)=>{
+            if(Items.Contains(row)&&(IsFollowed?.Invoke(row)==true)==followed)ToggleFollow?.Invoke(row);
+        });
+        actions.Items.Add("Bangumi 详情 (&B)",null,(_,_)=>OpenTitle?.Invoke(row.Id));
+        actions.Show(this,point);
     }
     protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);DescribeCurrent();}
     protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Describe?.Invoke(null);Invalidate();}
@@ -89,6 +109,9 @@ sealed class CalendarGrid : ScrollableControl {
     protected override void OnKeyDown(KeyEventArgs e){
         base.OnKeyDown(e);
         if(Items.Count==0)return;
+        if(e.KeyData==(Keys.Shift|Keys.F10)||e.KeyData==Keys.Apps){
+            e.SuppressKeyPress=true;ShowActions(Card(current).Location);return;
+        }
         int page=Columns*Math.Max(1,ClientSize.Height/Step);
         int next=e.KeyCode switch{
             Keys.Left=>current-1,Keys.Right=>current+1,Keys.Up=>current-Columns,Keys.Down=>current+Columns,
@@ -96,7 +119,8 @@ sealed class CalendarGrid : ScrollableControl {
             Keys.Enter or Keys.Space=>current,_=>int.MinValue};
         if(next==int.MinValue)return;
         e.SuppressKeyPress=true;
-        if(e.KeyCode is Keys.Enter or Keys.Space){OpenTitle?.Invoke(Items[current].Id);return;}
+        if(e.KeyCode==Keys.Space){ToggleFollow?.Invoke(Items[current]);return;}
+        if(e.KeyCode==Keys.Enter){OpenTitle?.Invoke(Items[current].Id);return;}
         current=Math.Clamp(next,0,Items.Count-1);
         var r=Card(current);
         if(r.Top<0||r.Bottom>ClientSize.Height)

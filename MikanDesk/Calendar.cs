@@ -122,6 +122,24 @@ partial class Desk {
         string summary="";
         var grid=calendarGrid=Put(f,new CalendarGrid{BackColor=paper,Font=small,LoadImages=!testing},18,118,870,470);
         string? hoverName=null;
+        int request=0;
+        async Task Details(Airing row){
+            int ticket=++request;
+            hoverName=null;
+            info.Text=$"正在查询 Bangumi · {row.Name}";
+            var subject=await BangumiInfo.Get(row.Name);
+            if(f.IsDisposed||ticket!=request||!home||!f.Visible||!grid.Items.Contains(row))return;
+            if(subject==null||!subject.VerifiedAnime||!BangumiInfo.Matches(row.Name,subject)){
+                summary=info.Text=$"无法确认《{row.Name}》的 Bangumi 条目，请稍后重试。";return;
+            }
+            try{
+                OpenCalendarLink($"https://bgm.tv/subject/{subject.Id}");
+                info.Text=BangumiInfo.Display(row.Name,subject);
+            }catch(Exception ex)when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException){
+                summary=info.Text="无法打开 Bangumi，请检查默认浏览器。";
+            }
+        }
+        f.VisibleChanged+=(_,_)=>{if(!f.Visible)request++;};
         async Task Describe(string? name){
             hoverName=name;
             if(name==null){if(!f.IsDisposed)info.Text=summary;return;}
@@ -151,7 +169,8 @@ partial class Desk {
             else summary=info.Text=$"已追《{a.Name}》· 来源暂时不可用，稍后自动重试";
         }
         Airing[] rows=[];
-        grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)_=ToggleDirect(row);};
+        grid.ToggleFollow=row=>_=ToggleDirect(row);
+        grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)_=Details(row);};
         var quarters=new List<SoftButton>();
         var days=new Dictionary<int,SoftButton>();
         CancellationTokenSource fetch=new();
@@ -176,7 +195,7 @@ partial class Desk {
             }
         };
         async Task Load(){
-            fetch.Cancel();fetch.Dispose();fetch=new();
+            request++;fetch.Cancel();fetch.Dispose();fetch=new();
             var token=fetch.Token;
             years.Text=$"{year} 年 {1+3*q} 月";rows=[];grid.Bind([],seasonChanged:true);
             for(int i=0;i<4;i++)SelectTab(quarters[i],q==i);

@@ -55,7 +55,7 @@ partial class Desk{
         using var f=Dialog("设置",650,580);
         bool extension=prefs.MikanEnabled;
         var originalSource=(extension,prefs.CalendarSource,prefs.Mirror);
-        var intro=Say(f,"默认使用 yuc.wiki 排期，自动检索三个公开来源。"+Environment.NewLine+"点新番表中的卡片即可追番，无需账号。",24,36,596,72);
+        var intro=Say(f,"默认使用 yuc.wiki 排期，自动检索三个公开来源。"+Environment.NewLine+"右键新番表中的卡片即可追番，无需账号。",24,36,596,72);
         var binding=Say(f,"个人 RSS 订阅",24,16,320,32,true);
         bool bind=false,unbound=false;
         var unbind=Command(f,"取消绑定",370,16,128,()=>{

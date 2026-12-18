@@ -91,7 +91,7 @@ partial class Desk:Form{
         Caption(summary,"",397,34,184,27,muted,9);
         refresh=Btn("同步",590,28,74,()=>_=RefreshAll(),false,"\uE72C");
         pause=Btn("暂停下载",668,28,104,()=>_=ToggleDownloads(),false,"\uE769");
-        var garden=Btn("花园",854,28,70,OpenDmhy,false,"\uE8A7");
+        var garden=Btn("动漫花园",808,28,116,OpenDmhy,false,"\uE8A7");
         var settings=Btn("设置",932,28,70,Settings,false,"\uE713");
         Tip(refresh,"检查追番更新（F5）");
         Tip(pause,"全局暂停或继续内置下载（番剧库和下载列表都可用），保留单独暂停的集数");
@@ -99,7 +99,7 @@ partial class Desk:Form{
         Tip(garden,"打开动漫花园");
         Place(status,258,551,654,29);status.Font=small;
         Place(elapsed,915,551,72,29);elapsed.Font=small;
-        status.Text=Linked?"正在同步…":"点卡片即可追番，再次点击取消追番。";
+        status.Text=Linked?"正在同步…":"右键追番或取消，双击查看 Bangumi 详情。";
         jobs.Columns.Add("番剧",225);jobs.Columns.Add("集数",62);jobs.Columns.Add("状态",145);jobs.Columns.Add("发布标题",350);
         Place(jobs,257,166,730,376);jobs.DoubleClick+=(_,_)=>_=Act("play");
         Tabs();BuildLibrary();BuildCalendar(DateTime.Today);CaptureLayout();CalendarView();summary.AutoEllipsis=true;

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 
 class BangumiSubject {
+    public bool VerifiedAnime {get;set;}
     public int Id {get;set;}
     public string Name {get;set;}="";
     public string NameCn {get;set;}="";
@@ -24,12 +25,19 @@ static class BangumiInfo {
         catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}
         return new();
     }
+    static string Exact(string? name)=> (name??"").Normalize(NormalizationForm.FormKC).Trim();
+    internal static bool Matches(string title,BangumiSubject subject){
+        var key=Exact(title);
+        return subject.Id>0&&key.Length>0&&(key==Exact(subject.Name)||key==Exact(subject.NameCn));
+    }
     internal static Task<BangumiSubject?> Get(string title){
-        string key=TitleMatch.Key(title);
-        lock(cache)if(cache.TryGetValue(key,out var hit))return Task.FromResult(hit);
+        string key=Exact(title);
+        lock(cache)if(cache.TryGetValue(key,out var hit)&&hit is {VerifiedAnime:true}&&Matches(title,hit))return Task.FromResult<BangumiSubject?>(hit);
         lock(pending){
             if(pending.TryGetValue(key,out var running))return running;
-            var task=Fetch(title,key);pending[key]=task;return task;
+            var task=Fetch(title,key);
+            if(!task.IsCompleted)pending[key]=task;
+            return task;
         }
     }
     static async Task<BangumiSubject?> Fetch(string title,string key){
@@ -39,17 +47,15 @@ static class BangumiInfo {
             response.EnsureSuccessStatusCode();
             using var json=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false));
             if(!json.RootElement.TryGetProperty("data",out var data)||data.ValueKind!=JsonValueKind.Array)return null;
-            BangumiSubject? best=null;double bestScore=-1;
+            BangumiSubject? best=null;
             foreach(var item in data.EnumerateArray()){
                 if(!item.TryGetProperty("id",out var idElement)||!idElement.TryGetInt32(out int id))continue;
-                if(item.TryGetProperty("type",out var typeElement)&&typeElement.TryGetInt32(out int type)&&type!=2)continue;
+                if(!item.TryGetProperty("type",out var typeElement)||!typeElement.TryGetInt32(out int type)||type!=2)continue;
                 string name=Field(item,"name"),cn=Field(item,"name_cn");
-                string candidate=cn.Length>0?cn:name;
-                double match=TitleMatch.Match(title,new[]{candidate},out _ )>=0?1:0;
-                double score=match*10+(cn.Length>0?1:0);
-                if(score<=bestScore)continue;
-                bestScore=score;
                 var subject=new BangumiSubject{Id=id,Name=name,NameCn=cn,Summary=Field(item,"summary")};
+                if(!Matches(title,subject))continue;
+                if(best!=null&&best.Id!=id)return null;
+                subject.VerifiedAnime=true;
                 if(subject.Summary.Length>500)subject.Summary=subject.Summary[..500];
                 if(item.TryGetProperty("rating",out var rating)){
                     if(rating.TryGetProperty("score",out var sc)&&sc.TryGetDouble(out double s))subject.Score=s;
@@ -60,9 +66,10 @@ static class BangumiInfo {
                     foreach(var tag in tags.EnumerateArray().Take(5)){string t=Field(tag,"name");if(t.Length>0)subject.Tags.Add(t);}
                 best=subject;
             }
+            if(best==null)return null;
             lock(cache){cache[key]=best;try{File.WriteAllBytes(FileName+".tmp",JsonSerializer.SerializeToUtf8Bytes(cache));File.Move(FileName+".tmp",FileName,true);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}}
             return best;
-        }catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or IOException){lock(cache)cache[key]=null;return null;}
+        }catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or IOException){return null;}
         finally{lock(pending)pending.Remove(key);}
     }
     static string Field(JsonElement row,string key)=>row.TryGetProperty(key,out var value)&&value.ValueKind==JsonValueKind.String?value.GetString()??"":"";

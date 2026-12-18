@@ -158,7 +158,7 @@ partial class Desk {
     async Task SyncDirect(bool manual=false){
         if(directWorking||busy||working)return;
         if(DirectPlanStore.Data.Active){if(manual)status.Text="计划结束后会自动检查新集。";return;}
-        if(DirectStore.All.Count==0){if(manual)status.Text="还没有直接追番。打开新番表，点卡片即可追番。";return;}
+        if(DirectStore.All.Count==0){if(manual)status.Text="还没有直接追番。打开新番表，右键卡片即可追番。";return;}
         directWorking=true;
         try{
             var due=DirectStore.All.Values.Where(s=>manual||

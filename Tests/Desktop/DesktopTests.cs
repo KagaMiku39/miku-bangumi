@@ -100,6 +100,16 @@ static class DesktopTests {
         var original=gardenRows.Single() with{Source="NYAA",Seeders=31};
         Check(Desk.MergeReleases([gardenRows[0],original]).Single()==original,"cross-provider duplicate keeps swarm metadata");
         RunPlanCases(original,t);
+        List<string> sorted=["A","hidden","B","C"];
+        Desk.MovePlanRow(sorted,["A","B","C"],0,2);
+        Check(sorted.SequenceEqual(["B","hidden","C","A"]),"plan move keeps hidden slots");
+        Desk.MovePlanRow(sorted,["B","C","A"],2,0);
+        Check(sorted.SequenceEqual(["A","hidden","B","C"]),"reverse plan move");
+        File.WriteAllText("bangumi-info.json",System.Text.Json.JsonSerializer.Serialize(
+            new Dictionary<string,BangumiSubject>{{"测试乙",new(){Id=42,NameCn="测试乙",VerifiedAnime=true}}}));
+        Check(!BangumiInfo.Matches("测试 第二季",new(){Id=3,NameCn="测试"})&&
+            !BangumiInfo.Matches("测试",new(){Id=0,NameCn="测试"})&&
+            BangumiInfo.Matches("测试",new(){Id=3,Name="测试"}),"details require matching title and positive ID");
         var speed=new DirectSpeeds("test-rates.json");
         var sampleJobs=new[]{new Job("1-1","series",1,"[Test] title","a",""),new Job("1-2","series",2,"[Test] title","b",""),new Job("1-3","series",3,"[Test] title","c","")};
         var transfers=sampleJobs.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,dlspeed=9*1048576});
@@ -307,6 +317,21 @@ partial class Desk{
                 list.Items.Count==1&&list.Items[0]!.ToString()!.Contains("8000"),"mixed plan shows actual count and only the eligible title");
             scope.SelectedIndex=1;
             DesktopTests.Check(list.Items.Count==2,"expanding a mixed plan requires choosing all direct subscriptions");
+            void Click(string name)=>dialog.Controls.OfType<SoftButton>().Single(b=>b.Text==name).PerformClick();
+            Click("切换集序");Click("下移");Click("上移");
+            void Raise(string method,EventArgs args)=>typeof(ListBox).GetMethod(method,
+                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(list,[args]);
+            Raise("OnMouseDown",new MouseEventArgs(MouseButtons.Left,1,5,5,0));
+            var point=list.PointToScreen(new Point(5,list.ItemHeight+5));
+            var drag=new DragEventArgs(new DataObject("MikuPlanRow","move"),1,point.X,point.Y,DragDropEffects.Move,DragDropEffects.None);
+            Raise("OnDragOver",drag);
+            DesktopTests.Check(drag.Effect==DragDropEffects.Move&&list.SelectedIndex==1,"plan drag previews destination");
+            Raise("OnDragDrop",drag);
+            var saved=System.Text.Json.JsonSerializer.Deserialize<DirectPlanState>(File.ReadAllText("direct-plan.json"))!;
+            DesktopTests.Check(saved.ShowOrder.SequenceEqual(["8001","8000"])&&saved.Directions["8000"]=="asc"&&list.SelectedIndex==1,"saved order keeps direction by ID");
+            var mode=dialog.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="下载方式");
+            mode.SelectedIndex=1;
+            DesktopTests.Check(!dialog.Controls.OfType<CheckBox>().Single().Enabled,"sequential mode disables backfill");
             dialog.Close();
         }));
         PlanDownloads();
@@ -316,6 +341,11 @@ partial class Desk{
         PlanDownloads();
         DesktopTests.Check(status.Text.Contains("没有直连追番"),"ineligible selection explains why planning is blocked");
         picked.Clear();Switch(false);
+        // ShowDialog can uninstall the thread context in this harness without Application.Run.
+        using var ui=new WindowsFormsSynchronizationContext();
+        var previous=SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(ui);
+        try{
         var cfg=DirectPlanStore.Data;
         cfg.Active=true;cfg.Queue.Add(new(){SubscriptionId="8000",Episode=1});
         var job=state.Jobs["8000-1"] with{Title="[Plan] test"};
@@ -341,6 +371,7 @@ partial class Desk{
         DesktopTests.Check(cfg.Active&&File.ReadAllText("direct-speeds.json").Contains(job.Hash),"full-speed observations persist during an active plan");
         Pass(5,false);
         DesktopTests.Check(!cfg.Active&&cfg.Queue.Count==0,"completion advances immediately between view refreshes");
+        }finally{SynchronizationContext.SetSynchronizationContext(previous);}
     }
     internal void Exercise(string? cache){
         DesktopTests.Check(shelfDay==Weekday(DateTime.Today)&&dayBox.Text.Contains("今天")&&
@@ -360,6 +391,31 @@ partial class Desk{
         while(!yuc.IsCompleted&&Environment.TickCount64<until){Application.DoEvents();Thread.Sleep(5);}
         DesktopTests.Check(yuc.IsCompletedSuccessfully&&calendarGrid.Items.Count==2&&
             calendarGrid.Items.All(a=>a.Id.StartsWith("yuc-")),"default calendar loads yuc cache");
+        var details=calendarGrid.OpenTitle;
+        var toggle=calendarGrid.ToggleFollow;
+        string? chosen=null;int toggled=0;
+        calendarGrid.OpenTitle=id=>chosen=id;
+        calendarGrid.ToggleFollow=_=>toggled++;
+        void GridEvent(string method,EventArgs args)=>typeof(CalendarGrid).GetMethod(method,
+            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(calendarGrid,[args]);
+        var card=calendarGrid.Card(1);
+        GridEvent("OnMouseClick",new MouseEventArgs(MouseButtons.Left,1,card.X+5,card.Y+5,0));
+        DesktopTests.Check(chosen==null&&toggled==0,"single click selects only");
+        GridEvent("OnMouseDoubleClick",new MouseEventArgs(MouseButtons.Left,2,card.X+5,card.Y+5,0));
+        DesktopTests.Check(chosen==calendarGrid.Items[1].Id&&toggled==0,"double click opens selected details only");
+        GridEvent("OnKeyDown",new KeyEventArgs(Keys.Space));
+        DesktopTests.Check(toggled==1,"space toggles follow");
+        GridEvent("OnMouseClick",new MouseEventArgs(MouseButtons.Right,1,card.X+5,card.Y+5,0));
+        DesktopTests.Check(calendarGrid.actions.Visible&&calendarGrid.actions.Items[0].Text!.StartsWith("追番"),"right click offers follow");
+        calendarGrid.actions.Items[0].PerformClick();calendarGrid.actions.Close();
+        DesktopTests.Check(toggled==2,"menu toggles follow once");
+        calendarGrid.OpenTitle=details;calendarGrid.ToggleFollow=toggle;
+        var browser=OpenCalendarLink;
+        string? urlOpened=null;
+        OpenCalendarLink=url=>urlOpened=url;
+        GridEvent("OnMouseDoubleClick",new MouseEventArgs(MouseButtons.Left,2,card.X+5,card.Y+5,0));
+        OpenCalendarLink=browser;
+        DesktopTests.Check(urlOpened=="https://bgm.tv/subject/42","verified cache opens matching Bangumi subject");
         void Day(string label)=>calendarPanel.Controls.OfType<SoftButton>().Single(b=>b.Text==label).PerformClick();
         Day("周二");
         DesktopTests.Check(calendarGrid.Items.Single().Name=="测试乙","embedded weekday filter");
