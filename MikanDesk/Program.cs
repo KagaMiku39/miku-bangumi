@@ -184,10 +184,25 @@ partial class Desk:Form{
                 var directJobs=state.Jobs.Values.Where(j=>DirectStore.All.ContainsKey(IdOf(j.Key))).ToArray();
                 speeds.Observe(directJobs,tasks);
                 shadow.Observe(directJobs,tasks);
+                foreach(var weak in shadow.WeakForReview(DateTime.UtcNow))_=AdviseWeakSource(weak.Hash);
             }
         }
         else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
         viewChecked=true;Render();nextView=DateTime.Now.AddSeconds(3);
+    }
+    async Task AdviseWeakSource(string hash){
+        try{
+            var job=state.Jobs.Values.FirstOrDefault(j=>j.Hash==hash);if(job==null)return;
+            if(!DirectStore.All.TryGetValue(IdOf(job.Key),out var sub))return;
+            var result=await FetchDirect(sub,CancellationToken.None,Math.Max(0,job.Episode-1));
+            var better=result.Rows.Where(r=>r.Episode==job.Episode&&!r.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase)&&
+                !state.Jobs.Values.Any(j=>j.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(r=>DirectUtility(r)+speeds.Bonus(r.Title)).ThenByDescending(r=>r.Score).ThenBy(r=>r.Size).FirstOrDefault();
+            if(better==null){Sync.Note($"弱源复查 · {job.Title} 第 {job.Episode} 集 · 暂未找到同集更合适来源，保留原任务");return;}
+            string hint=$"第 {job.Episode} 集发现同集候选：{better.Title}（{better.Source}，{better.Size/(1024d*1024):0}MiB），建议在记录中查看；未自动换源或清理文件";
+            shadow.SetHint(hash,hint);
+            Sync.Note($"弱源复查 · {job.Title} · {hint}");
+        }catch(Exception ex)when(ex is HttpRequestException or OperationCanceledException or InvalidDataException or IOException or System.Text.Json.JsonException){Sync.Note("弱源复查失败 · "+Sync.Explain(ex));}
     }
     void Render(){
         if(library)UpdateShelf();

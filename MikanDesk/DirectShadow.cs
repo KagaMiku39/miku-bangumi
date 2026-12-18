@@ -13,6 +13,9 @@ sealed class DirectShadow {
         public int Samples {get;set;}
         public int MaxConcurrent {get;set;}
         public string Result {get;set;}="active";
+        public string Hint {get;set;}="";
+        public int AdviceCount {get;set;}
+        public DateTime NextAdviceUtc {get;set;}
         public DateTime StartedUtc {get;set;}
         public DateTime FinishedUtc {get;set;}
     }
@@ -61,6 +64,18 @@ sealed class DirectShadow {
         }
         if(changed)Save();
     }
+    // A-policy only: return persistently weak active transfers for a read-only
+    // re-query. Nothing here stops or replaces a task or touches downloaded data.
+    internal IEnumerable<Outcome> WeakForReview(DateTime now){
+        foreach(var a in outcomes.Values){
+            if(a.Result!="active"||a.ActiveSeconds<90||a.AdviceCount>0&&now<a.NextAdviceUtc)continue;
+            double rate=a.Bytes/1048576d/a.ActiveSeconds;
+            if(rate>=0.10)continue;
+            a.AdviceCount++;a.NextAdviceUtc=now.AddMinutes(Math.Min(60,5*Math.Pow(2,Math.Min(3,a.AdviceCount-1))));
+            yield return a;
+        }
+    }
+    internal void SetHint(string hash,string hint){if(outcomes.TryGetValue(hash,out var a)){a.Hint=hint;Save();}}
     bool Consume(Outcome a,Transfer t,DateTime now){
         if(!progress.TryGetValue(a.Hash,out var p))return false;
         double seconds=(now-p.AtUtc).TotalSeconds;

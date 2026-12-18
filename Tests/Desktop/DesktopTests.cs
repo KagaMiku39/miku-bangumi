@@ -135,6 +135,11 @@ static partial class DesktopTests {
         Check(outcome.Result=="complete"&&outcome.Bytes==6291456&&new DirectShadow("test-shadow.json").Outcomes[shadowJob.Hash].Result=="complete",
             "shadow settles completed fast transfer and persists outcome");
         Check(speed.Bonus(shadowJob.Title)==new DirectSpeeds("test-rates.json").Bonus(shadowJob.Title),"shadow observations never alter ranking history");
+        var weakJob=sampleJobs[1];var weakShadow=new DirectShadow("test-weak-shadow.json");
+        for(int i=0;i<=32;i++)weakShadow.Observe([weakJob],new Dictionary<string,Transfer>{{weakJob.Hash,t with{hash=weakJob.Hash,state="downloading",progress=.1,downloaded=0,dlspeed=0}}},shadowAt.AddSeconds(3*i));
+        var weakReview=weakShadow.WeakForReview(shadowAt.AddSeconds(100)).ToArray();
+        Check(weakReview.Length==1&&weakReview[0].Hash==weakJob.Hash&&weakReview[0].AdviceCount==1&&
+            !weakShadow.WeakForReview(shadowAt.AddSeconds(101)).Any(),"only sustained sub-0.1MiB/s shadow task is selected for spaced read-only re-query");
         var release=new DirectRelease("test","a","a","","",1,300,1,5);
         Check(Desk.DirectUtility(release with{Source="NYAA"})>Desk.DirectUtility(release with{Source="NYAA",Score=100})&&
             Desk.DirectUtility(release with{Source="NYAA",Seeders=5})<Desk.DirectUtility(release with{Source="NYAA",Seeders=20,Score=100}),
