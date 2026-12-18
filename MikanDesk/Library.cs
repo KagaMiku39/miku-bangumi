@@ -158,7 +158,9 @@ partial class Desk{
         BuildSchedule();
         Tip(planButton,"默认全选当前番剧并下载最新一集；可取消部分后进入下载设置调整范围、集序和并发。");
         Tip(shelfActions[1],"取消直连追番，保留已添加的下载和文件。");
-        jobActions.AddRange([Btn("清空下载",257,598,120,()=>_=ClearCompletedDownloads()),
+        var deleteSelected=Btn("删除",257,598,120,()=>_=ClearCompletedDownloads());
+        deleteSelected.ForeColor=pink;deleteSelected.BackColor=rose;
+        jobActions.AddRange([deleteSelected,Btn("开始",370,598,100,()=>_=StartSelectedDownloads()),
             Btn("打开目录",771,598,119,OpenFolderMenu,icon:"\uED25")]);
         jobs.SelectedIndexChanged+=(_,_)=>UpdateSelection();
         var menu=new ContextMenuStrip();
