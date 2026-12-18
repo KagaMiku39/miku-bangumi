@@ -47,7 +47,9 @@ sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func
 }
 
 partial class Desk {
-    static readonly SemaphoreSlim DirectGate=new(2,2);
+    // Up to three titles may fetch in parallel. Each source keeps its own
+    // short timeout and a caller-wide budget below bounds every title.
+    static readonly SemaphoreSlim DirectGate=new(3,3);
     static readonly AliasCache DirectAliases=new();
     static readonly ReleaseCache Releases=new(SearchSources,()=>Environment.TickCount64);
     internal static List<DirectRelease> MergeReleases(IEnumerable<DirectRelease> all)=>
@@ -56,8 +58,14 @@ partial class Desk {
                .ThenByDescending(x=>x.Source=="动漫花园").First()).ToList();
 
     static async Task<SearchResult> FetchDirect(DirectSubscription sub,CancellationToken token,int after=0){
-        var index=await DirectAliases.Resolve(sub.Id,sub.Title,token,BangumiInfo.Get).ConfigureAwait(false);
-        return await Releases.Find(index,sub.Query,after,token).ConfigureAwait(false);
+        using var budget=CancellationTokenSource.CreateLinkedTokenSource(token);
+        budget.CancelAfter(TimeSpan.FromSeconds(10));
+        try{
+            var index=await DirectAliases.Resolve(sub.Id,sub.Title,budget.Token,BangumiInfo.Get).ConfigureAwait(false);
+            return await Releases.Find(index,sub.Query,after,budget.Token).ConfigureAwait(false);
+        }catch(OperationCanceledException)when(!token.IsCancellationRequested){
+            return new([],"检索超过10秒，已跳过该来源等待");
+        }
     }
     static async Task<SearchResult> SearchSources(AliasIndex index,string query){
         await DirectGate.WaitAsync().ConfigureAwait(false);
