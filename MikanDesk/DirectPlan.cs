@@ -202,7 +202,7 @@ partial class Desk {
                     item.Failed=true;DirectPlanStore.Save();continue;
                 }
                 if(Paused||working||busy)return;
-                await AddDirectReleases(sub,[PlanRelease(item)]);
+                await AddDirectReleases(sub,[PlanRelease(item)],JobOrigin.ManualPlan);
                 // The pre-submission snapshot cannot show the new transfer.
                 nextView=DateTime.MinValue;
                 if(!state.Jobs.ContainsKey(Key(item))){
@@ -242,7 +242,7 @@ partial class Desk {
                         var next=cfg.Queue.Where(x=>x.Wave>wave&&!x.Failed).FirstOrDefault(x=>!state.Jobs.ContainsKey(x.SubscriptionId+"-"+x.Episode));
                         if(next!=null&&DirectStore.All.TryGetValue(next.SubscriptionId,out var nextSub)){
                             cfg.LastBackfillUtc=DateTime.UtcNow;DirectPlanStore.Save();
-                            await AddDirectReleases(nextSub,[PlanRelease(next)]);
+                            await AddDirectReleases(nextSub,[PlanRelease(next)],JobOrigin.Backfill);
                             nextView=DateTime.MinValue;
                         }
                     }

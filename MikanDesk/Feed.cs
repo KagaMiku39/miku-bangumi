@@ -10,7 +10,8 @@ using System.Text.Json;
 
 record Entry(string Title,string Hash,string Url,int Number,int Score,long Size,string SeriesKey);
 record Series(string Id,string Group,string Name);
-record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null,bool Local=false,string FileName="",long Size=0);
+enum JobOrigin { Legacy, AutoFollow, ManualPlan, ManualMagnet, Backfill, DirectSelection }
+record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null,bool Local=false,string FileName="",long Size=0,JobOrigin Origin=JobOrigin.Legacy);
 record PendingEntry(Series Series,Entry Entry);
 class FolderConflictException : IOException;
 class State {
@@ -24,6 +25,8 @@ class State {
     public Dictionary<string,Job> Replaced {get;set;}=new();
     public HashSet<string> Blocked {get;set;}=new();
     public Dictionary<string,string> ExternalJobs {get;set;}=new();
+    // Original qB order of the manual group. Empty means automatic scheduling.
+    public List<string> AutomaticOrder {get;set;}=new();
     public bool DownloadsPaused {get;set;}
     const string FileName="state.json", Backup=FileName+".bak";
     bool recovered;
@@ -32,6 +35,7 @@ class State {
         if(data.RootElement.ValueKind!=JsonValueKind.Object || !data.RootElement.TryGetProperty("Jobs",out _))
             throw new InvalidDataException();
         var state=data.Deserialize<State>()??throw new InvalidDataException();
+        state.AutomaticOrder??=new();
         if(state.Groups==null||state.Jobs==null||state.Wait==null||state.Covered==null||
             state.Pending==null||state.Choices==null||state.Upgrades==null||state.Replaced==null||state.Blocked==null||state.ExternalJobs==null||
             state.Groups.Values.Any(s=>s==null||string.IsNullOrEmpty(s.Name))||

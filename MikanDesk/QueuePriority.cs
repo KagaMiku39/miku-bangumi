@@ -1,0 +1,168 @@
+static class QueuePriority {
+    internal static bool Eligible(Job j,Transfer t)=>!j.Local&&j.Hash==t.hash&&
+        j.Origin is JobOrigin.ManualMagnet or JobOrigin.ManualPlan&&
+        t.priority>0&&t.progress<1&&t.state is "queuedDL" or "downloading" or "stalledDL" or "metaDL";
+
+    internal static string[] Snapshot(IEnumerable<Transfer> tasks){
+        var queue=tasks.Where(t=>t.priority>0).OrderBy(t=>t.priority).ToArray();
+        if(queue.Where((t,i)=>t.priority!=i+1).Any())throw new InvalidDataException();
+        return queue.Select(t=>t.hash).ToArray();
+    }
+
+    // Fill only the participating slots, even when other torrents are interleaved.
+    internal static string[] Arrange(string[] queue,HashSet<string> movable,List<string> baseline,string? from,string? to){
+        var group=queue.Where(movable.Contains).ToList();
+        if(from==null){
+            var saved=baseline.Where(movable.Contains).Distinct().ToList();
+            return Fill(queue,saved.ToHashSet(),saved);
+        }
+        int index=group.IndexOf(to!);
+        if(index<0||!group.Remove(from))throw new InvalidOperationException("提示：任务状态已变化，请重新拖动。");
+        group.Insert(index,from);
+        return Fill(queue,movable,group);
+    }
+    static string[] Fill(string[] queue,HashSet<string> slots,List<string> order){
+        int i=0;
+        return queue.Select(h=>slots.Contains(h)?order[i++]:h).ToArray();
+    }
+
+    // Fix the prefix one position at a time. To bring a fixed item forward,
+    // move the movable items immediately before it down instead.
+    internal static IEnumerable<(string Hash,bool Up)> Steps(string[] start,string[] target,HashSet<string> movable){
+        var q=start.ToArray();
+        for(int i=0;i<q.Length;i++){
+            if(q[i]==target[i])continue;
+            int end=Array.IndexOf(q,target[i],i);
+            if(end<0)throw new InvalidDataException();
+            bool up=movable.Contains(target[i]);
+            for(int k=end;k>i;k--){
+                string hash=q[up?k:k-1];
+                if(!movable.Contains(hash))throw new InvalidDataException();
+                (q[k-1],q[k])=(q[k],q[k-1]);
+                yield return (hash,up);
+            }
+        }
+    }
+
+    internal static async Task Apply(Downloader client,string[] start,string[] target,HashSet<string> movable,
+        Func<Dictionary<string,Transfer>,HashSet<string>> allowed,Action<Dictionary<string,Transfer>> commit){
+        var expected=start.ToArray();
+        var undo=new Stack<(string Hash,bool Up)>();
+        void Swap(string hash,bool up){
+            int i=Array.IndexOf(expected,hash),j=i+(up?-1:1);
+            (expected[i],expected[j])=(expected[j],expected[i]);
+        }
+        async Task<Dictionary<string,Transfer>> Read(){
+            var live=(await client.List()).ToDictionary(t=>t.hash);
+            if(!movable.IsSubsetOf(allowed(live)))throw new InvalidDataException();
+            return live;
+        }
+        async Task<Dictionary<string,Transfer>> Verify(){
+            for(int i=0;;i++){
+                var live=await Read();
+                if(expected.SequenceEqual(Snapshot(live.Values)))return live;
+                if(i>=3)throw new InvalidDataException();
+                await Task.Delay(150);
+            }
+        }
+        (string Hash,bool Up)? pending=null;
+        try{
+            Dictionary<string,Transfer>? latest=null;
+            foreach(var step in Steps(start,target,movable)){
+                pending=step;
+                await client.StepPriority(step.Hash,step.Up);
+                Swap(step.Hash,step.Up);
+                latest=await Verify();
+                undo.Push(step);pending=null;
+            }
+            commit(latest??await Verify());
+        }catch(Exception error){
+            try{
+                // A lost response can mean the step already took effect. Never replay it.
+                var actual=Snapshot((await Read()).Values);
+                if(pending is {} p){
+                    expected=start.ToArray();
+                    foreach(var s in undo.Reverse())Swap(s.Hash,s.Up);
+                    if(!expected.SequenceEqual(actual)){Swap(p.Hash,p.Up);undo.Push(p);}
+                }
+                if(!actual.SequenceEqual(expected))throw new InvalidDataException();
+                foreach(var step in undo){
+                    await client.StepPriority(step.Hash,!step.Up);
+                    Swap(step.Hash,!step.Up);
+                    await Verify();
+                }
+            }catch(Exception rollback){
+                throw new InvalidOperationException("提示：无法确认队列回滚，请检查 qB 顺序。",new AggregateException(error,rollback));
+            }
+            throw new InvalidOperationException("提示：优先级调整失败，已核对原顺序。",error);
+        }
+    }
+}
+
+partial class Desk {
+    HashSet<string> Movable(Dictionary<string,Transfer> live)=>state.Jobs.Values
+        .Where(j=>!Paused&&live.TryGetValue(j.Hash,out var t)&&QueuePriority.Eligible(j,t)&&Own(j,t))
+        .Select(j=>j.Hash).ToHashSet();
+
+    string? dragging;
+    readonly Label priorityHint=new();
+    SoftButton restoreOrder=null!;
+    void BindPriority(){
+        restoreOrder=Btn("恢复自动顺序",580,124,142,()=>_=ChangePriority(null,null));
+        jobActions.Add(restoreOrder);
+        Caption(priorityHint,"",730,124,169,35,muted,9);
+        priorityHint.Visible=false;
+        Tip(restoreOrder,"将 ↕ 任务恢复到首次拖动前的队列顺序");
+        jobs.AllowDrop=true;
+        jobs.ItemDrag+=(_,e)=>{
+            if(e.Button!=MouseButtons.Left||e.Item is not ListViewItem row||!Movable(tasks).Contains(row.Name))return;
+            dragging=row.Name;
+            try{jobs.DoDragDrop(new DataObject("MikuQueue",dragging),DragDropEffects.Move);}
+            finally{dragging=null;}
+        };
+        string? Target(DragEventArgs e){
+            if(dragging==null)return null;
+            var pt=jobs.PointToClient(new Point(e.X,e.Y));
+            var row=jobs.GetItemAt(pt.X,pt.Y);
+            if(row==null||row.Name==dragging||!Movable(tasks).Contains(row.Name))return null;
+            return row.Name;
+        }
+        jobs.DragOver+=(_,e)=>{
+            var pt=jobs.PointToClient(new Point(e.X,e.Y));
+            if(dragging!=null&&jobs.GetItemAt(pt.X,pt.Y) is {} row){
+                if(pt.Y>jobs.ClientSize.Height-16&&row.Index+1<jobs.Items.Count)jobs.EnsureVisible(row.Index+1);
+                if(pt.Y<40&&row.Index>0)jobs.EnsureVisible(row.Index-1);
+            }
+            e.Effect=Target(e)!=null?DragDropEffects.Move:DragDropEffects.None;
+        };
+        jobs.DragDrop+=(_,e)=>{if(Target(e) is {} to)_=ChangePriority(dragging,to);};
+    }
+    async Task ChangePriority(string? from,string? to){
+        if(updating||directPlanning||directWorking||Paused){
+            status.Text=Paused?"请先继续下载再调整顺序。":"正在刷新任务，请稍后再试。";return;
+        }
+        var original=state.AutomaticOrder;
+        if(from==null&&original.Count==0)return;
+        await Work(async()=>{
+            var group=Movable(tasks);
+            var start=QueuePriority.Snapshot(tasks.Values);
+            if(from==null){
+                group.IntersectWith(original);
+                if(original.Any(h=>tasks.TryGetValue(h,out var t)&&t.progress<1&&!group.Contains(h))){
+                    status.Text="部分任务暂停或不可调整，保留手排顺序，请稍后恢复。";return;
+                }
+            }
+            var target=QueuePriority.Arrange(start,group,original,from,to);
+            if(from!=null&&start.SequenceEqual(target))return;
+            var saved=from==null?new List<string>():original.Union(start.Where(group.Contains)).ToList();
+            status.Text="正在调整 qB 队列…";
+            await QueuePriority.Apply(client,start,target,group,Movable,live=>{
+                state.AutomaticOrder=saved;
+                try{state.Save();}catch{state.AutomaticOrder=original;throw;}
+                tasks=live;
+            });
+            nextPromote=0;
+            status.Text=from==null?"已恢复自动顺序":"优先级已手动调整";
+        });
+    }
+}

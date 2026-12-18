@@ -88,6 +88,7 @@ class Downloader {
         if(text.TrimStart().StartsWith('{')&&JsonSerializer.Deserialize<JsonElement>(text).TryGetProperty("failure_count",out var fail)&&fail.GetInt32()>0)throw new InvalidDataException();
     }
     public Task Stop(string hash)=>PauseSet([hash],true);
+    internal Task StepPriority(string hash,bool up)=>Post(up?"torrents/increasePrio":"torrents/decreasePrio",new(){["hashes"]=Hashes([hash])});
     public Task Prioritize(string hash)=>Post("torrents/topPrio",new(){["hashes"]=Hashes([hash])});
     public Task Start(string hash)=>PauseSet([hash],false);
     public Task PauseSet(IEnumerable<string> hashes,bool stop)=>Post("torrents/"+(stop?"stop":"start"),new(){["hashes"]=Hashes(hashes)});

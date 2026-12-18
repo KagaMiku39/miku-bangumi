@@ -148,7 +148,7 @@ partial class Desk {
                 string id=((1000000000+(Convert.ToUInt32(hash[..7],16)%900000000))).ToString(CultureInfo.InvariantCulture);
                 while(state.Jobs.Keys.Any(k=>k.StartsWith(id+"-",StringComparison.Ordinal)))id=(long.Parse(id)+1).ToString(CultureInfo.InvariantCulture);
                 string key=id+"-1";
-                var j=new Job(key,name,1,name,hash,candidate);
+                var j=new Job(key,name,1,name,hash,candidate,Origin:JobOrigin.ManualMagnet);
                 state.Jobs.Add(key,j);
                 if(Paused)prefs.Resume.Add(hash);
                 state.Save();prefs.Save();

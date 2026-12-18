@@ -206,7 +206,11 @@ partial class Desk:Form{
             wanted.Add(new ListViewItem(new[]{s.Name,"—","核对中","正在核对版本…"}){Name="pending-"+s.Id});
         int Rank(Job j) => j.Local ? 1 : tasks.TryGetValue(j.Hash,out var t) ?
             t.progress>=1 ? 1 : t.state is "downloading" or "forcedDL" ? 0 : t.state=="queuedDL" ? 3 : 2 : 4;
-        foreach(var j in state.Jobs.Values.Where(Match).OrderBy(Rank).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
+        restoreOrder.Enabled=state.AutomaticOrder.Count>0;
+        priorityHint.Text=restoreOrder.Enabled?"优先级已手动调整":"拖动 ↕ 任务调整优先级";
+        var movable=Movable(tasks);
+        foreach(var j in state.Jobs.Values.Where(Match).OrderBy(j=>movable.Contains(j.Hash)?-1:Rank(j))
+            .ThenBy(j=>movable.Contains(j.Hash)?tasks[j.Hash].priority:0).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
             string msg=j.Local?"已完成":"未连接或已移除";
             if(!j.Local&&tasks.TryGetValue(j.Hash,out var t)){
                 var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MB/s":$"{t.dlspeed/1024d:0.#} KB/s";
@@ -215,14 +219,16 @@ partial class Desk:Form{
                     "checkingDL" or "checkingResumeData"=>"正在校验",_=>$"{t.progress:P1} · {rate}"};
             }else if(busy || !viewChecked)msg="获取状态中";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";
+            if(movable.Contains(j.Hash))msg=$"↕ {tasks[j.Hash].priority} · {msg}";
             string shownName=YucFeed.Name(IdOf(j.Key),j.Name);
-            var item=new ListViewItem(new[]{shownName,j.Episode.ToString("00"),msg,j.Title}){Tag=j,Name=j.Hash,ToolTipText=j.Title,ForeColor=Rank(j)==0?accent:ForeColor};
+            var item=new ListViewItem(new[]{shownName,j.Episode.ToString("00"),msg,j.Title}){Tag=j,Name=j.Hash,ToolTipText=movable.Contains(j.Hash)?"拖到另一条 ↕ 任务调整优先级 · "+j.Title:j.Title,ForeColor=Rank(j)==0?accent:ForeColor};
             wanted.Add(item);
         }
         if(wanted.Count==jobs.Items.Count && wanted.Select(x=>x.Name).SequenceEqual(jobs.Items.Cast<ListViewItem>().Select(x=>x.Name))){
             for(int i=0;i<wanted.Count;i++){
                 var row=jobs.Items[i];
                 if(row.SubItems[2].Text!=wanted[i].SubItems[2].Text)row.SubItems[2].Text=wanted[i].SubItems[2].Text;
+                row.Tag=wanted[i].Tag;row.ToolTipText=wanted[i].ToolTipText;
                 row.ForeColor=wanted[i].ForeColor;
             }
         }else{

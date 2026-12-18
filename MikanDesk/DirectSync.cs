@@ -177,7 +177,7 @@ partial class Desk {
                 if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
                     await client.Connect();
                     int before=state.Jobs.Count;
-                    await AddDirectReleases(sub,chosen);
+                    await AddDirectReleases(sub,chosen,JobOrigin.AutoFollow);
                     added=state.Jobs.Count>before;
                 }
                 state.Save();DirectStore.Save();
@@ -210,7 +210,7 @@ partial class Desk {
                 var episodes=ChooseEpisodes(rows,BestDirectRelease,latestOnly:!all);
                 if(episodes.Count==0){note="来源里暂未找到已播出集数";continue;}
                 int before=state.Jobs.Count;
-                await AddDirectReleases(sub,episodes);
+                await AddDirectReleases(sub,episodes,JobOrigin.DirectSelection);
                 added+=state.Jobs.Count-before;
             }
             state.Save();DirectStore.Save();Render();if(library)UpdateShelf();
@@ -218,7 +218,7 @@ partial class Desk {
         }catch(Exception ex){status.Text=Sync.Explain(ex);Sync.Note("直接手动下载 · "+Sync.Explain(ex));}
         finally{directWorking=false;nextView=DateTime.MinValue;}
     }
-    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen){
+    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
         var series=new Series(sub.Id,"direct",sub.Title);
         foreach(var r in chosen){
@@ -239,7 +239,7 @@ partial class Desk {
                     if(seed==null)await client.AddMagnet(r.Magnet,folder,r.Hash,false);
                     else await client.Add(seed,folder,r.Hash);
                     state.Groups[sub.Id+"#direct"]=series;
-                    state.Jobs[key]=new Job(key,sub.Title,r.Episode,r.Title,r.Hash,folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size);
+                    state.Jobs[key]=new Job(key,sub.Title,r.Episode,r.Title,r.Hash,folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size,origin);
                     state.Save();
                 }finally{directSubmission.Release();}
                 YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);_=EnsureDirectCover(sub);

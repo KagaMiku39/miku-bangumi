@@ -171,6 +171,7 @@ partial class Desk{
         var menu=new ContextMenuStrip();
         foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
             menu.Items.Add(title,null,(_,_)=>_=Act(action));
+        BindPriority();
         jobs.ContextMenuStrip=menu;
         foreach(var b in jobActions)b.Visible=false;jobs.Visible=false;
         shelf.Resize+=(_,_)=>ResizePosters();
@@ -187,7 +188,7 @@ partial class Desk{
         }
         calendarPanel.Visible=home;
         search.Parent!.Visible=!home;
-        jobs.Visible=downloads;shelf.Visible=hints.Visible=seasonBox.Visible=library;
+        priorityHint.Visible=downloads;jobs.Visible=downloads;shelf.Visible=hints.Visible=seasonBox.Visible=library;
         search.PlaceholderText=library?"搜索番剧":"搜索番名或字幕组";
         (search.Parent as SearchField)?.Align();
         foreach(var b in shelfActions)b.Visible=library;

@@ -7,12 +7,12 @@ static class RecentEpisodes {
         return DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(t.creation_date).LocalDateTime);
     }
     internal static string[] Candidates(IEnumerable<Job> jobs,IReadOnlyDictionary<string,Transfer> tasks,
-        Func<Job,Transfer,bool> owned,int slots,DateOnly today){
+        Func<Job,Transfer,bool> owned,int slots,DateOnly today,IReadOnlyCollection<string>? manual=null){
         int limit=slots>=6?2:1;
         var recent=new List<(Transfer Task,DateOnly Day)>();
         foreach(var group in jobs.GroupBy(j=>j.Key.Split('-')[0])){
             var j=group.MaxBy(j=>j.Episode)!;
-            if(!tasks.TryGetValue(j.Hash,out var t)||!SlotPolicy.Backlog(t)||!owned(j,t))continue;
+            if(manual?.Contains(j.Hash)==true||!tasks.TryGetValue(j.Hash,out var t)||!SlotPolicy.Backlog(t)||!owned(j,t))continue;
             if(Date(j,t) is not {} day||day>today||today.DayNumber-day.DayNumber>=7)continue;
             recent.Add((t,day));
         }
@@ -32,7 +32,7 @@ partial class Desk {
     long nextPromote;
     async Task PromoteRecent(){
         if(!config.RecentFirst||Paused||busy||working||applied==null||Environment.TickCount64<nextPromote)return;
-        var candidates=RecentEpisodes.Candidates(state.Jobs.Values,tasks,Own,applied.Jobs,DateOnly.FromDateTime(DateTime.Today));
+        var candidates=RecentEpisodes.Candidates(state.Jobs.Values,tasks,Own,applied.Jobs,DateOnly.FromDateTime(DateTime.Today),state.AutomaticOrder);
         if(candidates.Length==0)return;
         nextPromote=Environment.TickCount64+120000;
         try{

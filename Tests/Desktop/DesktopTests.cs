@@ -261,6 +261,8 @@ static class DesktopTests {
         var waiting=releases.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,state=j.Hash=="5-1"?"stoppedDL":"queuedDL",priority=30});
         string[] Promote(int count)=>RecentEpisodes.Candidates(releases,waiting,(j,_)=>true,count,today);
         Check(Promote(12).SequenceEqual(["1-2","2-1"])&&Promote(2).SequenceEqual(["2-1"]),"newest episodes reach the front in reverse push order");
+        Check(RecentEpisodes.Candidates(releases,waiting,(j,_)=>true,2,today,["2-1"]).SequenceEqual(["1-2"]),
+            "automatic promotion skips manual order and still promotes other shows");
         waiting["2-1"]=waiting["2-1"] with{state="downloading"};
         Check(Promote(12).SequenceEqual(["1-2"])&&Promote(2).Length==0,"active releases count against priority allowance");
         waiting["2-1"]=waiting["2-1"] with{state="queuedDL",priority=1};
@@ -294,10 +296,23 @@ static class DesktopTests {
 }
 sealed class PlanPoll:HttpMessageHandler{
     internal TaskCompletionSource<Transfer> Reply=null!;
+    internal List<Transfer>? Queue;
+    internal int Posts,FailAt;
     internal int Lists;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
         string path=request.RequestUri!.AbsolutePath;
         if(path is "/app/version" or "/auth/login")return new(){Content=new StringContent("Ok.")};
+        if(Queue!=null){
+            if(path=="/torrents/info")return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(Queue),Encoding.UTF8,"application/json")};
+            if(request.Method!=HttpMethod.Post)throw new InvalidOperationException();
+            string body=await request.Content!.ReadAsStringAsync(token);
+            int i=Queue.FindIndex(t=>"hashes="+t.hash==body);
+            int j=i+(path switch{"/torrents/increasePrio"=>-1,"/torrents/decreasePrio"=>1,_=>throw new InvalidOperationException(path)});
+            if(Queue[i].hash==903.ToString("x40"))throw new InvalidOperationException("fixed torrent");
+            (Queue[i],Queue[j])=(Queue[j] with{priority=i+1},Queue[i] with{priority=j+1});
+            if(++Posts==FailAt)throw new HttpRequestException();
+            return new();
+        }
         if(path!="/torrents/info")throw new InvalidOperationException(path);
         Lists++;
         var current=await Reply.Task;
@@ -306,6 +321,55 @@ sealed class PlanPoll:HttpMessageHandler{
 }
 partial class Desk{
     internal Desk(Downloader testClient):this(false,true){client=testClient;}
+    void ExercisePriority(PlanPoll poll){
+        Show();Switch(false);filter=0;search.Clear();
+        var sample=state.Jobs["8000-1"];
+        Job Make(int n,JobOrigin origin)=>sample with{Key="9910-"+n,Episode=n,Hash=n.ToString("x40"),Origin=origin};
+        var a=Make(901,JobOrigin.ManualPlan);
+        var b=Make(902,JobOrigin.ManualMagnet);
+        var x=Make(903,JobOrigin.Backfill);
+        Transfer Live(Job j,int rank)=>new(j.Hash,j.Name,"queuedDL",0,0,"",j.Folder,1,priority:rank);
+        var t=Live(a,1);
+        var old=System.Text.Json.JsonSerializer.Deserialize<State>("""{"Jobs":{"a":{"Key":"a"}}}""")!;
+        DesktopTests.Check(old.AutomaticOrder.Count==0&&old.Jobs["a"].Origin==JobOrigin.Legacy,"legacy state defaults to system order");
+        DesktopTests.Check(Enum.GetValues<JobOrigin>().All(o=>QueuePriority.Eligible(a with{Origin=o},t)==
+            (o is JobOrigin.ManualPlan or JobOrigin.ManualMagnet)),"only explicit plan and manual magnet origins");
+        DesktopTests.Check(new[]{"checkingDL","checkingResumeData","pausedDL","stoppedDL","forcedDL"}.All(s=>
+            !QueuePriority.Eligible(a,t with{state=s}))&&!QueuePriority.Eligible(a,t with{progress=1})&&
+            !QueuePriority.Eligible(a,t with{priority=0}),"exclude paused checking completed forced and unordered");
+        string[] start=["a","x","b","c"];
+        HashSet<string> group=["a","b","c"];
+        var moved=QueuePriority.Arrange(start,group,[],"a","c");
+        DesktopTests.Check(moved.SequenceEqual(["b","x","c","a"])&&
+            QueuePriority.Arrange(moved,group,["a","b","c"],null,null).SequenceEqual(start),"move and restore around fixed slots");
+        poll.Queue=[t,Live(x,2),Live(b,3)];
+        foreach(var j in new[]{a,b,x})state.Jobs[j.Key]=j;
+        tasks=poll.Queue.ToDictionary(v=>v.hash);Render();
+        void Wait(){
+            long limit=Environment.TickCount64+5000;
+            while(working&&Environment.TickCount64<limit){Application.DoEvents();Thread.Sleep(1);}
+            if(working)throw new TimeoutException();
+        }
+        var bounds=jobs.Items[a.Hash]!.Bounds;
+        var pt=jobs.PointToScreen(new Point(bounds.Left+20,bounds.Top+8));
+        dragging=b.Hash;
+        var e=new DragEventArgs(new DataObject("MikuQueue",dragging),1,pt.X,pt.Y,DragDropEffects.Move,DragDropEffects.None);
+        void Raise(string name)=>typeof(ListView).GetMethod(name,System.Reflection.BindingFlags.NonPublic|
+            System.Reflection.BindingFlags.Instance)!.Invoke(jobs,[e]);
+        Raise("OnDragOver");
+        DesktopTests.Check(e.Effect==DragDropEffects.Move,"download drag accepts manual target");
+        Raise("OnDragDrop");dragging=null;Wait();
+        DesktopTests.Check(status.Text=="优先级已手动调整"&&poll.Queue[0].hash==b.Hash&&poll.Queue[1].hash==x.Hash&&
+            State.Read().AutomaticOrder.SequenceEqual([a.Hash,b.Hash])&&jobs.Items[0].Name==b.Hash,"drop writes qB and persists baseline "+status.Text);
+        restoreOrder.PerformClick();Wait();
+        DesktopTests.Check(poll.Queue[0].hash==a.Hash&&State.Read().AutomaticOrder.Count==0&&poll.Posts==6,"one click restores qB and clears override");
+        poll.FailAt=8;
+        _=ChangePriority(a.Hash,b.Hash);Wait();
+        DesktopTests.Check(poll.Posts==10&&poll.Queue[0].hash==a.Hash&&poll.Queue[1].hash==x.Hash&&
+            state.AutomaticOrder.Count==0&&status.Text.Contains("已核对"),"lost POST response rolls back without replay");
+        foreach(var j in new[]{a,b,x})state.Jobs.Remove(j.Key);
+        tasks.Clear();state.Save();Render();poll.Queue=null;Hide();
+    }
     internal void ExerciseDirectPlan(PlanPoll poll){
         foreach(string id in new[]{"8000","8001"})DirectStore.All[id]=new(){Id=id,Title=id};
         picked.Clear();picked.UnionWith(["8000","8002"]);
@@ -370,6 +434,7 @@ partial class Desk{
         Pass(4,true);
         DesktopTests.Check(cfg.Active&&File.ReadAllText("direct-speeds.json").Contains(job.Hash),"full-speed observations persist during an active plan");
         Pass(5,false);
+        ExercisePriority(poll);
         DesktopTests.Check(!cfg.Active&&cfg.Queue.Count==0,"completion advances immediately between view refreshes");
         }finally{SynchronizationContext.SetSynchronizationContext(previous);}
     }
