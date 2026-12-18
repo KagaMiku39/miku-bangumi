@@ -96,29 +96,37 @@ static class Seasons {
 }
 
 partial class Desk {
-    void CalendarView()=>OpenCalendar(DateTime.Today);
-    void OpenCalendar(DateTime initial,Action<string>? navigate=null){
-        navigate??=Open;
-        bool mikan=testing||prefs.MikanEnabled;
+    Action<string> OpenCalendarLink=Open;
+    readonly Panel calendarPanel=new();
+    CalendarGrid calendarGrid=null!;
+    TextBox calendarQuery=null!;
+    Func<DateTime?,Task>? reloadCalendar;
+    bool calendarStarted;
+    void EnsureCalendar(){
+        if(!home||!Visible||testing||calendarStarted||reloadCalendar==null)return;
+        calendarStarted=true;
+        _=reloadCalendar(null);
+    }
+    void BuildCalendar(DateTime initial){
+        var f=calendarPanel;
+        Place(f,251,123,745,465);
+        bool mikan=prefs.MikanEnabled;
         string searchSite=mikan?"蜜柑":"动漫花园";
-        using var f=Dialog("新番表",906,650);
-        f.FormBorderStyle=FormBorderStyle.Sizable;f.MaximizeBox=true;
         int year=initial.Year,q=(initial.Month-1)/3,day=-1;
         int Season()=>year*100+1+q*3;
         var years=Say(f,"",72,16,90,36,true);years.TextAlign=ContentAlignment.MiddleCenter;
         var info=Say(f,"",22,598,674,35);
-        var query=new TextBox{PlaceholderText="搜索番剧",Font=Font,ForeColor=ink,MaxLength=150};
+        var query=calendarQuery=new TextBox{PlaceholderText="搜索番剧",Font=Font,ForeColor=ink,MaxLength=150};
         var field=Put(f,new SearchField(query),602,16,279,36);
-        using var hint=new ToolTip{ShowAlways=true};
-        hint.SetToolTip(field,$"输入筛选本季，按 Enter 在{searchSite}搜索");
-        hint.SetToolTip(query,$"按 Enter 在{searchSite}搜索");
+        var hint=tips;
         string summary="";
-        var grid=Put(f,new CalendarGrid{BackColor=paper,Font=small,LoadImages=!testing},18,118,870,470);
+        var grid=calendarGrid=Put(f,new CalendarGrid{BackColor=paper,Font=small,LoadImages=!testing},18,118,870,470);
         string? hoverName=null;
         async Task Describe(string? name){
             hoverName=name;
             if(name==null){if(!f.IsDisposed)info.Text=summary;return;}
             info.Text=name;
+            if(testing)return;
             var meta=await BangumiInfo.Get(name);
             if(!f.IsDisposed&&hoverName==name&&meta!=null)info.Text=BangumiInfo.Display(name,meta);
         }
@@ -144,35 +152,35 @@ partial class Desk {
         }
         Airing[] rows=[];
         grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)_=ToggleDirect(row);};
-        var quarters=new List<SoftButton>();var days=new List<SoftButton>();
+        var quarters=new List<SoftButton>();
+        var days=new Dictionary<int,SoftButton>();
         CancellationTokenSource fetch=new();
         bool cached=false;
         void SelectTab(SoftButton b,bool on){b.BackColor=on?aqua:soft;b.ForeColor=on?Color.White:ink;}
         void Filter(bool reset=true){
-            for(int i=0;i<days.Count;i++)SelectTab(days[i],i-1==day);
+            foreach(var (n,button) in days)SelectTab(button,n==day);
             if(rows.Length==0)return;
             string key=query.Text.Trim();
             if(reset)grid.Bind(day<0&&key.Length==0?rows:rows.Where(a=>(day<0||a.Day==day)&&
                 a.Name.Contains(key,StringComparison.OrdinalIgnoreCase)).ToArray());
             int count=grid.Items.Count;
             info.Text=summary=count==0?(key.Length==0?"暂无番剧":$"未匹配，按 Enter 在{searchSite}搜索"):
-                (testing||mikan&&prefs.CalendarSource=="mikan"?"蜜柑":"yuc.wiki")+$"  ·  {count} 部"+(cached?"  ·  离线缓存":"")+(key.Length>0?$"  ·  Enter 在{searchSite}搜索":"");
+                (mikan&&prefs.CalendarSource=="mikan"?"蜜柑":"yuc.wiki")+$"  ·  {count} 部"+(cached?"  ·  离线缓存":"")+(key.Length>0?$"  ·  Enter 在{searchSite}搜索":"");
         }
         query.TextChanged+=(_,_)=>Filter();
-        f.KeyDown+=(_,e)=>{
-            if(e.KeyData==(Keys.Control|Keys.F)){e.SuppressKeyPress=true;query.Focus();query.SelectAll();}
+        query.KeyDown+=(_,e)=>{
             if(e.KeyData==Keys.Enter&&query.Focused){
                 e.SuppressKeyPress=true;
                 var value=query.Text.Trim();
-                if(value.Length>0)navigate((mikan?site+"/Home/Search?searchstr=":Dmhy+"topics/list?keyword=")+Uri.EscapeDataString(value));
+                if(value.Length>0)OpenCalendarLink((mikan?site+"/Home/Search?searchstr=":Dmhy+"topics/list?keyword=")+Uri.EscapeDataString(value));
             }
         };
         async Task Load(){
             fetch.Cancel();fetch.Dispose();fetch=new();
             var token=fetch.Token;
-            years.Text=year+" 年";rows=[];grid.Bind([],seasonChanged:true);
+            years.Text=$"{year} 年 {1+3*q} 月";rows=[];grid.Bind([],seasonChanged:true);
             for(int i=0;i<4;i++)SelectTab(quarters[i],q==i);
-            bool useYuc=!testing&&(!mikan||prefs.CalendarSource!="mikan");
+            bool useYuc=(!mikan||prefs.CalendarSource!="mikan");
             Filter();info.Text=summary=useYuc?"正在读取 yuc.wiki…":"正在读取蜜柑…";
             int requested=Season();
             void ShowRows(List<Airing> items,bool offline,List<Airing>? indexRows=null){
@@ -199,46 +207,52 @@ partial class Desk {
                 }
             }catch{if(!token.IsCancellationRequested)info.Text=summary=(useYuc?"yuc.wiki":"蜜柑")+"暂无数据或连接失败，点季度重试";}
         }
-        Command(f,"‹",22,16,47,()=>{if(year>2012){year--;_=Load();}});
-        Command(f,"›",164,16,47,()=>{if(year<DateTime.Today.Year+1){year++;_=Load();}});
+        var previous=Command(f,"‹",0,0,36,()=>{if(year>2012){year--;_=Load();}});
+        var following=Command(f,"›",0,0,36,()=>{if(year<DateTime.Today.Year+1){year++;_=Load();}});
         for(int i=0;i<4;i++){
             int n=i;
-            quarters.Add(Command(f,new[]{"冬季","春季","夏季","秋季"}[i],228+92*i,16,83,()=>{q=n;_=Load();}));
+            quarters.Add(Command(f,"冬春夏秋"[i]+"季",0,0,60,()=>{q=n;_=Load();}));
         }
-        for(int i=-1;i<8;i++){
-            int n=i;
-            days.Add(Command(f,i==-1?"全部":CalendarGrid.Week[i],22+(i+1)*96,66,90,()=>{if(day!=n){day=n;Filter();}}));
-        }
-        var siteButton=Command(f,mikan?"打开蜜柑":"打开动漫花园",709,598,172,()=>navigate(mikan?site:Dmhy));
-        if(testing)f.Opacity=0;
-        ScaleDialog(f);
-        void Reflow(){
-            int U(int v)=>f.LogicalToDeviceUnits(v);
-            int width=Math.Max(U(808),f.ClientSize.Width),height=Math.Max(U(430),f.ClientSize.Height);
-            var offset=f.AutoScrollPosition;
-            f.SuspendLayout();
-            try{
-                field.SetBounds(offset.X+U(602),offset.Y+U(16),width-U(627),U(36));
-                int span=width-U(42);
-                for(int i=0;i<days.Count;i++)
-                    days[i].SetBounds(offset.X+U(22)+span*i/9,offset.Y+U(66),span/9-U(6),U(36));
-                grid.SetBounds(offset.X+U(18),offset.Y+U(118),width-U(36),height-U(180));
-                info.SetBounds(offset.X+U(22),offset.Y+height-U(52),width-U(232),U(35));
-                siteButton.SetBounds(offset.X+width-U(197),offset.Y+height-U(52),U(172),U(36));
-            }finally{f.ResumeLayout(true);}
-        }
-        void FitCalendar(){
-            var min=f.LogicalToDeviceUnits(new Size(808,430));
-            var outer=f.Size-f.ClientSize+min;
-            var area=Screen.FromControl(f).WorkingArea;
-            f.MinimumSize=new Size(Math.Min(outer.Width,area.Width),Math.Min(outer.Height,area.Height));
-            f.AutoScroll=outer.Width>area.Width||outer.Height>area.Height;
-            f.AutoScrollMinSize=f.AutoScroll?min:Size.Empty;
+        foreach(int n in new[]{-1,1,2,3,4,5,6,7,0})
+            days.Add(n,Command(f,n==-1?"全部":CalendarGrid.Week[n],0,0,60,()=>{day=n;Filter();}));
+        var siteButton=Command(f,"",0,0,130,()=>OpenCalendarLink(site));
+        void UpdateSource(){
+            mikan=prefs.MikanEnabled;
+            searchSite=mikan?"蜜柑":"动漫花园";
+            siteButton.Visible=mikan;
+            siteButton.Text=mikan?"打开蜜柑":"";
             Reflow();
+            hint.SetToolTip(field,$"输入筛选本季，按 Enter 在{searchSite}搜索");
+            hint.SetToolTip(query,$"按 Enter 在{searchSite}搜索");
+        }
+        UpdateSource();
+        reloadCalendar=date=>{
+            if(date is {} start){year=start.Year;q=(start.Month-1)/3;}
+            UpdateSource();return Load();
+        };
+        years.Text=$"{year} 年 {1+3*q} 月";
+        SelectTab(quarters[q],true);Filter();
+        void Reflow(){
+            int U(int v)=>LogicalToDeviceUnits(v);
+            int w=f.ClientSize.Width,h=f.ClientSize.Height;
+            if(w<U(460)||h<U(180))return;
+            previous.SetBounds(U(6),0,U(36),U(35));
+            years.SetBounds(U(44),0,U(112),U(35));
+            following.SetBounds(U(158),0,U(36),U(35));
+            for(int i=0;i<4;i++)quarters[i].SetBounds(U(206+62*i),0,U(57),U(35));
+            field.SetBounds(U(460),0,w-U(469),U(35));field.Align();
+            int span=w-U(10);
+            int column=0;
+            foreach(var button in days.Values)
+                button.SetBounds(U(6)+span*column++/9,U(44),span/9-U(5),U(33));
+            grid.SetBounds(0,U(86),w,h-U(132));
+            info.SetBounds(U(6),h-U(36),w-U(mikan?158:15),U(35));
+            siteButton.SetBounds(w-U(141),h-U(36),U(132),U(35));
         }
         f.ClientSizeChanged+=(_,_)=>Reflow();
-        f.DpiChanged+=(_,_)=>f.BeginInvoke(FitCalendar);
-        f.Shown+=(_,_)=>{FitCalendar();field.Align();_=Load();};
-        try{f.ShowDialog(this);}finally{fetch.Cancel();fetch.Dispose();}
+        DpiChanged+=(_,_)=>BeginInvoke(Reflow);
+        Shown+=(_,_)=>Reflow();
+        Reflow();
+        f.Disposed+=(_,_)=>{fetch.Cancel();fetch.Dispose();};
     }
 }

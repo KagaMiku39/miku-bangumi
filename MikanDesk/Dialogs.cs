@@ -53,8 +53,10 @@ partial class Desk{
     void Settings(){
         HideTransientTips();
         using var f=Dialog("设置",650,580);
-        var extension=Put(f,new CheckBox{Text="启用蜜柑扩展",Checked=prefs.MikanEnabled},24,16,233,32);
-        var intro=Say(f,"默认使用 yuc.wiki 排期，自动检索三个公开来源。"+Environment.NewLine+"无需账号。已有蜜柑绑定在关闭扩展后保留。",24,56,596,72);
+        bool extension=prefs.MikanEnabled;
+        var originalSource=(extension,prefs.CalendarSource,prefs.Mirror);
+        var intro=Say(f,"默认使用 yuc.wiki 排期，自动检索三个公开来源。"+Environment.NewLine+"点新番表中的卡片即可追番，无需账号。",24,36,596,72);
+        var binding=Say(f,"个人 RSS 订阅",24,16,320,32,true);
         bool bind=false,unbound=false;
         var unbind=Command(f,"取消绑定",370,16,128,()=>{
             if(!File.Exists("personal.bin"))return;
@@ -93,7 +95,7 @@ partial class Desk{
         more.Items.Add("选择迅雷路径",null,(_,_)=>Browse(ExternalKind.Thunder));
         more.Items.Add("选择比特彗星路径",null,(_,_)=>Browse(ExternalKind.BitComet));
         more.Items.Add("内置下载管理",null,(_,_)=>Downloader.Launch(Downloader.Exe));
-        if(prefs.MikanEnabled)more.Items.Add("恢复追踪",null,(_,_)=>RestoreTracking());
+        var restore=more.Items.Add("恢复追踪",null,(_,_)=>RestoreTracking());
         var sourceLabel=Say(f,"新番表来源",24,373,290,30,true);
         int calendarSource=prefs.CalendarSource=="mikan"?1:0;
         var sourceButtons=new List<SoftButton>();
@@ -103,20 +105,22 @@ partial class Desk{
         StyleSource();
         var service=Say(f,"检索来源",24,373,290,30,true);
         var serviceNames=Say(f,"NYAA   ·   动漫花园   ·   AnimeGarden",24,410,598,34);
+        SoftButton apply=null!;
         void ExtensionChanged(){
-            bool on=extension.Checked;
+            bool on=extension;
+            restore.Available=on&&prefs.MikanEnabled;
+            binding.Visible=on;
+            apply.Text=on&&source.Text.Trim()!=""?"绑定订阅":"保存";
             startup.Left=on?manual.Right+f.LogicalToDeviceUnits(12):manual.Left;
             intro.Visible=service.Visible=serviceNames.Visible=!on;
             openMikan.Visible=source.Visible=frame.Visible=mirror.Visible=manual.Visible=sourceLabel.Visible=on;
             unbind.Visible=on&&File.Exists(SecretFile);
             foreach(var b in sourceButtons)b.Visible=on;
         }
-        extension.CheckedChanged+=(_,_)=>ExtensionChanged();
-        ExtensionChanged();
         var extra=Command(f,"更多选项",24,463,127,()=>more.Show(Cursor.Position));
         f.Disposed+=(_,_)=>more.Dispose();
-        var apply=Command(f,"保存",450,523,174,()=>{
-            string url=extension.Checked?source.Text.Trim():"";
+        apply=Command(f,"保存",450,523,174,()=>{
+            string url=extension?source.Text.Trim():"";
             if(url!=""&&!Feed.Personal(url)){MessageBox.Show(f,"请粘贴蜜柑个人 RSS 链接，需含 MyBangumi 和 token。");return;}
             if(engine()>0&&!External.Installed((ExternalKind)(engine()-1))){MessageBox.Show(f,"未检测到所选扩展，请先安装或定位客户端。");return;}
             if(engine()==1&&prefs.Engine!="Thunder"&&MessageBox.Show(f,"迅雷可能需要逐集确认，设为默认？","迅雷扩展",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
@@ -129,20 +133,34 @@ partial class Desk{
                 catch(Exception ex)when(ex is IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException){MessageBox.Show(f,"下载目录未保存："+ex.Message);return;}
             }
             prefs.Engine=engine() switch{1=>"Thunder",2=>"BitComet",_=>"Default"};
-            prefs.MikanEnabled=extension.Checked;Covers.MikanEnabled=extension.Checked;
-            prefs.ManualNew=manual.Checked;prefs.Mirror=mirror.Checked;Feed.PreferMirror=extension.Checked&&prefs.Mirror;
+            prefs.MikanEnabled=extension;Covers.MikanEnabled=extension;
+            prefs.ManualNew=manual.Checked;prefs.Mirror=mirror.Checked;Feed.PreferMirror=extension&&prefs.Mirror;
             prefs.CalendarSource=calendarSource==1?"mikan":"yuc";prefs.Save();
             if(url!=""){rss.Text=url;bind=true;}
             f.DialogResult=DialogResult.OK;
         },true);
-        source.TextChanged+=(_,_)=>apply.Text=source.Text.Trim()==""?"保存":"绑定订阅";
+        source.TextChanged+=(_,_)=>ExtensionChanged();
+        Command(f,"扩展管理…",24,523,150,()=>{
+            using var manager=Dialog("扩展管理",430,186);
+            var enable=Put(manager,new CheckBox{Text="启用蜜柑扩展",Checked=extension},24,18,360,32);
+            Say(manager,"可使用个人 RSS 订阅和蜜柑排期。关闭后保留已有绑定。请在设置中保存更改。",24,54,382,54);
+            Command(manager,"取消",178,128,106,manager.Close);
+            Command(manager,"确定",296,128,110,()=>manager.DialogResult=DialogResult.OK,true);
+            ScaleDialog(manager);
+            if(manager.ShowDialog(f)==DialogResult.OK){extension=enable.Checked;ExtensionChanged();}
+        });
+        ExtensionChanged();
         Command(f,"取消",322,523,112,f.Close);
         source.Enabled=apply.Enabled=!busy&&!working;
-        if(busy||working)Say(f,"正在处理任务，结束后可保存。",24,523,290,36);
+        if(busy||working)Say(f,"正在处理任务，结束后可保存。",168,463,290,36);
         ScaleDialog(f);
         bool old=working;working=true;
         try{if(f.ShowDialog(this)!=DialogResult.OK)return;}finally{working=old;}
-        if(!prefs.MikanEnabled){seasonLoad?.Cancel();rss.Clear();}
+        if(!prefs.MikanEnabled){seasonLoad?.Cancel();rss.Clear();readingSchedule=false;scheduleError="";}
+        if(originalSource!=(prefs.MikanEnabled,prefs.CalendarSource,prefs.Mirror)){
+            calendarStarted=true;
+            _=reloadCalendar!(null);
+        }
         UpdateHead();
         if(unbound){rss.Clear();UpdateHead();next=DateTime.MinValue;Render();status.Text="已取消本机订阅绑定。";}
         else if(bind)_=Run(true);else{Render();status.Text="已保存";}

@@ -333,6 +333,60 @@ partial class Desk{
             Weekday(new DateTime(2026,12,20))==7,"startup weekday and Sunday mapping");
         using(var trayGlyph=new System.Drawing.Icon("miku-tray.ico"))
             DesktopTests.Check(trayGlyph.Width>=16&&File.Exists("miku-ball.jpg"),"distinct Miku tray and floating-avatar assets are packaged");
+        DesktopTests.Check(home&&!prefs.MikanEnabled,"default home without extensions");
+        ShowInTaskbar=false;Opacity=0;Show();Application.DoEvents();
+        DesktopTests.Check(calendarGrid.Visible&&!jobs.Visible&&!shelf.Visible&&OwnedForms.Length==0&&
+            navigation.All(b=>b.Visible)&&summary.Text=="yuc.wiki","embedded calendar startup");
+        Directory.CreateDirectory("calendar");
+        File.WriteAllText($"calendar/yuc-{Quarter(DateTime.Today)}.html",
+            "<td class='date2'>周一</td><div class='div_date'><p class='date_title'>测试甲</p></div>"+
+            "<td class='date2'>周二</td><div class='div_date'><p class='date_title'>测试乙</p></div>");
+        var yuc=reloadCalendar!(null);
+        var until=Environment.TickCount64+5000;
+        while(!yuc.IsCompleted&&Environment.TickCount64<until){Application.DoEvents();Thread.Sleep(5);}
+        DesktopTests.Check(yuc.IsCompletedSuccessfully&&calendarGrid.Items.Count==2&&
+            calendarGrid.Items.All(a=>a.Id.StartsWith("yuc-")),"default calendar loads yuc cache");
+        void Day(string label)=>calendarPanel.Controls.OfType<SoftButton>().Single(b=>b.Text==label).PerformClick();
+        Day("周二");
+        DesktopTests.Check(calendarGrid.Items.Single().Name=="测试乙","embedded weekday filter");
+        calendarQuery.Text="甲";
+        DesktopTests.Check(calendarGrid.Items.Count==0,"weekday and title filters combine");
+        Day("全部");
+        DesktopTests.Check(calendarGrid.Items.Single().Name=="测试甲","embedded yuc search");
+        calendarQuery.Text="测试";
+        navigation[2].PerformClick();
+        DesktopTests.Check(jobs.Visible&&!calendarPanel.Visible&&filters.All(b=>b.Visible),"downloads tab");
+        navigation[0].PerformClick();
+        DesktopTests.Check(calendarQuery.Text=="测试"&&filters.All(b=>!b.Visible),"calendar preserves search");
+        calendarQuery.Clear();
+        void ConfigureExtension(bool enable,bool save){
+            BeginInvoke((Action)(()=>{
+                var settings=OwnedForms.Single(x=>x.Text=="设置");
+                bool Exposed()=>settings.Controls.Cast<Control>().Any(c=>c.Visible&&
+                    (c.Text.Contains("蜜柑")||c.Text.Contains("绑定")||c.Text.Contains("RSS")||c.Text.Contains("mikan")||c.Text=="新番表来源"||c is TextBox));
+                DesktopTests.Check(Exposed()==prefs.MikanEnabled,"subscription controls follow saved setting");
+                settings.BeginInvoke((Action)(()=>{
+                    var manager=settings.OwnedForms.Single(x=>x.Text=="扩展管理");
+                    manager.Controls.OfType<CheckBox>().Single().Checked=enable;
+                    manager.Controls.OfType<SoftButton>().Single(b=>b.Text=="确定").PerformClick();
+                }));
+                settings.Controls.OfType<SoftButton>().Single(b=>b.Text=="扩展管理…").PerformClick();
+                DesktopTests.Check(Exposed()==enable,"manager toggles subscription settings");
+                if(save)settings.Controls.OfType<SoftButton>().Single(b=>b.Text=="保存").PerformClick();
+                else settings.Close();
+            }));
+            Settings();
+        }
+        ConfigureExtension(true,false);
+        DesktopTests.Check(!prefs.MikanEnabled,"cancel discards staged extension");
+        File.WriteAllText($"calendar/mikan-{Quarter(DateTime.Today)}.html",
+            """<div data-dayofweek="2"><li><a href="/Home/Bangumi/21">测试乙</a></li></div>""");
+        bool MikanButton()=>calendarPanel.Controls.OfType<SoftButton>().Any(b=>b.Visible&&b.Text=="打开蜜柑");
+        ConfigureExtension(true,true);
+        DesktopTests.Check(LibraryPrefs.Read().MikanEnabled&&MikanButton(),"enable persists and shows calendar entry");
+        ConfigureExtension(false,true);
+        DesktopTests.Check(!LibraryPrefs.Read().MikanEnabled&&!MikanButton(),"disable persists and hides calendar entry");
+        navigation[1].PerformClick();
         SelectDay(-1);
         var files=cache!=null&&Directory.Exists(cache)?Directory.GetFiles(cache,"*.jpg"):[];
         int i=0;
@@ -422,102 +476,102 @@ partial class Desk{
         DesktopTests.Check(!shelf.Controls.OfType<Poster>().Any(),"combined search and schedule");
         search.Clear();SelectDay(-1);SelectSeason(0);
         DesktopTests.Check(shelf.Controls.Count==8,"unlisted shows retained");
-        if(Environment.GetEnvironmentVariable("MIKU_SAMPLE") is string sample){
-            Directory.CreateDirectory("calendar");
-            File.Copy(Path.Combine(sample,"mikan-202610.html"),"calendar/mikan-202610.html",true);
+        {
+            if(Environment.GetEnvironmentVariable("MIKU_SAMPLE") is string sample)
+                File.Copy(Path.Combine(sample,"mikan-202610.html"),"calendar/mikan-202610.html",true);
+            else File.WriteAllText("calendar/mikan-202610.html","<div data-dayofweek=\"2\">"+
+                string.Concat(Enumerable.Range(4058,36).Select(id=>$"<li><a href=\"/Home/Bangumi/{id}\">{(id==4058?"乱世千金":"示例")} {id}</a></li>"))+"</div>");
             File.SetLastWriteTimeUtc("calendar/mikan-202610.html",DateTime.UtcNow);
-            using var timer=new System.Windows.Forms.Timer{Interval=80};
-            int attempts=0;
             bool passed=false;
             string? destination=null;
-            timer.Tick+=(_,_)=>{
-                var dialog=OwnedForms.FirstOrDefault(x=>x.Text=="新番表");
-                if(dialog==null)return;
-                var panel=dialog.Controls.OfType<CalendarGrid>().Single();
-                if(++attempts>75){dialog.Close();return;}
-                if(panel.Items.Count==0)return;
-                timer.Stop();
-                try{
-                    var controls=dialog.Controls.OfType<SoftButton>().ToArray();
-                    var labels=controls.Select(b=>b.Text).ToArray();
-                    bool fit=controls.All(b=>dialog.ClientRectangle.Contains(b.Bounds)&&
-                        TextRenderer.MeasureText(b.Text,b.Font).Width<b.Width&&
-                        controls.All(other=>other==b||!b.Bounds.IntersectsWith(other.Bounds)));
-                    var tuesday=controls.Single(b=>b.Text=="周二");
-                    var all=controls.Single(b=>b.Text=="全部");
-                    var original=panel.Items.ToArray();
-                    var box=dialog.Controls.OfType<SearchField>().Single().Controls.OfType<TextBox>().Single();
-                    box.Text="乱世千金";
-                    DesktopTests.Check(panel.Items.Single().Id=="4058","calendar title search");
-                    box.Text=" A&B + 中文 ";
-                    box.Focus();
-                    typeof(Form).GetMethod("OnKeyDown",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!
-                        .Invoke(dialog,[new KeyEventArgs(Keys.Enter)]);
-                    DesktopTests.Check(destination==site+"/Home/Search?searchstr=A%26B%20%2B%20%E4%B8%AD%E6%96%87","Enter opens encoded Mikan search");
-                    box.Clear();
-                    var keyFlags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
-                    void Press(Keys key)=>typeof(CalendarGrid).GetMethod("OnKeyDown",keyFlags)!.Invoke(panel,[new KeyEventArgs(key)]);
-                    string? opened=null;
-                    panel.OpenTitle=id=>opened=id;
-                    Press(Keys.End);Press(Keys.Enter);
-                    DesktopTests.Check(opened==original.Last().Id&&panel.AutoScrollPosition.Y<0,"calendar keyboard reaches last ID");
-                    Press(Keys.Home);
-                    DesktopTests.Check(panel.AutoScrollPosition.Y==0,"calendar scroll home");
-                    tuesday.PerformClick();
-                    bool hidden=panel.Items.All(a=>a.Day==2);
-                    all.PerformClick();
-                    DesktopTests.Check(hidden&&original.SequenceEqual(panel.Items)&&panel.Controls.Count==0,
-                        "calendar returns in order without per-title controls");
-                    if(Environment.GetEnvironmentVariable("MIKU_BENCH_CALENDAR")=="1"){
-                        var watch=System.Diagnostics.Stopwatch.StartNew();
-                        for(int i=0;i<10;i++){tuesday.PerformClick();all.PerformClick();}
-                        Console.WriteLine($"10 calendar filter round trips {watch.Elapsed.TotalMilliseconds:F1} ms");
-                        if(files.Length>=8){
-                            var mock=original.Take(8).Select((item,n)=>item with{Id=(8000+n).ToString()}).ToArray();
-                            int priorTiles=panel.TileCount;
-                            panel.LoadImages=true;panel.Bind(mock);
-                            using var draw=new Bitmap(panel.Width,panel.Height);
-                            panel.DrawToBitmap(draw,panel.ClientRectangle);
-                            int built=panel.TileCount;
-                            DesktopTests.Check(built-priorTiles==8&&panel.ImageCount==8,"calendar rasterises visible cached covers");
-                            panel.Bind([]);
-                            DesktopTests.Check(panel.TileCount==built,"empty search preserves warm tiles");
-                            panel.Bind(mock);
-                            var filtered=mock.Take(4).ToArray();
-                            panel.Bind(filtered);
-                            panel.DrawToBitmap(draw,panel.ClientRectangle);
-                            DesktopTests.Check(panel.TileCount==built&&panel.ImageCount==0,"weekday filter reuses rasterised cards without reloading covers");
-                            panel.Bind(mock);
-                            panel.DrawToBitmap(draw,panel.ClientRectangle);
-                            watch.Restart();
-                            for(int j=0;j<10;j++)panel.DrawToBitmap(draw,panel.ClientRectangle);
-                            Console.WriteLine($"10 cached frames with 8 covers {watch.Elapsed.TotalMilliseconds:F1} ms");
-                            watch.Restart();
-                            for(int j=0;j<10;j++){
-                                panel.Bind(filtered);panel.DrawToBitmap(draw,panel.ClientRectangle);
-                                panel.Bind(mock);panel.DrawToBitmap(draw,panel.ClientRectangle);
-                            }
-                            Console.WriteLine($"10 weekday filter+repaint round trips {watch.Elapsed.TotalMilliseconds:F1} ms");
-                            panel.LoadImages=false;panel.Bind(original);
+            OpenCalendarLink=url=>destination=url;
+            prefs.MikanEnabled=true;prefs.CalendarSource="mikan";
+            CalendarView();
+            var dialog=calendarPanel;
+            var panel=calendarGrid;
+            var load=reloadCalendar!(new DateTime(2026,10,1));
+            var deadline=Environment.TickCount64+6000;
+            while(!load.IsCompleted&&Environment.TickCount64<deadline){Application.DoEvents();Thread.Sleep(5);}
+            DesktopTests.Check(load.IsCompletedSuccessfully&&panel.Items.Count>0,"embedded calendar loads cached season");
+            try{
+                var controls=dialog.Controls.OfType<SoftButton>().ToArray();
+                var labels=controls.Select(b=>b.Text).ToArray();
+                bool fit=controls.All(b=>dialog.ClientRectangle.Contains(b.Bounds)&&
+                    TextRenderer.MeasureText(b.Text,b.Font).Width<b.Width&&
+                    controls.All(other=>other==b||!b.Bounds.IntersectsWith(other.Bounds)));
+                var tuesday=controls.Single(b=>b.Text=="周二");
+                var all=controls.Single(b=>b.Text=="全部");
+                var original=panel.Items.ToArray();
+                var box=dialog.Controls.OfType<SearchField>().Single().Controls.OfType<TextBox>().Single();
+                box.Text="乱世千金";
+                DesktopTests.Check(panel.Items.Single().Id=="4058","calendar title search");
+                box.Text=" A&B + 中文 ";
+                box.Focus();
+                typeof(TextBox).GetMethod("OnKeyDown",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(box,[new KeyEventArgs(Keys.Enter)]);
+                DesktopTests.Check(destination==site+"/Home/Search?searchstr=A%26B%20%2B%20%E4%B8%AD%E6%96%87","Enter opens encoded Mikan search");
+                box.Clear();
+                var keyFlags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                void Press(Keys key)=>typeof(CalendarGrid).GetMethod("OnKeyDown",keyFlags)!.Invoke(panel,[new KeyEventArgs(key)]);
+                string? opened=null;
+                panel.OpenTitle=id=>opened=id;
+                Press(Keys.End);Press(Keys.Enter);
+                DesktopTests.Check(opened==original.Last().Id&&panel.AutoScrollPosition.Y<0,"calendar keyboard reaches last ID");
+                Press(Keys.Home);
+                DesktopTests.Check(panel.AutoScrollPosition.Y==0,"calendar scroll home");
+                tuesday.PerformClick();
+                bool hidden=panel.Items.All(a=>a.Day==2);
+                all.PerformClick();
+                DesktopTests.Check(hidden&&original.SequenceEqual(panel.Items)&&panel.Controls.Count==0,
+                    "calendar returns in order without per-title controls");
+                if(Environment.GetEnvironmentVariable("MIKU_BENCH_CALENDAR")=="1"){
+                    var watch=System.Diagnostics.Stopwatch.StartNew();
+                    for(int k=0;k<10;k++){tuesday.PerformClick();all.PerformClick();}
+                    Console.WriteLine($"10 calendar filter round trips {watch.Elapsed.TotalMilliseconds:F1} ms");
+                    if(files.Length>=8){
+                        var mock=original.Take(8).Select((item,n)=>item with{Id=(8000+n).ToString()}).ToArray();
+                        int priorTiles=panel.TileCount;
+                        panel.LoadImages=true;panel.Bind(mock);
+                        using var draw=new Bitmap(panel.Width,panel.Height);
+                        panel.DrawToBitmap(draw,panel.ClientRectangle);
+                        int built=panel.TileCount;
+                        DesktopTests.Check(built-priorTiles==8&&panel.ImageCount==8,"calendar rasterises visible cached covers");
+                        panel.Bind([]);
+                        DesktopTests.Check(panel.TileCount==built,"empty search preserves warm tiles");
+                        panel.Bind(mock);
+                        var filtered=mock.Take(4).ToArray();
+                        panel.Bind(filtered);
+                        panel.DrawToBitmap(draw,panel.ClientRectangle);
+                        DesktopTests.Check(panel.TileCount==built&&panel.ImageCount==0,"weekday filter reuses rasterised cards without reloading covers");
+                        panel.Bind(mock);
+                        panel.DrawToBitmap(draw,panel.ClientRectangle);
+                        watch.Restart();
+                        for(int j=0;j<10;j++)panel.DrawToBitmap(draw,panel.ClientRectangle);
+                        Console.WriteLine($"10 cached frames with 8 covers {watch.Elapsed.TotalMilliseconds:F1} ms");
+                        watch.Restart();
+                        for(int j=0;j<10;j++){
+                            panel.Bind(filtered);panel.DrawToBitmap(draw,panel.ClientRectangle);
+                            panel.Bind(mock);panel.DrawToBitmap(draw,panel.ClientRectangle);
                         }
+                        Console.WriteLine($"10 weekday filter+repaint round trips {watch.Elapsed.TotalMilliseconds:F1} ms");
+                        panel.LoadImages=false;panel.Bind(original);
                     }
-                    tuesday.PerformClick();
-                    var posters=panel.Items;
-                    var target=posters.Single(p=>p.Id=="4058");
-                    var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
-                    var r=panel.Card(Array.IndexOf(posters.ToArray(),target));
-                    typeof(CalendarGrid).GetMethod("OnMouseMove",flags)!.Invoke(panel,[new MouseEventArgs(MouseButtons.None,0,r.Left+5,r.Top+5,0)]);
-                    bool hovered=dialog.Controls.OfType<Label>().Any(l=>l.Text==target.Name&&l.Text.Contains("乱世千金"));
-                    typeof(CalendarGrid).GetMethod("OnMouseLeave",flags)!.Invoke(panel,[EventArgs.Empty]);
-                    bool left=dialog.Controls.OfType<Label>().Any(l=>l.Text.Contains("蜜柑"));
-                    using var snapshot=new Bitmap(dialog.Width,dialog.Height);
-                    dialog.DrawToBitmap(snapshot,dialog.ClientRectangle with {Width=dialog.Width,Height=dialog.Height});
-                    snapshot.Save("calendar.png",ImageFormat.Png);
-                    var expected=Seasons.Parse(File.ReadAllText("calendar/mikan-202610.html")).Where(x=>x.Day==2).Select(x=>x.Id);
-                    passed=hovered&&left&&fit&&labels.Count(label=>label.EndsWith("季"))==4&&!labels.Any(label=>label.Contains("月"))&&expected.SequenceEqual(posters.Select(p=>p.Id));
-                }finally{dialog.Close();}
-            };
-            timer.Start();OpenCalendar(new DateTime(2026,10,1),url=>destination=url);
+                }
+                tuesday.PerformClick();
+                var posters=panel.Items;
+                var target=posters.Single(p=>p.Id=="4058");
+                var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                var r=panel.Card(Array.IndexOf(posters.ToArray(),target));
+                typeof(CalendarGrid).GetMethod("OnMouseMove",flags)!.Invoke(panel,[new MouseEventArgs(MouseButtons.None,0,r.Left+5,r.Top+5,0)]);
+                bool hovered=dialog.Controls.OfType<Label>().Any(l=>l.Text==target.Name&&l.Text.Contains("乱世千金"));
+                typeof(CalendarGrid).GetMethod("OnMouseLeave",flags)!.Invoke(panel,[EventArgs.Empty]);
+                bool left=dialog.Controls.OfType<Label>().Any(l=>l.Text.Contains("蜜柑"));
+                using var snapshot=new Bitmap(dialog.Width,dialog.Height);
+                dialog.DrawToBitmap(snapshot,dialog.ClientRectangle with {Width=dialog.Width,Height=dialog.Height});
+                snapshot.Save("calendar.png",ImageFormat.Png);
+                var expected=Seasons.Parse(File.ReadAllText("calendar/mikan-202610.html")).Where(x=>x.Day==2).Select(x=>x.Id);
+                passed=hovered&&left&&fit&&labels.Count(label=>label.EndsWith("季"))==4&&!labels.Any(label=>label.Contains("月"))&&expected.SequenceEqual(posters.Select(p=>p.Id));
+            }finally{OpenCalendarLink=Open;prefs.MikanEnabled=false;prefs.CalendarSource="yuc";Switch(true);}
             DesktopTests.Check(passed,"four seasons, Tuesday filter, full title on hover, visible bounds");
         }
         Console.WriteLine("Clients "+External.Installed(ExternalKind.Thunder)+" "+External.Installed(ExternalKind.BitComet));
@@ -586,6 +640,11 @@ partial class Desk{
             Console.WriteLine($"window {name}: client={ClientSize} window={Size} state={WindowState}");
         }
         try{
+            CalendarView();
+            LayoutAt(MinWidth,MinHeight,"calendar-min");
+            DesktopTests.Check(calendarPanel.Controls.Cast<Control>().All(c=>calendarPanel.ClientRectangle.Contains(c.Bounds)),"minimum calendar bounds");
+            LayoutAt(1240,760,"calendar-wide");
+            Switch(true);
             LayoutAt(MinWidth,MinHeight,"min");
             LayoutAt(DesignWidth,DesignHeight,"default");
             LayoutAt(1240,760,"wide");

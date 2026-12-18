@@ -42,17 +42,18 @@ partial class Desk {
                     else if(r.Y>=539)y+=dy;
                     else if(r.Y>=379)y+=shortfall;
                     else if(r.Y>=247)y+=shrink;
-                }else if(c==jobs||c==shelf){w+=dx;h+=dy;}
+                }else if(c==jobs||c==shelf||c==calendarPanel){w+=dx;h+=dy;}
                 else if(c==summary)w+=dx;
                 else if(c is SearchField)w+=dx;
                 else if(r.Y<70&&c is SoftButton)x+=dx;
                 else if(r.Y>=551){
                     y+=dy;
+                    if(home&&(c==status||c==elapsed))y+=U(47);
                     if(c==status)w+=dx;
                     else if(r.X>=771)x+=dx;
                 }
                 if(c==addMagnet){c.Visible=dx>=0&&library;}
-                if(c==jobMagnet){c.Visible=dx>=0&&!library;}
+                if(c==jobMagnet){c.Visible=dx>=0&&!home&&!library;}
                 c.SetBounds(x+offset.X,y+offset.Y,w,h);
             }
         }finally{ResumeLayout(true);arrangingWindow=false;}

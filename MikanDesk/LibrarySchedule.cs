@@ -15,7 +15,7 @@ partial class Desk {
         dayBox=Btn("",417,124,149,PickDay);
         dayBox.Font=small;dayBox.Height=32;
         shelfActions.Add(dayBox);
-        readingSchedule=!testing;
+        readingSchedule=!testing&&prefs.MikanEnabled;
         MarkDay();
         if(!testing)Shown+=(_,_)=>_=PrimeSchedule();
         VisibleChanged+=(_,_)=>{if(Visible)MarkDay();};
@@ -133,8 +133,8 @@ partial class Desk {
     string EmptyShelf(){
         if(!Linked&&state.Jobs.Count==0&&DirectStore.All.Count==0)return "还没有追番。点击下方按钮打开新番表，点封面即可追番；\n之后的新集会自动下载，想补旧集可用「计划下载」。";
         if(shelfSeason!=0||shelfDay>=0){
-            if(readingSchedule)return "正在读取蜜柑排期…";
-            if(scheduleError!="")return scheduleError;
+            if(prefs.MikanEnabled&&readingSchedule)return "正在读取蜜柑排期…";
+            if(prefs.MikanEnabled&&scheduleError!="")return scheduleError;
             return shelfDay>=0?"这一天没有匹配的番剧，切换到「全部星期」查看其他番剧":"当前筛选下没有番剧";
         }
         return search.Text.Length>0?"没有匹配的番剧":Linked?"正在同步番剧…":"打开新番表，选择要追的番剧";

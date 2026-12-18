@@ -49,9 +49,9 @@ partial class Desk:Form{
         b.Click+=(_,_)=>action();Place(b,x,y,w,35);return b;
     }
     static void Open(string file)=>Process.Start(new ProcessStartInfo(file){UseShellExecute=true});
-    void Display(){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();nextView=DateTime.MinValue;}
+    void Display(){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();EnsureCalendar();nextView=DateTime.MinValue;}
     void UpdateHead(){
-        heading.Text=library?"我的番剧":"下载列表";
+        heading.Text=home?"新番表":library?"我的番剧":"下载列表";
         pause.Text=Paused?"继续下载":"暂停下载";pause.Symbol=Paused?"\uE768":"\uE769"; pause.Enabled=!working&&!busy;
         refresh.Enabled=!working&&!busy;
         rss.PlaceholderText=Linked?"已绑定，保留空白就不会更换链接":"粘贴蜜柑个人 RSS 链接";
@@ -98,10 +98,10 @@ partial class Desk:Form{
         Tip(garden,"打开动漫花园");
         Place(status,258,551,654,29);status.Font=small;
         Place(elapsed,915,551,72,29);elapsed.Font=small;
-        status.Text=Linked?"正在同步…":"打开新番表，点卡片即可追番。";
+        status.Text=Linked?"正在同步…":"点卡片即可追番，再次点击取消追番。";
         jobs.Columns.Add("番剧",225);jobs.Columns.Add("集数",62);jobs.Columns.Add("状态",145);jobs.Columns.Add("发布标题",350);
-        Place(jobs,257,127,730,415);jobs.DoubleClick+=(_,_)=>_=Act("play");
-        Tabs();BuildLibrary();CaptureLayout();summary.AutoEllipsis=true;
+        Place(jobs,257,166,730,376);jobs.DoubleClick+=(_,_)=>_=Act("play");
+        Tabs();BuildLibrary();BuildCalendar(DateTime.Today);CaptureLayout();CalendarView();summary.AutoEllipsis=true;
         tray.Visible=!test;
         Deactivate+=(_,_)=>HideTransientTips();
         AutoScaleDimensions=new SizeF(96,96);
@@ -118,7 +118,7 @@ partial class Desk:Form{
             else{RestoreUploadOnExit();tray.Visible=false;tray.Dispose();}
         };
         Shown+=(_,_)=>{Glass.Material(this);FitWindow();if(silent)Hide();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}
-        VisibleChanged+=(_,_)=>{if(Visible && WindowState!=FormWindowState.Minimized)ShowInTaskbar=true;};
+        VisibleChanged+=(_,_)=>{if(Visible && WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;EnsureCalendar();}};
         Resize+=(_,_)=>{if(WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;ArrangeWindow();}};
         Covers.MikanEnabled=testing||prefs.MikanEnabled;Feed.PreferMirror=prefs.MikanEnabled&&prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
         if(test)return;
@@ -126,7 +126,7 @@ partial class Desk:Form{
             if(prefs.Floating)ShowBall(true);
             _=ResumeAtLogin(login);
             _=SyncDirect(false);
-            if(!testing&&!silent)BeginInvoke((Action)(()=>CalendarView()));
+            if(!silent)EnsureCalendar();
         };
         FormClosed+=(_,_)=>ball?.Dispose();
         clock.Tick+=(_,_)=>{
@@ -187,7 +187,7 @@ partial class Desk:Form{
     void Render(){
         if(library)UpdateShelf();
         Stats();
-        if(library){rendered=state.Jobs.Count;return;}
+        if(home||library){rendered=state.Jobs.Count;return;}
         var selected=jobs.SelectedItems.Cast<ListViewItem>().Select(i=>i.Name).ToHashSet();
         var focus=jobs.FocusedItem?.Name;
         

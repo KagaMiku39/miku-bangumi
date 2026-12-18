@@ -113,9 +113,14 @@ partial class Desk{
     readonly Dictionary<string,long> retryCover=new();
     readonly List<SoftButton> shelfActions=new(),jobActions=new();
     readonly Label hints=new();
-    bool library=true,working,testing;
+    enum Page { Calendar, Library, Downloads }
+    Page currentPage;
+    bool home=>currentPage==Page.Calendar;
+    bool library=>currentPage==Page.Library;
+    bool working,testing;
     string? anchor;
-    SoftButton switchView=null!,openShelf=null!;
+    readonly List<SoftButton> navigation=new();
+    SoftButton openShelf=null!;
     SoftButton planButton=null!,addMagnet=null!,jobMagnet=null!;
     string site=>Feed.PreferMirror?"https://mikanime.tv":"https://mikanani.me";
     void Tip(Control c,string t)=>tips.SetToolTip(c,t);
@@ -142,18 +147,16 @@ partial class Desk{
     void BuildLibrary(){
         floatButton=Btn(prefs.Floating?"隐藏悬浮窗":"显示悬浮窗",28,539,181,()=>ShowBall(!prefs.Floating),icon:"\uE8A7");
         Place(shelf,251,166,745,384);shelf.BackColor=paper;
-        switchView=Btn("下载列表",257,78,102,()=>Switch(!library));
-        switchView.BackColor=mint;switchView.ForeColor=accent;
-        var calendar=Btn("新番表",369,78,105,CalendarView,icon:"\uE787");
-        
-        Caption(hints,"",484,78,194,35,muted,9);
+        navigation.Add(Btn("新番表",257,78,105,CalendarView,icon:"\uE787"));
+        navigation.Add(Btn("我的番剧",370,78,105,()=>Switch(true)));
+        navigation.Add(Btn("下载列表",483,78,105,()=>Switch(false)));
+        Caption(hints,"",578,124,194,35,muted,9);
         openShelf=Btn("播放",257,598,102,()=>OpenSelection(true),true,"\uE768");
         planButton=Btn("计划下载",494,598,110,PlanDownloads);
         shelfActions.AddRange([openShelf,Btn("选集下载",368,598,117,()=>OpenSelection(false),icon:"\uE896"),
             planButton,Btn("退订",901,598,86,Unsubscribe,icon:"\uE8F8"),
             Btn("打开目录",771,598,119,OpenFolderMenu,icon:"\uED25")]);
         shelfActions[3].ForeColor=pink;shelfActions[3].BackColor=rose;
-        shelfActions.Add(calendar);
         BuildSchedule();
         Tip(shelfActions[1],"勾选要保留下载的集数。未勾选的已有任务只暂停，不删除文件。");
         Tip(shelfActions[2],"全部最新/从第1集补齐：可并发波次或按番逐部，支持调番顺序、全局与单番集数方向。");
@@ -173,17 +176,27 @@ partial class Desk{
         shelf.Resize+=(_,_)=>ResizePosters();
         FormClosed+=(_,_)=>{foreach(var pic in covers.Values)pic?.Dispose();};
     }
-    void Switch(bool show){
-        library=show;jobs.Visible=!library;shelf.Visible=hints.Visible=seasonBox.Visible=library;
+    void CalendarView()=>SelectPage(Page.Calendar);
+    void Switch(bool show)=>SelectPage(show?Page.Library:Page.Downloads);
+    void SelectPage(Page page){
+        currentPage=page;
+        bool downloads=page==Page.Downloads;
+        for(int i=0;i<navigation.Count;i++){
+            navigation[i].BackColor=i==(int)page?aqua:soft;
+            navigation[i].ForeColor=i==(int)page?Color.White:ink;
+        }
+        calendarPanel.Visible=home;
+        search.Parent!.Visible=!home;
+        jobs.Visible=downloads;shelf.Visible=hints.Visible=seasonBox.Visible=library;
         search.PlaceholderText=library?"搜索番剧":"搜索番名或字幕组";
         (search.Parent as SearchField)?.Align();
-        switchView.Text=library?"下载列表":"番剧库";
         foreach(var b in shelfActions)b.Visible=library;
-        foreach(var b in jobActions)b.Visible=!library;
+        foreach(var b in jobActions)b.Visible=downloads;
         bool room=ClientSize.Width>=LogicalToDeviceUnits(DesignWidth);
-        addMagnet.Visible=library&&room;jobMagnet.Visible=!library&&room;
-        filter=0;search.Clear();UpdateHead();Render();
-        if(library)shelf.Focus();else {FitColumns();jobs.Focus();}
+        addMagnet.Visible=library&&room;jobMagnet.Visible=downloads&&room;
+        filter=0;search.Clear();UpdateHead();Render();ArrangeWindow();
+        if(home){EnsureCalendar();calendarGrid.RefreshTiles();calendarGrid.Focus();}
+        else if(library)shelf.Focus();else {FitColumns();jobs.Focus();}
     }
     void ResizePosters(){
         if(shelf.Width<=0)return;
@@ -278,7 +291,7 @@ partial class Desk{
         }
         UpdateSelection();
     }
-    bool ShowOnboarding()=>!Linked&&state.Jobs.Count==0&&DirectStore.All.Count==0&&shelfSeason==0&&shelfDay<0&&search.Text.Trim().Length==0;
+    bool ShowOnboarding()=>!Linked&&state.Jobs.Count==0&&DirectStore.All.Count==0&&shelfSeason==0&&search.Text.Trim().Length==0;
     void AddOnboardingButton(Control parent){
         var b=new SoftButton{Text="去新番表追番",Symbol="\uE787",BackColor=aqua,ForeColor=Color.White,
             Width=LogicalToDeviceUnits(176),Height=LogicalToDeviceUnits(37)};
@@ -328,8 +341,13 @@ partial class Desk{
     Job[] Selected()=>jobs.SelectedItems.Cast<ListViewItem>().Select(i=>i.Tag).OfType<Job>().ToArray();
     protected override bool ProcessCmdKey(ref Message m,Keys key){
         if(key==Keys.F5){_=RefreshAll();return true;}
+        if(key==(Keys.Control|Keys.Tab)){SelectPage(home?Page.Library:library?Page.Downloads:Page.Calendar);return true;}
+        if(home){
+            if(key==(Keys.Control|Keys.F)){calendarQuery.Focus();calendarQuery.SelectAll();return true;}
+            if(key==Keys.Escape){calendarQuery.Clear();return true;}
+            return base.ProcessCmdKey(ref m,key);
+        }
         if(key==(Keys.Control|Keys.F)){search.Focus();search.SelectAll();return true;}
-        if(key==(Keys.Control|Keys.Tab)){Switch(!library);return true;}
         if(key==Keys.Escape){if(search.Text.Length>0)search.Clear();else{picked.Clear();jobs.SelectedItems.Clear();UpdateShelf();}return true;}
         if(search.Focused)return base.ProcessCmdKey(ref m,key);
         if(key==(Keys.Control|Keys.A)){

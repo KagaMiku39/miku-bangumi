@@ -36,6 +36,8 @@ partial class Desk {
             }
             SuspendLayout();Apply(this);ResumeLayout(true);
             if(IsHandleCreated)Glass.Material(this);
+            calendarGrid.RefreshTiles();
+            (calendarQuery.Parent as SearchField)?.Align();
             ball?.Invalidate();
         }
         appearance.Symbol=Night?"\uE706":"\uE708";
@@ -201,7 +203,7 @@ partial class Desk {
     void Tabs(){
         string[] names=["全部","下载中","排队中","已完成"];
         for(int i=0;i<4;i++){
-            int n=i;var b=Btn(names[i],364+78*i,78,74,()=>{filter=n;Render();if(!library&&jobs.Items.Count>0)jobs.TopItem=jobs.Items[0];});filters.Add(b);
+            int n=i;var b=Btn(names[i],257+78*i,124,74,()=>{filter=n;Render();if(!library&&jobs.Items.Count>0)jobs.TopItem=jobs.Items[0];});filters.Add(b);
         }
         search.Font=new Font("Microsoft YaHei UI",10);search.ForeColor=ink;
         search.PlaceholderText="搜索番剧";
@@ -247,7 +249,8 @@ partial class Desk {
                 .Select(j=>new FloatEpisode(j.Name,j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed));
             ball.UpdateStats(done,list.Count,list.Count==0?0:list.Average(x=>x.progress),rate,details);
         }
-        if(library){
+        if(home)summary.Text=prefs.MikanEnabled&&prefs.CalendarSource=="mikan"?"蜜柑":"yuc.wiki";
+        else if(library){
             // Both numbers describe the same filtered shelf, not the whole library.
             var visible=shelf.Controls.OfType<Poster>().ToArray();
             var shown=visible.Select(p=>p.Id).ToHashSet();
@@ -260,7 +263,7 @@ partial class Desk {
                 ? $"{visible.Length} 部  ·  {ready} 集":full;
         }else summary.Text=$"{state.Jobs.Count} 集  ·  已完成 {done} 集";
         for(int i=0;i<filters.Count;i++){
-            filters[i].Visible=!library;filters[i].BackColor=i==filter?mint:soft;filters[i].ForeColor=i==filter?accent:muted;filters[i].Font=i==filter?strong:Font;
+            filters[i].Visible=!home&&!library;filters[i].BackColor=i==filter?mint:soft;filters[i].ForeColor=i==filter?accent:muted;filters[i].Font=i==filter?strong:Font;
         }
     }
     bool Match(Job j){
