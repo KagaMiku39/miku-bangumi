@@ -110,6 +110,7 @@ partial class Desk{
     readonly ShelfPanel shelf=new();
     readonly ToolTip tips=new(){ShowAlways=true,StripAmpersands=false,AutoPopDelay=30000,InitialDelay=200,ReshowDelay=50};
     readonly HashSet<string> picked=new();
+    readonly HashSet<string> jobPicked=new();
     readonly Dictionary<string,Image?> covers=new();
     readonly Dictionary<string,long> retryCover=new();
     readonly List<SoftButton> shelfActions=new(),jobActions=new();
@@ -160,9 +161,11 @@ partial class Desk{
         Tip(shelfActions[1],"取消直连追番，保留已添加的下载和文件。");
         var deleteSelected=Btn("删除",257,598,120,()=>_=ClearCompletedDownloads());
         deleteSelected.ForeColor=pink;deleteSelected.BackColor=rose;
-        jobActions.AddRange([deleteSelected,Btn("开始",370,598,100,()=>_=StartSelectedDownloads()),
+        jobActions.AddRange([deleteSelected,Btn("开始",370,598,90,()=>_=StartSelectedDownloads()),
+            Btn("暂停",468,598,90,()=>_=PauseSelectedDownloads()),
             Btn("打开目录",771,598,119,OpenFolderMenu,icon:"\uED25")]);
         jobs.SelectedIndexChanged+=(_,_)=>UpdateSelection();
+        BindJobPicking();
         var menu=new ContextMenuStrip();
         foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
             menu.Items.Add(title,null,(_,_)=>_=Act(action));
@@ -336,11 +339,11 @@ partial class Desk{
             return base.ProcessCmdKey(ref m,key);
         }
         if(key==(Keys.Control|Keys.F)){search.Focus();search.SelectAll();return true;}
-        if(key==Keys.Escape){if(search.Text.Length>0)search.Clear();else{picked.Clear();jobs.SelectedItems.Clear();UpdateShelf();}return true;}
+        if(key==Keys.Escape){if(search.Text.Length>0)search.Clear();else{picked.Clear();jobPicked.Clear();ApplyJobSelection();UpdateShelf();}return true;}
         if(search.Focused)return base.ProcessCmdKey(ref m,key);
         if(key==(Keys.Control|Keys.A)){
             if(library){picked.UnionWith(shelf.Controls.OfType<Poster>().Select(p=>p.Id));UpdateShelf();}
-            else {jobs.BeginUpdate();foreach(ListViewItem i in jobs.Items)i.Selected=true;jobs.EndUpdate();}
+            else {jobs.BeginUpdate();foreach(ListViewItem i in jobs.Items){jobPicked.Add(i.Name);i.Selected=true;}jobs.EndUpdate();}
             return true;
         }
         if(key==(Keys.Control|Keys.D)){OpenSelection(false);return true;}

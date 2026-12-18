@@ -32,7 +32,7 @@ partial class Desk:Form{
     readonly Label elapsed=new(){TextAlign=ContentAlignment.MiddleRight,ForeColor=muted,BackColor=Color.Transparent};
     DateTime started;
     readonly Label heading=new(){Font=new Font("Microsoft YaHei UI",16,FontStyle.Bold)};
-    readonly QueueList jobs=new(){View=View.Details,FullRowSelect=true,MultiSelect=true,CheckBoxes=true,HideSelection=false,ShowItemToolTips=true};
+    readonly QueueList jobs=new(){View=View.Details,FullRowSelect=true,MultiSelect=true,HideSelection=false,ShowItemToolTips=true};
     readonly NotifyIcon tray=new(){Icon=SystemIcons.Application,Text="米库追番",Visible=true};
     readonly System.Windows.Forms.Timer clock=new(){Interval=1500};
     readonly SoftButton refresh,pause;
@@ -224,7 +224,7 @@ partial class Desk:Form{
         if(library)UpdateShelf();
         Stats();
         if(home||library){rendered=state.Jobs.Count;return;}
-        var selected=jobs.SelectedItems.Cast<ListViewItem>().Select(i=>i.Name).ToHashSet();
+        var selected=jobPicked.Concat(jobs.SelectedItems.Cast<ListViewItem>().Select(i=>i.Name)).ToHashSet();
         var focus=jobs.FocusedItem?.Name;
         
         int top=jobs.TopItem?.Index??0;

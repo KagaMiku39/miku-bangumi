@@ -1,6 +1,40 @@
 partial class Desk {
-    Job[] MarkedJobs()=>jobs.CheckedItems.Cast<ListViewItem>().Concat(jobs.SelectedItems.Cast<ListViewItem>())
-        .Select(i=>i.Tag).OfType<Job>().DistinctBy(j=>j.Key).ToArray();
+    readonly System.Windows.Forms.Timer jobPickDelay=new(){Interval=240};
+    string? pendingJobPick;
+    Job[] MarkedJobs()=>state.Jobs.Values.Where(j=>jobPicked.Contains(j.Hash)||jobs.SelectedItems.Cast<ListViewItem>().Any(i=>i.Name==j.Hash)).ToArray();
+    void ApplyJobSelection(){
+        jobs.BeginUpdate();
+        foreach(ListViewItem row in jobs.Items)row.Selected=jobPicked.Contains(row.Name);
+        jobs.EndUpdate();
+    }
+    void BindJobPicking(){
+        jobPickDelay.Tick+=(_,_)=>{
+            jobPickDelay.Stop();string? hash=pendingJobPick;pendingJobPick=null;
+            if(hash==null)return;
+            if(!jobPicked.Add(hash))jobPicked.Remove(hash);
+            ApplyJobSelection();UpdateSelection();
+        };
+        jobs.MouseClick+=(_,e)=>{
+            if(e.Button!=MouseButtons.Left||e.Clicks!=1)return;
+            var row=jobs.GetItemAt(e.X,e.Y);if(row==null)return;
+            pendingJobPick=row.Name;jobPickDelay.Stop();jobPickDelay.Start();
+        };
+        jobs.MouseDoubleClick+=(_,e)=>{if(e.Button==MouseButtons.Left){jobPickDelay.Stop();pendingJobPick=null;}};
+    }
+    async Task PauseSelectedDownloads(){
+        if(!await WaitForClearSlot())return;
+        var selected=MarkedJobs();
+        if(selected.Length==0){status.Text="请先左键点选要暂停的下载。";return;}
+        bool wasWorking=working;working=true;
+        try{
+            var hashes=selected.Where(j=>!j.Local).Select(j=>j.Hash).ToArray();
+            if(hashes.Length==0){status.Text="所选项目已是本地文件，无需暂停。";return;}
+            await client.PauseSet(hashes,true);
+            prefs.Resume.ExceptWith(hashes);prefs.Save();
+            status.Text=$"已暂停 {hashes.Length} 项所选下载。";nextView=DateTime.MinValue;
+        }catch(Exception ex)when(ex is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException){status.Text="暂停下载失败："+ex.Message;}
+        finally{working=wasWorking;UpdateHead();Render();}
+    }
     async Task<bool> WaitForClearSlot(){
         for(int i=0;i<30&&(working||busy||directWorking||directPlanning||switchRunning);i++)await Task.Delay(500);
         if(working||busy||directWorking||directPlanning||switchRunning){status.Text="正在刷新状态，请稍后再试。";return false;}
@@ -57,7 +91,7 @@ partial class Desk {
                 foreach(var j in remove){state.Jobs.Remove(j.Key);prefs.Resume.Remove(j.Hash);}
                 state.Save();prefs.Save();
             }
-            foreach(ListViewItem row in jobs.Items)row.Checked=false;
+            jobPicked.Clear();
             nextView=DateTime.MinValue;jobs.Items.Clear();rendered=-1;Render();
             status.Text=remove.Count==0?"没有删除：所选项目需保留视频或文件目录未通过回收站检查。":
                 $"已删除 {remove.Count} 项下载"+(answer==DialogResult.No?"，文件已在回收站":"，视频文件保留")+(skipped>0?$"；{skipped} 项未移动文件":"");
