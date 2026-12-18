@@ -148,22 +148,24 @@ partial class Desk{
     void BuildLibrary(){
         floatButton=Btn(prefs.Floating?"隐藏悬浮窗":"显示悬浮窗",28,539,181,()=>ShowBall(!prefs.Floating),icon:"\uE8A7");
         Place(shelf,251,166,745,384);shelf.BackColor=paper;
-        navigation.Add(Btn("番剧",257,78,105,CalendarView,icon:"\uE787"));
+        navigation.Add(Btn("新番表",257,78,105,CalendarView,icon:"\uE787"));
         navigation.Add(Btn("我的番剧",370,78,105,()=>Switch(true)));
         navigation.Add(Btn("下载列表",483,78,105,()=>Switch(false)));
         Caption(hints,"",578,124,194,35,muted,9);
         planButton=Btn("下载选项",257,598,120,PlanDownloads,true,"\uE896");
-        shelfActions.AddRange([planButton,Btn("取消追番",901,598,86,Unsubscribe,icon:"\uE8F8"),
-            Btn("打开目录",771,598,119,OpenFolderMenu,icon:"\uED25")]);
+        shelfActions.AddRange([planButton,Btn("取消追番",875,598,112,Unsubscribe,icon:"\uE8F8"),
+            Btn("打开目录",752,598,113,OpenFolderMenu,icon:"\uED25")]);
         shelfActions[1].ForeColor=pink;shelfActions[1].BackColor=rose;
         BuildSchedule();
-        Tip(planButton,"默认全选当前番剧并下载最新一集；可取消部分后进入下载设置调整范围、集序和并发。");
-        Tip(shelfActions[1],"取消直连追番，保留已添加的下载和文件。");
+        Tip(planButton,"为所选番剧安排下载。未选择时使用全部追番。");
+        Tip(shelfActions[1],"未选择时将确认取消全部追番。默认保留下载任务和文件。");
         var deleteSelected=Btn("删除",257,598,120,()=>_=ClearCompletedDownloads());
         deleteSelected.ForeColor=pink;deleteSelected.BackColor=rose;
-        jobActions.AddRange([deleteSelected,Btn("开始",370,598,90,()=>_=StartSelectedDownloads()),
-            Btn("暂停",468,598,90,()=>_=PauseSelectedDownloads()),
-            Btn("打开目录",771,598,119,OpenFolderMenu,icon:"\uED25")]);
+        jobActions.AddRange([deleteSelected,Btn("开始",387,598,90,()=>_=StartSelectedDownloads()),
+            Btn("暂停",487,598,90,()=>_=PauseSelectedDownloads()),
+            Btn("打开目录",752,598,113,OpenFolderMenu,icon:"\uED25")]);
+        Tip(deleteSelected,"删除所选任务。未选择时将确认清空整个列表，包括筛选外的任务。");
+        Tip(jobs,"左键多选 · 双击播放 · 拖动 ↕ 调整优先级");
         jobs.SelectedIndexChanged+=(_,_)=>UpdateSelection();
         BindJobPicking();
         var menu=new ContextMenuStrip();
@@ -326,6 +328,12 @@ partial class Desk{
     internal static HashSet<string> DirectPlanScope(IEnumerable<string> order,HashSet<string> picked)=>
         order.Where(id=>picked.Count==0||picked.Contains(id)).ToHashSet();
     void UpdateSelection(){
+        if(!home&&!library){
+            int count=jobs.SelectedIndices.Count;
+            priorityHint.Text=count>0?$"已选 {count} 项":restoreOrder.Enabled?"已手动排序":"拖动 ↕ 排序";
+            jobActions[0].Text=count>0?"删除所选":"清空列表";
+            jobActions[1].Enabled=jobActions[2].Enabled=count>0;
+        }
         hints.Text=picked.Count==0?"":"已选 "+picked.Count+" 部";
         planButton.BackColor=aqua;planButton.ForeColor=Color.White;
     }
@@ -339,11 +347,11 @@ partial class Desk{
             return base.ProcessCmdKey(ref m,key);
         }
         if(key==(Keys.Control|Keys.F)){search.Focus();search.SelectAll();return true;}
-        if(key==Keys.Escape){if(search.Text.Length>0)search.Clear();else{picked.Clear();jobPicked.Clear();ApplyJobSelection();UpdateShelf();}return true;}
+        if(key==Keys.Escape){if(search.Text.Length>0)search.Clear();else{picked.Clear();jobPicked.Clear();ApplyJobSelection();if(library)UpdateShelf();}return true;}
         if(search.Focused)return base.ProcessCmdKey(ref m,key);
         if(key==(Keys.Control|Keys.A)){
             if(library){picked.UnionWith(shelf.Controls.OfType<Poster>().Select(p=>p.Id));UpdateShelf();}
-            else {jobs.BeginUpdate();foreach(ListViewItem i in jobs.Items){jobPicked.Add(i.Name);i.Selected=true;}jobs.EndUpdate();}
+            else {jobPicked.Clear();jobPicked.UnionWith(jobs.Items.Cast<ListViewItem>().Where(i=>i.Tag is Job).Select(i=>i.Name));ApplyJobSelection();}
             return true;
         }
         if(key==(Keys.Control|Keys.D)){OpenSelection(false);return true;}

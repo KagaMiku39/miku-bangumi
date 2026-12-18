@@ -64,7 +64,7 @@ partial class Desk:Form{
     void FitColumns(){
         int[] widths=[210,60,161];
         for(int n=0;n<3;n++)jobs.Columns[n].Width=LogicalToDeviceUnits(widths[n]);
-        jobs.Columns[3].Width=Math.Max(90,jobs.ClientSize.Width-jobs.Columns.Cast<ColumnHeader>().Take(3).Sum(c=>c.Width)-4);
+        jobs.Columns[3].Width=Math.Max(90,Math.Min(jobs.ClientSize.Width,jobs.Width-LogicalToDeviceUnits(18))-jobs.Columns.Cast<ColumnHeader>().Take(3).Sum(c=>c.Width)-4);
     }
     public void ValidateLayout(string folder){
         CreateControl();_=Handle;PerformAutoScale();PerformLayout();FitColumns();
@@ -89,8 +89,8 @@ partial class Desk:Form{
         Side();
         Caption(heading,"我的番剧",257,26,139,39,ink,17,true);
         Caption(summary,"",397,34,184,27,muted,9);
-        refresh=Btn("同步",590,28,90,()=>_=RefreshAll(),false,"\uE72C");
-        pause=Btn("暂停下载",682,28,100,()=>_=ToggleDownloads(),false,"\uE769");
+        refresh=Btn("同步",589,28,84,()=>_=RefreshAll(),false,"\uE72C");
+        pause=Btn("暂停下载",681,28,112,()=>_=ToggleDownloads(),false,"\uE769");
         var more=new ContextMenuStrip();
         more.Items.Add("添加磁链…",null,(_,_)=>AddDownloadDialog());
         more.Items.Add("下载设置…",null,(_,_)=>ConfigureMode());
@@ -98,8 +98,8 @@ partial class Desk:Form{
         more.Items.Add(new ToolStripSeparator());
         more.Items.Add("动漫花园",null,(_,_)=>OpenDmhy());
         more.Items.Add("天使动漫（外部网页）",null,(_,_)=>Open("https://www.tsdm39.com/"));
-        var garden=Btn("更多",808,28,116,()=>more.Show(Cursor.Position),false,"\uE8A7");
-        var settings=Btn("设置",932,28,70,Settings,false,"\uE713");
+        var garden=Btn("更多",801,28,89,()=>more.Show(Cursor.Position),false,"\uE8A7");
+        var settings=Btn("设置",898,28,89,Settings,false,"\uE713");
         Tip(refresh,"检查追番更新（F5）");
         Tip(pause,"全局暂停或继续内置下载（番剧库和下载列表都可用），保留单独暂停的集数");
         Tip(settings,"管理订阅和下载方式");
@@ -107,9 +107,9 @@ partial class Desk:Form{
         FormClosed+=(_,_)=>more.Dispose();
         Place(status,258,551,654,29);status.Font=small;
         Place(elapsed,915,551,72,29);elapsed.Font=small;
-        status.Text=Linked?"正在同步…":"右键追番或取消，双击查看 Bangumi 详情。";
+        status.Text=Linked?"正在同步…":"";
         jobs.Columns.Add("番剧",225);jobs.Columns.Add("集数",62);jobs.Columns.Add("状态",145);jobs.Columns.Add("发布标题",350);
-        Place(jobs,257,166,730,376);jobs.DoubleClick+=(_,_)=>_=Act("play");
+        Place(jobs,257,166,730,376);
         Tabs();BuildLibrary();BuildCalendar(DateTime.Today);CaptureLayout();CalendarView();summary.AutoEllipsis=true;
         tray.Visible=!test;
         Deactivate+=(_,_)=>HideTransientTips();
@@ -238,13 +238,12 @@ partial class Desk:Form{
         int Rank(Job j) => j.Local ? 1 : tasks.TryGetValue(j.Hash,out var t) ?
             t.progress>=1 ? 1 : t.state is "downloading" or "forcedDL" ? 0 : t.state=="queuedDL" ? 3 : 2 : 4;
         restoreOrder.Enabled=state.AutomaticOrder.Count>0;
-        priorityHint.Text=restoreOrder.Enabled?"优先级已手动调整":"拖动 ↕ 任务调整优先级";
         var movable=Movable(tasks);
         foreach(var j in state.Jobs.Values.Where(Match).OrderBy(j=>movable.Contains(j.Hash)?-1:Rank(j))
             .ThenBy(j=>movable.Contains(j.Hash)?tasks[j.Hash].priority:0).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
             string msg=j.Local?"已完成":"未连接或已移除";
             if(!j.Local&&tasks.TryGetValue(j.Hash,out var t)){
-                var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MB/s":$"{t.dlspeed/1024d:0.#} KB/s";
+                var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MiB/s":$"{t.dlspeed/1024d:0.#} KiB/s";
                 msg=t.progress>=1?"已完成":t.state switch{
                 "stoppedDL"=>"已暂停","queuedDL"=>"排队中","stalledDL"=>"等待节点","error"=>"错误","missingFiles"=>"文件缺失",
                     "checkingDL" or "checkingResumeData"=>"正在校验",_=>$"{t.progress:P1} · {rate}"};
@@ -269,6 +268,7 @@ partial class Desk:Form{
                 if(item.Name==focus)item.Focused=true;
             }
         }
+        jobPicked.IntersectWith(wanted.Select(x=>x.Name));
         jobs.EndUpdate();if(top>0 && jobs.Items.Count>top)jobs.TopItem=jobs.Items[top];UpdateSelection();
     }
 }

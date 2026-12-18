@@ -309,6 +309,8 @@ static partial class DesktopTests {
         desk.ExerciseSwitchGates();
         desk.ValidateLayout(root);
         Check(!File.ReadAllText("layout.txt").Contains("fit=False"),"button measurements");
+        using var cleanup=new Desk(new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
+        cleanup.ExerciseUnsubscribeFailure(poll);
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }
@@ -317,9 +319,11 @@ sealed class PlanPoll:HttpMessageHandler{
     internal List<Transfer>? Queue;
     internal int Posts,FailAt;
     internal int Lists;
+    internal bool FailList;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
         string path=request.RequestUri!.AbsolutePath;
         if(path is "/app/version" or "/auth/login")return new(){Content=new StringContent("Ok.")};
+        if(FailList&&path=="/torrents/info")throw new HttpRequestException("模拟下载器离线");
         if(Queue!=null){
             if(path=="/torrents/info")return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(Queue),Encoding.UTF8,"application/json")};
             if(request.Method!=HttpMethod.Post)throw new InvalidOperationException();
@@ -339,6 +343,41 @@ sealed class PlanPoll:HttpMessageHandler{
 }
 partial class Desk{
     internal Desk(Downloader testClient):this(false,true){client=testClient;}
+    internal void ExerciseUnsubscribeFailure(PlanPoll poll){
+        DirectStore.All.Clear();state.Jobs.Clear();
+        foreach(var (id,name) in new[]{("9001","春日来信"),("9002","城市的另一面")}){
+            DirectStore.All[id]=new(){Id=id,Title=name,Baseline=1};
+            string key=id+"-1";
+            state.Jobs[key]=new(key,name,1,"剧集 1",int.Parse(id).ToString("x40"),state.FolderFor(new Series(id,"0",name)));
+        }
+        DirectStore.All["9003"]=new(){Id="9003",Title="猫与四季",Baseline=1};
+        DirectStore.Save();
+        ShowInTaskbar=false;Opacity=0;Show();Switch(true);SelectDay(-1);
+        picked.Clear();picked.UnionWith(["9001","9002"]);
+        poll.FailList=true;
+        void Confirm(bool cancel){
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(x=>x.Text=="取消追番");
+                var back=d.Controls.OfType<SoftButton>().Single(x=>x.Text=="返回");
+                var box=d.Controls.OfType<CheckBox>().Single();
+                DesktopTests.Check(d.Controls.OfType<Label>().Any(l=>l.Text.Contains("所选 2 部")),"unsubscribe scope excludes the third show");
+                DesktopTests.Check(d.AcceptButton==back&&d.CancelButton==back&&!box.Checked&&box.Text.Contains("2 项"),"unsubscribe defaults to keep both tasks and return");
+                if(cancel){back.PerformClick();return;}
+                box.Checked=true;
+                using var bitmap=new Bitmap(d.Width,d.Height);
+                d.DrawToBitmap(bitmap,new Rectangle(0,0,d.Width,d.Height));
+                bitmap.Save("unsubscribe.png",ImageFormat.Png);
+                d.Controls.OfType<SoftButton>().Single(x=>x.Text=="取消追番").PerformClick();
+            }));
+            Unsubscribe();
+            for(int i=0;i<200&&working;i++){Application.DoEvents();Thread.Sleep(10);}
+        }
+        Confirm(true);
+        DesktopTests.Check(DirectStore.All.Count==3&&state.Jobs.Count==2&&!working,"cancel preserves subscriptions and tasks");
+        Confirm(false);
+        DesktopTests.Check(!working&&DirectStore.All.Keys.SequenceEqual(["9003"])&&state.Jobs.Count==2&&status.Text.Contains("清理未完成"),"failed cleanup retains both records and reports partial success");
+        Hide();
+    }
     void ExercisePriority(PlanPoll poll){
         Show();Switch(false);filter=0;search.Clear();
         var sample=state.Jobs["8000-1"];
@@ -581,7 +620,7 @@ partial class Desk{
                 }
                 if(!Matches(0,0)||!Matches(b.Width-1,b.Height-1)||!Matches(b.Width-1,2))
                     throw new InvalidDataException("button edge "+b.Text);
-        if(b==appearance||b.Text=="番剧")pixels.Save((dark?"dark-":"light-")+(b==appearance?"theme":"calendar")+".png",ImageFormat.Png);
+        if(b==appearance||b.Text=="新番表")pixels.Save((dark?"dark-":"light-")+(b==appearance?"theme":"calendar")+".png",ImageFormat.Png);
             }
             DesktopTests.Check(buttons.Length>8,"button pixels match surface "+dark);
             if(dark){
@@ -718,7 +757,7 @@ partial class Desk{
                 typeof(CalendarGrid).GetMethod("OnMouseMove",flags)!.Invoke(panel,[new MouseEventArgs(MouseButtons.None,0,r.Left+5,r.Top+5,0)]);
                 bool hovered=dialog.Controls.OfType<Label>().Any(l=>l.Text==target.Name&&l.Text.Contains("乱世千金"));
                 typeof(CalendarGrid).GetMethod("OnMouseLeave",flags)!.Invoke(panel,[EventArgs.Empty]);
-                bool left=dialog.Controls.OfType<Label>().Any(l=>l.Text.Contains("蜜柑"));
+                bool left=dialog.Controls.OfType<Label>().Any(l=>l.Text.StartsWith($"共 {posters.Count} 部"));
                 using var snapshot=new Bitmap(dialog.Width,dialog.Height);
                 dialog.DrawToBitmap(snapshot,dialog.ClientRectangle with {Width=dialog.Width,Height=dialog.Height});
                 snapshot.Save("calendar.png",ImageFormat.Png);
@@ -739,7 +778,42 @@ partial class Desk{
         DesktopTests.Check(prev.Length==2&&prev.SequenceEqual(Selected().Select(x=>x.Hash).Order()),"multi-selection retained after refresh");
         search.Text="春日";
         DesktopTests.Check(jobs.Items.Count==6,"search");
-        search.Clear();Switch(true);Hide();
+        search.Clear();
+        void Key(Keys key){Message m=default;ProcessCmdKey(ref m,key);}
+        Key(Keys.Escape);
+        ToggleJob(jobs.Items[0]);ToggleJob(jobs.Items[1]);
+        DesktopTests.Check(MarkedJobs().Length==2&&jobActions[0].Text=="删除所选","two rapid clicks keep both rows");
+        ToggleJob(jobs.Items[0]);
+        DesktopTests.Check(MarkedJobs().Single().Hash==jobs.Items[1].Name,"second click deselects only its row");
+        Key(Keys.Escape);
+        search.Text="春日";Key(Keys.Control|Keys.A);
+        DesktopTests.Check(MarkedJobs().Length==6&&MarkedJobs().All(j=>j.Name=="春日来信"),"select all respects title filter");
+        Key(Keys.Escape);
+        DesktopTests.Check(search.Text==""&&MarkedJobs().Length==6,"first escape only clears search");
+        Snapshot("downloads");
+        Key(Keys.Escape);
+        DesktopTests.Check(MarkedJobs().Length==0&&jobActions[0].Text=="清空列表","second escape clears selection and labels global action");
+        DesktopTests.Check(!jobActions[0].Bounds.IntersectsWith(jobActions[1].Bounds),"download actions do not overlap");
+        void CancelDelete(bool all){
+            int count=state.Jobs.Count;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(x=>x.Text=="删除下载");
+                var cancel=d.Controls.OfType<SoftButton>().Single(x=>x.Text=="取消");
+                DesktopTests.Check(d.ActiveControl==cancel&&d.AcceptButton==cancel&&d.CancelButton==cancel,"delete defaults to cancel");
+                DesktopTests.Check(d.Controls.OfType<Label>().Any(x=>x.Text.Contains(all?$"全部 {count} 项":"所选 1 项")),"explicit delete scope");
+                if(all)DesktopTests.Check(d.Controls.OfType<Label>().Any(x=>x.Text.Contains($"筛选外的 {count-6} 项")),"hidden tasks called out");
+                using var bitmap=new Bitmap(d.Width,d.Height);
+                d.DrawToBitmap(bitmap,new Rectangle(0,0,d.Width,d.Height));
+                bitmap.Save(all?"delete-all.png":"delete-one.png",ImageFormat.Png);
+                cancel.PerformClick();
+            }));
+            var operation=ClearCompletedDownloads();
+            DesktopTests.Check(operation.IsCompletedSuccessfully&&state.Jobs.Count==count&&!working,"cancel preserves downloads without engine calls");
+        }
+        search.Text="春日";CancelDelete(true);
+        ToggleJob(jobs.Items[0]);CancelDelete(false);
+        Key(Keys.Escape);Key(Keys.Escape);
+        Switch(true);Hide();
     }
 
     void ExerciseEpisodePlan(){

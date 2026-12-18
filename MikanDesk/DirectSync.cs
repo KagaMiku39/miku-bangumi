@@ -17,6 +17,8 @@ class DirectSubscription {
     // Number of consecutive clean-but-empty index replies before accepting a
     // genuinely unreleased show as baseline 0. A transient empty response must
     // not silently turn old episodes into "new" episodes.
+    // Manual plans can still request an episode removed from automatic follow.
+    public HashSet<int> Dismissed {get;set;}=new();
     public int EmptyBaselineChecks {get;set;}
     public DateTime LastEmptyBaselineUtc {get;set;}
     public DateTime FirstEmptyBaselineUtc {get;set;}
@@ -39,6 +41,7 @@ static class DirectStore {
     static Dictionary<string,DirectSubscription> ReadFile(string path){
         var data=JsonSerializer.Deserialize<Dictionary<string,DirectSubscription>>(File.ReadAllBytes(path))??throw new InvalidDataException();
         if(data.Any(x=>x.Value==null||x.Value.Id!=x.Key||string.IsNullOrWhiteSpace(x.Value.Title)))throw new InvalidDataException();
+        foreach(var sub in data.Values)sub.Dismissed??=new();
         return data;
     }
     internal static void Save(){
@@ -184,7 +187,7 @@ partial class Desk {
                 if(rows.Count==0&&error.Length>0){sub.LastError=error;DirectStore.Save();continue;}
                 sub.LastError="";
                 var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
-                chosen.RemoveAll(r=>state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
+                chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
                 bool added=false;
                 if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
                     await client.Connect();

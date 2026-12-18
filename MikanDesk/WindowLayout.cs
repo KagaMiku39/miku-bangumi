@@ -50,7 +50,7 @@ partial class Desk {
                     y+=dy;
                     if(home&&(c==status||c==elapsed))y+=U(47);
                     if(c==status)w+=dx;
-                    else if(r.X>=771)x+=dx;
+                    else if(r.X>=752)x+=dx;
                 }
                 if(c==addMagnet){c.Visible=dx>=0&&library;}
                 if(c==jobMagnet){c.Visible=dx>=0&&!home&&!library;}

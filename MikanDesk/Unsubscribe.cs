@@ -1,25 +1,39 @@
 partial class Desk{
     async void Unsubscribe(){
         if(working||busy){status.Text="同步结束后可退订。";return;}
-        var direct=DirectStore.All.Values.Where(x=>picked.Count==0||picked.Contains(x.Id)).ToArray();
+        var scope=picked.ToHashSet();
+        var direct=DirectStore.All.Values.Where(x=>scope.Count==0||scope.Contains(x.Id)).ToArray();
         if(direct.Length>0){
-            using var confirm=Dialog("取消追番",520,246);
-            Say(confirm,$"已选择 {direct.Length} 部：\n"+string.Join("、",direct.Take(4).Select(x=>x.Title))+(direct.Length>4?" 等":""),22,18,476,62);
-            var clear=Put(confirm,new CheckBox{Text="同时清空这些番剧的下载任务（已完成视频移到回收站）",Checked=false},22,88,476,34);
-            Say(confirm,"不勾选则只取消追番，已有任务和文件保留。",22,128,476,32);
-            Command(confirm,"返回",248,188,104,confirm.Close);
-            Command(confirm,"取消追番",364,188,134,()=>confirm.DialogResult=DialogResult.OK,true);
-            ScaleDialog(confirm);
-            if(confirm.ShowDialog(this)==DialogResult.OK){
+            if(!await WaitForClearSlot())return;
+            working=true;UpdateHead();
+            bool saved=false;
+            try{
+                if(!picked.SetEquals(scope)||scope.Count==0&&direct.Length!=DirectStore.All.Count||
+                    direct.Any(x=>DirectStore.All.GetValueOrDefault(x.Id)!=x)){status.Text="追番列表已变化，请重新选择。";return;}
+                var directIds=direct.Select(x=>x.Id).ToHashSet();
+                var mine=state.Jobs.Values.Where(j=>directIds.Contains(IdOf(j.Key))).ToArray();
+                using var confirm=Dialog("取消追番",544,239);
+                Say(confirm,$"取消{(scope.Count==0?"全部":"所选")} {direct.Length} 部追番？",22,16,500,33,true);
+                Say(confirm,string.Join("、",direct.Take(4).Select(x=>x.Title))+(direct.Length>4?" 等":""),22,54,500,33);
+                var clear=Put(confirm,new CheckBox{Text=$"同时移除 {mine.Length} 项关联下载",Enabled=mine.Length>0},22,94,500,30);
+                var note=Say(confirm,"已有任务和文件会保留。",22,127,500,32);
+                clear.CheckedChanged+=(_,_)=>note.Text=clear.Checked?"独占目录的已完成视频将移到回收站，其余文件保留。":"已有任务和文件会保留。";
+                var back=Command(confirm,"返回",266,181,112,()=>confirm.DialogResult=DialogResult.Cancel);
+                var yes=Command(confirm,"取消追番",390,181,132,()=>confirm.DialogResult=DialogResult.OK);
+                yes.ForeColor=pink;yes.BackColor=rose;
+                confirm.CancelButton=back;confirm.AcceptButton=back;confirm.ActiveControl=back;
+                ScaleDialog(confirm);if(testing)confirm.Opacity=0;
+                if(confirm.ShowDialog(this)!=DialogResult.OK)return;
                 ResetSwitchWatch();
-                var removedIds=direct.Select(x=>x.Id).ToHashSet();
-                foreach(string sid in removedIds)DirectStore.All.Remove(sid);
-                DirectStore.Save();
-                int cleared=0;
-                if(clear.Checked)cleared=await RemoveDirectDownloads(removedIds);
-                picked.Clear();Render();
-                status.Text=$"已取消 {removedIds.Count} 部追番。"+(clear.Checked?$"已清空这些番剧的 {cleared} 个下载任务，已完成视频已尽量移到回收站；未完成文件未删除。":"已添加的任务和文件保留。");
-            }
+                foreach(string sid in directIds)DirectStore.All.Remove(sid);
+                try{DirectStore.Save();saved=true;}
+                catch{foreach(var sub in direct)DirectStore.All[sub.Id]=sub;throw;}
+                picked.Clear();calendarGrid.RefreshTiles();
+                var result=clear.Checked?(await RemoveDownloads(mine,true,true)).Summary():"已有任务和文件保留。";
+                status.Text=$"已取消 {directIds.Count} 部追番 · {result}";
+            }catch(Exception ex)when(CleanupError(ex)){
+                status.Text=(saved?"已取消追番，清理未完成 · ":"取消追番失败 · ")+Sync.Explain(ex);
+            }finally{working=false;UpdateHead();nextView=DateTime.MinValue;Render();}
             return;
         }
         if(!prefs.MikanEnabled){status.Text="请选择正在追的番剧。";return;}
@@ -53,29 +67,6 @@ partial class Desk{
         ScaleDialog(f);working=true;
         try{if(f.ShowDialog(this)!=DialogResult.OK||!remove.Enabled)return;}finally{working=false;}
         var id=ids[sel.SelectedIndex];_=Work(()=>RemoveSeries(id,map[id]));
-    }
-    async Task<int> RemoveDirectDownloads(HashSet<string> ids){
-        if(working||busy)return 0;
-        bool wasWorking=working;working=true;
-        try{
-            tasks=(await client.List()).ToDictionary(t=>t.hash);
-            var mine=state.Jobs.Values.Where(j=>ids.Contains(IdOf(j.Key))).ToArray();
-            var hashes=new List<string>();
-            foreach(var j in mine){
-                try{
-                    bool complete=j.Local||tasks.TryGetValue(j.Hash,out var t)&&t.progress>=1;
-                    if(complete&&state.Jobs.Values.Count(x=>x!=j&&DirectSwitchFiles.Same(x.Folder,j.Folder))==0){
-                        var files=j.Local?new[]{j.FileName}:await client.Files(j.Hash);
-                        if(files.Length>0)Recycling.Send(j.Folder,files);
-                    }
-                }catch(Exception ex)when(ex is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException){}
-                if(!j.Local)hashes.Add(j.Hash);
-            }
-            if(hashes.Count>0)await client.RemoveLinks(hashes);
-            foreach(var j in mine){state.Jobs.Remove(j.Key);prefs.Resume.Remove(j.Hash);}
-            state.Save();prefs.Save();return mine.Length;
-        }catch(Exception ex)when(ex is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException){status.Text="清空这些番剧的下载失败："+ex.Message;return 0;}
-        finally{working=wasWorking;UpdateHead();nextView=DateTime.MinValue;Render();}
     }
     async Task RemoveSeries(string id,string name){
         var mine=state.Jobs.Values.Where(j=>IdOf(j.Key)==id).ToArray();

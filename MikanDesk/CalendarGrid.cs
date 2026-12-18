@@ -32,7 +32,7 @@ sealed class CalendarGrid : ScrollableControl {
         followDelay.Tick+=(_,_)=>{followDelay.Stop();var row=followPending;followPending=null;if(row!=null&&Items.Contains(row))ToggleFollow?.Invoke(row);};
         AccessibleRole=AccessibleRole.List;
         SetStyle(ControlStyles.Selectable|ControlStyles.StandardDoubleClick,true);
-        AccessibleDescription="方向键选择，Enter 查看详情，空格切换追番，Shift+F10 打开菜单";
+        AccessibleDescription="方向键选择，Enter 搜索 Bangumi，空格切换追番，Shift+F10 打开菜单";
     }
     internal Rectangle Card(int i)=>new(i%Columns*Cell+LogicalToDeviceUnits(5),
         i/Columns*Step+AutoScrollPosition.Y,LogicalToDeviceUnits(130),LogicalToDeviceUnits(202));
@@ -75,7 +75,7 @@ sealed class CalendarGrid : ScrollableControl {
     void Hover(int i){
         if(hover==i)return;
         hover=i;Cursor=i<0?Cursors.Default:Cursors.Hand;
-        titles.SetToolTip(this,i<0?null:Items[i].Name+"\n右键追番或取消 · 双击查看 Bangumi 详情");
+        titles.SetToolTip(this,i<0?null:Items[i].Name+"\n右键追番或取消 · 双击搜索 Bangumi");
         Describe?.Invoke(i<0?null:Items[i].Name);
     }
     protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);Hover(Hit(e.Location));}
@@ -111,7 +111,7 @@ sealed class CalendarGrid : ScrollableControl {
         actions.Items.Add("下载最新一集（不追番）",null,(_,_)=>DownloadLatest?.Invoke(row));
         actions.Items.Add("追番并下载最新一集",null,(_,_)=>FollowAndDownload?.Invoke(row));
         actions.Items.Add("追番并选集下载…",null,(_,_)=>ChooseDownload?.Invoke(row));
-        actions.Items.Add("Bangumi 详情 (&B)",null,(_,_)=>OpenTitle?.Invoke(row.Id));
+        actions.Items.Add("Bangumi 搜索 (&B)",null,(_,_)=>OpenTitle?.Invoke(row.Id));
         actions.Show(this,point);
     }
     protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);DescribeCurrent();}

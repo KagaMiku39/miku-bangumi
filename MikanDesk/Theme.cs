@@ -264,7 +264,7 @@ partial class Desk {
             // and drops only the trailing word instead of showing an ellipsis.
             summary.Text=summary.Width>0&&TextRenderer.MeasureText(full,summary.Font).Width>summary.Width-LogicalToDeviceUnits(2)
                 ? $"{visible.Length} 部  ·  {ready} 集":full;
-        }else summary.Text=$"{state.Jobs.Count} 集  ·  已完成 {done} 集";
+        }else summary.Text=$"{state.Jobs.Count} 项  ·  完成 {done}";
         for(int i=0;i<filters.Count;i++){
             filters[i].Visible=!home&&!library;filters[i].BackColor=i==filter?mint:soft;filters[i].ForeColor=i==filter?accent:muted;filters[i].Font=i==filter?strong:Font;
         }

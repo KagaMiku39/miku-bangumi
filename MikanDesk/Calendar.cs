@@ -134,7 +134,7 @@ partial class Desk {
                 // Bangumi's actual search route is subject_search/{keyword};
                 // /search/subject/... returns 404.
                 OpenCalendarLink("https://bgm.tv/subject_search/"+Uri.EscapeDataString(row.Name));
-                summary=info.Text=$"Bangumi检索 · {row.Name}";
+                summary=info.Text=$"Bangumi 搜索 · {row.Name}";
             }catch(Exception ex)when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException){
                 summary=info.Text="无法打开 Bangumi，请检查默认浏览器。";
             }
@@ -214,7 +214,7 @@ partial class Desk {
                 a.Name.Contains(key,StringComparison.OrdinalIgnoreCase)).ToArray());
             int count=grid.Items.Count;
             info.Text=summary=count==0?(key.Length==0?"暂无番剧":$"未匹配，按 Enter 在{searchSite}搜索"):
-                (mikan&&prefs.CalendarSource=="mikan"?"蜜柑":"yuc.wiki")+$"  ·  {count} 部"+(cached?"  ·  离线缓存":"")+(key.Length>0?$"  ·  Enter 在{searchSite}搜索":"");
+                $"共 {count} 部"+(cached?"  ·  离线缓存":"")+(key.Length>0?$"  ·  Enter 在{searchSite}搜索":"");
         }
         query.TextChanged+=(_,_)=>Filter();
         query.KeyDown+=(_,e)=>{
