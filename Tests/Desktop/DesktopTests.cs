@@ -581,7 +581,7 @@ partial class Desk{
                 }
                 if(!Matches(0,0)||!Matches(b.Width-1,b.Height-1)||!Matches(b.Width-1,2))
                     throw new InvalidDataException("button edge "+b.Text);
-                if(b==appearance||b.Text=="新番表")pixels.Save((dark?"dark-":"light-")+(b==appearance?"theme":"calendar")+".png",ImageFormat.Png);
+        if(b==appearance||b.Text=="番剧")pixels.Save((dark?"dark-":"light-")+(b==appearance?"theme":"calendar")+".png",ImageFormat.Png);
             }
             DesktopTests.Check(buttons.Length>8,"button pixels match surface "+dark);
             if(dark){

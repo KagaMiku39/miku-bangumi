@@ -148,7 +148,7 @@ partial class Desk{
     void BuildLibrary(){
         floatButton=Btn(prefs.Floating?"隐藏悬浮窗":"显示悬浮窗",28,539,181,()=>ShowBall(!prefs.Floating),icon:"\uE8A7");
         Place(shelf,251,166,745,384);shelf.BackColor=paper;
-        navigation.Add(Btn("新番表",257,78,105,CalendarView,icon:"\uE787"));
+        navigation.Add(Btn("番剧",257,78,105,CalendarView,icon:"\uE787"));
         navigation.Add(Btn("我的番剧",370,78,105,()=>Switch(true)));
         navigation.Add(Btn("下载列表",483,78,105,()=>Switch(false)));
         Caption(hints,"",578,124,194,35,muted,9);
