@@ -19,6 +19,7 @@ class DirectSubscription {
     // not silently turn old episodes into "new" episodes.
     public int EmptyBaselineChecks {get;set;}
     public DateTime LastEmptyBaselineUtc {get;set;}
+    public DateTime FirstEmptyBaselineUtc {get;set;}
     public DateTime LastAttemptUtc {get;set;}
     public string LastError {get;set;}="";
 }
@@ -144,14 +145,16 @@ partial class Desk {
                 if(sub.LastEmptyBaselineUtc!=default&&now-sub.LastEmptyBaselineUtc<TimeSpan.FromSeconds(20)){
                     sub.Baseline=-1;DirectStore.Save();if(!IsDisposed){Render();if(library)UpdateShelf();}return;
                 }
-                sub.LastEmptyBaselineUtc=now;sub.EmptyBaselineChecks++;
-                if(sub.EmptyBaselineChecks<3){
+                sub.LastEmptyBaselineUtc=now;
+                if(sub.FirstEmptyBaselineUtc==default)sub.FirstEmptyBaselineUtc=now;
+                sub.EmptyBaselineChecks++;
+                if(sub.EmptyBaselineChecks<3||now-sub.FirstEmptyBaselineUtc<TimeSpan.FromMinutes(2)){
                     sub.Baseline=-1;
-                    Sync.Note($"直接订阅基线待确认 · {sub.Title} · 暂未找到已播集（{sub.EmptyBaselineChecks}/3）");
+                    Sync.Note($"直接订阅基线待确认 · {sub.Title} · 暂未找到已播集（{sub.EmptyBaselineChecks}/3，至少观察2分钟）");
                     DirectStore.Save();if(!IsDisposed){Render();if(library)UpdateShelf();}return;
                 }
                 sub.Baseline=0;
-            }else{sub.Baseline=usable.Max(r=>r.Episode);sub.EmptyBaselineChecks=0;sub.LastEmptyBaselineUtc=default;}
+            }else{sub.Baseline=usable.Max(r=>r.Episode);sub.EmptyBaselineChecks=0;sub.LastEmptyBaselineUtc=default;sub.FirstEmptyBaselineUtc=default;}
             sub.LastError="";
             YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);
             _=EnsureDirectCover(sub);
