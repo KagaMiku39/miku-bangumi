@@ -185,7 +185,7 @@ partial class Desk {
         }finally{applying=false;}
     }
     void ConfigureMode(){
-        using var dialog=new Form{Text="带宽设置",FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent,BackColor=paper,ForeColor=ink,Font=Font};
+        using var dialog=new Form{Text="下载设置",FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent,BackColor=paper,ForeColor=ink,Font=Font};
         dialog.SuspendLayout();dialog.ClientSize=new Size(402,332);
         NumericUpDown Field(string label,int y,int min,int max,int increment,int value){
             var field=new NumericUpDown{Minimum=min,Maximum=max,Value=value,Increment=increment,Location=new(240,y),Width=116};

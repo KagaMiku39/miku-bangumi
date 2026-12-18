@@ -93,7 +93,7 @@ partial class Desk:Form{
         pause=Btn("暂停下载",682,28,100,()=>_=ToggleDownloads(),false,"\uE769");
         var more=new ContextMenuStrip();
         more.Items.Add("添加磁链…",null,(_,_)=>AddDownloadDialog());
-        more.Items.Add("下载设置…",null,(_,_)=>Settings());
+        more.Items.Add("下载设置…",null,(_,_)=>ConfigureMode());
         more.Items.Add("扩展管理…",null,(_,_)=>Settings());
         more.Items.Add(new ToolStripSeparator());
         more.Items.Add("动漫花园",null,(_,_)=>OpenDmhy());
