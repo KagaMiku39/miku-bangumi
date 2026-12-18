@@ -25,6 +25,7 @@ partial class Desk:Form{
     const string SecretFile="personal.bin";
     readonly State state=State.Read();
     readonly DirectSpeeds speeds=new();
+    readonly DirectShadow shadow=new();
     readonly Downloader client=new();
     readonly TextBox rss=new(){UseSystemPasswordChar=true,PlaceholderText="粘贴蜜柑的个人 RSS 链接（含 token）"};
     readonly Label status=new(){AutoEllipsis=true,ForeColor=muted,BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};
@@ -179,7 +180,11 @@ partial class Desk:Form{
         // A single failed poll must not erase slow-task history or revoke slots.
         if(sampled){
             Tune();
-            if(!Paused&&applied?.Down==0)speeds.Observe(state.Jobs.Values.Where(j=>DirectStore.All.ContainsKey(IdOf(j.Key))),tasks);
+            if(!Paused&&applied?.Down==0){
+                var directJobs=state.Jobs.Values.Where(j=>DirectStore.All.ContainsKey(IdOf(j.Key))).ToArray();
+                speeds.Observe(directJobs,tasks);
+                shadow.Observe(directJobs,tasks);
+            }
         }
         else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
         viewChecked=true;Render();nextView=DateTime.Now.AddSeconds(3);

@@ -18,7 +18,7 @@ sealed class DirectSpeeds {
             }
         }catch(Exception e)when(e is IOException or JsonException or UnauthorizedAccessException){}
     }
-    static string Group(string title){
+    internal static string Group(string title){
         var m=Regex.Match(title,@"^\s*[\[【]([^\]】]{2,48})[\]】]");
         return m.Groups[1].Value.Trim().ToLowerInvariant();
     }

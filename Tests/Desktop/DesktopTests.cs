@@ -110,6 +110,20 @@ static class DesktopTests {
         for(int i=0;i<8;i++)speed.Observe(sampleJobs,transfers);
         double expected=4.0*3/8.0;
         Check(Math.Abs(new DirectSpeeds("test-rates.json").Bonus("【TEST】next")-expected)<1e-9&&speed.Bonus("[Other] next")==0,"three robust full-speed transfers give bounded, persisted group bonus");
+        var shadow=new DirectShadow("test-shadow.json");
+        var shadowJob=sampleJobs[0];var shadowAt=new DateTime(2026,12,18,12,0,0,DateTimeKind.Utc);
+        Transfer Track(long downloaded,long speed,double progress=.1,string state="downloading")=>
+            t with{hash=shadowJob.Hash,state=state,progress=progress,downloaded=downloaded,dlspeed=speed};
+        shadow.Observe([shadowJob],new Dictionary<string,Transfer>{{shadowJob.Hash,Track(0,0)}},shadowAt);
+        shadow.Observe([shadowJob],new Dictionary<string,Transfer>{{shadowJob.Hash,Track(3145728,1048576)}},shadowAt.AddSeconds(3));
+        shadow.Observe([shadowJob],new Dictionary<string,Transfer>{{shadowJob.Hash,Track(3145728,0)}},shadowAt.AddSeconds(6));
+        var outcome=shadow.Outcomes[shadowJob.Hash];
+        Check(outcome.Bytes==3145728&&Math.Abs(outcome.ActiveSeconds-6)<1e-6&&Math.Abs(outcome.ZeroSeconds-3)<1e-6&&Math.Abs(outcome.FirstByteMs-3000)<1e-6,
+            "shadow records byte delta, zero-speed seconds and first-byte latency without changing scoring");
+        shadow.Observe([shadowJob],new Dictionary<string,Transfer>{{shadowJob.Hash,Track(6291456,0,1)}},shadowAt.AddSeconds(9));
+        Check(outcome.Result=="complete"&&outcome.Bytes==6291456&&new DirectShadow("test-shadow.json").Outcomes[shadowJob.Hash].Result=="complete",
+            "shadow settles completed fast transfer and persists outcome");
+        Check(speed.Bonus(shadowJob.Title)==new DirectSpeeds("test-rates.json").Bonus(shadowJob.Title),"shadow observations never alter ranking history");
         var release=new DirectRelease("test","a","a","","",1,300,1,5);
         Check(Desk.DirectUtility(release with{Source="NYAA"})>Desk.DirectUtility(release with{Source="NYAA",Score=100})&&
             Desk.DirectUtility(release with{Source="NYAA",Seeders=5})<Desk.DirectUtility(release with{Source="NYAA",Seeders=20,Score=100}),

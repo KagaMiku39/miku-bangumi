@@ -203,7 +203,9 @@ partial class Desk {
                 if(!DirectStore.All.TryGetValue(id,out var sub))continue;
                 if(sub.Baseline<0){await EstablishDirectBaseline(sub);if(sub.Baseline<0){note=sub.LastError.Length>0?sub.LastError:"来源暂时不可用";continue;}}
                 status.Text=$"正在检索可下载集数 · {sub.Title}";
-                var (rows,error)=await FetchDirect(sub,CancellationToken.None);
+                // Manual selection benefits from the same 60s successful-result
+                // memo used by plan construction; automatic sync stays fresh.
+                var (rows,error)=await FetchDirect(sub,CancellationToken.None,reuse:true);
                 if(rows.Count==0&&error.Length>0){note=error;sub.LastError=error;DirectStore.Save();continue;}
                 var episodes=ChooseEpisodes(rows,BestDirectRelease,latestOnly:!all);
                 if(episodes.Count==0){note="来源里暂未找到已播出集数";continue;}
