@@ -1,21 +1,24 @@
 partial class Desk{
-    void Unsubscribe(){
+    async void Unsubscribe(){
         if(working||busy){status.Text="同步结束后可退订。";return;}
         var direct=DirectStore.All.Values.Where(x=>picked.Count==0||picked.Contains(x.Id)).ToArray();
         if(direct.Length>0){
-            if(picked.Count>1){status.Text="请选择一部番剧";return;}
-            using var confirm=Dialog("取消追番",466,194);
-            var shows=Put(confirm,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},22,22,422,34);
-            foreach(var row in direct)shows.Items.Add(row.Title);
-            shows.SelectedIndex=0;
-            Say(confirm,"不再自动下载新集。已添加的任务和文件会保留。",22,68,422,36);
-            Command(confirm,"返回",194,128,104,confirm.Close);
-            Command(confirm,"取消追番",310,128,134,()=>confirm.DialogResult=DialogResult.OK,true);
+            using var confirm=Dialog("取消追番",520,246);
+            Say(confirm,$"已选择 {direct.Length} 部：\n"+string.Join("、",direct.Take(4).Select(x=>x.Title))+(direct.Length>4?" 等":""),22,18,476,62);
+            var clear=Put(confirm,new CheckBox{Text="同时清空这些番剧的下载任务（已完成视频移到回收站）",Checked=false},22,88,476,34);
+            Say(confirm,"不勾选则只取消追番，已有任务和文件保留。",22,128,476,32);
+            Command(confirm,"返回",248,188,104,confirm.Close);
+            Command(confirm,"取消追番",364,188,134,()=>confirm.DialogResult=DialogResult.OK,true);
             ScaleDialog(confirm);
             if(confirm.ShowDialog(this)==DialogResult.OK){
                 ResetSwitchWatch();
-                DirectStore.All.Remove(direct[shows.SelectedIndex].Id);DirectStore.Save();
-                picked.Clear();Render();status.Text="已取消追番，已添加的任务保留。";
+                var removedIds=direct.Select(x=>x.Id).ToHashSet();
+                foreach(string sid in removedIds)DirectStore.All.Remove(sid);
+                DirectStore.Save();
+                int cleared=0;
+                if(clear.Checked)cleared=await RemoveDirectDownloads(removedIds);
+                picked.Clear();Render();
+                status.Text=$"已取消 {removedIds.Count} 部追番。"+(clear.Checked?$"已清空这些番剧的 {cleared} 个下载任务，已完成视频已尽量移到回收站；未完成文件未删除。":"已添加的任务和文件保留。");
             }
             return;
         }
@@ -50,6 +53,29 @@ partial class Desk{
         ScaleDialog(f);working=true;
         try{if(f.ShowDialog(this)!=DialogResult.OK||!remove.Enabled)return;}finally{working=false;}
         var id=ids[sel.SelectedIndex];_=Work(()=>RemoveSeries(id,map[id]));
+    }
+    async Task<int> RemoveDirectDownloads(HashSet<string> ids){
+        if(working||busy)return 0;
+        bool wasWorking=working;working=true;
+        try{
+            tasks=(await client.List()).ToDictionary(t=>t.hash);
+            var mine=state.Jobs.Values.Where(j=>ids.Contains(IdOf(j.Key))).ToArray();
+            var hashes=new List<string>();
+            foreach(var j in mine){
+                try{
+                    bool complete=j.Local||tasks.TryGetValue(j.Hash,out var t)&&t.progress>=1;
+                    if(complete&&state.Jobs.Values.Count(x=>x!=j&&DirectSwitchFiles.Same(x.Folder,j.Folder))==0){
+                        var files=j.Local?new[]{j.FileName}:await client.Files(j.Hash);
+                        if(files.Length>0)Recycling.Send(j.Folder,files);
+                    }
+                }catch(Exception ex)when(ex is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException){}
+                if(!j.Local)hashes.Add(j.Hash);
+            }
+            if(hashes.Count>0)await client.RemoveLinks(hashes);
+            foreach(var j in mine){state.Jobs.Remove(j.Key);prefs.Resume.Remove(j.Hash);}
+            state.Save();prefs.Save();return mine.Length;
+        }catch(Exception ex)when(ex is IOException or HttpRequestException or InvalidDataException or UnauthorizedAccessException){status.Text="清空这些番剧的下载失败："+ex.Message;return 0;}
+        finally{working=wasWorking;UpdateHead();nextView=DateTime.MinValue;Render();}
     }
     async Task RemoveSeries(string id,string name){
         var mine=state.Jobs.Values.Where(j=>IdOf(j.Key)==id).ToArray();
