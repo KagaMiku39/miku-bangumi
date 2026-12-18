@@ -498,7 +498,7 @@ partial class Desk{
         OpenCalendarLink=url=>urlOpened=url;
         GridEvent("OnMouseDoubleClick",new MouseEventArgs(MouseButtons.Left,2,card.X+5,card.Y+5,0));
         OpenCalendarLink=browser;
-        DesktopTests.Check(urlOpened=="https://bgm.tv/subject/42","verified cache opens matching Bangumi subject");
+        DesktopTests.Check(urlOpened=="https://bgm.tv/search/subject/"+Uri.EscapeDataString("测试乙")+"?type=2","double click opens Bangumi search results for selected title");
         void Day(string label)=>calendarPanel.Controls.OfType<SoftButton>().Single(b=>b.Text==label).PerformClick();
         Day("周二");
         DesktopTests.Check(calendarGrid.Items.Single().Name=="测试乙","embedded weekday filter");

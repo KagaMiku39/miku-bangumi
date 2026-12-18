@@ -89,7 +89,7 @@ partial class Desk:Form{
         Side();
         Caption(heading,"我的番剧",257,26,139,39,ink,17,true);
         Caption(summary,"",397,34,184,27,muted,9);
-        refresh=Btn("检查更新",590,28,90,()=>_=RefreshAll(),false,"\uE72C");
+        refresh=Btn("同步",590,28,90,()=>_=RefreshAll(),false,"\uE72C");
         pause=Btn("暂停下载",682,28,100,()=>_=ToggleDownloads(),false,"\uE769");
         var more=new ContextMenuStrip();
         more.Items.Add("添加磁链…",null,(_,_)=>AddDownloadDialog());

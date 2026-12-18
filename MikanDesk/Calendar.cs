@@ -126,18 +126,16 @@ partial class Desk {
         async Task Details(Airing row){
             int ticket=++request;
             hoverName=null;
-            info.Text=$"正在查询 Bangumi · {row.Name}";
-            var subject=await BangumiInfo.Get(row.Name);
             if(f.IsDisposed||ticket!=request||!home||!f.Visible||!grid.Items.Contains(row))return;
-            if(subject==null||!subject.VerifiedAnime||!BangumiInfo.Matches(row.Name,subject)){
-                summary=info.Text=$"无法确认《{row.Name}》的 Bangumi 条目，请稍后重试。";return;
-            }
             try{
-                OpenCalendarLink($"https://bgm.tv/subject/{subject.Id}");
-                info.Text=BangumiInfo.Display(row.Name,subject);
+                // Search results are appropriate for abbreviated or translated
+                // calendar titles; never block on, or guess, one exact subject.
+                OpenCalendarLink("https://bgm.tv/search/subject/"+Uri.EscapeDataString(row.Name)+"?type=2");
+                summary=info.Text=$"Bangumi检索 · {row.Name}";
             }catch(Exception ex)when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException){
                 summary=info.Text="无法打开 Bangumi，请检查默认浏览器。";
             }
+            await Task.CompletedTask;
         }
         f.VisibleChanged+=(_,_)=>{if(!f.Visible)request++;};
         async Task Describe(string? name){

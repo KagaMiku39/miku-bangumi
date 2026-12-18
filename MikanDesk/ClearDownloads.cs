@@ -1,6 +1,9 @@
 partial class Desk {
     async Task ClearCompletedDownloads(){
-        if(working||busy||directWorking||directPlanning||switchRunning)return;
+        // A background status poll may be in flight when the user clicks. Wait
+        // briefly instead of silently ignoring the click.
+        for(int i=0;i<30&&(working||busy||directWorking||directPlanning||switchRunning);i++)await Task.Delay(500);
+        if(working||busy||directWorking||directPlanning||switchRunning){status.Text="正在刷新状态，请稍后再点「清空下载」。";return;}
         bool wasWorking=working;working=true;
         try{
             tasks=(await client.List()).ToDictionary(t=>t.hash);
@@ -31,9 +34,10 @@ partial class Desk {
             var qbHashes=complete.Where(j=>!j.Local).Select(j=>j.Hash).ToArray();
             if(qbHashes.Length>0)await client.RemoveLinks(qbHashes);
             foreach(var j in complete)state.Jobs.Remove(j.Key);
-            state.Save();prefs.Save();nextView=DateTime.MinValue;Render();
+            state.Save();prefs.Save();nextView=DateTime.MinValue;
+            jobs.Items.Clear();rendered=-1;Render();
             status.Text=$"已清空 {complete.Count(j=>true)} 项已完成下载"+(answer==DialogResult.No?"，文件已在回收站":"，视频文件保留")+(skipped>0?$"；{skipped} 项因目录非独占/文件不一致未删除":"");
         }catch(Exception ex)when(ex is IOException or HttpRequestException or UnauthorizedAccessException or InvalidDataException){status.Text="清空下载失败："+ex.Message;}
-        finally{working=wasWorking;UpdateHead();}
+        finally{working=wasWorking;UpdateHead();nextView=DateTime.MinValue;Render();}
     }
 }

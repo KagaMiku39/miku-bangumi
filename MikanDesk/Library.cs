@@ -151,7 +151,7 @@ partial class Desk{
         navigation.Add(Btn("我的番剧",370,78,105,()=>Switch(true)));
         navigation.Add(Btn("下载列表",483,78,105,()=>Switch(false)));
         Caption(hints,"",578,124,194,35,muted,9);
-        planButton=Btn("下载…",257,598,120,PlanDownloads,true,"\uE896");
+        planButton=Btn("下载选项",257,598,120,PlanDownloads,true,"\uE896");
         shelfActions.AddRange([planButton,Btn("退订",901,598,86,Unsubscribe,icon:"\uE8F8"),
             Btn("打开目录",771,598,119,OpenFolderMenu,icon:"\uED25")]);
         shelfActions[1].ForeColor=pink;shelfActions[1].BackColor=rose;
