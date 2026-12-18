@@ -61,9 +61,10 @@ partial class Desk {
         try{
             tasks=(await client.List()).ToDictionary(t=>t.hash);
             var selected=MarkedJobs();
-            var done=state.Jobs.Values.Where(j=>j.Local||tasks.TryGetValue(j.Hash,out var t)&&t.progress>=1).ToArray();
-            var targets=selected.Length>0?selected:done;
-            string what=selected.Length>0?$"所选 {targets.Length} 项":"全部已完成 {targets.Length} 项";
+            // With no row selected the red 删除 button means "clear all
+            // downloads", not only the completed subset.
+            var targets=selected.Length>0?selected:state.Jobs.Values.ToArray();
+            string what=selected.Length>0?$"所选 {targets.Length} 项":"全部 {targets.Length} 项下载";
             if(targets.Length==0){status.Text="没有可删除的任务。";return;}
             var answer=MessageBox.Show(this,
                 $"{what}。\n\n「是」：删除任务记录，保留视频文件。\n「否」：删除任务，并把已完成视频移到回收站（之后还会确认一次）。\n「取消」：什么也不做。\n\n下载中的任务只有选择“保留视频文件”才能删除；不会永久删除文件。",
