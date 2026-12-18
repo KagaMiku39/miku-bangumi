@@ -194,7 +194,7 @@ static class DownloaderTests
         var d=Make(h,t=>{Interlocked.Increment(ref waits);return Task.CompletedTask;},running:false,launch:()=>launches++);
         var ex=await Catch(()=>d.Connect());
         Check(ex is HttpRequestException&&ex.Message.Contains("未就绪"),"never-ready engine produces a clear bounded failure");
-        Check(launches==1&&versions==24&&waits==23&&logins==0,"startup probes cap at 24 with only 23 waits and never post login to absent engine");
+        Check(launches==1&&versions==64&&waits==63&&logins==0,"startup probes span 30s with bounded waits and never post login to absent engine");
     }
 
     static async Task WritesNeverRetried(){

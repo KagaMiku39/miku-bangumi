@@ -10,7 +10,9 @@ record Transfer(string hash,string name,string state,double progress,long dlspee
     long upspeed=0,long creation_date=0,int priority=0,long downloaded=0,long uploaded=0,long num_seeds=0,long num_leechs=0,
     double availability=0,long eta=0,long total_size=0);
 class Downloader {
-    const int DefaultReadAttempts=4,StartupAttempts=24;
+    // 64 attempts × 500ms ≈ 31.5s covers the full 30s deadline when qB rejects
+    // connections immediately; the linked deadline still caps slower probes.
+    const int DefaultReadAttempts=4,StartupAttempts=64;
     readonly HttpClient api;
     readonly Func<bool> runningCheck;
     readonly Action startEngine;
