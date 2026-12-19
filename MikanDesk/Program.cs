@@ -100,6 +100,7 @@ partial class Desk:Form{
         pause=Btn("暂停下载",729,18,109,()=>_=ToggleDownloads(),false,"\uE769");
         var more=new TrayStrip();
         more.Items.Add("添加磁链…",null,(_,_)=>AddDownloadDialog());
+        more.Items.Add("匹配中文字幕…",null,(_,_)=>MatchSubtitles());
         more.Items.Add("扩展管理…",null,(_,_)=>Settings(SettingsPage.Extensions));
         more.Items.Add(new ToolStripSeparator());
         more.Items.Add("动漫花园",null,(_,_)=>OpenDmhy());
@@ -111,7 +112,7 @@ partial class Desk:Form{
         Tip(refresh,"检查追番更新（F5）");
         Tip(pause,"全局暂停或继续内置下载（番剧库和下载列表都可用），保留单独暂停的集数");
         Tip(settings,"常规、下载和扩展");
-        Tip(garden,"添加磁链、扩展管理与动漫花园/天使动漫");
+        Tip(garden,"添加磁链、匹配字幕、扩展管理与动漫花园/天使动漫");
         FormClosed+=(_,_)=>more.Dispose();
         Place(status,213,570,486,27);status.Font=small;
         Place(elapsed,710,570,80,27);elapsed.Font=small;

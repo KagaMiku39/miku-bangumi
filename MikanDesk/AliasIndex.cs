@@ -84,6 +84,7 @@ sealed class AliasIndex {
     readonly string[] extraKeys;
     internal string Version {get;}
     internal string Id {get;}
+    internal BangumiSubject? ForeignSubject {get;}
 
     static string Normalize(string s)=>s.Normalize(NormalizationForm.FormKC).ToLowerInvariant().Replace('_',' ');
     static string Key(string s)=>new(Season.Replace(s,"").Where(char.IsLetterOrDigit).ToArray());
@@ -147,7 +148,8 @@ sealed class AliasIndex {
                 return (n==0||n==season)&&Key(s).Length>=3;
             }
             foreach(string name in new[]{subject.Name,subject.NameCn}.Where(Eligible))all.Add(name.Trim());
-            // Only verified bilingual names can generate queries or fuzzy matches.
+            // Optional third-party aliases are exact-only and never sent as queries.
+            if(expected==0&&CanExpand(title,subject)&&subject.Name.Length>0)ForeignSubject=subject;
             foreach(string name in (extras??[]).Where(Eligible))optional.Add(Key(Normalize(name)));
         }
         names=all.DistinctBy(Normalize).ToArray();
@@ -155,6 +157,7 @@ sealed class AliasIndex {
         extraKeys=optional.Distinct().Order(StringComparer.Ordinal).ToArray();
         Version=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{subjectId,names,extraKeys})));
     }
+    internal AliasIndex WithForeign(string[] aliases)=>new(Id,names[0],ForeignSubject,[..extraKeys,..aliases]);
     internal string? Alternate(string query)=>Alternates(query).FirstOrDefault();
     internal IEnumerable<string> Alternates(string query){
         string original=Key(Normalize(names[0]));

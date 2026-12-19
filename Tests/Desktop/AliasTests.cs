@@ -73,6 +73,7 @@ static partial class DesktopTests {
     }
     static async Task RunAliasCases(){
         await RunShortTitleCases();
+        await ForeignCases();
         const string cn="月光旅人",jp="月の旅人";
         var verified=new BangumiSubject{VerifiedAnime=true,Id=42,Name=jp,NameCn=cn};
         var index=new AliasIndex("81",cn,verified);

@@ -33,14 +33,21 @@ sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func
             return result;
         }finally{lock(recentFeeds)pending.Remove(key);}
     }
-    internal async Task<SearchResult> Find(AliasIndex index,string query,int after,CancellationToken token){
+    internal static bool HasGaps(SearchResult result,int after){
+        var episodes=result.Rows.Where(r=>r.Episode>after).Select(r=>r.Episode).Distinct().ToArray();
+        return episodes.Length==0||episodes.Max()-after!=episodes.Length;
+    }
+    internal async Task<SearchResult> Find(AliasIndex index,string query,int after,CancellationToken token,bool keepPartial=false){
         var result=await Get(index,query,token).ConfigureAwait(false);
         // Explicit plans start at 1. Automatic follow only needs episodes above
         // the saved baseline. An old prefix alone cannot satisfy that request.
         foreach(string other in index.Alternates(query)){
-            var episodes=result.Rows.Where(r=>r.Episode>after).Select(r=>r.Episode).Distinct().ToArray();
-            if(episodes.Length>0&&episodes.Max()-after==episodes.Length)break;
-            var extra=await Get(index,other,token).ConfigureAwait(false);
+            if(!HasGaps(result,after))break;
+            SearchResult extra;
+            try{extra=await Get(index,other,token).ConfigureAwait(false);}
+            catch(OperationCanceledException)when(keepPartial&&result.Rows.Count>0&&token.IsCancellationRequested){
+                return result with{Error=string.Join("，",new[]{result.Error,"补搜超时"}.Where(e=>e.Length>0))};
+            }
             string error=string.Join("，",new[]{result.Error,extra.Error}.Where(e=>e.Length>0).Distinct());
             result=new(Desk.MergeReleases(result.Rows.Concat(extra.Rows)),error);
         }
@@ -59,12 +66,14 @@ partial class Desk {
            .Select(g=>g.OrderByDescending(x=>x.Seeders).ThenByDescending(x=>x.Source=="NYAA")
                .ThenByDescending(x=>x.Source=="动漫花园").First()).ToList();
 
-    static async Task<SearchResult> FetchDirect(DirectSubscription sub,CancellationToken token,int after=0){
+    static async Task<SearchResult> FetchDirect(DirectSubscription sub,CancellationToken token,int after=0,bool backfill=false){
         using var budget=CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(TimeSpan.FromSeconds(10));
         try{
             var index=await DirectAliases.Resolve(sub.Id,sub.Title,budget.Token,BangumiInfo.GetForAliases).ConfigureAwait(false);
-            return await Releases.Find(index,sub.Query,after,budget.Token).ConfigureAwait(false);
+            var result=await Releases.Find(index,sub.Query,after,budget.Token,keepPartial:backfill).ConfigureAwait(false);
+            if(!backfill||!ReleaseCache.HasGaps(result,after)||budget.IsCancellationRequested)return result;
+            return await ForeignSearch.Supplement(index,sub.Query,result,budget.Token).ConfigureAwait(false);
         }catch(OperationCanceledException)when(!token.IsCancellationRequested){
             return new([],"检索超过10秒，已跳过该来源等待");
         }
