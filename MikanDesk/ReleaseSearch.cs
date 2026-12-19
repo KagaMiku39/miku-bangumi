@@ -37,8 +37,18 @@ sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func
         var episodes=result.Rows.Where(r=>r.Episode>after).Select(r=>r.Episode).Distinct().ToArray();
         return episodes.Length==0||episodes.Max()-after!=episodes.Length;
     }
-    internal async Task<SearchResult> Find(AliasIndex index,string query,int after,CancellationToken token,bool keepPartial=false){
+    internal async Task<SearchResult> Find(AliasIndex index,string query,int after,CancellationToken token,bool keepPartial=false,
+        Task<SearchResult>? supplement=null){
         var result=await Get(index,query,token).ConfigureAwait(false);
+        if(supplement!=null){
+            // Don't hold up a successful regular update for slower fallback sites.
+            if(supplement.IsCompleted||keepPartial||!result.Rows.Any(r=>r.Episode>after)){
+                try{
+                    var more=await supplement.WaitAsync(token).ConfigureAwait(false);
+                    if(more.Rows.Count>0)result=new(Desk.MergeReleases(result.Rows.Concat(more.Rows)),result.Error);
+                }catch(OperationCanceledException)when(keepPartial&&result.Rows.Count>0){return result;}
+            }
+        }
         // Explicit plans start at 1. Automatic follow only needs episodes above
         // the saved baseline. An old prefix alone cannot satisfy that request.
         foreach(string other in index.Alternates(query)){
@@ -71,7 +81,8 @@ partial class Desk {
         budget.CancelAfter(TimeSpan.FromSeconds(10));
         try{
             var index=await DirectAliases.Resolve(sub.Id,sub.Title,budget.Token,BangumiInfo.GetForAliases).ConfigureAwait(false);
-            var result=await Releases.Find(index,sub.Query,after,budget.Token,keepPartial:backfill).ConfigureAwait(false);
+            var extras=Extras.Get(index,sub.Query,budget.Token);
+            var result=await Releases.Find(index,sub.Query,after,budget.Token,keepPartial:backfill,supplement:extras).ConfigureAwait(false);
             if(!backfill||!ReleaseCache.HasGaps(result,after)||budget.IsCancellationRequested)return result;
             return await ForeignSearch.Supplement(index,sub.Query,result,budget.Token).ConfigureAwait(false);
         }catch(OperationCanceledException)when(!token.IsCancellationRequested){

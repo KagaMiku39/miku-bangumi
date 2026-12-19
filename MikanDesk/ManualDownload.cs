@@ -116,7 +116,7 @@ partial class Desk {
         using var f=Dialog("添加下载",620,195);
         var input=Put(f,new TextBox{BorderStyle=BorderStyle.FixedSingle,PlaceholderText="粘贴磁力链接  magnet:?xt=urn:btih:…"},24,24,572,36);
         var error=Say(f,"",24,70,572,27);error.ForeColor=pink;
-        Command(f,"动漫花园",24,126,116,OpenDmhy);
+        Command(f,"资源站…",24,126,116,()=>SourceBrowser(f));
         Command(f,"取消",392,126,88,f.Close);
         string magnet="",hash="";
         Command(f,"添加",488,126,108,()=>{
@@ -124,6 +124,7 @@ partial class Desk {
             if(!TryMagnetHash(magnet,out hash)){error.Text="请粘贴有效的磁力链接（magnet:?xt=urn:btih:…）";input.Focus();return;}
             f.DialogResult=DialogResult.OK;f.Close();
         },true);
+        ScaleDialog(f);
         input.SelectAll();input.Focus();
         if(f.ShowDialog(this)==DialogResult.OK)_=AddManualMagnet(magnet,hash);
     }
