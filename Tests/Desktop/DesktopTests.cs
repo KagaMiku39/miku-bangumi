@@ -112,6 +112,49 @@ static partial class DesktopTests {
             BangumiInfo.Matches("测试",new(){Id=3,Name="测试"}),"details require matching title and positive ID");
         RunAliasCases().GetAwaiter().GetResult();
         RunSwitchCases().GetAwaiter().GetResult();
+        Check(new LibraryPrefs().SimplifiedFloor==3&&new LibraryPrefs{SimplifiedFloor=4}.SimplifiedFloor==3,"safe default on absent and invalid thresholds");
+        foreach(int limit in new[]{2,3,5}){
+            Check(!DirectSpeeds.Beats(limit,16,2,limit)&&!DirectSpeeds.Beats(limit,16,1,limit),"inclusive simplified floor "+limit);
+        }
+        Check(DirectSpeeds.Beats(2,3,2,3)&&!DirectSpeeds.Beats(2.2,3.29,2,3),"bilingual gain at least 50 percent");
+        Check(DirectSpeeds.Beats(2,4,1,3)&&!DirectSpeeds.Beats(2,3.99,1,3),"traditional gain at least double");
+        Check(!DirectSpeeds.Beats(.2,1.19,2,3)&&!DirectSpeeds.Beats(.2,1.19,1,3)&&DirectSpeeds.Beats(.2,1.2,1,3)&&
+            !DirectSpeeds.Beats(0,null,2,3),"absolute gain required and no inferred speed");
+        var live=new DirectSpeeds("live-speed.json");
+        var langs=new[]{"简体","简日","繁体"};
+        var samples=langs.Select((lang,i)=>new Job("t"+i,"测试",2,"[Team] 测试 [02] [1080p] ["+lang+"]","s"+i,"")).ToArray();
+        var languageOptions=samples.Select((j,i)=>original with{Title=j.Title,Score=300-100*i,Hash=j.Hash,Seeders=5+200*i}).ToArray();
+        Check(live.Pick(languageOptions,3)==languageOptions[0],"cold seeder counts cannot prove a MiB/s gain");
+        void SampleAt(long ms,long bias=0,int dlLimit=0){
+            var q=samples.Select((j,i)=>t with{hash=j.Hash,dl_limit=dlLimit,dlspeed=1,
+                downloaded=(ms*(2+i)+bias)*1048576/1000}).ToDictionary(x=>x.hash);
+            live.Observe(samples,q,ms);
+        }
+        for(int ms=0;ms<30000;ms+=4000)SampleAt(ms);
+        Check(live.Live("s0",28000)==null,"wait for full 30 seconds");
+        SampleAt(32000);
+        Check(live.Live("s0",32000)==2&&live.Live("s0",43000)==null,"interpolated average and stale sample expiry");
+        var replay=new DirectSpeeds("live-speed.json");
+        Check(replay.Pick(languageOptions,2)==languageOptions[0]&&replay.Pick(languageOptions,3)==languageOptions[2]&&
+            replay.Pick(languageOptions.Take(2),5)==languageOptions[1],"saved 30-second rates override instantaneous observations");
+        SampleAt(44000);
+        Check(live.Live("s0",44000)==null,"poll gap discards sample");
+        for(int ms=48000;ms<=76000;ms+=4000)SampleAt(ms);
+        SampleAt(77000,-10000);
+        Check(live.Live("s0",77000)==null,"counter regression resets baseline");
+        SampleAt(78000,0,100);
+        Check(live.Live("s0",78000)==null,"per-task speed limit ignored");
+        var recent=DateTime.UtcNow.AddMinutes(-1);
+        var measured=new Dictionary<string,DirectSpeeds.Sample>{
+            ["m1"]=new("team",1,recent,3,1,recent),["m2"]=new("team",1,recent,3,2,recent),
+            ["m3"]=new("team",1,recent,3,20,recent),["m4"]=new("team",1,recent,2,10,recent),
+            ["m5"]=new("team",1,recent,2,10,recent),["m6"]=new("team",1,recent,2,10,recent.AddDays(-8))};
+        File.WriteAllText("history-test.json",System.Text.Json.JsonSerializer.Serialize(measured));
+        var groupHistory=new DirectSpeeds("history-test.json");
+        Check(groupHistory.Estimate(languageOptions[0])==2&&groupHistory.Estimate(languageOptions[1])==null,
+            "median needs three recent independent transfers from the same group and language");
+        live.Interrupt();
+        Check(live.Live("s0",78000)==null,"pause clears active window");
         var speed=new DirectSpeeds("test-rates.json");
         var sampleJobs=new[]{new Job("1-1","series",1,"[Test] title","a",""),new Job("1-2","series",2,"[Test] title","b",""),new Job("1-3","series",3,"[Test] title","c","")};
         var transfers=sampleJobs.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,dlspeed=9*1048576});
@@ -311,6 +354,7 @@ static partial class DesktopTests {
         Check(!File.ReadAllText("layout.txt").Contains("fit=False"),"button measurements");
         using var cleanup=new Desk(new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         cleanup.ExerciseUnsubscribeFailure(poll);
+        cleanup.ExerciseBrokenRows(poll);
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }
@@ -319,11 +363,21 @@ sealed class PlanPoll:HttpMessageHandler{
     internal List<Transfer>? Queue;
     internal int Posts,FailAt;
     internal int Lists;
-    internal bool FailList;
+    internal bool FailList,TestRemoval;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
         string path=request.RequestUri!.AbsolutePath;
         if(path is "/app/version" or "/auth/login")return new(){Content=new StringContent("Ok.")};
+        if(path=="/transfer/info")return new(){Content=new StringContent("""{"dl_rate_limit":0}""",Encoding.UTF8,"application/json")};
         if(FailList&&path=="/torrents/info")throw new HttpRequestException("模拟下载器离线");
+        if(TestRemoval&&Queue!=null){
+            if(path=="/torrents/files")return new(){Content=new StringContent("not-json",Encoding.UTF8,"application/json")};
+            if(path=="/torrents/delete"){
+                var data=Uri.UnescapeDataString(await request.Content!.ReadAsStringAsync(token));
+                DesktopTests.Check(data.Contains("deleteFiles=false"),"never ask engine to delete files");
+                Queue.RemoveAll(t=>data.Contains(t.hash));
+                return new();
+            }
+        }
         if(Queue!=null){
             if(path=="/torrents/info")return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(Queue),Encoding.UTF8,"application/json")};
             if(request.Method!=HttpMethod.Post)throw new InvalidOperationException();
@@ -378,6 +432,24 @@ partial class Desk{
         DesktopTests.Check(!working&&DirectStore.All.Keys.SequenceEqual(["9003"])&&state.Jobs.Count==2&&status.Text.Contains("清理未完成"),"failed cleanup retains both records and reports partial success");
         Hide();
     }
+    internal void ExerciseBrokenRows(PlanPoll poll){
+        poll.FailList=false;poll.TestRemoval=true;
+        var jobsToRemove=state.Jobs.Values.ToArray();
+        foreach(var j in jobsToRemove)Directory.CreateDirectory(j.Folder);
+        poll.Queue=jobsToRemove.Select((j,i)=>new Transfer(j.Hash,j.Name,i==0?"error":"missingFiles",0.4,0,"",j.Folder,100)).ToList();
+        poll.Queue.Add(new Transfer("abc","unrelated","error",0,0,"",Path.Combine(Host.Root,"Other"),42));
+        var sentinel=Path.Combine(jobsToRemove[0].Folder,"unrelated.txt");
+        File.WriteAllText(sentinel,"keep");
+        // This test no longer runs under Application.Run after the last modal.
+        var prior=SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        Task<Removal> pending;
+        try{pending=RemoveDownloads(jobsToRemove,true);pending.GetAwaiter().GetResult();}
+        finally{SynchronizationContext.SetSynchronizationContext(prior);}
+        DesktopTests.Check(pending.IsCompletedSuccessfully&&pending.Result.Removed==2&&pending.Result.Recycled==0&&
+            state.Jobs.Count==0&&State.Read().Jobs.Count==0&&poll.Queue.Single().hash=="abc"&&File.Exists(sentinel),
+            "error and missing-file rows removed, failed manifest does not remove unrelated files");
+    }
     void ExercisePriority(PlanPoll poll){
         Show();Switch(false);filter=0;search.Clear();
         var sample=state.Jobs["8000-1"];
@@ -418,7 +490,11 @@ partial class Desk{
         Raise("OnDragDrop");dragging=null;Wait();
         DesktopTests.Check(status.Text=="优先级已手动调整"&&poll.Queue[0].hash==b.Hash&&poll.Queue[1].hash==x.Hash&&
             State.Read().AutomaticOrder.SequenceEqual([a.Hash,b.Hash])&&jobs.Items[0].Name==b.Hash,"drop writes qB and persists baseline "+status.Text);
-        restoreOrder.PerformClick();Wait();
+        BeginInvoke((Action)(()=>{
+            var options=OwnedForms.Single(w=>w.Text is "下载选项" or "下载计划");
+            options.Controls.OfType<SoftButton>().Single(b=>b.Text=="恢复自动顺序").PerformClick();
+        }));
+        jobActions.Single(b=>b.Text=="下载选项").PerformClick();Wait();
         DesktopTests.Check(poll.Queue[0].hash==a.Hash&&State.Read().AutomaticOrder.Count==0&&poll.Posts==6,"one click restores qB and clears override");
         poll.FailAt=8;
         _=ChangePriority(a.Hash,b.Hash);Wait();
@@ -429,12 +505,12 @@ partial class Desk{
     }
     internal void ExerciseDirectPlan(PlanPoll poll){
         foreach(string id in new[]{"8000","8001"})DirectStore.All[id]=new(){Id=id,Title=id};
-        picked.Clear();picked.UnionWith(["8000","8002"]);
+        Switch(true);picked.Clear();picked.UnionWith(["8000","8002"]);
         BeginInvoke((Action)(()=>{
             var dialog=OwnedForms.Single(f=>f.Text=="下载计划");
-            var scope=dialog.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="下载范围");
+            var scope=dialog.Controls.OfType<ChoiceBar>().Single(c=>c.AccessibleName=="下载范围");
             var list=dialog.Controls.OfType<ListBox>().Single();
-            DesktopTests.Check(scope.Text.Contains("已选 2 部")&&scope.Text.Contains("直连追番 1 部")&&
+            DesktopTests.Check(scope.Controls[0].Text=="已选 1 部"&&dialog.Controls.OfType<Label>().Any(l=>l.Text.Contains("1 部未追番"))&&
                 list.Items.Count==1&&list.Items[0]!.ToString()!.Contains("8000"),"mixed plan shows actual count and only the eligible title");
             scope.SelectedIndex=1;
             DesktopTests.Check(list.Items.Count==2,"expanding a mixed plan requires choosing all direct subscriptions");
@@ -450,7 +526,10 @@ partial class Desk{
             Raise("OnDragDrop",drag);
             var saved=System.Text.Json.JsonSerializer.Deserialize<DirectPlanState>(File.ReadAllText("direct-plan.json"))!;
             DesktopTests.Check(saved.ShowOrder.SequenceEqual(["8001","8000"])&&saved.Directions["8000"]=="asc"&&list.SelectedIndex==1,"saved order keeps direction by ID");
-            var mode=dialog.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="下载方式");
+            using(var snap=new Bitmap(dialog.Width,dialog.Height)){
+                dialog.DrawToBitmap(snap,dialog.ClientRectangle);snap.Save("options.png",ImageFormat.Png);
+            }
+            var mode=dialog.Controls.OfType<ChoiceBar>().Single(c=>c.AccessibleName=="下载方式");
             mode.SelectedIndex=1;
             DesktopTests.Check(!dialog.Controls.OfType<CheckBox>().Single().Enabled,"sequential mode disables backfill");
             dialog.Close();
@@ -554,11 +633,17 @@ partial class Desk{
         void ConfigureExtension(bool enable,bool save){
             BeginInvoke((Action)(()=>{
                 var settings=OwnedForms.Single(x=>x.Text=="设置");
+                var threshold=settings.Controls.OfType<ChoiceBar>().Single(b=>b.AccessibleName=="简中保留速度");
+                DesktopTests.Check(threshold.SelectedIndex==(prefs.SimplifiedFloor==5?2:1),"settings restore speed selection");
+                threshold.Controls.OfType<SoftButton>().Single(b=>b.Text==(enable?"5 MiB/s":"2 MiB/s")).PerformClick();
                 bool Exposed()=>settings.Controls.Cast<Control>().Any(c=>c.Visible&&
                     (c.Text.Contains("蜜柑")||c.Text.Contains("绑定")||c.Text.Contains("RSS")||c.Text.Contains("mikan")||c.Text=="新番表来源"||c is TextBox));
                 DesktopTests.Check(Exposed()==prefs.MikanEnabled,"subscription controls follow saved setting");
                 settings.BeginInvoke((Action)(()=>{
                     var manager=settings.OwnedForms.Single(x=>x.Text=="扩展管理");
+                    using(var snap=new Bitmap(manager.Width,manager.Height)){
+                        manager.DrawToBitmap(snap,manager.ClientRectangle);snap.Save("extensions.png",ImageFormat.Png);
+                    }
                     manager.Controls.OfType<CheckBox>().Single().Checked=enable;
                     manager.Controls.OfType<SoftButton>().Single(b=>b.Text=="确定").PerformClick();
                 }));
@@ -570,13 +655,14 @@ partial class Desk{
             Settings();
         }
         ConfigureExtension(true,false);
-        DesktopTests.Check(!prefs.MikanEnabled,"cancel discards staged extension");
+        DesktopTests.Check(!prefs.MikanEnabled&&prefs.SimplifiedFloor==3,"cancel discards staged extension and speed");
         File.WriteAllText($"calendar/mikan-{Quarter(DateTime.Today)}.html",
             """<div data-dayofweek="2"><li><a href="/Home/Bangumi/21">测试乙</a></li></div>""");
         bool MikanButton()=>calendarPanel.Controls.OfType<SoftButton>().Any(b=>b.Visible&&b.Text=="打开蜜柑");
         ConfigureExtension(true,true);
         DesktopTests.Check(LibraryPrefs.Read().MikanEnabled&&MikanButton(),"enable persists and shows calendar entry");
         ConfigureExtension(false,true);
+        DesktopTests.Check(LibraryPrefs.Read().SimplifiedFloor==2,"settings save 2 MiB/s");
         DesktopTests.Check(!LibraryPrefs.Read().MikanEnabled&&!MikanButton(),"disable persists and hides calendar entry");
         navigation[1].PerformClick();
         SelectDay(-1);
@@ -644,7 +730,7 @@ partial class Desk{
             }
         }
         ExerciseWindowAndFloat();
-        ExerciseEpisodePlan();
+        Switch(true);ExerciseEpisodePlan();
         PickSeason();
         var dropdown=seasonPopup!;
         var panelControl=((ToolStripControlHost)dropdown.Items[0]).Control;
@@ -694,7 +780,7 @@ partial class Desk{
                 var tuesday=controls.Single(b=>b.Text=="周二");
                 var all=controls.Single(b=>b.Text=="全部");
                 var original=panel.Items.ToArray();
-                var box=dialog.Controls.OfType<SearchField>().Single().Controls.OfType<TextBox>().Single();
+                var box=calendarQuery;
                 box.Text="乱世千金";
                 DesktopTests.Check(panel.Items.Single().Id=="4058","calendar title search");
                 box.Text=" A&B + 中文 ";
@@ -755,9 +841,9 @@ partial class Desk{
                 var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
                 var r=panel.Card(Array.IndexOf(posters.ToArray(),target));
                 typeof(CalendarGrid).GetMethod("OnMouseMove",flags)!.Invoke(panel,[new MouseEventArgs(MouseButtons.None,0,r.Left+5,r.Top+5,0)]);
-                bool hovered=dialog.Controls.OfType<Label>().Any(l=>l.Text==target.Name&&l.Text.Contains("乱世千金"));
+                bool hovered=calendarInfo.Text==target.Name&&calendarInfo.Text.Contains("乱世千金");
                 typeof(CalendarGrid).GetMethod("OnMouseLeave",flags)!.Invoke(panel,[EventArgs.Empty]);
-                bool left=dialog.Controls.OfType<Label>().Any(l=>l.Text.StartsWith($"共 {posters.Count} 部"));
+                bool left=calendarInfo.Text.StartsWith($"共 {posters.Count} 部");
                 using var snapshot=new Bitmap(dialog.Width,dialog.Height);
                 dialog.DrawToBitmap(snapshot,dialog.ClientRectangle with {Width=dialog.Width,Height=dialog.Height});
                 snapshot.Save("calendar.png",ImageFormat.Png);
@@ -781,12 +867,26 @@ partial class Desk{
         search.Clear();
         void Key(Keys key){Message m=default;ProcessCmdKey(ref m,key);}
         Key(Keys.Escape);
-        ToggleJob(jobs.Items[0]);ToggleJob(jobs.Items[1]);
+        int changes=0;
+        jobs.ItemSelectionChanged+=(_,_)=>changes++;
+        void TapRow(int index){
+            var r=jobs.Items[index].Bounds;
+            var xy=(IntPtr)(((r.Top+r.Height/2)<<16)|(r.Left+10));
+            SendMessageW(jobs.Handle,0x201,1,xy);
+            SendMessageW(jobs.Handle,0x202,0,xy);
+        }
+        TapRow(0);TapRow(1);
+        DesktopTests.Check(changes==2,"native clicks change exactly two rows without clearing prior selection");
         DesktopTests.Check(MarkedJobs().Length==2&&jobActions[0].Text=="删除所选","two rapid clicks keep both rows");
         ToggleJob(jobs.Items[0]);
         DesktopTests.Check(MarkedJobs().Single().Hash==jobs.Items[1].Name,"second click deselects only its row");
         Key(Keys.Escape);
-        search.Text="春日";Key(Keys.Control|Keys.A);
+        search.Text="春日";
+        selectJobs.PerformClick();
+        DesktopTests.Check(MarkedJobs().Length==6&&selectJobs.Text=="取消全选","button selects only filtered jobs");
+        selectJobs.PerformClick();
+        DesktopTests.Check(MarkedJobs().Length==0&&selectJobs.Text=="全选","clear all visible marks");
+        Key(Keys.Control|Keys.A);
         DesktopTests.Check(MarkedJobs().Length==6&&MarkedJobs().All(j=>j.Name=="春日来信"),"select all respects title filter");
         Key(Keys.Escape);
         DesktopTests.Check(search.Text==""&&MarkedJobs().Length==6,"first escape only clears search");
@@ -798,6 +898,7 @@ partial class Desk{
             int count=state.Jobs.Count;
             BeginInvoke((Action)(()=>{
                 var d=OwnedForms.Single(x=>x.Text=="删除下载");
+                DesktopTests.Check(!d.Controls.OfType<CheckBox>().Single().Checked,"deletion defaults to keep files");
                 var cancel=d.Controls.OfType<SoftButton>().Single(x=>x.Text=="取消");
                 DesktopTests.Check(d.ActiveControl==cancel&&d.AcceptButton==cancel&&d.CancelButton==cancel,"delete defaults to cancel");
                 DesktopTests.Check(d.Controls.OfType<Label>().Any(x=>x.Text.Contains(all?$"全部 {count} 项":"所选 1 项")),"explicit delete scope");
@@ -870,12 +971,19 @@ partial class Desk{
             CalendarView();
             LayoutAt(MinWidth,MinHeight,"calendar-min");
             DesktopTests.Check(calendarPanel.Controls.Cast<Control>().All(c=>calendarPanel.ClientRectangle.Contains(c.Bounds)),"minimum calendar bounds");
-            LayoutAt(1240,760,"calendar-wide");
+            SetTheme(true);LayoutAt(1240,760,"calendar-wide");SetTheme(false);
             Switch(true);
             LayoutAt(MinWidth,MinHeight,"min");
             LayoutAt(DesignWidth,DesignHeight,"default");
             LayoutAt(1240,760,"wide");
             LayoutAt(0,0,"maximized",true);
+            Switch(false);LayoutAt(MinWidth,MinHeight,"queue-min");
+            for(int pass=1;pass<=3;pass++){
+                var sw=System.Diagnostics.Stopwatch.StartNew();
+                for(int i=0;i<10;i++){CalendarView();Switch(true);Switch(false);}
+                Console.WriteLine($"30 page switches {sw.Elapsed.TotalMilliseconds:F1} ms (run {pass})");
+            }
+            DesktopTests.Check(Visible&&jobs.Visible&&!shelf.Visible&&!calendarPanel.Visible,"repeated navigation ends on queue");
         }finally{
             WindowState=FormWindowState.Normal;Application.DoEvents();ClientSize=start;WindowState=startState;Application.DoEvents();
         }

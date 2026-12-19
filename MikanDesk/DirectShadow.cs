@@ -75,11 +75,11 @@ sealed class DirectShadow {
     }
     // A-policy only: return persistently weak active transfers for a read-only
     // re-query. Nothing here stops or replaces a task or touches downloaded data.
-    internal IEnumerable<Outcome> WeakForReview(DateTime now){
+    internal IEnumerable<Outcome> WeakForReview(DateTime now,Func<string,bool>? belowFloor=null){
         foreach(var a in outcomes.Values){
             if(a.Result!="active"||a.ActiveSeconds<90||a.AdviceCount>0&&now<a.NextAdviceUtc)continue;
             double rate=a.Bytes/1048576d/a.ActiveSeconds;
-            if(rate>=0.10)continue;
+            if(rate>=0.10&&belowFloor?.Invoke(a.Hash)!=true)continue;
             a.AdviceCount++;a.NextAdviceUtc=now.AddMinutes(Math.Min(60,5*Math.Pow(2,Math.Min(3,a.AdviceCount-1))));
             yield return a;
         }

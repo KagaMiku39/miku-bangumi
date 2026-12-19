@@ -80,6 +80,10 @@ static partial class DesktopTests {
                     _=>0,h=>engine.Used(qb.Tasks,h));
                 if(scenario=="success"){
                     Check(Pick(zero,candidate)==candidate,"B0 NYAA candidate meets minimum gain");
+                    var traditional=candidate with{Title=candidate.Title.Replace("简","繁"),Score=100,Seeders=100};
+                    DirectRelease? Faster(double? speed)=>DirectSwitchPolicy.Choose(old,zero,index,[traditional],
+                        _=>0,_=>false,r=>DirectSpeeds.Beats(0,speed,r.Score/100,3));
+                    Check(Faster(null)==null&&Faster(.99)==null&&Faster(1)==traditional,"zero-byte fallback still needs evidence for a different language");
                     foreach(var r in new[]{candidate with{Source="AnimeGarden"},candidate with{Seeders=4},candidate with{Episode=4},
                         candidate with{Hash=old.Hash.ToUpperInvariant()},candidate with{Title=candidate.Title.Replace("S02","S03")},
                         candidate with{Title=candidate.Title.Replace("简","繁"),Score=100,Seeders=100}})

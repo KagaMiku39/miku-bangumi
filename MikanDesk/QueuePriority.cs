@@ -106,13 +106,9 @@ partial class Desk {
 
     string? dragging;
     readonly Label priorityHint=new();
-    SoftButton restoreOrder=null!;
     void BindPriority(){
-        restoreOrder=Btn("恢复自动顺序",580,124,142,()=>_=ChangePriority(null,null));
-        jobActions.Add(restoreOrder);
-        Caption(priorityHint,"",730,124,169,35,muted,9);
+        Caption(priorityHint,"",554,75,110,35,muted,9);
         priorityHint.Visible=false;
-        Tip(restoreOrder,"将 ↕ 任务恢复到首次拖动前的队列顺序");
         jobs.AllowDrop=true;
         jobs.ItemDrag+=(_,e)=>{
             if(e.Button!=MouseButtons.Left||e.Item is not ListViewItem row||!Movable(tasks).Contains(row.Name))return;

@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 partial class Desk{
     static Form Dialog(string title,int w,int h){
-        var f=new Form{Text=title,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,BackColor=paper,ForeColor=ink,Font=new Font("Microsoft YaHei UI",10),KeyPreview=true};
+        var f=new Sheet{Text=title,FormBorderStyle=FormBorderStyle.None,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,BackColor=paper,ForeColor=ink,Font=new Font("Microsoft YaHei UI",10),KeyPreview=true};
         f.SuspendLayout();f.ClientSize=new(w,h);
         f.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;f.Close();}};
         return f;
@@ -17,6 +17,7 @@ partial class Desk{
         b.Click+=(_,_)=>action();return b;
     }
     static void ScaleDialog(Form f){
+        if(f is Sheet sheet)sheet.Header();
         foreach(Control c in f.Controls){
             if(c is TextBox or ListView or ComboBox){c.BackColor=soft;c.ForeColor=ink;}
             if(c is ComboBox box)box.FlatStyle=FlatStyle.Flat;
@@ -50,12 +51,14 @@ partial class Desk{
         Choose(selected);
         return ()=>selected;
     }
-    void Settings(){
+    void Settings()=>Settings(false);
+    void Settings(bool openExtensions){
         HideTransientTips();
-        using var f=Dialog("设置",650,580);
+        using var f=Dialog("设置",650,630);
         bool extension=prefs.MikanEnabled;
         var originalSource=(extension,prefs.CalendarSource,prefs.Mirror);
-        var intro=Say(f,"默认使用 yuc.wiki 排期，自动检索三个公开来源。"+Environment.NewLine+"右键新番表中的卡片即可追番，无需账号。",24,36,596,72);
+        var intro=Say(f,"新番表  ·  yuc.wiki",24,24,596,34,true);
+        var introText=Say(f,"点封面追番，自动下载后续新集。",24,61,596,30);
         var binding=Say(f,"个人 RSS 订阅",24,16,320,32,true);
         bool bind=false,unbound=false;
         var unbind=Command(f,"取消绑定",370,16,128,()=>{
@@ -70,17 +73,17 @@ partial class Desk{
         var frame=Put(f,new Panel{BackColor=soft},24,64,600,40);
         frame.SizeChanged+=(_,_)=>{using var p=Glass.Round(frame.ClientRectangle,frame.LogicalToDeviceUnits(10));var old=frame.Region;frame.Region=new Region(p);old?.Dispose();};
         frame.Click+=(_,_)=>source.Focus();frame.SendToBack();
-        var mirror=Put(f,new CheckBox{Text="优先使用备用站 mikanime.tv（共享订阅令牌）",Checked=prefs.Mirror},24,117,600,27);
-        var manual=Put(f,new CheckBox{Text="新番先选集",Checked=prefs.ManualNew},24,150,165,27);
-        var startup=Put(f,new CheckBox{Text="登录 Windows 时启动",Enabled=!testing},201,150,208,27);
+        var mirror=Put(f,new SwitchBox{Text="优先使用备用站 mikanime.tv（共享订阅令牌）",Checked=prefs.Mirror},24,117,600,27);
+        var manual=Put(f,new SwitchBox{Text="新番先选集",Checked=prefs.ManualNew},24,150,165,27);
+        var startup=Put(f,new SwitchBox{Text="登录 Windows 时启动",Enabled=!testing},201,150,208,27);
         try{startup.Checked=!testing&&LoginShortcut.Enabled();}
         catch{startup.Enabled=false;}
         bool original=startup.Checked;
-        Say(f,startup.Enabled?"自动继续，单独暂停除外":"无法读取启动项",410,149,215,30);
+        var startupHint=Say(f,startup.Enabled?"自动继续，单独暂停除外":"无法读取启动项",410,149,215,30);
         Tip(startup,"登录后恢复全局暂停前的内置下载。普通打开不解除暂停。");
-        Say(f,"新任务默认使用",24,193,290,32,true);
+        Say(f,"默认下载器",24,193,290,32,true);
         var engine=EngineButtons(f,232,600,prefs.Engine=="Thunder"?1:prefs.Engine=="BitComet"?2:0);
-        Say(f,"番剧下载目录",24,286,290,27,true);
+        Say(f,"下载目录",24,286,290,27,true);
         var downloadFrame=Put(f,new Panel{BackColor=soft},24,316,492,36);
         var download=Put(downloadFrame,new TextBox{Text=Host.Root,ReadOnly=true,BorderStyle=BorderStyle.None,BackColor=soft,ForeColor=ink},10,7,472,22);
         Command(f,"选择…",526,316,100,()=>{if(PickDownloadFolder(f,out string chosen))download.Text=chosen;});
@@ -89,7 +92,7 @@ partial class Desk{
             if(dlg.ShowDialog(f)!=DialogResult.OK)return;
             try{External.SetPath(k,dlg.FileName);}catch{MessageBox.Show(f,"请选择对应的客户端。");}
         }
-        var more=new ContextMenuStrip();
+        var more=new TrayStrip();
         more.Items.Add("添加下载（磁力链接）…",null,(_,_)=>AddDownloadDialog());
         more.Items.Add(new ToolStripSeparator());
         more.Items.Add("选择迅雷路径",null,(_,_)=>Browse(ExternalKind.Thunder));
@@ -103,8 +106,9 @@ partial class Desk{
         string[] sourceNames={"yuc.wiki","蜜柑"};
         for(int i=0;i<2;i++){int pick=i;var sb=Command(f,sourceNames[i],24+203*i,410,194,()=>{calendarSource=pick;StyleSource();});sourceButtons.Add(sb);}
         StyleSource();
-        var service=Say(f,"检索来源",24,373,290,30,true);
-        var serviceNames=Say(f,"NYAA   ·   动漫花园   ·   AnimeGarden",24,410,598,34);
+        var service=Say(f,"检索来源",24,372,155,35,true);
+        var serviceNames=Say(f,"NYAA   ·   动漫花园   ·   AnimeGarden",184,372,440,35);
+        var rateHelp=Say(f,"近 30 秒均速达标就保留简中。双语须快 50%，繁中须快一倍，且至少快 1 MiB/s。",24,410,604,38);
         SoftButton apply=null!;
         void ExtensionChanged(){
             bool on=extension;
@@ -112,15 +116,22 @@ partial class Desk{
             binding.Visible=on;
             apply.Text=on&&source.Text.Trim()!=""?"绑定订阅":"保存";
             startup.Left=on?manual.Right+f.LogicalToDeviceUnits(12):manual.Left;
-            intro.Visible=service.Visible=serviceNames.Visible=!on;
+            startupHint.Left=startup.Right+f.LogicalToDeviceUnits(4);
+            intro.Visible=introText.Visible=service.Visible=serviceNames.Visible=rateHelp.Visible=!on;
             openMikan.Visible=source.Visible=frame.Visible=mirror.Visible=manual.Visible=sourceLabel.Visible=on;
             unbind.Visible=on&&File.Exists(SecretFile);
             foreach(var b in sourceButtons)b.Visible=on;
         }
-        var extra=Command(f,"更多选项",24,463,127,()=>more.Show(Cursor.Position));
-        var autoSwitch=Put(f,new CheckBox{Text="弱源死种自动换源（实验，默认关闭）",Checked=prefs.AutoSwitchWeakSource},168,463,455,36);
+        int[] floors=[2,3,5];
+        var threshold=Say(f,"简中保留速度",24,461,155,36,true);
+        var floor=Put(f,new ChoiceBar("简中保留速度",Array.IndexOf(floors,prefs.SimplifiedFloor),"2 MiB/s","3 MiB/s","5 MiB/s"),184,461,440,36);
+        const string rule="单集近 30 秒均速达标就保留简中。低于门槛时，双语须快 50%，繁中须快一倍，且都须快至少 1 MiB/s。";
+        Tip(threshold,rule);
+        foreach(Control button in floor.Controls)Tip(button,rule);
+        var extra=Command(f,"更多选项",24,513,127,()=>more.Show(Cursor.Position));
+        var autoSwitch=Put(f,new SwitchBox{Text="无进度时自动换源（实验）",Checked=prefs.AutoSwitchWeakSource},168,513,455,36);
         f.Disposed+=(_,_)=>more.Dispose();
-        apply=Command(f,"保存",450,523,174,()=>{
+        apply=Command(f,"保存",450,573,174,()=>{
             string url=extension?source.Text.Trim():"";
             if(autoSwitch.Checked&&!prefs.AutoSwitchWeakSource&&MessageBox.Show(f,
                 "仅直接追番的自动任务连续活跃 120 秒且始终零字节时尝试换源，每集最多一次。\n新旧任务可能同时下载并额外占用磁盘。保留旧任务和文件，不自动删除。异常时需手动检查内置下载器。\n\n确认开启？",
@@ -143,26 +154,29 @@ partial class Desk{
             prefs.ManualNew=manual.Checked;prefs.Mirror=mirror.Checked;Feed.PreferMirror=extension&&prefs.Mirror;
             prefs.CalendarSource=calendarSource==1?"mikan":"yuc";
             bool previous=prefs.AutoSwitchWeakSource;
+            int previousFloor=prefs.SimplifiedFloor;
+            prefs.SimplifiedFloor=floors[floor.SelectedIndex];
             prefs.AutoSwitchWeakSource=autoSwitch.Checked;
-            try{prefs.Save();}catch{prefs.AutoSwitchWeakSource=previous;throw;}
+            try{prefs.Save();}catch{prefs.AutoSwitchWeakSource=previous;prefs.SimplifiedFloor=previousFloor;throw;}
             if(previous!=autoSwitch.Checked)ResetSwitchWatch();
             if(url!=""){rss.Text=url;bind=true;}
             f.DialogResult=DialogResult.OK;
         },true);
         source.TextChanged+=(_,_)=>ExtensionChanged();
-        Command(f,"扩展管理…",24,523,150,()=>{
+        var extensions=Command(f,"扩展管理…",24,573,150,()=>{
             using var manager=Dialog("扩展管理",430,186);
-            var enable=Put(manager,new CheckBox{Text="启用蜜柑扩展",Checked=extension},24,18,360,32);
-            Say(manager,"可使用个人 RSS 订阅和蜜柑排期。关闭后保留已有绑定。请在设置中保存更改。",24,54,382,54);
+            var enable=Put(manager,new SwitchBox{Text="启用蜜柑扩展",Checked=extension},24,18,360,32);
+            Say(manager,"使用个人 RSS 和蜜柑排期。关闭保留绑定，回到设置后保存。",24,54,382,54);
             Command(manager,"取消",178,128,106,manager.Close);
             Command(manager,"确定",296,128,110,()=>manager.DialogResult=DialogResult.OK,true);
             ScaleDialog(manager);
             if(manager.ShowDialog(f)==DialogResult.OK){extension=enable.Checked;ExtensionChanged();}
         });
+        if(openExtensions)f.Shown+=(_,_)=>f.BeginInvoke(extensions.PerformClick);
         ExtensionChanged();
-        Command(f,"取消",322,523,112,f.Close);
+        Command(f,"取消",322,573,112,f.Close);
         source.Enabled=apply.Enabled=!busy&&!working;
-        if(busy||working){autoSwitch.Visible=false;Say(f,"正在处理任务，结束后可保存。",168,463,290,36);}
+        if(busy||working){autoSwitch.Visible=false;Say(f,"正在处理任务，结束后可保存。",168,513,290,36);}
         ScaleDialog(f);
         ResetSwitchWatch();
         bool old=working;working=true;
@@ -249,8 +263,8 @@ partial class Desk{
             bool multi=groups.Length>1;
             if(multi)scope.Items.Add($"全部 {groups.Length} 部 · 可切换单部");
             foreach(var e in groups)scope.Items.Add(e.Name);
-            var latest=Put(f,new CheckBox{Text="只追最新集"},338,408,185,36);
-            var follow=Put(f,new CheckBox{Text="自动追加后续新集"},536,408,220,36);
+            var latest=Put(f,new SwitchBox{Text="只追最新集"},338,408,185,36);
+            var follow=Put(f,new SwitchBox{Text="自动追加后续新集"},536,408,220,36);
             var note=Say(f,"",24,448,732,31);
             string[] Scope()=>multi&&scope.SelectedIndex==0?rules.Keys.ToArray():[groups[scope.SelectedIndex-(multi?1:0)].Id];
             void RefreshRules(){
@@ -310,7 +324,7 @@ partial class Desk{
         int done=eps.Count(e=>tasks.GetValueOrDefault(e.Hash)?.progress>=1);
         Say(f,$"共 {eps.Count} 集  ·  {done} 集可播放",222,20,365,35,true);
         
-        var latest=Put(f,new CheckBox{Text="只追最新集",Checked=prefs.LatestOnly.Contains(first.Id),Enabled=!busy},22,369,195,32);
+        var latest=Put(f,new SwitchBox{Text="只追最新集",Checked=prefs.LatestOnly.Contains(first.Id),Enabled=!busy},22,369,195,32);
         Tip(latest,"开启后自动追更新集，保留已有下载。修改立即保存。");
         latest.CheckedChanged+=(_,_)=>SetLatest(first.Id,latest.Checked);
         var grid=Put(f,new ShelfPanel(),222,70,500,321);

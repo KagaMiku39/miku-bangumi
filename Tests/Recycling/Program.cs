@@ -27,6 +27,25 @@ try{
     File.WriteAllText(video,"sample");
     var partial=Path.Combine(inner,"b.ass.!qB");
     File.WriteAllText(partial,"sample");
+    void ExpectFiles(string[] names,string[] protect,params string[] expected){
+        if(!Recycling.EpisodeFiles(root,series,names,protect).ToHashSet().SetEquals(expected))
+            throw new Exception("unexpected episode files");
+        passed++;
+    }
+    void RejectFile(string file){
+        try{Recycling.EpisodeFiles(root,series,[file],[]);}
+        catch(InvalidDataException){passed++;return;}
+        throw new Exception("accepted invalid episode file");
+    }
+    ExpectFiles(files,[],video,partial);
+    ExpectFiles(files,[@"[group] vol.01\A.mkv"],partial);
+    ExpectFiles([files[0]],[],video);
+    ExpectFiles(["missing.mkv"],[]);
+    RejectFile("../outside");
+    RejectFile("AUX");
+    RejectFile("folder/../movie");
+    RejectFile("file:stream");
+    RejectFile("bad.!qB");
     Check(series,files,true);
     Check(series+"\\",files,true);
     Check(series,["[group] vol.01/A.MKV",@"[Group] Vol.01\b.ass"],true);
@@ -34,6 +53,7 @@ try{
     Check(series,["[Group] Vol.01","[Group] Vol.01/b.ass"],false);
     File.WriteAllText(Path.Combine(inner,"b.ass"),"second copy");
     Check(series,files,false);
+    RejectFile(files[1]);
     var extra=Path.Combine(empty,".hidden");
     File.WriteAllText(extra,"isolated dummy");
     File.SetAttributes(extra,FileAttributes.Hidden);

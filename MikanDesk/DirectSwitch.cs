@@ -94,7 +94,8 @@ partial class Desk {
             var result=await Releases.Find(index,sub.Query,job.Episode-1,budget.Token);
             if(!Ready()||!tasks.TryGetValue(job.Hash,out var old))return;
             DirectRelease? Choose(Transfer t)=>DirectSwitchPolicy.Choose(job,t,index,result.Rows,speeds.Bonus,
-                h=>SwitchEngine.Used(tasks.Values,h));
+                h=>SwitchEngine.Used(tasks.Values,h),
+                r=>speeds.Live(job.Hash) is double current&&DirectSpeeds.Beats(current,speeds.Estimate(r),r.Score/100,prefs.SimplifiedFloor));
             var candidate=Choose(old);
             if(candidate==null)return;
             var seed=await DirectHttp.GetByteArrayAsync(candidate.TorrentUrl,CancellationToken.None);

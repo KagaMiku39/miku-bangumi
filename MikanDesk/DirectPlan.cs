@@ -65,11 +65,7 @@ static class DirectPlanStore {
 
 partial class Desk {
     bool directPlanning;
-    // Speed-first weighted utility. One seeder is roughly one speed unit;
-    // language is a bounded bonus rather than an absolute tier:
-    // Simplified +18 seeder-equivalents, Bilingual +10, Traditional +0.
-    // A much faster Traditional release can therefore win when Simplified is
-    // too slow, while near-equal speed still favours Chinese preferences.
+    // Cold ranking inside a tier. A tracker count is never a speed measurement.
     internal static double DirectUtility(DirectRelease r){
         int tier=LangTier(r.Score);
         // GPT review: language is a tie-breaker, not strong enough to let a slow
@@ -85,8 +81,7 @@ partial class Desk {
         double sizeCost=r.Size>=100L*1024*1024?Math.Clamp(3*Math.Log2(r.Size/(400d*1024*1024)),-2.0,8.0):0;
         return swarm+language+quality-sizeCost;
     }
-    DirectRelease BestDirectRelease(IEnumerable<DirectRelease> rows)=>rows
-        .OrderByDescending(r=>DirectUtility(r)+speeds.Bonus(r.Title)).ThenByDescending(r=>r.Score).ThenByDescending(r=>r.Size).First();
+    DirectRelease BestDirectRelease(IEnumerable<DirectRelease> rows)=>speeds.Pick(rows,prefs.SimplifiedFloor);
     static DirectRelease PlanRelease(PlanEpisode p)=>new(p.Source,p.Title,p.Hash,p.TorrentUrl,p.Magnet,p.Episode,p.Score,p.Size,p.Seeders);
     // Only automatic follow uses the subscription baseline. Explicit requests
     // see every eligible episode, including those released after subscribing.
@@ -195,7 +190,7 @@ partial class Desk {
             await client.Connect();
             tasks=(await client.List()).ToDictionary(t=>t.hash);
             // This pass owns the poll while directPlanning blocks UpdateJobs.
-            if(!working&&DateTime.Now>=nextView)RefreshJobView(sampled:true);
+            if(!working&&DateTime.Now>=nextView)RefreshJobView(sampled:true,unrestricted:await CheckFullSpeed());
             foreach(var item in current){
                 if(Paused||working||busy)return;
                 if(item.Failed||state.Jobs.ContainsKey(Key(item)))continue;

@@ -98,6 +98,7 @@ static class Seasons {
 partial class Desk {
     Action<string> OpenCalendarLink=Open;
     readonly Panel calendarPanel=new();
+    Label calendarInfo=null!;
     CalendarGrid calendarGrid=null!;
     TextBox calendarQuery=null!;
     Func<DateTime?,Task>? reloadCalendar;
@@ -109,47 +110,28 @@ partial class Desk {
     }
     void BuildCalendar(DateTime initial){
         var f=calendarPanel;
-        Place(f,251,123,745,465);
+        Place(f,207,74,795,518);
         bool mikan=prefs.MikanEnabled;
         string searchSite=mikan?"蜜柑":"动漫花园";
         int year=initial.Year,q=(initial.Month-1)/3,day=-1;
         int Season()=>year*100+1+q*3;
         var years=Say(f,"",72,16,90,36,true);years.TextAlign=ContentAlignment.MiddleCenter;
-        var info=Say(f,"",22,598,674,35);
+        var info=calendarInfo=Say(this,"",213,608,237,31);
         var query=calendarQuery=new TextBox{PlaceholderText="搜索番剧",Font=Font,ForeColor=ink,MaxLength=150};
-        var field=Put(f,new SearchField(query),602,16,279,36);
+        var field=Put(this,new SearchField(query),213,18,210,35);
         var hint=tips;
         string summary="";
         var grid=calendarGrid=Put(f,new CalendarGrid{BackColor=paper,Font=small,LoadImages=!testing},18,118,870,470);
-        string? hoverName=null;
-        int request=0;
-        async Task Details(Airing row){
-            int ticket=++request;
-            hoverName=null;
-            if(f.IsDisposed||ticket!=request||!home||!f.Visible||!grid.Items.Contains(row))return;
+        void Details(Airing row){
+            if(f.IsDisposed||!home||!f.Visible||!grid.Items.Contains(row))return;
             try{
-                // Search results are appropriate for abbreviated or translated
-                // calendar titles; never block on, or guess, one exact subject.
-                if(!testing&&MessageBox.Show(this,$"是否在浏览器打开 Bangumi 搜索《{row.Name}》？","Bangumi 检索",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button1)!=DialogResult.Yes)return;
-                // Bangumi's actual search route is subject_search/{keyword};
-                // /search/subject/... returns 404.
                 OpenCalendarLink("https://bgm.tv/subject_search/"+Uri.EscapeDataString(row.Name));
                 summary=info.Text=$"Bangumi 搜索 · {row.Name}";
             }catch(Exception ex)when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException){
                 summary=info.Text="无法打开 Bangumi，请检查默认浏览器。";
             }
-            await Task.CompletedTask;
         }
-        f.VisibleChanged+=(_,_)=>{if(!f.Visible)request++;};
-        async Task Describe(string? name){
-            hoverName=name;
-            if(name==null){if(!f.IsDisposed)info.Text=summary;return;}
-            info.Text=name;
-            if(testing)return;
-            var meta=await BangumiInfo.Get(name);
-            if(!f.IsDisposed&&hoverName==name&&meta!=null)info.Text=BangumiInfo.Display(name,meta);
-        }
-        grid.Describe=name=>_ =Describe(name);
+        grid.Describe=name=>info.Text=name??summary;
         grid.IsFollowed=IsDirectSubscribed;
         async Task ToggleDirect(Airing a){
             string key=TitleMatch.Key(a.Name);
@@ -163,7 +145,7 @@ partial class Desk {
             string id=DirectId(a.Name);
             var sub=new DirectSubscription{Id=id,Title=a.Name,Query=DirectQuery(a.Name),Season=season,Day=a.Day,Cover=a.Cover,Baseline=-1};
             DirectStore.All[id]=sub;DirectStore.Save();grid.RefreshTiles();
-            summary=info.Text=$"已追《{a.Name}》· 正在确认当前集号…";
+            summary=info.Text=$"已追《{a.Name}》· 正在查集数…";
             await EstablishDirectBaseline(sub);
             if(f.IsDisposed||!DirectStore.All.TryGetValue(id,out var current)||current!=sub)return;
             grid.RefreshTiles();
@@ -173,7 +155,7 @@ partial class Desk {
         Airing[] rows=[];
         grid.ToggleFollow=row=>_=ToggleDirect(row);
         async Task DownloadFromCalendar(Airing a,bool alsoFollow){
-            if(Paused){summary=info.Text="下载已暂停，请先点顶部的「继续下载」。";return;}
+            if(Paused){summary=info.Text="请先继续下载。";return;}
             string key=TitleMatch.Key(a.Name);
             var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
             if(existing==null&&alsoFollow){await ToggleDirect(a);existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);}
@@ -193,19 +175,19 @@ partial class Desk {
         grid.FollowAndDownload=row=>_=DownloadFromCalendar(row,true);
         grid.ChooseDownload=row=>_=ChooseFromCalendar(row);
         async Task ChooseFromCalendar(Airing a){
-            if(Paused){summary=info.Text="下载已暂停，请先点顶部的「继续下载」。";return;}
+            if(Paused){summary=info.Text="请先继续下载。";return;}
             string key=TitleMatch.Key(a.Name);
             var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
             if(existing==null){await ToggleDirect(a);existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);}
             if(existing==null)return;
             picked.Clear();picked.Add(existing.Id);UpdateShelf();Switch(true);OpenSelection(false);
         }
-        grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)_=Details(row);};
+        grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)Details(row);};
         var quarters=new List<SoftButton>();
         var days=new Dictionary<int,SoftButton>();
         CancellationTokenSource fetch=new();
         bool cached=false;
-        void SelectTab(SoftButton b,bool on){b.BackColor=on?aqua:soft;b.ForeColor=on?Color.White:ink;}
+        void SelectTab(SoftButton b,bool on){b.Quiet=true;b.BackColor=on?aqua:soft;b.ForeColor=on?Color.White:ink;}
         void Filter(bool reset=true){
             foreach(var (n,button) in days)SelectTab(button,n==day);
             if(rows.Length==0)return;
@@ -225,9 +207,9 @@ partial class Desk {
             }
         };
         async Task Load(){
-            request++;fetch.Cancel();fetch.Dispose();fetch=new();
+            fetch.Cancel();fetch.Dispose();fetch=new();
             var token=fetch.Token;
-            years.Text=$"{year} 年 {1+3*q} 月";rows=[];grid.Bind([],seasonChanged:true);
+            years.Text=$"{year}";rows=[];grid.Bind([],seasonChanged:true);
             for(int i=0;i<4;i++)SelectTab(quarters[i],q==i);
             bool useYuc=(!mikan||prefs.CalendarSource!="mikan");
             Filter();info.Text=summary=useYuc?"正在读取 yuc.wiki…":"正在读取蜜柑…";
@@ -261,6 +243,7 @@ partial class Desk {
         for(int i=0;i<4;i++){
             int n=i;
             quarters.Add(Command(f,"冬春夏秋"[i]+"季",0,0,60,()=>{q=n;_=Load();}));
+            quarters[i].Season=i;quarters[i].Font=strong;
         }
         foreach(int n in new[]{-1,1,2,3,4,5,6,7,0})
             days.Add(n,Command(f,n==-1?"全部":CalendarGrid.Week[n],0,0,60,()=>{day=n;Filter();}));
@@ -279,23 +262,25 @@ partial class Desk {
             if(date is {} start){year=start.Year;q=(start.Month-1)/3;}
             UpdateSource();return Load();
         };
-        years.Text=$"{year} 年 {1+3*q} 月";
+        years.Text=$"{year}";
         SelectTab(quarters[q],true);Filter();
         void Reflow(){
             int U(int v)=>LogicalToDeviceUnits(v);
             int w=f.ClientSize.Width,h=f.ClientSize.Height;
             if(w<U(460)||h<U(180))return;
-            previous.SetBounds(U(6),0,U(36),U(35));
-            years.SetBounds(U(44),0,U(112),U(35));
-            following.SetBounds(U(158),0,U(36),U(35));
-            for(int i=0;i<4;i++)quarters[i].SetBounds(U(206+62*i),0,U(57),U(35));
-            field.SetBounds(U(460),0,w-U(469),U(35));field.Align();
-            int span=w-U(10);
+            previous.SetBounds(U(5),U(3),U(29),U(34));
+            years.SetBounds(U(35),U(3),U(57),U(34));
+            following.SetBounds(U(93),U(3),U(29),U(34));
+            bool wrap=w<U(930);
+            int step=wrap?U(91):Math.Clamp((w-U(540))/5,U(80),U(99));
+            for(int i=0;i<4;i++)quarters[i].SetBounds(U(134)+i*step,0,step-U(4),U(41));
+            int span=wrap?Math.Min(U(780),w-U(8)):Math.Min(U(660),w-U(155)-4*step);
+            int start=wrap?U(4):w-span-U(6);
             int column=0;
             foreach(var button in days.Values)
-                button.SetBounds(U(6)+span*column++/9,U(44),span/9-U(5),U(33));
-            grid.SetBounds(0,U(86),w,h-U(132));
-            info.SetBounds(U(6),h-U(36),w-U(mikan?158:15),U(35));
+                button.SetBounds(start+span*column++/9,U(wrap?49:2),span/9-U(3),U(37));
+            int top=U(wrap?94:53);
+            grid.SetBounds(0,top,w,h-top-U(mikan?40:0));
             siteButton.SetBounds(w-U(141),h-U(36),U(132),U(35));
         }
         f.ClientSizeChanged+=(_,_)=>Reflow();

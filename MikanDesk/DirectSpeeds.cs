@@ -3,11 +3,67 @@ using System.Text.RegularExpressions;
 
 // One sample per transfer, only during unrestricted downloads. No URLs or titles on disk.
 sealed class DirectSpeeds {
-    internal record Sample(string Group,double Rate,DateTime At);
-    // Per-transfer robust rate: median of up to eight full-speed observations.
+    internal record Sample(string Group,double Rate,DateTime At,int Tier=0,double? Mean30=null,DateTime? Measured=null);
+    // Transfer.downloaded is cumulative. Interpolate the left edge between
+    // polls instead of folding qB's instantaneous, already-smoothed rate into it.
+    sealed class Rolling(int tier){
+        internal readonly int Tier=tier;
+        readonly List<(long Time,long Bytes)> points=[];
+        internal double? Rate {get;private set;}
+        internal long Last {get;private set;}
+        internal long Saved {get;set;}=-30000;
+        internal void Add(long time,long bytes){
+            if(points.Count>0&&(time<Last||time-Last>10000||bytes<points[^1].Bytes)){
+                points.Clear();Rate=null;Saved=-30000;
+            }
+            if(points.Count>0&&time==Last)return;
+            Last=time;
+            points.Add((time,bytes));
+            long start=time-30000;
+            while(points.Count>1&&points[1].Time<=start)points.RemoveAt(0);
+            if(points[0].Time>start)return;
+            var a=points[0];var b=points[1];
+            double before=a.Bytes+(b.Bytes-a.Bytes)*((double)(start-a.Time)/(b.Time-a.Time));
+            Rate=(bytes-before)/(30*1048576d);
+        }
+    }
+    readonly Dictionary<string,Rolling> rolling=new(StringComparer.OrdinalIgnoreCase);
+    internal void Interrupt(){rolling.Clear();window.Clear();}
+    internal double? Live(string hash,long? now=null)=>rolling.TryGetValue(hash,out var r)&&
+        (now??Environment.TickCount64)-r.Last is >=0 and <=10000?r.Rate:null;
+    internal bool SlowSimplified(string hash,int floor)=>rolling.TryGetValue(hash,out var r)&&r.Tier==3&&Live(hash) is double rate&&rate<floor;
+    internal static bool Beats(double baseline,double? alternative,int tier,int floor)=>
+        baseline>=0&&baseline<floor&&alternative is double rate&&double.IsFinite(rate)&&tier is 1 or 2&&
+        rate>=baseline+1&&rate>=baseline*(tier==2?1.5:2);
+    internal double? Estimate(DirectRelease row){
+        if(Live(row.Hash) is double live)return live;
+        var now=DateTime.UtcNow;
+        bool Fresh(Sample s)=>s.Measured is DateTime when&&when<=now&&when>=now.AddDays(-7)&&s.Mean30 is >=0;
+        if(history.TryGetValue(row.Hash,out var exact)&&Fresh(exact))return exact.Mean30;
+        string group=Group(row.Title);
+        if(group.Length==0)return null;
+        var rates=history.Values.Where(s=>s.Tier==row.Score/100&&s.Group==group&&Fresh(s))
+            .OrderByDescending(s=>s.Measured).Take(9).Select(s=>s.Mean30!.Value).Order().ToArray();
+        int mid=rates.Length/2;
+        return rates.Length<3?null:(rates[mid]+rates[(rates.Length-1)/2])/2;
+    }
+    internal DirectRelease Pick(IEnumerable<DirectRelease> rows,int floor){
+        var ranked=rows.OrderByDescending(r=>Desk.DirectUtility(r)+Bonus(r.Title))
+            .ThenByDescending(r=>r.Score).ThenByDescending(r=>r.Size).ToArray();
+        var simple=ranked.Where(r=>r.Score>=300).OrderByDescending(Estimate).FirstOrDefault();
+        if(simple==null)return ranked.First();
+        // Without a baseline don't infer a numeric advantage from a tracker count.
+        if(Estimate(simple) is not double speed)
+            return simple.Source=="NYAA"&&simple.Seeders==0?ranked.First():simple;
+        if(speed>=floor)return simple;
+        return ranked.Where(r=>r.Score<300).Select(r=>(row:r,rate:Estimate(r)))
+            .Where(x=>Beats(speed,x.rate,x.row.Score/100,floor)).OrderByDescending(x=>x.rate)
+            .Select(x=>x.row).FirstOrDefault()??simple;
+    }
+    // Per-transfer robust rate: median of three full-speed observations.
     // Avoids one stall/burst deciding a subtitle group's history.
     readonly Dictionary<string,List<double>> window=new();
-    readonly Dictionary<string,Sample> history=new();
+    readonly Dictionary<string,Sample> history=new(StringComparer.OrdinalIgnoreCase);
     readonly string path;
     internal DirectSpeeds(string path="direct-speeds.json"){
         this.path=path;
@@ -33,10 +89,22 @@ sealed class DirectSpeeds {
         double strength=Math.Clamp(3*Math.Log2((median+0.5)/2.5),-4,4);
         return strength*rates.Length/(rates.Length+5.0);
     }
-    internal void Observe(IEnumerable<Job> jobs,Dictionary<string,Transfer> tasks){
+    internal void Observe(IEnumerable<Job> jobs,Dictionary<string,Transfer> tasks,long? tick=null){
+        long time=tick??Environment.TickCount64;
         bool changed=false;
+        var active=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(var j in jobs){
-            if(history.ContainsKey(j.Hash)||!tasks.TryGetValue(j.Hash,out var t)||t.state!="downloading"||
+            if(j.Local||!tasks.TryGetValue(j.Hash,out var t)||t.state is not ("downloading" or "forcedDL" or "stalledDL")||
+                t.dl_limit>0||t.progress>=1||t.downloaded<0||!active.Add(j.Hash))continue;
+            if(!rolling.TryGetValue(j.Hash,out var r))rolling[j.Hash]=r=new(Feed.Analyze(j.Title).score/100);
+            r.Add(time,t.downloaded);
+            if(r.Rate is double avg&&time-r.Saved>=30000){
+                var now=DateTime.UtcNow;
+                var sample=history.GetValueOrDefault(j.Hash)??new Sample(Group(j.Title),avg,now);
+                history[j.Hash]=sample with{Tier=r.Tier,Mean30=avg,Measured=now};
+                r.Saved=time;changed=true;
+            }
+            if(history.ContainsKey(j.Hash)||t.state!="downloading"||
                 t.progress<0.005||t.progress>0.98||t.dlspeed<=0)continue;
             string group=Group(j.Title);if(group.Length==0)continue;
             if(!window.TryGetValue(j.Hash,out var samples))window[j.Hash]=samples=[];
@@ -47,6 +115,9 @@ sealed class DirectSpeeds {
             window.Remove(j.Hash);samples.Sort();
             double rate=samples.Count%2==1?samples[samples.Count/2]:(samples[samples.Count/2-1]+samples[samples.Count/2])/2;
             history[j.Hash]=new(group,rate,DateTime.UtcNow);changed=true;
+        }
+        foreach(string hash in rolling.Keys.Where(h=>!active.Contains(h)).ToArray()){
+            rolling.Remove(hash);window.Remove(hash);
         }
         if(!changed)return;
         while(history.Count>256)history.Remove(history.MinBy(p=>p.Value.At).Key);

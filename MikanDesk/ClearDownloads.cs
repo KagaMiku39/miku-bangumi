@@ -1,32 +1,36 @@
 partial class Desk {
     Job[] MarkedJobs()=>Selected().Where(j=>state.Jobs.GetValueOrDefault(j.Key)==j).ToArray();
+    bool batchingSelection;
     void ApplyJobSelection(){
+        batchingSelection=true;
         jobs.BeginUpdate();
-        try{foreach(ListViewItem row in jobs.Items)row.Selected=jobPicked.Contains(row.Name);}
-        finally{jobs.EndUpdate();}
+        try{
+            foreach(ListViewItem row in jobs.Items){
+                bool mark=jobPicked.Contains(row.Name);
+                if(row.Selected!=mark)row.Selected=mark;
+            }
+        }finally{jobs.EndUpdate();batchingSelection=false;}
         UpdateSelection();
+    }
+    void SelectJobs(bool all){
+        jobPicked.Clear();
+        if(all)jobPicked.UnionWith(jobs.Items.Cast<ListViewItem>().Where(i=>i.Tag is Job).Select(i=>i.Name));
+        ApplyJobSelection();
     }
     void ToggleJob(ListViewItem row){
         if(row.Tag is not Job)return;
-        if(!jobPicked.Add(row.Name))jobPicked.Remove(row.Name);
-        ApplyJobSelection();
+        row.Selected=!row.Selected;
     }
     void BindJobPicking(){
-        // ListView collapses its native selection on mouse-down. Restore our
-        // toggled set synchronously, so rapid clicks never overwrite one another.
-        jobs.MouseClick+=(_,e)=>{
-            if(e.Button!=MouseButtons.Left||e.Clicks!=1)return;
-            if(jobs.GetItemAt(e.X,e.Y) is {} row)ToggleJob(row);
-            else{jobPicked.Clear();ApplyJobSelection();}
+        jobs.ItemSelectionChanged+=(_,e)=>{
+            if(batchingSelection||e.Item?.Tag is not Job)return;
+            if(e.IsSelected)jobPicked.Add(e.Item.Name);else jobPicked.Remove(e.Item.Name);
+            UpdateSelection();
         };
-        jobs.MouseDoubleClick+=(_,e)=>{
-            if(e.Button!=MouseButtons.Left||jobs.GetItemAt(e.X,e.Y)?.Tag is not Job job)return;
+        jobs.Pick=row=>{if(row==null)SelectJobs(false);else ToggleJob(row);};
+        jobs.Play=row=>{
+            if(row.Tag is not Job job)return;
             jobPicked.Clear();jobPicked.Add(job.Hash);ApplyJobSelection();_=Act("play");
-        };
-        jobs.KeyUp+=(_,e)=>{
-            if(e.KeyCode is Keys.Up or Keys.Down or Keys.Home or Keys.End or Keys.PageUp or Keys.PageDown){
-                jobPicked.Clear();jobPicked.UnionWith(Selected().Select(j=>j.Hash));
-            }
         };
     }
     Task PauseSelectedDownloads()=>SetSelectedPaused(true);
@@ -56,17 +60,17 @@ partial class Desk {
         return true;
     }
     static bool CleanupError(Exception ex)=>ex is IOException or HttpRequestException or UnauthorizedAccessException
-        or InvalidDataException or InvalidOperationException or OperationCanceledException or System.Text.Json.JsonException or ArgumentException;
+        or InvalidDataException or InvalidOperationException or System.Runtime.InteropServices.COMException or KeyNotFoundException or OperationCanceledException or System.Text.Json.JsonException or ArgumentException;
     static Form DeleteDialog(int count,bool all,int hidden){
-        var f=Dialog("删除下载",550,240);
-        Say(f,all?$"清空全部 {count} 项下载？":$"删除所选 {count} 项下载？",24,16,502,34,true);
-        Say(f,all&&hidden>0?$"包含筛选外的 {hidden} 项。追番和后续计划保留。":"追番和计划中的其他集数会保留。",24,52,502,27);
-        Say(f,"保留文件    移除任务，保留已下载的文件。",24,88,502,28);
-        Say(f,"移到回收站    仅处理已完成且独占目录的任务，其余保留。",24,118,502,30);
-        var cancel=Command(f,"取消",24,180,100,()=>f.DialogResult=DialogResult.Cancel);
-        var recycle=Command(f,"移到回收站",238,180,144,()=>f.DialogResult=DialogResult.Retry);
-        recycle.BackColor=rose;recycle.ForeColor=pink;
-        Command(f,"保留文件",394,180,132,()=>f.DialogResult=DialogResult.OK,true);
+        var f=Dialog("删除下载",466,211);
+        Say(f,all?$"清空全部 {count} 项下载？":$"删除所选 {count} 项下载？",22,10,422,32,true);
+        Say(f,all&&hidden>0?$"包含筛选外的 {hidden} 项。追番和其他计划保留。":"保留追番和计划中的其他集数。",22,44,422,26);
+        var recycle=Put(f,new SwitchBox{Text="同时将文件移到回收站"},22,80,422,32);
+        var note=Say(f,"只移除任务，保留已下载的文件。",22,113,422,26);
+        recycle.CheckedChanged+=(_,_)=>note.Text=recycle.Checked?"含未完成文件。共用或无法核对的文件保留。":"只移除任务，保留已下载的文件。";
+        var cancel=Command(f,"取消",216,154,104,()=>f.DialogResult=DialogResult.Cancel);
+        var remove=Command(f,"确认删除",330,154,114,()=>f.DialogResult=recycle.Checked?DialogResult.Retry:DialogResult.OK);
+        remove.BackColor=rose;remove.ForeColor=pink;
         f.CancelButton=cancel;f.AcceptButton=cancel;f.ActiveControl=cancel;
         ScaleDialog(f);return f;
     }
@@ -87,53 +91,76 @@ partial class Desk {
             var choice=dialog.ShowDialog(this);
             if(choice is not (DialogResult.OK or DialogResult.Retry))return;
             bool recycle=choice==DialogResult.Retry;
-            var result=await RemoveDownloads(targets,recycle,false);
+            var result=await RemoveDownloads(targets,recycle);
             status.Text=result.Summary();
         }catch(Exception ex)when(CleanupError(ex)){status.Text="删除未完成 · "+Sync.Explain(ex);}
         finally{working=false;UpdateHead();nextView=DateTime.MinValue;Render();}
     }
-    readonly record struct Removal(int Requested,int Removed,int Recycled){
+    readonly record struct Removal(int Requested,int Removed,int Recycled,int Unverified=0){
         internal string Summary(){
             if(Requested==0)return "没有关联下载。";
-            if(Removed==0)return "未移除任务，请检查下载状态和目录。";
-            return $"已移除 {Removed} 项"+(Recycled>0?$" · {Recycled} 项已回收":" · 文件保留")+
+            if(Removed==0)return "任务正在换源或位置已变，请刷新后重试。";
+            return $"已移除 {Removed} 项"+(Recycled>0?$" · 回收 {Recycled} 个文件":" · 文件保留")+
+                (Unverified>0?$" · {Unverified} 项未回收":"")+
                 (Requested>Removed?$" · 跳过 {Requested-Removed} 项":"");
         }
     }
-    async Task<Removal> RemoveDownloads(Job[] targets,bool recycle,bool clearRecords){
+
+    sealed record RecycleBatch(string Folder,string[] Files,string[] Protected,int Count);
+    async Task<List<RecycleBatch>> ReadManifests(List<Job> remove){
+        var batches=new List<RecycleBatch>();
+        var selected=remove.Select(j=>j.Key).ToHashSet();
+        // Resolve all owners in a shared directory before detaching any torrents.
+        // An unreadable neighbour means we cannot prove ownership. Keep those files.
+        foreach(var group in remove.GroupBy(j=>j.Folder,StringComparer.OrdinalIgnoreCase)){
+            string folder=group.Key;
+            try{
+                if(!Directory.Exists(folder))continue;
+                var peers=state.Jobs.Values.Where(j=>DirectSwitchFiles.Overlaps(folder,j.Folder)).ToArray();
+                if(peers.Any(j=>!Same(folder,j.Folder)||state.ExternalJobs.ContainsKey(j.Hash)))continue;
+                var linked=tasks.Values.Where(t=>DirectSwitchFiles.Overlaps(folder,t.save_path)).ToArray();
+                if(linked.Any(t=>!Same(folder,t.save_path)))continue;
+                var owned=group.Where(j=>!j.Local).Select(j=>j.Hash).ToHashSet();
+                var files=group.Where(j=>j.Local).Select(j=>j.FileName).ToList();
+                var other=peers.Where(j=>j.Local&&!selected.Contains(j.Key)).Select(j=>j.FileName).ToList();
+                if(peers.Any(j=>!j.Local&&!selected.Contains(j.Key)&&!tasks.ContainsKey(j.Hash)))continue;
+                foreach(var t in linked){
+                    var entries=await client.Files(t.hash);
+                    if(entries.Length==0&&!owned.Contains(t.hash))throw new InvalidDataException("共用目录中有未知文件");
+                    (owned.Contains(t.hash)?files:other).AddRange(entries);
+                }
+                if(files.Count>0)batches.Add(new(folder,files.ToArray(),other.ToArray(),group.Count()));
+            }catch(Exception ex)when(CleanupError(ex)){Sync.Note("文件保留 · "+Sync.Explain(ex));}
+        }
+        return batches;
+    }
+
+    async Task<Removal> RemoveDownloads(Job[] targets,bool recycle){
         ResetSwitchWatch();
-        if(targets.Any(j=>!j.Local)||recycle&&Downloader.Running()){
+        status.Text="正在移除任务…";
+        bool Internal(Job j)=>!j.Local&&!state.ExternalJobs.ContainsKey(j.Hash);
+        if(targets.Any(Internal)||recycle&&Downloader.Running()){
             await client.Connect();
             tasks=(await client.List()).ToDictionary(t=>t.hash);
         }
-        var remove=new List<Job>();
-        int moved=0;
-        foreach(var j in targets){
-            if(state.Jobs.GetValueOrDefault(j.Key)!=j||state.DirectSwitches.GetValueOrDefault(j.Key)?.Pending()==true)continue;
-            var t=tasks.GetValueOrDefault(j.Hash);
-            if(!j.Local&&t!=null&&!Own(j,t))continue;
-            if(recycle){
-                bool complete=j.Local||t?.progress>=1;
-                bool safe=complete&&!state.ExternalJobs.ContainsKey(j.Hash)
-                    &&!state.Jobs.Values.Any(x=>x.Key!=j.Key&&DirectSwitchFiles.Overlaps(x.Folder,j.Folder))
-                    &&!tasks.Values.Any(x=>x.hash!=j.Hash&&DirectSwitchFiles.Overlaps(j.Folder,x.save_path));
-                if(safe){
-                    try{
-                        var files=j.Local?new[]{j.FileName}:await client.Files(j.Hash);
-                        if(files.Length==0)throw new InvalidDataException("文件清单为空");
-                        Recycling.Send(j.Folder,files);moved++;
-                    }catch(OperationCanceledException){break;}
-                    catch(Exception ex)when(CleanupError(ex)){
-                        Sync.Note("未回收 · "+Sync.Explain(ex));
-                        if(!clearRecords)continue;
-                    }
-                }else if(!clearRecords)continue;
-            }
-            remove.Add(j);
-        }
+        var remove=targets.Where(j=>state.Jobs.GetValueOrDefault(j.Key)==j&&
+            state.DirectSwitches.GetValueOrDefault(j.Key)?.Pending()!=true&&
+            (!Internal(j)||!tasks.TryGetValue(j.Hash,out var t)||Own(j,t))).ToList();
         if(remove.Count==0)return new(targets.Length,0,0);
-        var hashes=remove.Where(j=>!j.Local&&!state.ExternalJobs.ContainsKey(j.Hash)).Select(j=>j.Hash).Distinct().ToArray();
-        if(hashes.Length>0)await client.RemoveLinks(hashes);
+        List<RecycleBatch> batches=recycle?await ReadManifests(remove):[];
+        var known=tasks.Keys.ToHashSet();
+        var hashes=remove.Where(j=>Internal(j)&&tasks.ContainsKey(j.Hash)).Select(j=>j.Hash).Distinct().ToArray();
+        if(hashes.Length>0){
+            // qB always keeps files. Wait for it to release handles before calling the shell.
+            await client.RemoveLinks(hashes);
+            for(int i=0;i<12;i++){
+                await Task.Delay(i==0?60:160);
+                tasks=(await client.List()).ToDictionary(t=>t.hash);
+                if(!hashes.Any(tasks.ContainsKey))break;
+            }
+            remove.RemoveAll(j=>Internal(j)&&tasks.ContainsKey(j.Hash));
+            if(remove.Count==0)throw new IOException("下载器未确认移除");
+        }
         var keys=remove.Select(j=>j.Key).ToHashSet();
         var plan=DirectPlanStore.Data;
         if(plan.Queue.RemoveAll(e=>keys.Contains(e.SubscriptionId+"-"+e.Episode))>0){
@@ -148,6 +175,18 @@ partial class Desk {
         }
         DirectStore.Save();state.Save();prefs.Save();
         nextView=DateTime.MinValue;rendered=-1;
-        return new(targets.Length,remove.Count,moved);
+        int moved=0,unverified=recycle?remove.Count:0;
+        foreach(var batch in batches){
+            try{
+                // A new download in this folder after the snapshot invalidates it.
+                if(state.Jobs.Values.Any(j=>Same(batch.Folder,j.Folder)&&targets.Contains(j)))continue;
+                if(tasks.Values.Any(t=>DirectSwitchFiles.Overlaps(batch.Folder,t.save_path)&&!known.Contains(t.hash)))continue;
+                int count=Recycling.SendEpisode(batch.Folder,batch.Files,batch.Protected);
+                moved+=count;
+                if(count>0)unverified-=batch.Count;
+            }catch(OperationCanceledException){break;}
+            catch(Exception ex)when(CleanupError(ex)){Sync.Note("文件保留 · "+Sync.Explain(ex));}
+        }
+        return new(targets.Length,remove.Count,moved,Math.Max(0,unverified));
     }
 }

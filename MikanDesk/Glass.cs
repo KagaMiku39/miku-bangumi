@@ -29,7 +29,7 @@ static class Glass {
     public static void ScrollColors(Control parent){
         if(SystemInformation.HighContrast)return;
         foreach(Control child in parent.Controls){
-            if(child is ShelfPanel or CalendarGrid or ListView){
+            if(child is ShelfPanel or CalendarGrid or ListView or ListBox){
                 if(child.IsHandleCreated)SetWindowTheme(child.Handle,Desk.Night?"DarkMode_Explorer":"Explorer",null);
             }else if(child.HasChildren)ScrollColors(child);
         }
@@ -56,6 +56,8 @@ static class Glass {
 }
 sealed class SoftButton:Control,IButtonControl {
     bool hot,pressed;
+    internal bool Navigation,Quiet;
+    internal int Season=-1;
     [System.ComponentModel.DefaultValue("")]
     public string Symbol {get;set;}="";
     [System.ComponentModel.DefaultValue(DialogResult.None)]
@@ -110,12 +112,40 @@ sealed class SoftButton:Control,IButtonControl {
         var fg=Enabled?ForeColor:Color.FromArgb(138,148,159);
         Color border=Glass.Mix(bg,Desk.Night?Color.White:Color.FromArgb(128,156,180),Desk.Night?.065f:.18f);
         if(Focused&&ShowFocusCues)border=Color.FromArgb(230,Desk.accent);
-        Glass.Pane(g,rc,U(10)-1,Glass.Mix(bg,Color.White,Desk.Night||bg.GetBrightness()<.5f?.022f:.5f),Glass.Mix(bg,Color.Black,.015f),border);
+        if(Season>=0){
+            Color tint=Season switch{0=>Color.FromArgb(77,168,236),1=>Color.FromArgb(230,106,146),2=>Color.FromArgb(224,170,38),_=>Color.FromArgb(233,131,47)};
+            bool chosen=fg==Color.White;
+            fg=Glass.Mix(tint,Desk.Night?Color.White:Color.Black,Desk.Night?.36f:.34f);
+            var tone=Glass.Mix(Parent!.BackColor,tint,chosen?.25f:hot?.21f:.115f);
+            using var shape=Glass.Round(rc,U(10));using var fill=new SolidBrush(tone);g.FillPath(fill,shape);
+            if(chosen||Focused&&ShowFocusCues){using var ring=new Pen(fg,Math.Max(1,U(2)));g.DrawPath(ring,shape);}
+        }else if(!Navigation&&(!Quiet||hot||pressed||fg==Color.White||Focused&&ShowFocusCues))Glass.Pane(g,rc,U(10)-1,Glass.Mix(bg,Color.White,Desk.Night||bg.GetBrightness()<.5f?.022f:.5f),Glass.Mix(bg,Color.Black,.015f),border);
+        if(Navigation){
+            bool active=ForeColor==Color.White;
+            fg=active?Desk.accent:hot?Desk.ink:Desk.muted;
+            if(active||hot||Focused&&ShowFocusCues){
+                Color fill=active?Desk.mint:Desk.soft;
+                Glass.Pane(g,rc,U(11),fill,fill,fill);
+            }
+            if(Symbol!="")Glass.Glyph(g,Symbol,U(25),Height/2,U(17),fg);
+            TextRenderer.DrawText(g,Text,Font,new Rectangle(U(46),0,Width-U(50),Height),fg,
+                TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);
+            return;
+        }
         const TextFormatFlags flags=TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.PreserveGraphicsClipping;
+        if(Season>=0){
+            var color=fg==Color.White?fg:Season switch{
+                0=>Color.FromArgb(73,154,208),1=>Color.FromArgb(230,122,156),
+                2=>Color.FromArgb(230,165,42),_=>Color.FromArgb(225,129,60)};
+            using var glyphFont=new Font(Season==3?"Segoe UI Emoji":"Segoe UI Symbol",12,FontStyle.Regular);
+            TextRenderer.DrawText(g,new[]{"❄","✿","☀","🍁"}[Season],glyphFont,
+                new Rectangle(Width/2-U(30),0,U(21),Height),color,flags);
+            rc.X+=U(23);rc.Width-=U(23);
+        }
         if(Symbol!=""){
             int w=TextRenderer.MeasureText(g,Text,Font,Size.Empty,flags).Width;
-            if(Text.Length==0||w+U(30)<Width){
-                Glass.Glyph(g,Symbol,Text.Length==0?Width/2:(Width-w-U(7))/2,Height/2,U(15),!Enabled||fg==Color.White?fg:Symbol=="\uE8F8"?ForeColor:Desk.accent);
+            if(Text.Length==0||w+U(26)<Width){
+                Glass.Glyph(g,Symbol,Text.Length==0?Width/2:(Width-w-U(7))/2,Height/2,U(15),!Enabled||fg==Color.White||Navigation?fg:Symbol=="\uE8F8"?ForeColor:Desk.accent);
                 rc.X+=U(21);rc.Width-=U(21);
             }
         }
@@ -191,7 +221,8 @@ sealed class SearchField:Panel {
         Glass.Glyph(g,"\uE721",U(18),Height/2,U(15),edit.Focused?accent:text);
         if(edit.TextLength!=0)Glass.Glyph(g,"\uE711",Width-U(17),Height/2,U(12),text);
         else{
-            if(IsPrompt)TextRenderer.DrawText(g,edit.PlaceholderText,edit.Font,new Rectangle(U(36),0,Width-U(99),Height),text,TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+            if(IsPrompt)TextRenderer.DrawText(g,edit.PlaceholderText,edit.Font,new Rectangle(U(36),0,Width-U(Width<U(180)?45:99),Height),text,TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
+            if(Width<U(180))return;
             using var font=new Font("Segoe UI",9);
             TextRenderer.DrawText(g,"Ctrl+F",font,new Rectangle(Width-U(56),0,U(48),Height),text,TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);
         }
@@ -200,21 +231,19 @@ sealed class SearchField:Panel {
 partial class Desk {
     protected override void OnPaintBackground(PaintEventArgs e)=>DrawSurface(e.Graphics);
     internal void DrawSurface(Graphics g){
-        if(ClientSize.IsEmpty)return;
         int U(int v)=>LogicalToDeviceUnits(v);
         var state=g.Save();g.TranslateTransform(AutoScrollPosition.X,AutoScrollPosition.Y);
         var r=new Rectangle(0,0,Math.Max(ClientSize.Width,U(MinWidth)),Math.Max(ClientSize.Height,U(MinHeight)));
-        using var bg=new LinearGradientBrush(r,Color.FromArgb(30,58,65),Color.FromArgb(27,32,49),26f);
-        bg.InterpolationColors=new ColorBlend{
-            Colors=Night?[Color.FromArgb(30,70,77),Color.FromArgb(17,22,35),Color.FromArgb(28,28,49),Color.FromArgb(24,50,56)]:[Color.FromArgb(189,239,232),Color.FromArgb(226,243,251),Color.FromArgb(230,228,251),Color.FromArgb(200,241,243)],
-            Positions=[0f,.37f,.76f,1f]};
-        g.FillRectangle(bg,r);g.SmoothingMode=SmoothingMode.AntiAlias;
-        Glass.Pane(g,new Rectangle(U(12),U(12),U(212),r.Height-U(24)),U(19),Night?Color.FromArgb(210,31,44,51):Color.FromArgb(237,255,255,255),Night?Color.FromArgb(236,28,31,42):Color.FromArgb(191,254,255,255),Night?Color.FromArgb(75,150,198,208):Color.White);
-        Glass.Pane(g,new Rectangle(U(238),U(12),r.Width-U(250),r.Height-U(24)),U(19),Night?paper:Color.FromArgb(218,255,255,255),paper,Night?Color.FromArgb(95,96,107,135):Color.White);
-        using var divider=new Pen(Color.FromArgb(72,122,157,173),1);
-        int y=U(366)+Math.Min(0,r.Height-U(DesignHeight))*7/8;
-        g.DrawLine(divider,U(30),y,U(206),y);
-        g.DrawLine(divider,U(256),r.Height-U(72),r.Width-U(30),r.Height-U(72));
+        using var canvas=new SolidBrush(paper);
+        g.FillRectangle(canvas,r);
+        using var divider=new Pen(Glass.Mix(paper,muted,.24f),Math.Max(1,U(1)));
+        using var strip=new SolidBrush(Night?Color.FromArgb(31,39,50):Glass.Mix(paper,soft,.75f));
+        g.FillRectangle(strip,0,0,U(193),r.Height);
+        g.DrawLine(divider,U(193),0,U(193),r.Height);
+        int split=U(347)+Math.Min(0,r.Height-U(DesignHeight))*3/4+Math.Max(0,r.Height-U(DesignHeight))/3;
+        g.DrawLine(divider,U(17),split,U(176),split);
+        g.DrawLine(divider,U(17),r.Height-U(111),U(176),r.Height-U(111));
+        g.DrawLine(divider,U(213),U(65),r.Width-U(22),U(65));
         g.Restore(state);
     }
 }

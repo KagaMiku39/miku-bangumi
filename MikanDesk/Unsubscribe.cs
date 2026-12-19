@@ -15,9 +15,9 @@ partial class Desk{
                 using var confirm=Dialog("取消追番",544,239);
                 Say(confirm,$"取消{(scope.Count==0?"全部":"所选")} {direct.Length} 部追番？",22,16,500,33,true);
                 Say(confirm,string.Join("、",direct.Take(4).Select(x=>x.Title))+(direct.Length>4?" 等":""),22,54,500,33);
-                var clear=Put(confirm,new CheckBox{Text=$"同时移除 {mine.Length} 项关联下载",Enabled=mine.Length>0},22,94,500,30);
+                var clear=Put(confirm,new SwitchBox{Text=$"同时移除 {mine.Length} 项关联下载",Enabled=mine.Length>0},22,94,500,30);
                 var note=Say(confirm,"已有任务和文件会保留。",22,127,500,32);
-                clear.CheckedChanged+=(_,_)=>note.Text=clear.Checked?"独占目录的已完成视频将移到回收站，其余文件保留。":"已有任务和文件会保留。";
+                clear.CheckedChanged+=(_,_)=>note.Text=clear.Checked?"同时回收已核对的文件，含未完成文件。":"已有任务和文件会保留。";
                 var back=Command(confirm,"返回",266,181,112,()=>confirm.DialogResult=DialogResult.Cancel);
                 var yes=Command(confirm,"取消追番",390,181,132,()=>confirm.DialogResult=DialogResult.OK);
                 yes.ForeColor=pink;yes.BackColor=rose;
@@ -29,7 +29,7 @@ partial class Desk{
                 try{DirectStore.Save();saved=true;}
                 catch{foreach(var sub in direct)DirectStore.All[sub.Id]=sub;throw;}
                 picked.Clear();calendarGrid.RefreshTiles();
-                var result=clear.Checked?(await RemoveDownloads(mine,true,true)).Summary():"已有任务和文件保留。";
+                var result=clear.Checked?(await RemoveDownloads(mine,true)).Summary():"已有任务和文件保留。";
                 status.Text=$"已取消 {directIds.Count} 部追番 · {result}";
             }catch(Exception ex)when(CleanupError(ex)){
                 status.Text=(saved?"已取消追番，清理未完成 · ":"取消追番失败 · ")+Sync.Explain(ex);

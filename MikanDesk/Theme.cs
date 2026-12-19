@@ -2,6 +2,46 @@ using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 
 sealed class QueueList:ListView{
+    // Keep native keyboard selection. Pointer selection is committed once, on
+    // release, so the native control never collapses and reselects the rows.
+    internal Action<ListViewItem?>? Pick;
+    internal Action<ListViewItem>? Play;
+    ListViewItem? pressedRow;
+    Rectangle dragBox;
+    bool tracking;
+    protected override void WndProc(ref Message m){
+        const int Down=0x201,Up=0x202,Double=0x203,Move=0x200;
+        if(m.Msg is Down or Up or Double or Move && Pick!=null){
+            var pt=new Point(unchecked((short)m.LParam.ToInt64()),unchecked((short)(m.LParam.ToInt64()>>16)));
+            if(m.Msg==Down){
+                Focus();pressedRow=GetItemAt(pt.X,pt.Y);tracking=true;Capture=true;
+                var size=SystemInformation.DragSize;
+                dragBox=new Rectangle(pt.X-size.Width/2,pt.Y-size.Height/2,size.Width,size.Height);
+                if(pressedRow!=null)pressedRow.Focused=true;
+                return;
+            }
+            if(m.Msg==Double){
+                tracking=false;Capture=false;
+                if(GetItemAt(pt.X,pt.Y) is {} row)Play?.Invoke(row);
+                return;
+            }
+            if(tracking&&m.Msg==Move&&!dragBox.Contains(pt)&&pressedRow is {} drag){
+                tracking=false;Capture=false;
+                if(drag.ListView==this)OnItemDrag(new ItemDragEventArgs(MouseButtons.Left,drag));
+                return;
+            }
+            if(tracking&&m.Msg==Up){
+                var row=pressedRow;tracking=false;Capture=false;
+                if(ClientRectangle.Contains(pt)&&GetItemAt(pt.X,pt.Y)==row)Pick(row);
+                return;
+            }
+        }
+        base.WndProc(ref m);
+    }
+    protected override void OnMouseCaptureChanged(EventArgs e){
+        if(!Capture){tracking=false;pressedRow=null;}
+        base.OnMouseCaptureChanged(e);
+    }
     public QueueList(){DoubleBuffered=true;OwnerDraw=true;BorderStyle=BorderStyle.None;}
 }
 partial class Desk {
@@ -16,7 +56,7 @@ partial class Desk {
     internal static Color ink=>Palette[0];
     internal static Color muted=>Palette[1];
     static Color aqua=>Palette[2];
-    static Color mint=>Palette[3];
+    internal static Color mint=>Palette[3];
     static Color paper=>Palette[4];
     internal static Color accent=>Palette[5];
     static Color pink=>Palette[6];
@@ -54,7 +94,7 @@ partial class Desk {
     bool applying;
     readonly List<SoftButton> modes=new(),filters=new();
     readonly Font strong=new("Microsoft YaHei UI",10,FontStyle.Bold),small=new("Microsoft YaHei UI",9);
-    readonly Label speed=new(),modeName=new(),modeHint=new(),summary=new(),counts=new();
+    readonly Label activityLabel=new(),speed=new(),modeName=new(),modeHint=new(),summary=new(),counts=new();
     readonly TextBox search=new(){BorderStyle=BorderStyle.FixedSingle,PlaceholderText="搜索番名或字幕组"};
     readonly RoundedPicture art=new();
     readonly ImageList heights=new(){ColorDepth=ColorDepth.Depth32Bit};
@@ -71,36 +111,43 @@ partial class Desk {
         c.Font=new Font("Microsoft YaHei UI",size,bold?FontStyle.Bold:FontStyle.Regular);
         Place(c,x,y,w,h);return c;
     }
+    static Bitmap LogoBitmap(Icon icon){
+        var pic=new Bitmap(80,80,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using var g=Graphics.FromImage(pic);
+        g.DrawIcon(icon,new Rectangle(0,0,80,80));
+        return pic;
+    }
     void Side(){
-        Caption(new(),"米库追番",32,24,124,38,ink,17,true);
-        appearance=Btn("",164,24,44,()=>SetTheme(!Night,true));
-        appearance.Height=42;
-        art.Image=Image.FromFile("miku.jpg");Place(art,36,69,164,164);
+        Caption(new(),"米库追番",63,15,116,40,ink,14,true);
+        appearance=Btn("",127,603,49,()=>SetTheme(!Night,true));
+        appearance.Height=35;appearance.Quiet=true;
+        art.Image=Image.FromFile("miku.jpg");Place(art,38,221,116,116);
         var appIcon=testing?GetIcon(art.Image):System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath)??GetIcon(art.Image);
         Icon=tray.Icon=appIcon;
+        var logo=new RoundedPicture{Image=LogoBitmap(appIcon)};
+        Place(logo,18,16,38,38);
+        logo.Disposed+=(_,_)=>logo.Image?.Dispose();
         if(!testing){
             // The tray keeps its own happier face-with-leek expression instead
             // of repeating the executable's surprised close-up icon.
             try{using var iconStream=new MemoryStream(File.ReadAllBytes("miku-tray.ico"));tray.Icon=new Icon(iconStream);}
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){}
         }
-        Caption(new(),"下载速度",31,247,170,23,muted,9);
-        Caption(speed,"—",29,271,190,43,accent,18,true);
-        Caption(counts,"",31,320,187,23,muted,9);
-        Caption(new(),"下载模式",31,382,105,30,ink,11,true);
-        var adjust=Btn("调整",149,379,59,ConfigureMode);adjust.Font=small;
+        Caption(activityLabel,"",17,352,168,25,muted,9);
+        Caption(speed,"—",17,377,168,42,accent,16,true);
+        Caption(counts,"",18,419,160,29,muted,9);
         string[] names=["自动","限速","全速"];
         string[] tips=["根据电脑活动和声音自动切换","上网、看视频时保持限速","不限下载速度，优先补番"];
         for(int i=0;i<3;i++){
             int n=i;
-            modes.Add(Btn(names[i],28+62*i,423,58,()=>Change(config with{Choice=(Choice)n})));
-            modes[i].Font=small;Tip(modes[i],tips[i]);
+            modes.Add(Btn(names[i],14+56*i,457,53,()=>Change(config with{Choice=(Choice)n})));
+            modes[i].Font=small;modes[i].Quiet=true;Tip(modes[i],tips[i]);
         }
-        Caption(modeName,"",31,469,182,25,muted,9);
-        Caption(modeHint,"",31,495,182,26,muted,9);
-        var help=Btn("帮助",28,593,88,()=>Open(Path.GetFullPath("使用说明.txt")),icon:"\uE897");
-        var log=Btn("记录",121,593,88,()=>{if(!File.Exists("同步记录.txt"))Sync.Note("暂无记录");Open(Path.GetFullPath("同步记录.txt"));},icon:"\uE81C");
-        help.Font=log.Font=small;
+        modeName.TextChanged+=(_,_)=>Tip(speed,modeName.Text);
+        modeHint.TextChanged+=(_,_)=>Tip(counts,modeHint.Text);
+        var help=Btn("帮助",15,603,49,()=>Open(Path.GetFullPath("使用说明.txt")),icon:"\uE897");
+        var log=Btn("记录",71,603,49,()=>{if(!File.Exists("同步记录.txt"))Sync.Note("暂无记录");Open(Path.GetFullPath("同步记录.txt"));},icon:"\uE81C");
+        help.Font=log.Font=small;help.Quiet=log.Quiet=true;help.Symbol=log.Symbol="";
         StyleModes();
     }
     void StyleModes(){
@@ -185,8 +232,7 @@ partial class Desk {
         }finally{applying=false;}
     }
     void ConfigureMode(){
-        using var dialog=new Form{Text="下载设置",FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent,BackColor=paper,ForeColor=ink,Font=Font};
-        dialog.SuspendLayout();dialog.ClientSize=new Size(402,332);
+        using var dialog=Dialog("下载设置",402,332);
         NumericUpDown Field(string label,int y,int min,int max,int increment,int value){
             var field=new NumericUpDown{Minimum=min,Maximum=max,Value=value,Increment=increment,Location=new(240,y),Width=116};
             dialog.Controls.Add(new Label{Text=label,Location=new(24,y+2),Size=new(213,28),ForeColor=ink});
@@ -194,25 +240,25 @@ partial class Desk {
         }
         var idle=Field("空闲判定（分钟）",20,1,60,1,config.IdleMinutes);
         var limit=Field("限速档（KiB/s）",65,128,16384,128,config.QuietKiB);
-        var slots=Field("全速档同时下载集数",110,3,12,1,config.FastJobs);
-        var recent=new CheckBox{Text="追更优先（近 7 天，每部最新一集）",Checked=config.RecentFirst,Location=new(24,151),Size=new(359,32)};
-        var boost=new CheckBox{Text="空闲提速（上传上限试升至 320 KiB/s）",Checked=config.IdleBoost,Location=new(24,187),Size=new(359,32)};
+        var slots=Field("同时下载（集）",110,3,12,1,config.FastJobs);
+        var recent=new SwitchBox{Text="优先下载近 7 天的新集",Checked=config.RecentFirst,Location=new(24,151),Size=new(359,32)};
+        var boost=new SwitchBox{Text="空闲提速（上传上限试升至 320 KiB/s）",Checked=config.IdleBoost,Location=new(24,187),Size=new(359,32)};
         dialog.Controls.AddRange([recent,boost]);
         dialog.Controls.Add(new Label{Text="有操作或检测到播放时，停止额外提速。",Location=new(23,230),Size=new(360,40),Font=small,ForeColor=muted});
-        var ok=new SoftButton{Text="保存设置",DialogResult=DialogResult.OK,Location=new(242,277),Size=new(115,35),BackColor=aqua,ForeColor=Color.White};
-        dialog.Controls.Add(ok);dialog.AcceptButton=ok;dialog.AutoScaleDimensions=new(96,96);dialog.AutoScaleMode=AutoScaleMode.Dpi;dialog.ResumeLayout(true);dialog.Shown+=(_,_)=>Glass.Material(dialog);
+        var ok=new SoftButton{Text="保存",DialogResult=DialogResult.OK,Location=new(242,277),Size=new(115,35),BackColor=aqua,ForeColor=Color.White};
+        dialog.Controls.Add(ok);dialog.AcceptButton=ok;ScaleDialog(dialog);
         if(dialog.ShowDialog(this)==DialogResult.OK) Change(new(config.Choice,(int)idle.Value,(int)limit.Value,(int)slots.Value,recent.Checked,boost.Checked));
     }
     void Tabs(){
         string[] names=["全部","下载中","排队中","已完成"];
         for(int i=0;i<4;i++){
-            int n=i;var b=Btn(names[i],257+78*i,124,74,()=>{filter=n;Render();if(!library&&jobs.Items.Count>0)jobs.TopItem=jobs.Items[0];});filters.Add(b);
+            int n=i;var b=Btn(names[i],213+82*i,75,76,()=>{filter=n;Render();if(!library&&jobs.Items.Count>0)jobs.TopItem=jobs.Items[0];});filters.Add(b);
         }
         search.Font=new Font("Microsoft YaHei UI",10);search.ForeColor=ink;
         search.PlaceholderText="搜索番剧";
-        var field=new SearchField(search);Place(field,687,78,300,35);
+        var field=new SearchField(search);Place(field,213,18,210,35);
         Shown+=(_,_)=>field.Align();DpiChanged+=(_,_)=>BeginInvoke(field.Align);
-        search.TextChanged+=(_,_)=>{Render();if(jobs.Items.Count>0)jobs.TopItem=jobs.Items[0];};
+        search.TextChanged+=(_,_)=>{if(switchingPage)return;Render();if(jobs.Items.Count>0)jobs.TopItem=jobs.Items[0];};
         jobs.BackColor=paper;jobs.ForeColor=ink;jobs.SmallImageList=heights;
         jobs.DrawColumnHeader+=(_,e)=>{
             using var bg=new SolidBrush(soft);e.Graphics.FillRectangle(bg,e.Bounds);
@@ -244,7 +290,8 @@ partial class Desk {
         long rate=list.Sum(t=>t.dlspeed);
         speed.Text=rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";
         int done=list.Count(t=>t.progress>=1)+state.Jobs.Values.Count(j=>j.Local),active=list.Count(t=>t.state is "downloading" or "forcedDL" or "stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
-        counts.Text=$"下载中 {active}  ·  排队 {queued}";
+        activityLabel.Text=Paused?"已暂停":active>0?"下载中":"空闲";
+        counts.Text=$"下载 {active}  ·  排队 {queued}";
         if(ball?.Visible==true){
             var details=state.Jobs.Values.Where(j=>!state.ExternalJobs.ContainsKey(j.Hash)&&
                 tasks.TryGetValue(j.Hash,out var t)&&t.progress<1&&t.state is "downloading" or "forcedDL" or "stalledDL")

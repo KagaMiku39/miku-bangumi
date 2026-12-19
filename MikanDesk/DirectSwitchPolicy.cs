@@ -24,7 +24,7 @@ static class DirectSwitchPolicy {
     // of qB's connected seeders and the old release's current NYAA report.
     internal const double MinimumGain=6;
     internal static DirectRelease? Choose(Job job,Transfer old,AliasIndex index,IReadOnlyList<DirectRelease> rows,
-        Func<string,double> bonus,Func<string,bool> used){
+        Func<string,double> bonus,Func<string,bool> used,Func<DirectRelease,bool>? fasterTranslation=null){
         var prior=index.Analyze(job.Title);
         if(prior.episode!=job.Episode||prior.score<100||job.Episode<=0)return null;
         bool Original(DirectRelease r)=>job.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase);
@@ -32,7 +32,8 @@ static class DirectSwitchPolicy {
         swarm=Math.Max(swarm,(int)Math.Clamp(old.num_seeds,0,int.MaxValue-1));
         double Utility(DirectRelease r)=>Desk.DirectUtility(r)+bonus(r.Title);
         double baseline=Utility(new("NYAA",job.Title,job.Hash,"","",job.Episode,prior.score,job.Size,swarm));
-        return rows.Where(r=>r.Source=="NYAA"&&r.Episode==job.Episode&&r.Seeders>=5&&r.Score/100>=prior.score/100&&
+        return rows.Where(r=>r.Source=="NYAA"&&r.Episode==job.Episode&&r.Seeders>=5&&
+            (r.Score/100>=prior.score/100||prior.score>=300&&fasterTranslation?.Invoke(r)==true)&&
             !Original(r)&&r.Hash.Length==40&&r.Hash.All(char.IsAsciiHexDigit)&&
             index.Analyze(r.Title)==(r.Episode,r.Score)&&Utility(r)>=baseline+MinimumGain&&!used(r.Hash))
             .OrderByDescending(Utility).ThenByDescending(r=>r.Seeders).FirstOrDefault();

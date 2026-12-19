@@ -10,9 +10,9 @@ partial class Desk {
     CancellationTokenSource? seasonLoad;
     static int Quarter(DateTime date)=>date.Year*100+(date.Month-1)/3*3+1;
     void BuildSchedule(){
-        seasonBox=Btn("全部季度  ▾",257,124,149,PickSeason);
+        seasonBox=Btn("全部季度  ▾",213,75,145,PickSeason);
         seasonBox.Height=32;seasonBox.Font=small;
-        dayBox=Btn("",417,124,149,PickDay);
+        dayBox=Btn("",367,75,145,PickDay);
         dayBox.Font=small;dayBox.Height=32;
         shelfActions.Add(dayBox);
         readingSchedule=!testing&&prefs.MikanEnabled;

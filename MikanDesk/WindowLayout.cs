@@ -33,30 +33,35 @@ partial class Desk {
             int U(int v)=>LogicalToDeviceUnits(v);
             int dx=Math.Max(ClientSize.Width,U(MinWidth))-U(DesignWidth);
             int dy=Math.Max(ClientSize.Height,U(MinHeight))-U(DesignHeight);
-            int shortfall=Math.Min(0,dy),shrink=shortfall*3/4;
             var offset=AutoScrollPosition;
             foreach(var (c,r) in layout){
                 int x=U(r.X),y=U(r.Y),w=U(r.Width),h=U(r.Height);
-                if(r.X<230){
-                    if(c==art){w+=shrink;h+=shrink;x-=shrink/2;}
-                    else if(r.Y>=539)y+=dy;
-                    else if(r.Y>=379)y+=shortfall;
-                    else if(r.Y>=247)y+=shrink;
+                if(r.X<193){
+                    int shrink=Math.Min(0,dy);
+                    if(c==art){
+                        w+=shrink*2/3;h=w;x-=shrink/3;
+                        y+=Math.Max(0,dy)/4;
+                    }else if(r.Y>=550)y+=dy;
+                    else if(r.Y>=352){
+                        y+=shrink*3/4+Math.Max(0,dy)/3;
+                    }
                 }else if(c==jobs||c==shelf||c==calendarPanel){w+=dx;h+=dy;}
-                else if(c==summary)w+=dx;
-                else if(c is SearchField)w+=dx;
-                else if(r.Y<70&&c is SoftButton)x+=dx;
-                else if(r.Y>=551){
+                else if(c is SearchField){w=U(210);}
+                else if(r.Y<60&&r.X>=630)x+=dx;
+                else if(r.Y>=555){
                     y+=dy;
-                    if(home&&(c==status||c==elapsed))y+=U(47);
-                    if(c==status)w+=dx;
-                    else if(r.X>=752)x+=dx;
+                    if(c==calendarInfo)w+=dx/2+U(98);
+                    else if(c==status){
+                        w+=dx;
+                        if(home){w+=U(200);x+=w/2;w-=w/2;y+=U(40);}
+                    }else if(c==elapsed){
+                        x+=dx;
+                        if(home){x+=U(200);y+=U(40);}
+                    }else if(c==summary||r.X>=880)x+=dx;
                 }
-                if(c==addMagnet){c.Visible=dx>=0&&library;}
-                if(c==jobMagnet){c.Visible=dx>=0&&!home&&!library;}
                 c.SetBounds(x+offset.X,y+offset.Y,w,h);
             }
         }finally{ResumeLayout(true);arrangingWindow=false;}
-        Stats();
+        if(!switchingPage)Stats();
     }
 }

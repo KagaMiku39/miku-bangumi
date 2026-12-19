@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 sealed class CalendarGrid : ScrollableControl {
     readonly ToolTip titles=new(){ShowAlways=true,InitialDelay=200,ReshowDelay=50,AutoPopDelay=30000,StripAmpersands=false};
     readonly Dictionary<string,Image> images=new();
-    readonly Dictionary<string,(Bitmap Tile,bool Focus)> tiles=new();
+    readonly Dictionary<string,(Bitmap Tile,bool Focus,bool Followed)> tiles=new();
     readonly Dictionary<string,Airing> painted=new();
     readonly Dictionary<string,CancellationTokenSource> pending=new();
     readonly HashSet<string> failed=new();
@@ -14,7 +14,7 @@ sealed class CalendarGrid : ScrollableControl {
     internal Action<Airing>? DownloadLatest;
     internal Action<Airing>? FollowAndDownload;
     internal Action<Airing>? ChooseDownload;
-    internal readonly ContextMenuStrip actions=new(){ShowImageMargin=false};
+    internal readonly ContextMenuStrip actions=new Desk.TrayStrip();
     internal Func<Airing,bool>? IsFollowed;
     internal bool LoadImages=true;
     internal IReadOnlyList<Airing> Items {get;private set;}=[];
@@ -25,8 +25,9 @@ sealed class CalendarGrid : ScrollableControl {
     readonly System.Windows.Forms.Timer followDelay=new(){Interval=260};
     Airing? followPending;
     int Step=>LogicalToDeviceUnits(208);
-    int Cell=>LogicalToDeviceUnits(140);
-    int Columns=>Math.Max(1,(Width-SystemInformation.VerticalScrollBarWidth)/Cell);
+    int Usable=>Math.Max(1,Width-SystemInformation.VerticalScrollBarWidth);
+    int Columns=>Math.Max(1,Usable/LogicalToDeviceUnits(140));
+    int Cell=>Usable/Columns;
     public CalendarGrid(){
         DoubleBuffered=true;AutoScroll=true;TabStop=true;ResizeRedraw=true;
         followDelay.Tick+=(_,_)=>{followDelay.Stop();var row=followPending;followPending=null;if(row!=null&&Items.Contains(row))ToggleFollow?.Invoke(row);};
@@ -34,7 +35,7 @@ sealed class CalendarGrid : ScrollableControl {
         SetStyle(ControlStyles.Selectable|ControlStyles.StandardDoubleClick,true);
         AccessibleDescription="方向键选择，Enter 搜索 Bangumi，空格切换追番，Shift+F10 打开菜单";
     }
-    internal Rectangle Card(int i)=>new(i%Columns*Cell+LogicalToDeviceUnits(5),
+    internal Rectangle Card(int i)=>new(i%Columns*Cell+(Cell-LogicalToDeviceUnits(130))/2,
         i/Columns*Step+AutoScrollPosition.Y,LogicalToDeviceUnits(130),LogicalToDeviceUnits(202));
     void MeasureGrid(){
         AutoScrollMinSize=new Size(0,(Items.Count+Columns-1)/Columns*Step);
@@ -69,6 +70,7 @@ sealed class CalendarGrid : ScrollableControl {
     }
     int Hit(Point point){
         if(!ClientRectangle.Contains(point))return -1;
+        if(point.X>=Columns*Cell)return -1;
         int i=(point.Y-AutoScrollPosition.Y)/Step*Columns+point.X/Cell;
         return i<Items.Count&&Card(i).Contains(point)?i:-1;
     }
@@ -105,13 +107,14 @@ sealed class CalendarGrid : ScrollableControl {
         actions.AccessibleName=row.Name;
         bool followed=IsFollowed?.Invoke(row)==true;
         while(actions.Items.Count>0)actions.Items[0].Dispose();
-        actions.Items.Add(followed?"取消追番 (&F)":"追番 (&F)",null,(_,_)=>{
+        actions.Items.Add(followed?"取消追番":"追番",null,(_,_)=>{
             if(Items.Contains(row)&&(IsFollowed?.Invoke(row)==true)==followed)ToggleFollow?.Invoke(row);
         });
-        actions.Items.Add("下载最新一集（不追番）",null,(_,_)=>DownloadLatest?.Invoke(row));
-        actions.Items.Add("追番并下载最新一集",null,(_,_)=>FollowAndDownload?.Invoke(row));
-        actions.Items.Add("追番并选集下载…",null,(_,_)=>ChooseDownload?.Invoke(row));
-        actions.Items.Add("Bangumi 搜索 (&B)",null,(_,_)=>OpenTitle?.Invoke(row.Id));
+        actions.Items.Add("仅下载最新集",null,(_,_)=>DownloadLatest?.Invoke(row));
+        actions.Items.Add("追番并下最新集",null,(_,_)=>FollowAndDownload?.Invoke(row));
+        actions.Items.Add("追番并选集…",null,(_,_)=>ChooseDownload?.Invoke(row));
+        actions.Items.Add(new ToolStripSeparator());
+        actions.Items.Add("Bangumi 搜索",null,(_,_)=>OpenTitle?.Invoke(row.Id));
         actions.Show(this,point);
     }
     protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);DescribeCurrent();}
@@ -177,7 +180,8 @@ sealed class CalendarGrid : ScrollableControl {
             if(!rect.IntersectsWith(e.ClipRectangle))continue;
             var a=Items[i];
             bool focus=Focused&&current==i;
-            bool ready=tiles.TryGetValue(a.Id,out var hit)&&hit.Focus==focus&&hit.Tile.Size==rect.Size
+            bool followed=IsFollowed?.Invoke(a)==true;
+            bool ready=tiles.TryGetValue(a.Id,out var hit)&&hit.Followed==followed&&hit.Focus==focus&&hit.Tile.Size==rect.Size
                 &&painted.TryGetValue(a.Id,out var source)&&source==a;
             if(LoadImages&&!ready&&a.Cover!=""&&!images.ContainsKey(a.Id)&&!pending.ContainsKey(a.Id)&&!failed.Contains(a.Id))_=Load(i,a);
             if(!ready){
@@ -187,9 +191,9 @@ sealed class CalendarGrid : ScrollableControl {
                 tile.SetResolution(DeviceDpi,DeviceDpi);
                 using var g=Graphics.FromImage(tile);
                 g.Clear(BackColor);
-                var info=Week[a.Day]+(a.Updated==""?"":"  ·  "+a.Updated+" 更新");
+                var info=Week[a.Day]+(a.Updated==""?"":"  ·  "+a.Updated);
                 Poster.Draw(g,this,new Rectangle(Point.Empty,rect.Size),a.Name,info,images.GetValueOrDefault(a.Id),false,focus,true);
-                if(IsFollowed?.Invoke(a)==true){
+                if(followed){
                     g.SmoothingMode=SmoothingMode.AntiAlias;
                     var badge=new Rectangle(LogicalToDeviceUnits(8),LogicalToDeviceUnits(8),LogicalToDeviceUnits(62),LogicalToDeviceUnits(25));
                     using var shape=new GraphicsPath();shape.AddRoundedRectangle(badge,new Size(LogicalToDeviceUnits(10),LogicalToDeviceUnits(10)));
@@ -216,7 +220,7 @@ sealed class CalendarGrid : ScrollableControl {
                         texture.Transform=scale;g.FillEllipse(texture,inner);
                     }
                 }
-                tiles[a.Id]=hit=(tile,focus);
+                tiles[a.Id]=hit=(tile,focus,followed);
                 // A placeholder must never mask a cancelled or failed image load.
                 if(!LoadImages||a.Cover==""||images.ContainsKey(a.Id))painted[a.Id]=a;
                 else painted.Remove(a.Id);

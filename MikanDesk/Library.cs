@@ -8,6 +8,8 @@ class LibraryPrefs {
     public bool MikanEnabled {get;set;}
     public bool Mirror {get;set;}
     public bool ManualNew {get;set;}=true;
+    int simplifiedFloor=3;
+    public int SimplifiedFloor {get=>simplifiedFloor;set=>simplifiedFloor=value is 2 or 3 or 5?value:3;}
     public bool AutoSwitchWeakSource {get;set;}
     public string CalendarSource {get;set;}="yuc";
     public string Engine {get;set;}="Default";
@@ -37,6 +39,12 @@ sealed class Poster:Control{
     public Action? OnFirstPaint;
     public bool Picked;
     public string Info="";
+    Bitmap? preview;
+    (Size Size,int Dpi,bool Dark,bool Focused,bool Picked,string Info,Image? Cover) stamp;
+    protected override void Dispose(bool disposing){
+        if(disposing)preview?.Dispose();
+        base.Dispose(disposing);
+    }
     public Poster(string id,string name){
         Id=id;Text=name;AccessibleName=name;AccessibleRole=AccessibleRole.PushButton;
         Cursor=Cursors.Hand;DoubleBuffered=true;ResizeRedraw=true;TabStop=true;SetStyle(ControlStyles.Selectable,true);
@@ -47,8 +55,18 @@ sealed class Poster:Control{
             OnFirstPaint=null;
             load();
         }
-        e.Graphics.Clear(Parent!.BackColor);
-        Draw(e.Graphics,this,ClientRectangle,Text,Info,Cover,Picked,Focused);
+        if(Width<=0||Height<=0)return;
+        var key=(Size,DeviceDpi,Desk.Night,Focused,Picked,Info,Cover);
+        if(preview==null||stamp!=key){
+            preview?.Dispose();
+            preview=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
+            preview.SetResolution(DeviceDpi,DeviceDpi);
+            using var g=Graphics.FromImage(preview);
+            g.Clear(Parent!.BackColor);
+            Draw(g,this,ClientRectangle,Text,Info,Cover,Picked,Focused);
+            stamp=key;
+        }
+        e.Graphics.DrawImageUnscaled(preview,0,0);
     }
     internal static void Draw(Graphics g,Control owner,Rectangle bounds,string Text,string Info,Image? Cover,bool Picked,bool Focused,bool grayText=false){
         int U(int n)=>owner.LogicalToDeviceUnits(n);
@@ -95,7 +113,7 @@ sealed class Poster:Control{
 }
 partial class Desk{
     FloatWindow? ball;
-    SoftButton floatButton=null!;
+    SwitchBox floatButton=null!;
     void ShowBall(bool value){
         prefs.Floating=value;prefs.Save();
         if(value){
@@ -104,7 +122,7 @@ partial class Desk{
             }
             ball.Show();nextView=DateTime.MinValue;
         }else ball?.Hide();
-        floatButton.Text=value?"隐藏悬浮窗":"显示悬浮窗";
+        floatButton.Checked=value;
     }
     readonly LibraryPrefs prefs=LibraryPrefs.Read();
     readonly ShelfPanel shelf=new();
@@ -122,7 +140,7 @@ partial class Desk{
     bool working,testing;
     string? anchor;
     readonly List<SoftButton> navigation=new();
-    SoftButton planButton=null!,addMagnet=null!,jobMagnet=null!;
+    SoftButton planButton=null!,selectJobs=null!;
     string site=>Feed.PreferMirror?"https://mikanime.tv":"https://mikanani.me";
     void Tip(Control c,string t)=>tips.SetToolTip(c,t);
     static string IdOf(string key){
@@ -146,29 +164,35 @@ partial class Desk{
     Dictionary<string,string> Shows()=>Episodes().Where(e=>!state.Blocked.Contains(e.Id)||e.Job!=null)
         .GroupBy(e=>e.Id).OrderBy(g=>g.First().Name).ToDictionary(g=>g.Key,g=>g.First().Name);
     void BuildLibrary(){
-        floatButton=Btn(prefs.Floating?"隐藏悬浮窗":"显示悬浮窗",28,539,181,()=>ShowBall(!prefs.Floating),icon:"\uE8A7");
-        Place(shelf,251,166,745,384);shelf.BackColor=paper;
-        navigation.Add(Btn("新番表",257,78,105,CalendarView,icon:"\uE787"));
-        navigation.Add(Btn("我的番剧",370,78,105,()=>Switch(true)));
-        navigation.Add(Btn("下载列表",483,78,105,()=>Switch(false)));
-        Caption(hints,"",578,124,194,35,muted,9);
-        planButton=Btn("下载选项",257,598,120,PlanDownloads,true,"\uE896");
-        shelfActions.AddRange([planButton,Btn("取消追番",875,598,112,Unsubscribe,icon:"\uE8F8"),
-            Btn("打开目录",752,598,113,OpenFolderMenu,icon:"\uED25")]);
+        floatButton=Put(this,new SwitchBox{Text="悬浮窗",Checked=prefs.Floating,BackColor=paper,ForeColor=ink},17,556,159,36);
+        floatButton.Click+=(_,_)=>ShowBall(floatButton.Checked);
+        Tip(floatButton,"显示或隐藏悬浮窗");
+        Place(shelf,207,121,795,450);shelf.BackColor=paper;
+        navigation.Add(Btn("新番表",14,73,165,CalendarView,icon:"\uE787"));
+        navigation.Add(Btn("我的番剧",14,120,165,()=>Switch(true),icon:"\uE7F4"));
+        navigation.Add(Btn("下载列表",14,167,165,()=>Switch(false),icon:"\uE896"));
+        foreach(var tab in navigation){tab.Navigation=true;tab.Height=41;tab.Font=strong;}
+        Caption(hints,"",536,75,120,35,muted,9);
+        planButton=Btn("下载选项",213,602,114,PlanDownloads,true,"\uE896");
+        shelfActions.AddRange([planButton,Btn("取消追番",337,602,112,Unsubscribe,icon:"\uE8F8"),
+            Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25")]);
         shelfActions[1].ForeColor=pink;shelfActions[1].BackColor=rose;
         BuildSchedule();
         Tip(planButton,"为所选番剧安排下载。未选择时使用全部追番。");
         Tip(shelfActions[1],"未选择时将确认取消全部追番。默认保留下载任务和文件。");
-        var deleteSelected=Btn("删除",257,598,120,()=>_=ClearCompletedDownloads());
+        var deleteSelected=Btn("删除",454,602,94,()=>_=ClearCompletedDownloads());
         deleteSelected.ForeColor=pink;deleteSelected.BackColor=rose;
-        jobActions.AddRange([deleteSelected,Btn("开始",387,598,90,()=>_=StartSelectedDownloads()),
-            Btn("暂停",487,598,90,()=>_=PauseSelectedDownloads()),
-            Btn("打开目录",752,598,113,OpenFolderMenu,icon:"\uED25")]);
+        jobActions.AddRange([deleteSelected,Btn("开始",302,602,70,()=>_=StartSelectedDownloads()),
+            Btn("暂停",378,602,70,()=>_=PauseSelectedDownloads()),
+            Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25")]);
         Tip(deleteSelected,"删除所选任务。未选择时将确认清空整个列表，包括筛选外的任务。");
         Tip(jobs,"左键多选 · 双击播放 · 拖动 ↕ 调整优先级");
-        jobs.SelectedIndexChanged+=(_,_)=>UpdateSelection();
+        selectJobs=Btn("全选",213,602,83,()=>SelectJobs(jobs.SelectedIndices.Count!=visibleJobCount));
+        Tip(selectJobs,"全选当前筛选结果（Ctrl+A）");
+        jobActions.Add(selectJobs);
+        jobActions.Add(Btn("下载选项",558,602,112,PlanDownloads,true,"\uE896"));
         BindJobPicking();
-        var menu=new ContextMenuStrip();
+        var menu=new TrayStrip();
         foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
             menu.Items.Add(title,null,(_,_)=>_=Act(action));
         BindPriority();
@@ -179,23 +203,48 @@ partial class Desk{
     }
     void CalendarView()=>SelectPage(Page.Calendar);
     void Switch(bool show)=>SelectPage(show?Page.Library:Page.Downloads);
+    bool switchingPage;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessageW(IntPtr window,int message,IntPtr value,IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool RedrawWindow(IntPtr window,IntPtr area,IntPtr region,uint flags);
     void SelectPage(Page page){
+        if(switchingPage)return;
+        bool paint=IsHandleCreated&&Visible&&WindowState!=FormWindowState.Minimized;
+        switchingPage=true;
+        if(paint)SendMessageW(Handle,0x000B,0,0); // WM_SETREDRAW
+        SuspendLayout();
+        try{DisplayPage(page);}
+        finally{
+            ResumeLayout(false);
+            switchingPage=false;
+            if(paint&&!IsDisposed){
+                SendMessageW(Handle,0x000B,1,0);
+                // One paint for the finished page, with its child windows.
+                Invalidate(new Rectangle(LogicalToDeviceUnits(193),0,ClientSize.Width,ClientSize.Height),true);
+                foreach(var tab in navigation)tab.Invalidate();
+                RedrawWindow(Handle,0,0,0x0080|0x0100);
+            }
+        }
+        if(home){EnsureCalendar();calendarGrid.Focus();}
+        else if(library)shelf.Focus();else jobs.Focus();
+    }
+    void DisplayPage(Page page){
         currentPage=page;
         bool downloads=page==Page.Downloads;
         for(int i=0;i<navigation.Count;i++){
             navigation[i].BackColor=i==(int)page?aqua:soft;
             navigation[i].ForeColor=i==(int)page?Color.White:ink;
         }
-        calendarPanel.Visible=home;
+        calendarQuery.Parent!.Visible=calendarInfo.Visible=calendarPanel.Visible=home;
         search.Parent!.Visible=!home;
-        priorityHint.Visible=downloads;jobs.Visible=downloads;shelf.Visible=hints.Visible=seasonBox.Visible=library;
-        search.PlaceholderText=library?"搜索番剧":"搜索番名或字幕组";
+        summary.Visible=!home;priorityHint.Visible=downloads;jobs.Visible=downloads;shelf.Visible=hints.Visible=seasonBox.Visible=library;
+        search.PlaceholderText=library?"搜索番剧":"搜索任务";
         (search.Parent as SearchField)?.Align();
         foreach(var b in shelfActions)b.Visible=library;
         foreach(var b in jobActions)b.Visible=downloads;
         filter=0;search.Clear();UpdateHead();Render();ArrangeWindow();
-        if(home){EnsureCalendar();calendarGrid.RefreshTiles();calendarGrid.Focus();}
-        else if(library)shelf.Focus();else {FitColumns();jobs.Focus();}
+        if(home)calendarGrid.Invalidate();else if(downloads)FitColumns();
     }
     void ResizePosters(){
         if(shelf.Width<=0)return;
@@ -327,10 +376,13 @@ partial class Desk{
     }
     internal static HashSet<string> DirectPlanScope(IEnumerable<string> order,HashSet<string> picked)=>
         order.Where(id=>picked.Count==0||picked.Contains(id)).ToHashSet();
+    int visibleJobCount;
     void UpdateSelection(){
         if(!home&&!library){
             int count=jobs.SelectedIndices.Count;
-            priorityHint.Text=count>0?$"已选 {count} 项":restoreOrder.Enabled?"已手动排序":"拖动 ↕ 排序";
+            priorityHint.Text=count>0?$"已选 {count} 项":"";
+            selectJobs.Enabled=visibleJobCount>0;
+            selectJobs.Text=count>0&&count==visibleJobCount?"取消全选":"全选";
             jobActions[0].Text=count>0?"删除所选":"清空列表";
             jobActions[1].Enabled=jobActions[2].Enabled=count>0;
         }
@@ -351,11 +403,12 @@ partial class Desk{
         if(search.Focused)return base.ProcessCmdKey(ref m,key);
         if(key==(Keys.Control|Keys.A)){
             if(library){picked.UnionWith(shelf.Controls.OfType<Poster>().Select(p=>p.Id));UpdateShelf();}
-            else {jobPicked.Clear();jobPicked.UnionWith(jobs.Items.Cast<ListViewItem>().Where(i=>i.Tag is Job).Select(i=>i.Name));ApplyJobSelection();}
+            else SelectJobs(true);
             return true;
         }
         if(key==(Keys.Control|Keys.D)){OpenSelection(false);return true;}
         if(!library&&jobs.Focused){
+            if(key==Keys.Delete&&MarkedJobs().Length>0){_=ClearCompletedDownloads();return true;}
             if(key==Keys.Enter){_=Act("play");return true;}
             if(key==(Keys.Control|Keys.C)){_=Act("copy");return true;}
             if(key==Keys.Space){_=Act(Selected().All(j=>tasks.GetValueOrDefault(j.Hash)?.state=="stoppedDL")?"resume":"stop");return true;}

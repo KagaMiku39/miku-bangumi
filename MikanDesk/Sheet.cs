@@ -1,0 +1,92 @@
+using System.Drawing.Drawing2D;
+
+partial class Desk {
+    // Keep native focus, accessibility and keyboard behaviour for toggles.
+    sealed class SwitchBox:CheckBox {
+        public SwitchBox(){
+            AutoSize=false;Cursor=Cursors.Hand;DoubleBuffered=true;
+            SetStyle(ControlStyles.UserPaint|ControlStyles.ResizeRedraw,true);
+        }
+        protected override void OnCheckedChanged(EventArgs e){base.OnCheckedChanged(e);Invalidate();}
+        protected override void OnPaint(PaintEventArgs e){
+            if(SystemInformation.HighContrast){base.OnPaint(e);return;}
+            var g=e.Graphics;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            int U(int v)=>LogicalToDeviceUnits(v);
+            bool sidebar=Parent is Desk;
+            if(sidebar)g.Clear(Night?Color.FromArgb(31,39,50):Glass.Mix(paper,soft,.75f));
+            var box=new Rectangle(sidebar?Width-U(34):1,(Height-U(18))/2,U(32),U(18));
+            var color=!Enabled?soft:Checked?aqua:Glass.Mix(soft,muted,.44f);
+            Glass.Pane(g,box,U(9),color,color,color);
+            int side=U(14);
+            g.FillEllipse(Brushes.White,Checked?box.Right-side-U(2):box.Left+U(2),box.Top+U(2),side,side);
+            TextRenderer.DrawText(g,Text,Font,new Rectangle(sidebar?0:U(41),0,Width-U(41),Height),Enabled?ForeColor:muted,
+                TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
+            if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,ClientRectangle,ink,BackColor);
+        }
+    }
+
+    sealed class Sheet:Form {
+        public Sheet(){DoubleBuffered=true;ResizeRedraw=true;}
+        internal void Header(){
+            const int height=48;
+            ClientSize=new Size(ClientSize.Width,ClientSize.Height+height);
+            foreach(Control c in Controls)c.Top+=height;
+            var caption=Say(this,Text,22,7,ClientSize.Width-90,38,true);
+            caption.ForeColor=accent;
+            Point down=default;
+            caption.MouseDown+=(_,e)=>{if(e.Button==MouseButtons.Left)down=e.Location;};
+            caption.MouseMove+=(_,e)=>{
+                if(e.Button==MouseButtons.Left&&caption.Capture)Location=new Point(Left+e.X-down.X,Top+e.Y-down.Y);
+            };
+            var close=Command(this,"",ClientSize.Width-54,9,32,Close);
+            close.Symbol="\uE711";close.Height=32;close.AccessibleName="关闭";close.TabStop=false;
+        }
+        protected override void OnPaint(PaintEventArgs e){
+            base.OnPaint(e);
+            int U(int v)=>LogicalToDeviceUnits(v);
+            var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+            using var pen=new Pen(Glass.Mix(paper,muted,.32f),Math.Max(1,U(1)));
+            using var border=Glass.Round(new Rectangle(0,0,Width-1,Height-1),U(10));
+            g.DrawPath(pen,border);
+            g.DrawLine(pen,U(22),U(48),Width-U(22),U(48));
+        }
+    }
+
+    sealed class ChoiceBar:Panel {
+        readonly List<SoftButton> buttons=[];
+        int index=-1;
+        internal event EventHandler? SelectedIndexChanged;
+        [System.ComponentModel.DefaultValue(-1)]
+        internal int SelectedIndex{
+            get=>index;
+            set{
+                if(index==value)return;
+                index=value;
+                for(int i=0;i<buttons.Count;i++){
+                    buttons[i].BackColor=i==value?aqua:soft;
+                    buttons[i].ForeColor=i==value?Color.White:ink;
+                }
+                SelectedIndexChanged?.Invoke(this,EventArgs.Empty);
+            }
+        }
+        internal ChoiceBar(string name,int selected,params string[] options){
+            AccessibleName=name;DoubleBuffered=true;
+            foreach(var option in options){
+                int n=buttons.Count;
+                buttons.Add(Command(this,option,0,0,40,()=>SelectedIndex=n));
+            }
+            SizeChanged+=(_,_)=>Arrange();
+            DpiChangedAfterParent+=(_,_)=>Arrange();
+            SelectedIndex=selected;
+        }
+        protected override void OnLayout(LayoutEventArgs levent){base.OnLayout(levent);Arrange();}
+        internal void Arrange(){
+            int gap=LogicalToDeviceUnits(6),n=buttons.Count;
+            for(int i=0;i<n;i++){
+                int left=i*(Width+gap)/n;
+                buttons[i].SetBounds(left,0,(i+1)*(Width+gap)/n-gap-left,Height);
+            }
+        }
+    }
+}

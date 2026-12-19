@@ -29,6 +29,10 @@ static class Recycling {
     // Testable independently of the shell. Only Send may initiate a recycle operation,
     // and its library root cannot be overridden.
     internal static string ValidateUnder(string root,string folder,IEnumerable<string> relativeFiles){
+        var candidate=VerifiedFolder(root,folder);
+        return ValidateContents(candidate,relativeFiles);
+    }
+    static string VerifiedFolder(string root,string folder){
         root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         Require(!string.IsNullOrWhiteSpace(folder)&&Path.IsPathFullyQualified(folder),"需要完整的番剧目录路径");
         var candidate=Path.TrimEndingDirectorySeparator(folder.Replace('/','\\'));
@@ -40,7 +44,48 @@ static class Recycling {
         // Resolve the on-disk long name, rejecting 8.3 aliases and ambiguous case matches.
         var exact=Directory.EnumerateDirectories(root).Where(path=>Paths.Equals(path,candidate)).Take(2).ToArray();
         Require(exact.Length==1,"未能唯一定位番剧目录");
-        candidate=exact[0];
+        return exact[0];
+    }
+
+    // A series folder often contains many episodes. Resolve only names in the
+    // torrent manifest and never pass the parent folder to the shell here.
+    internal static string[] EpisodeFiles(string root,string folder,IEnumerable<string> files,IEnumerable<string> protectedNames){
+        var dir=VerifiedFolder(root,folder);
+        var excluded=protectedNames.Select(n=>n.Replace('/','\\')).ToHashSet(Paths);
+        var result=new HashSet<string>(Paths);
+        foreach(string entry in files){
+            Require(!string.IsNullOrWhiteSpace(entry)&&entry.Length<=1024&&!Path.IsPathRooted(entry),"路径无效");
+            var parts=entry.Replace('/','\\').Split('\\');
+            Require(parts.Length<=32&&!entry.EndsWith(Suffix,StringComparison.OrdinalIgnoreCase),"文件名无效");
+            foreach(var part in parts)Component(part);
+            string rel=string.Join('\\',parts);
+            if(excluded.Contains(rel)||excluded.Contains(rel+Suffix))continue;
+            string parent=dir;
+            for(int i=0;i<parts.Length;i++){
+                bool leaf=i==parts.Length-1;
+                var matches=Directory.EnumerateFileSystemEntries(parent).Where(p=>
+                    Paths.Equals(Path.GetFileName(p),parts[i])||leaf&&Paths.Equals(Path.GetFileName(p),parts[i]+Suffix)).Take(2).ToArray();
+                if(matches.Length==0)break;
+                Require(matches.Length==1,"同名文件冲突");
+                parent=matches[0];
+                if(leaf){
+                    Require((File.GetAttributes(parent)&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0,"文件不是普通文件");
+                    result.Add(parent);
+                }else PlainDirectory(parent);
+            }
+        }
+        return result.ToArray();
+    }
+
+    public static int SendEpisode(string folder,string[] files,string[] excluded){
+        string[] Find()=>EpisodeFiles(Library,folder,files,excluded);
+        var targets=Find();
+        if(targets.Length==0)return 0;
+        MoveToBin(targets,()=>Require(Find().ToHashSet(Paths).SetEquals(targets),"文件清单已变化"));
+        return targets.Length;
+    }
+
+    static string ValidateContents(string candidate,IEnumerable<string> relativeFiles){
         var allowedFiles=new HashSet<string>(Paths);
         var allowedDirs=new HashSet<string>(Paths);
         foreach(string entry in relativeFiles){
@@ -99,29 +144,35 @@ static class Recycling {
     public static void Send(string folder,IEnumerable<string> relativeFiles){
         var files=relativeFiles.ToArray();
         var target=ValidateUnder(Library,folder,files);
+        MoveToBin([target],()=>Validate(target,files));
+    }
+    static void MoveToBin(string[] targets,Action verify){
         if(!OperatingSystem.IsWindowsVersionAtLeast(6,2)||Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)
             throw new InvalidOperationException("请在 Windows 的桌面线程中操作回收站。");
         var clsid=new Guid("3AD05575-8857-4850-9277-11B85BDB8E09");
         var iid=new Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE");
         var op=(IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(clsid,true)!)!;
-        IntPtr item=IntPtr.Zero;
         try{
             // Never request silent or yes-to-all handling, and never fall back to deleting files.
             op.SetOperationFlags(FOFX_RECYCLEONDELETE|FOF_WANTNUKEWARNING|FOF_NO_CONNECTED_ELEMENTS|FOF_ALLOWUNDO|FOFX_ADDUNDORECORD);
-            SHCreateItemFromParsingName(target,IntPtr.Zero,ref iid,out item);
-            op.DeleteItem(item,IntPtr.Zero);
-            Validate(target,files);
+            foreach(var target in targets){
+                SHCreateItemFromParsingName(target,IntPtr.Zero,ref iid,out var item);
+                try{op.DeleteItem(item,IntPtr.Zero);}
+                finally{Marshal.Release(item);}
+            }
+            verify();
             op.PerformOperations();
             op.GetAnyOperationsAborted(out bool aborted);
             if(aborted)throw new OperationCanceledException("已取消移动到回收站。");
-            try{_=File.GetAttributes(target);}
-            catch(FileNotFoundException){return;}
-            catch(DirectoryNotFoundException){PlainDirectory(Library);return;}
-            throw new IOException("目录仍在原处，未确认清理成功。");
+            foreach(var target in targets){
+                try{_=File.GetAttributes(target);}
+                catch(FileNotFoundException){continue;}
+                catch(DirectoryNotFoundException){PlainDirectory(Library);continue;}
+                throw new IOException("仍有文件未回收。");
+            }
         }catch(COMException ex)when(ex.HResult is unchecked((int)0x800704C7) or unchecked((int)0x80004004)){
             throw new OperationCanceledException("已取消移动到回收站。",ex);
         }finally{
-            if(item!=IntPtr.Zero)Marshal.Release(item);
             Marshal.ReleaseComObject(op);
         }
     }

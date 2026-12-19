@@ -67,13 +67,14 @@ partial class Desk {
             ApplyPalette();
             AutoSize=false;
             int height=0;
+            int width=Math.Max(U(168),Items.Cast<ToolStripItem>().Max(i=>TextRenderer.MeasureText(i.Text,Font).Width)+U(62));
             foreach(ToolStripItem item in Items){
                 item.AutoSize=false;
-                item.Margin=new Padding(0,item==Items[0]?U(14):0,0,item==Items[Items.Count-1]?U(14):0);
-                item.Size=new Size(U(155),item is ToolStripSeparator?U(19):Math.Max(U(31),Font.Height+U(6)));
+                item.Margin=new Padding(0,item==Items[0]?U(7):0,0,item==Items[Items.Count-1]?U(7):0);
+                item.Size=new Size(width,item is ToolStripSeparator?U(11):Math.Max(U(35),Font.Height+U(6)));
                 height+=item.Height+item.Margin.Vertical;
             }
-            Size=new Size(U(155),height+Padding.Vertical);
+            Size=new Size(width,height+Padding.Vertical);
             ResumeLayout(true);
             ClipCorners();
         }
@@ -84,7 +85,7 @@ partial class Desk {
         void ClipCorners(){
             if(highContrast||ClientSize.Width<2||ClientSize.Height<2)return;
             using var outline=TrayRenderer.Round(ClientRectangle,LogicalToDeviceUnits(14));
-            Region=new Region(outline);
+            var old=Region;Region=new Region(outline);old?.Dispose();
         }
         protected override void Dispose(bool disposing){
             base.Dispose(disposing);
@@ -120,13 +121,27 @@ partial class Desk {
             g.SmoothingMode=SmoothingMode.AntiAlias;
             if(item.Enabled&&(item.Selected||item.Pressed)){
                 var r=new Rectangle(U(5),0,item.Width-U(10),item.Height);
-                var hotColor=night?Color.FromArgb(63,65,69):Color.FromArgb(222,237,249);
+                var hotColor=Desk.mint;
                 var pressedColor=night?Color.FromArgb(79,85,94):Color.FromArgb(204,227,245);
                 using var fill=new SolidBrush(item.Pressed?pressedColor:hotColor);
                 using var hot=Round(r,U(7));
                 g.FillPath(fill,hot);
             }
-            if(item.Tag is not (Choice or int))return;
+            if(item.Tag is not (Choice or int)){
+                string glyph=item.Text switch{
+                    string t when t.Contains("取消")=>"\uE711",
+                    string t when t.Contains("追番")=>"\uE734",
+                    string t when t.Contains("目录")=>"\uED25",
+                    string t when t.Contains("搜索")=>"\uE721",
+                    string t when t.Contains("设置")=>"\uE713",
+                    string t when t.Contains("暂停")=>"\uE769",
+                    string t when t.Contains("播放")||t.Contains("继续")=>"\uE768",
+                    string t when t.Contains("下载")=>"\uE896",
+                    string t when t.Contains("添加")=>"\uE710",
+                    _=>"\uE8A7"};
+                Glass.Glyph(g,glyph,U(22),item.Height/2,U(15),item.Enabled?Desk.accent:Desk.muted);
+                return;
+            }
             float x=U(23),y=item.Height/2f,scale=strip.DeviceDpi/96f;
             float radius=6.8f*scale;
             var muted=night?Color.FromArgb(150,154,156):Color.FromArgb(132,149,164);
