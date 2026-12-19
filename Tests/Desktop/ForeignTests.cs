@@ -22,6 +22,14 @@ static partial class DesktopTests {
         Check(expanded.Analyze($"[A] {en} - 03 [1080p][简中]").episode==3&&
             expanded.Analyze($"[A] {en} - 03 [1080p][MultiSub]").episode==0&&
             expanded.Analyze($"[A] {en} - 03 [2160p][简中]").episode==0,"foreign query retains Chinese and resolution gates");
+        var star=new AliasIndex("611077","名侦探 光之美少女",new(){Id=611077,VerifiedAnime=true,
+            Name="名探偵プリキュア！",NameCn="名侦探光之美少女！"}).WithForeign(["Star Detective Precure!"]);
+        foreach(string lang in new[]{"CHS&JPN","CHT&JPN","CHS/CHT&JPN"}){
+            var row=star.Analyze($"[FLsnow][名探偵プリキュア！/Star Detective Precure！][1080p][45][{lang}]");
+            Check(row.episode==45&&row.score/100==2,"resolution before episode and bilingual tag "+lang);
+        }
+        Check(new[]{"[1080p][45][JPN]","[2160p][45][CHS]","[1080p][39-45][CHS]","[S02][1080p][45][CHS]"}
+            .All(t=>star.Analyze("[A][Star Detective Precure!]"+t).episode==0),"resolution order does not bypass quality, season, batch or Chinese guards");
         DirectRelease Ep(int ep)=>new("NYAA",cn,ep.ToString("x40"),"","",ep,300,1);
         SearchResult first=new([Ep(1),Ep(3)],"source offline");
         int reads=0,calls=0;

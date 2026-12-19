@@ -187,6 +187,9 @@ sealed class AliasIndex {
         string s=Normalize(stem).Trim();
         int n=SeasonOf(full);
         if(n<0||(n==0?1:n)!=season)return false;
+        // Some groups put resolution between the bracketed series name and episode.
+        // Strip only a complete resolution tag, never a season, part or arbitrary descriptor.
+        if(s.EndsWith("[1080p]",StringComparison.Ordinal))s=s[..^7].TrimEnd();
         // Drop leading group/date tags, retaining a final bracketed title.
         s=Season.Replace(s,"").Replace("[]","").Replace("【】","").Trim();
         while(s.StartsWith('[')||s.StartsWith('【')){

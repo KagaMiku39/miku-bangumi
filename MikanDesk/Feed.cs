@@ -197,7 +197,7 @@ static class Feed {
         int ep=int.Parse(m.Groups["n"].Value);
         bool simp=Has(t,@"简|簡|(?<![a-z])(?:chs|sc|gb|zh-hans|zh-cn)(?![a-z])");
         bool cht=Has(t,@"繁|繁體|繁体|(?<![a-z])(?:cht|tc|big5|zh-hant|zh-tw)(?![a-z])");
-        bool dual=Has(t,@"[简簡](?:繁)?(?:中)?(?:日|双语|雙語)|中日|日中|[简簡].{0,8}(?:日文|双语|雙語)|(?:chs|gb)[_+. /-]*(?:jpn?|ja)|双语简|繁(?:體|体)?(?:日|中日|双语|雙語)|繁.{0,8}(?:日文|双语|雙語)|(?:cht|big5|zht)[_+. /-]*(?:jpn?|ja)");
+        bool dual=Has(t,@"[简簡](?:繁)?(?:中)?(?:日|双语|雙語)|中日|日中|[简簡].{0,8}(?:日文|双语|雙語)|(?:chs|gb)[_+. &/-]*(?:jpn?|ja)|双语简|繁(?:體|体)?(?:日|中日|双语|雙語)|繁.{0,8}(?:日文|双语|雙語)|(?:cht|big5|zht)[_+. &/-]*(?:jpn?|ja)");
         // Hard floor: only Chinese-subtitled releases are accepted. Traditional
         // Chinese is the lowest accepted tier, never raw/Japanese-only.
         if(!simp&&!dual&&!cht)return default;
