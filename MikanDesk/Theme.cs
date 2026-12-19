@@ -246,25 +246,6 @@ partial class Desk {
             checkAgain=DateTime.MinValue;
         }finally{applying=false;}
     }
-    void ConfigureMode(){
-        using var dialog=Dialog("下载设置",402,294);
-        NumericUpDown Field(string label,int y,int min,int max,int increment,int value){
-            var field=new NumericUpDown{Minimum=min,Maximum=max,Value=value,Increment=increment,Location=new(240,y),Width=116};
-            dialog.Controls.Add(new Label{Text=label,Location=new(24,y+2),Size=new(213,28),ForeColor=ink});
-            dialog.Controls.Add(field);return field;
-        }
-        var idle=Field("空闲判定（分钟）",20,1,60,1,config.IdleMinutes);
-        var limit=Field("限速档（KiB/s）",65,128,16384,128,config.QuietKiB);
-        var slots=Field("同时下载（集）",110,3,12,1,config.FastJobs);
-        var recent=new SwitchBox{Text="优先下载近 7 天的新集",Checked=config.RecentFirst,Location=new(24,151),Size=new(359,32)};
-        var boost=new SwitchBox{Text="空闲提速（上传上限试升至 320 KiB/s）",Checked=config.IdleBoost,Location=new(24,187),Size=new(359,32)};
-        dialog.Controls.AddRange([recent,boost]);
-        using var modeHelp=new ToolTip();
-        modeHelp.SetToolTip(boost,"操作电脑或播放时停止提速。");
-        var ok=new SoftButton{Text="保存",DialogResult=DialogResult.OK,Location=new(242,239),Size=new(115,35),BackColor=aqua,ForeColor=Color.White};
-        dialog.Controls.Add(ok);dialog.AcceptButton=ok;ScaleDialog(dialog);
-        if(dialog.ShowDialog(this)==DialogResult.OK) Change(new(config.Choice,(int)idle.Value,(int)limit.Value,(int)slots.Value,recent.Checked,boost.Checked));
-    }
     void Tabs(){
         string[] names=["全部","下载中","排队中","已完成"];
         for(int i=0;i<4;i++){

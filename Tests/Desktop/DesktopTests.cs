@@ -515,7 +515,9 @@ partial class Desk{
             scope.SelectedIndex=1;
             DesktopTests.Check(list.Items.Count==2,"expanding a mixed plan requires choosing all direct subscriptions");
             void Click(string name)=>dialog.Controls.OfType<SoftButton>().Single(b=>b.Text==name).PerformClick();
-            Click("切换集序");Click("下移");Click("上移");
+            Click("切换集序");
+            DesktopTests.Check(list.Items[0]!.ToString()!.Contains("最早优先")&&list.Items[1]!.ToString()!.Contains("最新优先"),"order labels match the selector");
+            Click("下移");Click("上移");
             void Raise(string method,EventArgs args)=>typeof(ListBox).GetMethod(method,
                 System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(list,[args]);
             Raise("OnMouseDown",new MouseEventArgs(MouseButtons.Left,1,5,5,0));
@@ -532,6 +534,13 @@ partial class Desk{
             var mode=dialog.Controls.OfType<ChoiceBar>().Single(c=>c.AccessibleName=="下载方式");
             mode.SelectedIndex=1;
             DesktopTests.Check(!dialog.Controls.OfType<CheckBox>().Single().Enabled,"sequential mode disables backfill");
+            dialog.BeginInvoke((Action)(()=>{
+                var settings=dialog.OwnedForms.Single(x=>x.Text=="设置");
+                DesktopTests.Check(settings.Controls.OfType<Panel>().Single(c=>c.AccessibleName=="下载").Visible,"plan opens download preferences");
+                settings.Close();
+            }));
+            Click("下载设置");
+            DesktopTests.Check(dialog.Visible&&mode.SelectedIndex==1,"download settings keep staged plan");
             dialog.Close();
         }));
         PlanDownloads();
@@ -633,8 +642,26 @@ partial class Desk{
         void ConfigureExtension(bool enable,bool save){
             BeginInvoke((Action)(()=>{
                 var settings=OwnedForms.Single(x=>x.Text=="设置");
-                var switches=settings.Controls.OfType<SwitchBox>().Where(x=>x.Visible).ToArray();
-                DesktopTests.Check(switches.Length>=2&&switches.All(x=>x.Parent==settings),"settings shows shared toggle controls");
+                static void CheckPage(Panel page){
+                    var items=page.Controls.Cast<Control>().Where(c=>c.Visible).ToArray();
+                    DesktopTests.Check(items.All(c=>page.ClientRectangle.Contains(c.Bounds))&&
+                        !items.Any(c=>items.Any(b=>c!=b&&c.Bounds.IntersectsWith(b.Bounds))),"no overlaps on settings page "+page.AccessibleName);
+                }
+                var pages=settings.Controls.OfType<ChoiceBar>().Single(c=>c.AccessibleName=="设置分类");
+                Panel Page(string name)=>settings.Controls.OfType<Panel>().Single(c=>c.AccessibleName==name);
+                void Go(string name){
+                    pages.Controls.OfType<SoftButton>().Single(b=>b.Text==name).PerformClick();
+                    DesktopTests.Check(Page(name).Visible&&new[]{"常规","下载","扩展"}.Count(n=>Page(n).Visible)==1,"exclusive settings page "+name);
+                }
+                DesktopTests.Check(Page("常规").Visible&&Page("常规").Controls.OfType<SwitchBox>().Single().Text.Contains("开机"),"startup lives in general settings");
+                CheckPage(Page("常规"));
+                Page("常规").Controls.OfType<SoftButton>().Single(b=>b.Text=="管理下载器").PerformClick();
+                DesktopTests.Check(Page("扩展").Visible&&Page("扩展").Controls.OfType<SoftButton>().Count(b=>b.Text.Contains("路径"))==2,"client shortcuts open extension paths");
+                Go("下载");
+                var downloads=Page("下载");
+                CheckPage(downloads);
+                var switches=downloads.Controls.OfType<SwitchBox>().Where(x=>x.Visible).ToArray();
+                DesktopTests.Check(switches.Length==3&&switches.All(x=>x.Parent==downloads),"download preferences are grouped");
                 foreach(var toggle in switches){
                     using var surface=new Bitmap(toggle.Width,toggle.Height);
                     using var g=Graphics.FromImage(surface);
@@ -643,31 +670,41 @@ partial class Desk{
                     typeof(SwitchBox).GetMethod("OnPaint",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(toggle,[paint]);
                     DesktopTests.Check(surface.GetPixel(toggle.Width-4,3).ToArgb()==settings.BackColor.ToArgb(),"toggle repaints stale background behind label");
                 }
-                var threshold=settings.Controls.OfType<ChoiceBar>().Single(b=>b.AccessibleName=="简中保留速度");
+                var threshold=downloads.Controls.OfType<ChoiceBar>().Single(b=>b.AccessibleName=="换源阈值");
                 DesktopTests.Check(threshold.SelectedIndex==(prefs.SimplifiedFloor==5?2:1),"settings restore speed selection");
                 threshold.Controls.OfType<SoftButton>().Single(b=>b.Text==(enable?"5 MiB/s":"2 MiB/s")).PerformClick();
-                bool Exposed()=>settings.Controls.Cast<Control>().Any(c=>c.Visible&&
-                    (c.Text.Contains("蜜柑")||c.Text.Contains("绑定")||c.Text.Contains("RSS")||c.Text.Contains("mikan")||c.Text=="新番表来源"||c is TextBox));
+                var parallel=downloads.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<TextBox>()).Single(t=>t.AccessibleName=="同时下载（集）");
+                if(!save){
+                    parallel.Text="100";
+                    downloads.Controls.OfType<SoftButton>().Single(b=>b.AccessibleName=="增加同时下载（集）").PerformClick();
+                    DesktopTests.Check(parallel.Text=="12","parallelism upper bound");
+                    parallel.Text="3";
+                }
+                Go("扩展");
+                var manager=Page("扩展");
+                var enabled=manager.Controls.OfType<SwitchBox>().Single(c=>c.Text=="启用蜜柑扩展");
+                bool Exposed()=>manager.Controls.Cast<Control>().Any(c=>c.Visible&&c.Text=="个人 RSS 订阅");
                 DesktopTests.Check(Exposed()==prefs.MikanEnabled,"subscription controls follow saved setting");
-                settings.BeginInvoke((Action)(()=>{
-                    var manager=settings.OwnedForms.Single(x=>x.Text=="扩展管理");
-                    using(var snap=new Bitmap(manager.Width,manager.Height)){
-                        manager.DrawToBitmap(snap,manager.ClientRectangle);snap.Save("extensions.png",ImageFormat.Png);
-                    }
-                    manager.Controls.OfType<CheckBox>().Single().Checked=enable;
-                    manager.Controls.OfType<SoftButton>().Single(b=>b.Text=="确定").PerformClick();
-                }));
-                settings.Controls.OfType<SoftButton>().Single(b=>b.Text=="扩展管理…").PerformClick();
+                enabled.Checked=enable;
+                CheckPage(manager);
+                DesktopTests.Check(manager.Controls.OfType<Label>().Single(l=>l.Text=="迅雷").Visible==!enable,"extension rows follow RSS switch");
                 DesktopTests.Check(Exposed()==enable,"manager toggles subscription settings");
+                using(var snap=new Bitmap(settings.Width,settings.Height)){
+                    settings.DrawToBitmap(snap,settings.ClientRectangle);snap.Save("extensions.png",ImageFormat.Png);
+                }
                 var saveButton=settings.Controls.OfType<SoftButton>().Single(b=>b.Text=="保存");
-                DesktopTests.Check(saveButton.Top>threshold.Bottom&&saveButton.Bottom<=settings.ClientSize.Height&&
-                    (!enable||saveButton.Top>settings.Controls.OfType<SwitchBox>().Max(x=>x.Bottom)),"footer remains below visible options after extension change");
-                if(save)settings.Controls.OfType<SoftButton>().Single(b=>b.Text=="保存").PerformClick();
+                DesktopTests.Check(saveButton.Top>manager.Bottom&&saveButton.Bottom<=settings.ClientSize.Height&&
+                    manager.Controls.Cast<Control>().All(c=>!c.Visible||c.Bottom<=manager.Height),"footer remains below visible options after extension change");
+                Go("下载");
+                DesktopTests.Check(threshold.SelectedIndex==(enable?2:0)&&parallel.Text==(save?config.FastJobs.ToString():"3"),"tabs retain unsaved download settings");
+                if(save)saveButton.PerformClick();
                 else settings.Close();
             }));
             Settings();
         }
+        var beforeCancel=config;
         ConfigureExtension(true,false);
+        DesktopTests.Check(config==beforeCancel,"cancel preserves download configuration");
         DesktopTests.Check(!prefs.MikanEnabled&&prefs.SimplifiedFloor==3,"cancel discards staged extension and speed");
         File.WriteAllText($"calendar/mikan-{Quarter(DateTime.Today)}.html",
             """<div data-dayofweek="2"><li><a href="/Home/Bangumi/21">测试乙</a></li></div>""");
@@ -871,6 +908,17 @@ partial class Desk{
         search.Clear();pause.Focus();SearchTest("cleared");Snapshot("night");SetTheme(false);
         DesktopTests.Check(BackColor==paper&&search.ForeColor==ink&&shelf.Controls.Count==8,"theme roundtrip");
         Switch(false);_=jobs.Handle;Render();
+        var bar=jobActions.OrderBy(b=>b.Left).ToArray();
+        DesktopTests.Check(bar.All(b=>b.Visible)&&bar.Zip(bar.Skip(1)).All(pair=>pair.First.Right<pair.Second.Left)
+            &&bar[^1].Text=="打开目录","queue actions fit with directory last");
+        bool downloadsVisible=false;
+        BeginInvoke((Action)(()=>{
+            var form=OwnedForms.Single(w=>w.Text=="设置");
+            downloadsVisible=form.Controls.OfType<Panel>().Any(c=>c.AccessibleName=="下载"&&c.Visible);
+            form.Close();
+        }));
+        jobActions.Single(b=>b.Text=="下载设置").PerformClick();
+        DesktopTests.Check(downloadsVisible,"queue opens download settings directly");
         jobs.Items[0].Selected=jobs.Items[1].Selected=true;
         var prev=Selected().Select(x=>x.Hash).Order().ToArray();
         Render();

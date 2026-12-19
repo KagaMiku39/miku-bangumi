@@ -40,13 +40,15 @@ partial class Desk {
         Say(f,scopeIds.Count>selected.Count?$"另有 {scopeIds.Count-selected.Count} 部未追番":"",422,18,210,30);
         Say(f,"下载方式",24,62,90,30,true);
         var strategy=Put(f,new ChoiceBar("下载方式",cfg.Strategy=="sequential"?1:0,"并行","逐部"),122,60,226,35);
-        var direction=Put(f,new ChoiceBar("默认集序",cfg.NewestFirst?0:1,"最新优先","最早优先"),364,60,268,35);
+        const string newest="最新优先",earliest="最早优先";
+        var direction=Put(f,new ChoiceBar("默认集序",cfg.NewestFirst?0:1,newest,earliest),364,60,268,35);
         var hint=Say(f,"",133,108,499,30);
         Say(f,"番剧顺序",24,108,104,30,true);
         var list=Put(f,new ListBox{AccessibleName="番剧顺序",IntegralHeight=false,BackColor=paper,ForeColor=ink,BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed},24,145,468,202);
         var visible=new List<string>();
         int source=-1,destination=-1;
         int U(int n)=>list.LogicalToDeviceUnits(n);
+        Rectangle OrderChip(Rectangle row)=>new(row.Right-U(120),row.Top+(row.Height-U(26))/2,U(79),U(26));
         list.DrawItem+=(_,e)=>{
             if(e.Index<0||e.Index>=visible.Count)return;
             int row=e.Index;
@@ -79,11 +81,11 @@ partial class Desk {
                 left+=U(29);
             }
             string title=DirectStore.All.GetValueOrDefault(id)?.Title??id;
-            TextRenderer.DrawText(g,title,list.Font,new Rectangle(left,r.Top,box.Right-left-U(113),r.Height),active?accent:ink,flags);
-            var chip=new Rectangle(box.Right-U(106),y-U(13),U(68),U(26));
+            TextRenderer.DrawText(g,title,list.Font,new Rectangle(left,r.Top,OrderChip(r).Left-left-U(5),r.Height),active?accent:ink,flags);
+            var chip=OrderChip(r);
             bool custom=overrides.ContainsKey(id);
             Glass.Pane(g,chip,U(7),custom?aqua:paper,custom?aqua:paper,fill);
-            TextRenderer.DrawText(g,Desc(id)?"新 → 旧":"旧 → 新",small,chip,custom?Color.White:muted,flags|TextFormatFlags.HorizontalCenter);
+            TextRenderer.DrawText(g,Desc(id)?newest:earliest,small,chip,custom?Color.White:muted,flags|TextFormatFlags.HorizontalCenter);
             Glass.Glyph(g,"\uE700",box.Right-U(18),y,U(14),muted);
         };
         f.Load+=(_,_)=>{
@@ -114,7 +116,7 @@ partial class Desk {
         list.AllowDrop=true;
         list.MouseDown+=(_,e)=>{
             source=e.Button==MouseButtons.Left?list.IndexFromPoint(e.Location):-1;
-            if(source>=0&&e.X>=list.ClientSize.Width-U(109)&&e.X<=list.ClientSize.Width-U(41)){
+            if(source>=0&&OrderChip(list.GetItemRectangle(source)).Contains(e.Location)){
                 var id=visible[source];list.SelectedIndex=source;source=-1;
                 overrides[id]=Desc(id)?"asc":"desc";RefreshList();SaveOrder();return;
             }
@@ -164,7 +166,7 @@ partial class Desk {
             list.BeginUpdate();list.Items.Clear();
             visible=order.Where(id=>scope.SelectedIndex>0||selected.Contains(id)).ToList();
             foreach(string id in visible){
-                string label=Desc(id)?"新 → 旧":"旧 → 新";
+                string label=Desc(id)?newest:earliest;
                 list.Items.Add($" {list.Items.Count+1:00}    {label}  {(overrides.ContainsKey(id)?"*":" ")}  {DirectStore.All[id].Title}");
             }
             list.EndUpdate();list.SelectedIndex=keep==null?0:Math.Max(0,visible.IndexOf(keep));
@@ -178,7 +180,7 @@ partial class Desk {
         strategy.SelectedIndexChanged+=(_,_)=>BackfillMode();BackfillMode();
         using var planTip=new ToolTip();
         planTip.SetToolTip(backfill,"不限速时，每轮开始 30 秒后若总速度低于 17 MiB/s，每 10 秒最多补一集。");
-        planTip.SetToolTip(list,"拖动排序，点击右侧箭头切换集序。");
+        planTip.SetToolTip(list,"拖动排序，点集序切换优先级。");
         foreach(Control button in strategy.Controls)planTip.SetToolTip(button,button.Text=="并行"?"每轮每部下载一集":"按顺序逐部下载");
         if(cfg.Active)Say(f,$"剩余 {cfg.Queue.Count} 集",508,356,124,30);
         if(cfg.Active)Command(f,"结束计划",24,402,112,()=>{
@@ -186,7 +188,8 @@ partial class Desk {
             cfg.Active=false;cfg.Queue.Clear();DirectPlanStore.Save();status.Text="计划已结束，已添加的任务保留。";f.Close();
         });
         QueueOptions(f,cfg.Active?146:24,402);
-        Command(f,"关闭",380,402,98,f.Close);
+        Command(f,"下载设置",cfg.Active?292:171,402,99,()=>Settings(SettingsPage.Downloads,f));
+        Command(f,"关闭",397,402,85,f.Close);
         var start=Command(f,cfg.Active?"替换计划":"开始下载",492,402,140,()=>{
             if(Paused||directWorking||directPlanning||busy||working){hint.Text=Paused?"请先继续下载。":"正在处理任务，请稍后重试。";return;}
             cfg.Backfill=backfill.Checked;DirectPlanStore.Save();f.Close();

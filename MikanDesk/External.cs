@@ -22,7 +22,7 @@ static class External {
         char.IsAsciiLetter(path[0]) && path[1]==':' && path[2]=='\\' &&
         !path[2..].Contains(':') && !path.Any(char.IsControl) &&
         new DriveInfo(path[..3]).DriveType==DriveType.Fixed;
-    static bool Client(ExternalKind kind,string path){
+    internal static bool Client(ExternalKind kind,string path){
         try{
             if(!Local(path)||!Executables(kind).Contains(Path.GetFileName(path),StringComparer.OrdinalIgnoreCase)||
                !File.Exists(path)||File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))return false;

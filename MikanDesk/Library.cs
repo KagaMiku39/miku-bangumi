@@ -191,6 +191,9 @@ partial class Desk{
         Tip(selectJobs,"全选当前筛选结果（Ctrl+A）");
         jobActions.Add(selectJobs);
         jobActions.Add(Btn("下载选项",558,602,112,PlanDownloads,true,"\uE896"));
+        var downloadSettings=Btn("下载设置",678,602,112,ConfigureMode,icon:"\uE713");
+        jobActions.Add(downloadSettings);
+        Tip(downloadSettings,"并发、限速与自动换源");
         BindJobPicking();
         var menu=new TrayStrip();
         foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
