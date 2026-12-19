@@ -125,6 +125,14 @@ static partial class DesktopTests {
         var samples=langs.Select((lang,i)=>new Job("t"+i,"测试",2,"[Team] 测试 [02] [1080p] ["+lang+"]","s"+i,"")).ToArray();
         var languageOptions=samples.Select((j,i)=>original with{Title=j.Title,Score=300-100*i,Hash=j.Hash,Seeders=5+200*i}).ToArray();
         Check(live.Pick(languageOptions,3)==languageOptions[0],"cold seeder counts cannot prove a MiB/s gain");
+        var dual=languageOptions[1] with{Source="NYAA",Seeders=135,Size=329L<<20};
+        var traditional=languageOptions[2] with{Source="NYAA",Seeders=405,Size=332L<<20};
+        Check(Desk.DirectUtility(dual)<Desk.DirectUtility(traditional)&&live.Pick([traditional,dual],3)==dual,
+            "cold pick saturates large tracker counts, switch scale unchanged");
+        Check(live.Pick([dual with{Seeders=1},traditional with{Seeders=10}],3).Hash==traditional.Hash,
+            "sparse swarms retain a meaningful advantage");
+        Check(Desk.InitialUtility(dual with{Seeders=int.MaxValue})>Desk.InitialUtility(dual)&&
+            double.IsFinite(Desk.InitialUtility(dual with{Seeders=-1})),"bounded score remains monotone and finite");
         void SampleAt(long ms,long bias=0,int dlLimit=0){
             var q=samples.Select((j,i)=>t with{hash=j.Hash,dl_limit=dlLimit,dlspeed=1,
                 downloaded=(ms*(2+i)+bias)*1048576/1000}).ToDictionary(x=>x.hash);

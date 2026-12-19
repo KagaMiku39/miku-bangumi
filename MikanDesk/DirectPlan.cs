@@ -66,7 +66,11 @@ static class DirectPlanStore {
 partial class Desk {
     bool directPlanning;
     // Cold ranking inside a tier. A tracker count is never a speed measurement.
-    internal static double DirectUtility(DirectRelease r){
+    internal static double DirectUtility(DirectRelease r)=>ReleaseUtility(r,false);
+    // For a fresh choice the tracker population is only a weak prior. Preserve
+    // the original scale for switch thresholds on an already running job.
+    internal static double InitialUtility(DirectRelease r)=>ReleaseUtility(r,true);
+    static double ReleaseUtility(DirectRelease r,bool initial){
         int tier=LangTier(r.Score);
         // GPT review: language is a tie-breaker, not strong enough to let a slow
         // unknown-swarm release beat a healthy known-swarm one.
@@ -75,7 +79,11 @@ partial class Desk {
         // Nyaa reports live swarm size. Use saturating log growth instead of raw
         // seeders; unknown-swarm rows are penalized rather than treated as zero.
         bool known=r.Source=="NYAA";
-        double swarm=known?6*Math.Log2(1+r.Seeders):-6;
+        double seeds=Math.Max(0,r.Seeders);
+        // A smooth ceiling keeps sparse swarms distinguishable without letting
+        // hundreds of remote seeders overwhelm language or local history.
+        if(initial)seeds=64*seeds/(64+seeds);
+        double swarm=known?6*Math.Log2(1+seeds):-6;
         // 1080p only is already enforced. Among them prefer releases around or
         // below 400MiB; a >1GiB file starts slower and needs more pieces.
         double sizeCost=r.Size>=100L*1024*1024?Math.Clamp(3*Math.Log2(r.Size/(400d*1024*1024)),-2.0,8.0):0;

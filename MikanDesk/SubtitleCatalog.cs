@@ -3,11 +3,22 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-record SubtitleEntry(string Source,string Url,string Suffix,int Size);
+record SubtitleEntry(string Source,string Url,string Suffix,int Size,bool Bilingual=false){
+    internal string Language=>(Suffix,Bilingual) switch{
+        (".chs.ass",true)=>"简日",(".cht.ass",true)=>"繁日",(".chs.ass",_)=>"简中",_=>"繁中"};
+}
 sealed class SubtitleCatalog {
     internal record Source(string Name,string Repository,string Branch);
     internal static readonly Source Sweet=new("SweetSub","SweetSub/SweetSub","master");
     internal static readonly Source Kitauji=new("北宇治字幕组","Kitauji-Sub/Subtitles","main");
+    internal static readonly Source GreenTea=new("绿茶字幕组","Studio-Green-Tea/Studio-GreenTea-Subtitle-Storage","HEAD");
+    internal static readonly Source Haruhana=new("Haruhana","HaruhanaSub/Haruhana-Storage","HEAD");
+    internal static readonly Source Mir=new("喵萌奶茶屋 MIR","WingRises/Nekomoekissaten-MIR-Subs","HEAD");
+    // Map only explicit Chinese language tags. Reject Japanese-only, fonts and archives.
+    static readonly Dictionary<string,(string Suffix,bool Dual)> Languages=new(StringComparer.OrdinalIgnoreCase){
+        ["chs"]=(".chs.ass",false),["sc"]=(".chs.ass",false),["cht"]=(".cht.ass",false),["tc"]=(".cht.ass",false),
+        ["jpsc"]=(".chs.ass",true),["chs_jpn"]=(".chs.ass",true),["jptc"]=(".cht.ass",true),["cht_jpn"]=(".cht.ass",true)
+    };
     static readonly HttpClient http=new(new SocketsHttpHandler{
         AllowAutoRedirect=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(5),
         AutomaticDecompression=System.Net.DecompressionMethods.All
@@ -20,7 +31,9 @@ sealed class SubtitleCatalog {
     internal static Source? Provider(string stem){
         if(!stem.StartsWith('[')||stem.IndexOf(']') is not (>1 and <90))return null;
         var group=stem[1..stem.IndexOf(']')].Split('&',StringSplitOptions.TrimEntries);
-        return group.Contains("SweetSub",Compare)?Sweet:group.Contains("KitaujiSub",Compare)?Kitauji:null;
+        return group.Contains("SweetSub",Compare)?Sweet:group.Contains("KitaujiSub",Compare)?Kitauji:
+            group.Contains("Studio GreenTea",Compare)?GreenTea:group.Contains("Haruhana",Compare)?Haruhana:
+            group.Contains("Nekomoe kissaten",Compare)?Mir:null;
     }
     internal static Dictionary<string,SubtitleEntry> Parse(Source source,byte[] catalog){
         using var doc=JsonDocument.Parse(catalog);
@@ -37,12 +50,14 @@ sealed class SubtitleCatalog {
             string[] parts=path.Split('/');
             if(parts.Any(p=>p is "" or "." or ".."||p.Any(char.IsControl)))continue;
             string file=parts[^1];
-            string suffix=file.EndsWith(".chs.ass",StringComparison.OrdinalIgnoreCase)?".chs.ass":
-                file.EndsWith(".cht.ass",StringComparison.OrdinalIgnoreCase)?".cht.ass":"";
-            if(suffix==""||Provider(file[..^suffix.Length])!=source)continue;
+            if(!file.EndsWith(".ass",StringComparison.OrdinalIgnoreCase)||file.Length<10)continue;
+            int dot=file.LastIndexOf('.',file.Length-5);
+            if(dot<1||!Languages.TryGetValue(file[(dot+1)..^4],out var language)||Provider(file[..dot])!=source)continue;
+            // chs/sc and chs_jpn/jpsc normalize to a language, not a different episode.
+            string key=file[..dot]+language.Suffix;
             var url=$"https://raw.githubusercontent.com/{source.Repository}/{revision}/"+
                 string.Join("/",parts.Select(Uri.EscapeDataString));
-            if(!entries.TryAdd(file,new(source.Name,url,suffix,size)))ambiguous.Add(file);
+            if(!entries.TryAdd(key,new(source.Name,url,language.Suffix,size,language.Dual)))ambiguous.Add(key);
         }
         foreach(string file in ambiguous)entries.Remove(file);
         return entries;

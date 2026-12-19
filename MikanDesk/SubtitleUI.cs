@@ -29,13 +29,13 @@ partial class Desk {
                 if(!File.Exists(video)){note.Text="视频已移动或删除";return;}
                 if(SubtitleCatalog.HasSidecar(video)){note.Text="已有外挂字幕，已保留原文件。";return;}
                 if(SubtitleCatalog.Provider(stem)==null){
-                    note.Text="暂支持 SweetSub 和北宇治字幕组的原始文件名。";return;
+                    note.Text="支持 SweetSub、北宇治、绿茶、Haruhana、喵萌奶茶屋。\n请保留原始文件名。";return;
                 }
                 if(!write){
                     entry=await subtitles.Find(stem,token);
                     if(token.IsCancellationRequested)return;
                     note.Text=entry==null?"没有同版本字幕，未匹配其他版本。":
-                        $"{entry.Source}  ·  {(entry.Suffix==".chs.ass"?"简中":"繁中")}  ·  ASS\n保存到视频旁，不改动视频。";
+                        $"{entry.Source}  ·  {entry.Language}  ·  ASS\n保存到视频旁，不改动视频。";
                     save.Enabled=entry!=null;
                 }else if(entry!=null){
                     note.Text="正在保存…";

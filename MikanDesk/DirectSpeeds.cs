@@ -48,7 +48,7 @@ sealed class DirectSpeeds {
         return rates.Length<3?null:(rates[mid]+rates[(rates.Length-1)/2])/2;
     }
     internal DirectRelease Pick(IEnumerable<DirectRelease> rows,int floor){
-        var ranked=rows.OrderByDescending(r=>Desk.DirectUtility(r)+Bonus(r.Title))
+        var ranked=rows.OrderByDescending(r=>Desk.InitialUtility(r)+Bonus(r.Title))
             .ThenByDescending(r=>r.Score).ThenByDescending(r=>r.Size).ToArray();
         var simple=ranked.Where(r=>r.Score>=300).OrderByDescending(Estimate).FirstOrDefault();
         if(simple==null)return ranked.First();

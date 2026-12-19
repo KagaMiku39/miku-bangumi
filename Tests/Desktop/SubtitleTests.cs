@@ -10,6 +10,21 @@ static partial class DesktopTests {
         var source=SubtitleCatalog.Sweet;
         Check(SubtitleCatalog.Provider(stem)==source&&SubtitleCatalog.Provider("[KitaujiSub] A")==SubtitleCatalog.Kitauji&&
             SubtitleCatalog.Provider("[Other] SweetSub")==null,"subtitle provider only from explicit group");
+        foreach(var (group,provider,tag,lang,normalized) in new[]{
+            ("Studio GreenTea",SubtitleCatalog.GreenTea,"JPSC","简日","chs"),
+            ("Studio GreenTea",SubtitleCatalog.GreenTea,"JPTC","繁日","cht"),
+            ("Haruhana",SubtitleCatalog.Haruhana,"chs_jpn","简日","chs"),
+            ("Haruhana",SubtitleCatalog.Haruhana,"cht_jpn","繁日","cht"),
+            ("Nekomoe kissaten",SubtitleCatalog.Mir,"SC","简中","chs"),
+            ("Nekomoe kissaten",SubtitleCatalog.Mir,"TC","繁中","cht"),
+            ("Nekomoe kissaten",SubtitleCatalog.Mir,"JPSC","简日","chs")}){
+            var name=$"[{group}] Show [01][BDRip]";
+            var catalog=SubtitleCatalog.Parse(provider,Tree(false,node with{path=name+"."+tag+".ass"},
+                node with{path=name+".JPN.ass"},node with{path=name+".zip"}));
+            Check(SubtitleCatalog.Provider(name)==provider&&catalog.Count==1&&
+                catalog[name+"."+normalized+".ass"].Language==lang&&catalog.Values.First().Url.EndsWith("."+tag+".ass"),
+                $"provider {group} tag {tag} rejects Japanese-only, preserves source URL");
+        }
         var files=SubtitleCatalog.Parse(source,Tree(false,node,node with{path="../"+node.path},node with{mode="120000"},
             node with{size=5000000},node with{path="x.exe"},node with{path="bad/../"+node.path}));
         Check(files.Count==1&&files.ContainsKey(stem+".chs.ass")&&!files.ContainsKey(stem.Replace("01","02")+".chs.ass"),"exact episode, regular file, size and extension");

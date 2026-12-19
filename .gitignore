@@ -2,6 +2,13 @@
 !/.gitignore
 !/MikanDesk/
 !/Tests/
+!/Tools/
+/Tools/*
+!/Tools/SubtitleTiming/
+/Tools/SubtitleTiming/*
+!/Tools/SubtitleTiming/*.cs
+!/Tools/SubtitleTiming/*.csproj
+!/Tools/SubtitleTiming/*.ps1
 !/Installer/
 !/.team/
 /MikanDesk/*
