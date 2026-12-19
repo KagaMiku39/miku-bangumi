@@ -6,33 +6,48 @@ sealed class QueueList:ListView{
     // release, so the native control never collapses and reselects the rows.
     internal Action<ListViewItem?>? Pick;
     internal Action<ListViewItem>? Play;
-    ListViewItem? pressedRow;
+    internal Func<ListViewItem,bool>? CanDragRow;
+    ListViewItem? pressedRow,lastClick;
     Rectangle dragBox;
     bool tracking;
+    ListViewItem? RowAt(Point p){
+        if(!ClientRectangle.Contains(p))return null;
+        // Native hit testing can report empty space past the last subitem
+        // during DPI changes. The first column has the same row geometry.
+        return GetItemAt(p.X,p.Y)??GetItemAt(2,p.Y);
+    }
     protected override void WndProc(ref Message m){
         const int Down=0x201,Up=0x202,Double=0x203,Move=0x200;
         if(m.Msg is Down or Up or Double or Move && Pick!=null){
             var pt=new Point(unchecked((short)m.LParam.ToInt64()),unchecked((short)(m.LParam.ToInt64()>>16)));
             if(m.Msg==Down){
-                Focus();pressedRow=GetItemAt(pt.X,pt.Y);tracking=true;Capture=true;
-                var size=SystemInformation.DragSize;
+                Focus();pressedRow=RowAt(pt);tracking=true;Capture=true;
+                int threshold=LogicalToDeviceUnits(8);
+                var size=new Size(Math.Max(SystemInformation.DragSize.Width,2*threshold),Math.Max(SystemInformation.DragSize.Height,2*threshold));
                 dragBox=new Rectangle(pt.X-size.Width/2,pt.Y-size.Height/2,size.Width,size.Height);
                 if(pressedRow!=null)pressedRow.Focused=true;
                 return;
             }
             if(m.Msg==Double){
                 tracking=false;Capture=false;
-                if(GetItemAt(pt.X,pt.Y) is {} row)Play?.Invoke(row);
+                if(RowAt(pt) is {} row){
+                    if(row!=lastClick||Play==null)Pick(row);
+                    else Play(row);
+                }
+                lastClick=null;
                 return;
             }
-            if(tracking&&m.Msg==Move&&!dragBox.Contains(pt)&&pressedRow is {} drag){
-                tracking=false;Capture=false;
-                if(drag.ListView==this)OnItemDrag(new ItemDragEventArgs(MouseButtons.Left,drag));
+            if(tracking&&m.Msg==Move){
+                if(!dragBox.Contains(pt)&&pressedRow is {} drag&&drag.ListView==this&&CanDragRow?.Invoke(drag)==true){
+                    tracking=false;Capture=false;lastClick=null;
+                    OnItemDrag(new ItemDragEventArgs(MouseButtons.Left,drag));
+                }
                 return;
             }
             if(tracking&&m.Msg==Up){
                 var row=pressedRow;tracking=false;Capture=false;
-                if(ClientRectangle.Contains(pt)&&GetItemAt(pt.X,pt.Y)==row)Pick(row);
+                lastClick=null;
+                if(ClientRectangle.Contains(pt)&&RowAt(pt)==row){lastClick=row;Pick(row);}
                 return;
             }
         }
@@ -232,7 +247,7 @@ partial class Desk {
         }finally{applying=false;}
     }
     void ConfigureMode(){
-        using var dialog=Dialog("下载设置",402,332);
+        using var dialog=Dialog("下载设置",402,294);
         NumericUpDown Field(string label,int y,int min,int max,int increment,int value){
             var field=new NumericUpDown{Minimum=min,Maximum=max,Value=value,Increment=increment,Location=new(240,y),Width=116};
             dialog.Controls.Add(new Label{Text=label,Location=new(24,y+2),Size=new(213,28),ForeColor=ink});
@@ -244,8 +259,9 @@ partial class Desk {
         var recent=new SwitchBox{Text="优先下载近 7 天的新集",Checked=config.RecentFirst,Location=new(24,151),Size=new(359,32)};
         var boost=new SwitchBox{Text="空闲提速（上传上限试升至 320 KiB/s）",Checked=config.IdleBoost,Location=new(24,187),Size=new(359,32)};
         dialog.Controls.AddRange([recent,boost]);
-        dialog.Controls.Add(new Label{Text="有操作或检测到播放时，停止额外提速。",Location=new(23,230),Size=new(360,40),Font=small,ForeColor=muted});
-        var ok=new SoftButton{Text="保存",DialogResult=DialogResult.OK,Location=new(242,277),Size=new(115,35),BackColor=aqua,ForeColor=Color.White};
+        using var modeHelp=new ToolTip();
+        modeHelp.SetToolTip(boost,"操作电脑或播放时停止提速。");
+        var ok=new SoftButton{Text="保存",DialogResult=DialogResult.OK,Location=new(242,239),Size=new(115,35),BackColor=aqua,ForeColor=Color.White};
         dialog.Controls.Add(ok);dialog.AcceptButton=ok;ScaleDialog(dialog);
         if(dialog.ShowDialog(this)==DialogResult.OK) Change(new(config.Choice,(int)idle.Value,(int)limit.Value,(int)slots.Value,recent.Checked,boost.Checked));
     }

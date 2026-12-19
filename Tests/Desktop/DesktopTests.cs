@@ -633,6 +633,16 @@ partial class Desk{
         void ConfigureExtension(bool enable,bool save){
             BeginInvoke((Action)(()=>{
                 var settings=OwnedForms.Single(x=>x.Text=="设置");
+                var switches=settings.Controls.OfType<SwitchBox>().Where(x=>x.Visible).ToArray();
+                DesktopTests.Check(switches.Length>=2&&switches.All(x=>x.Parent==settings),"settings shows shared toggle controls");
+                foreach(var toggle in switches){
+                    using var surface=new Bitmap(toggle.Width,toggle.Height);
+                    using var g=Graphics.FromImage(surface);
+                    g.Clear(Color.Fuchsia);
+                    using var paint=new PaintEventArgs(g,toggle.ClientRectangle);
+                    typeof(SwitchBox).GetMethod("OnPaint",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(toggle,[paint]);
+                    DesktopTests.Check(surface.GetPixel(toggle.Width-4,3).ToArgb()==settings.BackColor.ToArgb(),"toggle repaints stale background behind label");
+                }
                 var threshold=settings.Controls.OfType<ChoiceBar>().Single(b=>b.AccessibleName=="简中保留速度");
                 DesktopTests.Check(threshold.SelectedIndex==(prefs.SimplifiedFloor==5?2:1),"settings restore speed selection");
                 threshold.Controls.OfType<SoftButton>().Single(b=>b.Text==(enable?"5 MiB/s":"2 MiB/s")).PerformClick();
@@ -649,6 +659,9 @@ partial class Desk{
                 }));
                 settings.Controls.OfType<SoftButton>().Single(b=>b.Text=="扩展管理…").PerformClick();
                 DesktopTests.Check(Exposed()==enable,"manager toggles subscription settings");
+                var saveButton=settings.Controls.OfType<SoftButton>().Single(b=>b.Text=="保存");
+                DesktopTests.Check(saveButton.Top>threshold.Bottom&&saveButton.Bottom<=settings.ClientSize.Height&&
+                    (!enable||saveButton.Top>settings.Controls.OfType<SwitchBox>().Max(x=>x.Bottom)),"footer remains below visible options after extension change");
                 if(save)settings.Controls.OfType<SoftButton>().Single(b=>b.Text=="保存").PerformClick();
                 else settings.Close();
             }));
@@ -878,10 +891,28 @@ partial class Desk{
         TapRow(0);TapRow(1);
         DesktopTests.Check(changes==2,"native clicks change exactly two rows without clearing prior selection");
         DesktopTests.Check(MarkedJobs().Length==2&&jobActions[0].Text=="删除所选","two rapid clicks keep both rows");
+        void MovingTap(int index,int move){
+            var r=jobs.Items[index].Bounds;
+            int x=jobs.ClientSize.Width/2;
+            var xy=(IntPtr)(((r.Top+r.Height/2)<<16)|x);
+            SendMessageW(jobs.Handle,0x201,1,xy);
+            SendMessageW(jobs.Handle,0x200,1,xy+move);
+            SendMessageW(jobs.Handle,0x202,0,xy+move);
+        }
+        var mayDrag=jobs.CanDragRow;
+        jobs.CanDragRow=_=>false;
+        MovingTap(2,LogicalToDeviceUnits(18));
+        DesktopTests.Check(MarkedJobs().Length==3&&jobs.Items[2].Selected,"non-draggable row keeps a moving click");
+        jobs.CanDragRow=_=>true;
+        MovingTap(2,LogicalToDeviceUnits(5));
+        DesktopTests.Check(MarkedJobs().Length==2&&!jobs.Items[2].Selected,"minor jitter still picks draggable rows");
+        jobs.CanDragRow=mayDrag;
+        DesktopTests.Check(jobs.Columns.Cast<ColumnHeader>().Sum(c=>c.Width)==jobs.ClientSize.Width,"queue has no native header gap with scrollbar");
         ToggleJob(jobs.Items[0]);
         DesktopTests.Check(MarkedJobs().Single().Hash==jobs.Items[1].Name,"second click deselects only its row");
         Key(Keys.Escape);
         search.Text="春日";
+        DesktopTests.Check(jobs.Columns.Cast<ColumnHeader>().Sum(c=>c.Width)==jobs.ClientSize.Width,"short queue header fills right edge after filter");
         selectJobs.PerformClick();
         DesktopTests.Check(MarkedJobs().Length==6&&selectJobs.Text=="取消全选","button selects only filtered jobs");
         selectJobs.PerformClick();
@@ -928,6 +959,17 @@ partial class Desk{
             var scope=f.Controls.OfType<ComboBox>().Single();
             var latest=f.Controls.OfType<CheckBox>().Single(b=>b.Text=="只追最新集");
             var list=f.Controls.OfType<ListView>().Single();
+            var r=list.Items[0].Bounds;
+            var xy=(IntPtr)(((r.Top+r.Height/2)<<16)|(list.ClientSize.Width-30));
+            void TapTitle(){
+                SendMessageW(list.Handle,0x201,1,xy);
+                SendMessageW(list.Handle,0x200,1,xy+5);
+                SendMessageW(list.Handle,0x202,0,xy+5);
+            }
+            TapTitle();
+            DesktopTests.Check(list.CheckedItems.Count==1&&list.Items[0].Checked,"episode toggle works in final column");
+            TapTitle();
+            DesktopTests.Check(list.CheckedItems.Count==0,"episode row unchecks exactly once");
             scope.SelectedIndex=1;
             void Click()=>typeof(CheckBox).GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(latest,[EventArgs.Empty]);
             Click();

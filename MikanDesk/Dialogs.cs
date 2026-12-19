@@ -54,39 +54,40 @@ partial class Desk{
     void Settings()=>Settings(false);
     void Settings(bool openExtensions){
         HideTransientTips();
-        using var f=Dialog("设置",650,630);
         bool extension=prefs.MikanEnabled;
+        const int extraHeight=232;
+        int footer=extension?536:304;
+        using var f=Dialog("设置",650,footer+58);
+        using var help=new ToolTip{ShowAlways=true,AutoPopDelay=15000};
         var originalSource=(extension,prefs.CalendarSource,prefs.Mirror);
-        var intro=Say(f,"新番表  ·  yuc.wiki",24,24,596,34,true);
-        var introText=Say(f,"点封面追番，自动下载后续新集。",24,61,596,30);
-        var binding=Say(f,"个人 RSS 订阅",24,16,320,32,true);
+        var binding=Say(f,"个人 RSS 订阅",24,290,320,32,true);
         bool bind=false,unbound=false;
-        var unbind=Command(f,"取消绑定",370,16,128,()=>{
+        var unbind=Command(f,"取消绑定",370,290,128,()=>{
             if(!File.Exists("personal.bin"))return;
             if(MessageBox.Show(f,"取消本机订阅绑定？\n\n只删除本机保存的订阅链接，不会在蜜柑退订，也不会删除番剧、下载或设置。","取消绑定",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             try{File.Delete("personal.bin");unbound=true;f.DialogResult=DialogResult.OK;f.Close();}
             catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){MessageBox.Show(f,"取消绑定失败："+ex.Message);}
         });
         unbind.Visible=Linked;
-        var openMikan=Command(f,"打开蜜柑",506,16,120,()=>Open(site));
-        var source=Put(f,new TextBox{UseSystemPasswordChar=true,PlaceholderText=Linked?"粘贴新链接以更换订阅":"粘贴个人 RSS 链接",BorderStyle=BorderStyle.None,Font=new Font("Microsoft YaHei UI",10)},36,73,574,25);
-        var frame=Put(f,new Panel{BackColor=soft},24,64,600,40);
+        var openMikan=Command(f,"打开蜜柑",506,290,120,()=>Open(site));
+        var source=Put(f,new TextBox{UseSystemPasswordChar=true,PlaceholderText=Linked?"粘贴新链接以更换订阅":"粘贴个人 RSS 链接",BorderStyle=BorderStyle.None,Font=new Font("Microsoft YaHei UI",10)},36,347,574,25);
+        var frame=Put(f,new Panel{BackColor=soft},24,338,600,40);
         frame.SizeChanged+=(_,_)=>{using var p=Glass.Round(frame.ClientRectangle,frame.LogicalToDeviceUnits(10));var old=frame.Region;frame.Region=new Region(p);old?.Dispose();};
         frame.Click+=(_,_)=>source.Focus();frame.SendToBack();
-        var mirror=Put(f,new SwitchBox{Text="优先使用备用站 mikanime.tv（共享订阅令牌）",Checked=prefs.Mirror},24,117,600,27);
-        var manual=Put(f,new SwitchBox{Text="新番先选集",Checked=prefs.ManualNew},24,150,165,27);
-        var startup=Put(f,new SwitchBox{Text="登录 Windows 时启动",Enabled=!testing},201,150,208,27);
+        var mirror=Put(f,new SwitchBox{Text="优先使用备用站 mikanime.tv（共享订阅令牌）",Checked=prefs.Mirror},24,390,600,30);
+        var manual=Put(f,new SwitchBox{Text="新番先选集",Checked=prefs.ManualNew},24,490,165,30);
+        var startup=Put(f,new SwitchBox{Text="开机自启并继续下载",Enabled=!testing},24,18,242,34);
         try{startup.Checked=!testing&&LoginShortcut.Enabled();}
         catch{startup.Enabled=false;}
         bool original=startup.Checked;
-        var startupHint=Say(f,startup.Enabled?"自动继续，单独暂停除外":"无法读取启动项",410,149,215,30);
-        Tip(startup,"登录后恢复全局暂停前的内置下载。普通打开不解除暂停。");
-        Say(f,"默认下载器",24,193,290,32,true);
-        var engine=EngineButtons(f,232,600,prefs.Engine=="Thunder"?1:prefs.Engine=="BitComet"?2:0);
-        Say(f,"下载目录",24,286,290,27,true);
-        var downloadFrame=Put(f,new Panel{BackColor=soft},24,316,492,36);
+        if(!startup.Enabled&&!testing)startup.Text="无法读取启动项";
+        help.SetToolTip(startup,"登录 Windows 后继续下载，单独暂停的任务除外。");
+        Say(f,"默认下载器",24,66,290,30,true);
+        var engine=EngineButtons(f,102,600,prefs.Engine=="Thunder"?1:prefs.Engine=="BitComet"?2:0);
+        Say(f,"下载目录",24,156,290,27,true);
+        var downloadFrame=Put(f,new Panel{BackColor=soft},24,188,492,36);
         var download=Put(downloadFrame,new TextBox{Text=Host.Root,ReadOnly=true,BorderStyle=BorderStyle.None,BackColor=soft,ForeColor=ink},10,7,472,22);
-        Command(f,"选择…",526,316,100,()=>{if(PickDownloadFolder(f,out string chosen))download.Text=chosen;});
+        Command(f,"选择…",526,188,100,()=>{if(PickDownloadFolder(f,out string chosen))download.Text=chosen;});
         void Browse(ExternalKind k){
             using var dlg=new OpenFileDialog{Title="选择"+External.Name(k),Filter="程序 (*.exe)|*.exe"};
             if(dlg.ShowDialog(f)!=DialogResult.OK)return;
@@ -99,39 +100,50 @@ partial class Desk{
         more.Items.Add("选择比特彗星路径",null,(_,_)=>Browse(ExternalKind.BitComet));
         more.Items.Add("内置下载管理",null,(_,_)=>Downloader.Launch(Downloader.Exe));
         var restore=more.Items.Add("恢复追踪",null,(_,_)=>RestoreTracking());
-        var sourceLabel=Say(f,"新番表来源",24,373,290,30,true);
+        var sourceLabel=Say(f,"新番表来源",24,435,155,35,true);
         int calendarSource=prefs.CalendarSource=="mikan"?1:0;
         var sourceButtons=new List<SoftButton>();
         void StyleSource(){for(int i=0;i<sourceButtons.Count;i++){sourceButtons[i].BackColor=i==calendarSource?aqua:soft;sourceButtons[i].ForeColor=i==calendarSource?Color.White:ink;}}
         string[] sourceNames={"yuc.wiki","蜜柑"};
-        for(int i=0;i<2;i++){int pick=i;var sb=Command(f,sourceNames[i],24+203*i,410,194,()=>{calendarSource=pick;StyleSource();});sourceButtons.Add(sb);}
+        for(int i=0;i<2;i++){int pick=i;var sb=Command(f,sourceNames[i],184+222*i,435,216,()=>{calendarSource=pick;StyleSource();});sourceButtons.Add(sb);}
         StyleSource();
-        var service=Say(f,"检索来源",24,372,155,35,true);
-        var serviceNames=Say(f,"NYAA   ·   动漫花园   ·   AnimeGarden",184,372,440,35);
-        var rateHelp=Say(f,"近 30 秒均速达标就保留简中。双语须快 50%，繁中须快一倍，且至少快 1 MiB/s。",24,410,604,38);
         SoftButton apply=null!;
+        Control[] footerButtons=[];
+        bool expanded=extension;
         void ExtensionChanged(){
             bool on=extension;
             restore.Available=on&&prefs.MikanEnabled;
             binding.Visible=on;
             apply.Text=on&&source.Text.Trim()!=""?"绑定订阅":"保存";
-            startup.Left=on?manual.Right+f.LogicalToDeviceUnits(12):manual.Left;
-            startupHint.Left=startup.Right+f.LogicalToDeviceUnits(4);
-            intro.Visible=introText.Visible=service.Visible=serviceNames.Visible=rateHelp.Visible=!on;
+            if(expanded!=on){
+                expanded=on;
+                f.SuspendLayout();
+                int delta=f.LogicalToDeviceUnits(on?extraHeight:-extraHeight);
+                f.AutoScroll=false;
+                foreach(var button in footerButtons)button.Top+=delta;
+                int height=apply.Bottom+f.LogicalToDeviceUnits(22);
+                f.ClientSize=new Size(f.LogicalToDeviceUnits(650),height);
+                f.ResumeLayout(true);
+                var area=Screen.FromControl(this).WorkingArea;
+                f.Location=new Point(Math.Clamp(Left+(Width-f.Width)/2,area.Left,Math.Max(area.Left,area.Right-f.Width)),
+                    Math.Clamp(Top+(Height-f.Height)/2,area.Top,Math.Max(area.Top,area.Bottom-f.Height)));
+                Glass.Fit(f,f.ClientSize);
+            }
             openMikan.Visible=source.Visible=frame.Visible=mirror.Visible=manual.Visible=sourceLabel.Visible=on;
             unbind.Visible=on&&File.Exists(SecretFile);
             foreach(var b in sourceButtons)b.Visible=on;
         }
         int[] floors=[2,3,5];
-        var threshold=Say(f,"简中保留速度",24,461,155,36,true);
-        var floor=Put(f,new ChoiceBar("简中保留速度",Array.IndexOf(floors,prefs.SimplifiedFloor),"2 MiB/s","3 MiB/s","5 MiB/s"),184,461,440,36);
+        var threshold=Say(f,"简中保留速度",24,246,155,36,true);
+        var floor=Put(f,new ChoiceBar("简中保留速度",Array.IndexOf(floors,prefs.SimplifiedFloor),"2 MiB/s","3 MiB/s","5 MiB/s"),184,246,440,36);
         const string rule="单集近 30 秒均速达标就保留简中。低于门槛时，双语须快 50%，繁中须快一倍，且都须快至少 1 MiB/s。";
-        Tip(threshold,rule);
-        foreach(Control button in floor.Controls)Tip(button,rule);
-        var extra=Command(f,"更多选项",24,513,127,()=>more.Show(Cursor.Position));
-        var autoSwitch=Put(f,new SwitchBox{Text="无进度时自动换源（实验）",Checked=prefs.AutoSwitchWeakSource},168,513,455,36);
+        help.SetToolTip(threshold,rule);
+        foreach(Control button in floor.Controls)help.SetToolTip(button,rule);
+        var extra=Command(f,"更多选项",174,footer,122,()=>more.Show(Cursor.Position));
+        var autoSwitch=Put(f,new SwitchBox{Text="自动换源（实验）",Checked=prefs.AutoSwitchWeakSource},316,18,310,34);
+        help.SetToolTip(autoSwitch,"自动追番连续 120 秒未收到数据时尝试换源，每集一次。");
         f.Disposed+=(_,_)=>more.Dispose();
-        apply=Command(f,"保存",450,573,174,()=>{
+        apply=Command(f,"保存",450,footer,174,()=>{
             string url=extension?source.Text.Trim():"";
             if(autoSwitch.Checked&&!prefs.AutoSwitchWeakSource&&MessageBox.Show(f,
                 "仅直接追番的自动任务连续活跃 120 秒且始终零字节时尝试换源，每集最多一次。\n新旧任务可能同时下载并额外占用磁盘。保留旧任务和文件，不自动删除。异常时需手动检查内置下载器。\n\n确认开启？",
@@ -163,20 +175,21 @@ partial class Desk{
             f.DialogResult=DialogResult.OK;
         },true);
         source.TextChanged+=(_,_)=>ExtensionChanged();
-        var extensions=Command(f,"扩展管理…",24,573,150,()=>{
-            using var manager=Dialog("扩展管理",430,186);
+        var extensions=Command(f,"扩展管理…",24,footer,138,()=>{
+            using var manager=Dialog("扩展管理",430,148);
             var enable=Put(manager,new SwitchBox{Text="启用蜜柑扩展",Checked=extension},24,18,360,32);
-            Say(manager,"使用个人 RSS 和蜜柑排期。关闭保留绑定，回到设置后保存。",24,54,382,54);
-            Command(manager,"取消",178,128,106,manager.Close);
-            Command(manager,"确定",296,128,110,()=>manager.DialogResult=DialogResult.OK,true);
+            Say(manager,"关闭后保留绑定。",24,53,382,28);
+            Command(manager,"取消",178,90,106,manager.Close);
+            Command(manager,"确定",296,90,110,()=>manager.DialogResult=DialogResult.OK,true);
             ScaleDialog(manager);
             if(manager.ShowDialog(f)==DialogResult.OK){extension=enable.Checked;ExtensionChanged();}
         });
         if(openExtensions)f.Shown+=(_,_)=>f.BeginInvoke(extensions.PerformClick);
+        var cancel=Command(f,"取消",322,footer,112,f.Close);
+        footerButtons=[apply,extensions,extra,cancel];
         ExtensionChanged();
-        Command(f,"取消",322,573,112,f.Close);
         source.Enabled=apply.Enabled=!busy&&!working;
-        if(busy||working){autoSwitch.Visible=false;Say(f,"正在处理任务，结束后可保存。",168,513,290,36);}
+        if(busy||working){autoSwitch.Enabled=false;apply.Text="处理中…";}
         ScaleDialog(f);
         ResetSwitchWatch();
         bool old=working;working=true;
@@ -231,7 +244,7 @@ partial class Desk{
         using var f=Dialog(play?"播放":"选集下载",780,play?508:548);
         Say(f,ids.Length==1?eps[0].Name:$"共 {ids.Length} 部番剧  ·  {eps.Count} 集",23,14,520,35,true);
         var tally=Say(f,"",551,14,210,35);
-        var list=Put(f,new ListView{View=View.Details,FullRowSelect=true,MultiSelect=true,HideSelection=false,CheckBoxes=!play,ShowItemToolTips=true,BorderStyle=BorderStyle.FixedSingle},24,63,732,338);
+        var list=Put(f,new QueueList{OwnerDraw=false,View=View.Details,FullRowSelect=true,MultiSelect=play,HideSelection=false,CheckBoxes=!play,ShowItemToolTips=true,BorderStyle=BorderStyle.FixedSingle},24,63,732,338);
         list.Columns.Add("番剧",240);list.Columns.Add("集数",64);list.Columns.Add("进度",112);list.Columns.Add("发布版本",285);
         string Status(Episode e)=>e.Job?.Local==true?"已下载":state.ExternalJobs.ContainsKey(e.Hash)?"已交给扩展":tasks.TryGetValue(e.Hash,out var t)?t.progress>=1?"可播放":t.state=="stoppedDL"?"已暂停":t.state=="queuedDL"?"排队中":$"{t.progress:P1}":e.Job==null?"待选择":"待检查";
         foreach(var e in eps){
@@ -249,6 +262,14 @@ partial class Desk{
             list.EndUpdate();batch=false;Count();
         }
         list.ItemCheck+=(_,e)=>{if(!batch&&Locked((Episode)list.Items[e.Index].Tag!))e.NewValue=e.CurrentValue;};
+        if(!play)list.Pick=row=>{
+            if(row?.Tag is not Episode ep)return;
+            if(Locked(ep)){
+                tally.Text=Paused&&ep.Job!=null?"已暂停 · 保留现有任务":"仅追最新集";
+                return;
+            }
+            row.Checked=!row.Checked;
+        };
         list.ItemChecked+=(_,_)=>Count();
         list.KeyDown+=(_,e)=>{if(e.Control&&e.KeyCode==Keys.A){if(play){foreach(ListViewItem row in list.Items)row.Selected=true;}else Mark(true);e.SuppressKeyPress=true;}};
         Count();
@@ -272,9 +293,7 @@ partial class Desk{
                 CheckState Value(Func<EpisodeRule,bool> pick)=>selection.All(id=>pick(rules[id]))?CheckState.Checked:
                     selection.Any(id=>pick(rules[id]))?CheckState.Indeterminate:CheckState.Unchecked;
                 latest.CheckState=Value(r=>r.Latest);follow.CheckState=Value(r=>r.Follow);
-                note.Text=(Paused?"已暂停，恢复后同步。":"")+(selection.Any(id=>rules[id].Latest)?
-                    "仅新增每部集号最大的一集，已有任务不变。关闭后可手选补番。":
-                    Paused?"可选择待下载的新集，已有任务不变。":"取消勾选会暂停该集并保留进度。");
+                note.Text=selection.Any(id=>rules[id].Latest)?"只追加最新集":Paused?"已暂停 · 恢复后下载":"取消勾选会暂停该集，保留进度。";
             }
             void ApplyRule(string[] selection){
                 batch=true;list.BeginUpdate();
@@ -305,7 +324,9 @@ partial class Desk{
         }
         Command(f,"取消",370,bottom,98,f.Close);
         ScaleDialog(f);
-        f.Shown+=(_,_)=>{int[] widths=[233,60,108,290];for(int n=0;n<4;n++)list.Columns[n].Width=f.LogicalToDeviceUnits(widths[n]);};
+        list.HandleCreated+=(_,_)=>FitList(list,233,60,108);
+        list.ClientSizeChanged+=(_,_)=>FitList(list,233,60,108);
+        f.Shown+=(_,_)=>FitList(list,233,60,108);
         if(testing)f.Opacity=0;
         var result=f.ShowDialog(this);
         if(result!=DialogResult.OK)return;

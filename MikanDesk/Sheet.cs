@@ -5,7 +5,7 @@ partial class Desk {
     sealed class SwitchBox:CheckBox {
         public SwitchBox(){
             AutoSize=false;Cursor=Cursors.Hand;DoubleBuffered=true;
-            SetStyle(ControlStyles.UserPaint|ControlStyles.ResizeRedraw,true);
+            SetStyle(ControlStyles.UserPaint|ControlStyles.ResizeRedraw|ControlStyles.AllPaintingInWmPaint,true);
         }
         protected override void OnCheckedChanged(EventArgs e){base.OnCheckedChanged(e);Invalidate();}
         protected override void OnPaint(PaintEventArgs e){
@@ -14,12 +14,15 @@ partial class Desk {
             g.SmoothingMode=SmoothingMode.AntiAlias;
             int U(int v)=>LogicalToDeviceUnits(v);
             bool sidebar=Parent is Desk;
-            if(sidebar)g.Clear(Night?Color.FromArgb(31,39,50):Glass.Mix(paper,soft,.75f));
+            // Owner-drawn CheckBox skips its native background. Always repaint the
+            // complete buffer, including the label and antialiased track corners.
+            g.Clear(sidebar?(Night?Color.FromArgb(31,39,50):Glass.Mix(paper,soft,.75f)):Parent?.BackColor??BackColor);
             var box=new Rectangle(sidebar?Width-U(34):1,(Height-U(18))/2,U(32),U(18));
             var color=!Enabled?soft:Checked?aqua:Glass.Mix(soft,muted,.44f);
             Glass.Pane(g,box,U(9),color,color,color);
             int side=U(14);
-            g.FillEllipse(Brushes.White,Checked?box.Right-side-U(2):box.Left+U(2),box.Top+U(2),side,side);
+            int knob=CheckState==CheckState.Indeterminate?box.X+(box.Width-side)/2:Checked?box.Right-side-U(2):box.Left+U(2);
+            g.FillEllipse(Brushes.White,knob,box.Top+U(2),side,side);
             TextRenderer.DrawText(g,Text,Font,new Rectangle(sidebar?0:U(41),0,Width-U(41),Height),Enabled?ForeColor:muted,
                 TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
             if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,ClientRectangle,ink,BackColor);

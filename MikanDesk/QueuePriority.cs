@@ -110,6 +110,7 @@ partial class Desk {
         Caption(priorityHint,"",554,75,110,35,muted,9);
         priorityHint.Visible=false;
         jobs.AllowDrop=true;
+        jobs.CanDragRow=row=>!Paused&&row.Tag is Job j&&tasks.TryGetValue(j.Hash,out var t)&&QueuePriority.Eligible(j,t)&&Own(j,t);
         jobs.ItemDrag+=(_,e)=>{
             if(e.Button!=MouseButtons.Left||e.Item is not ListViewItem row||!Movable(tasks).Contains(row.Name))return;
             dragging=row.Name;

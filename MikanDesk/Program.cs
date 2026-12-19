@@ -59,10 +59,20 @@ partial class Desk:Form{
         if(IsDisposed)return;
         try{tips.Active=false;tips.Active=true;}catch(ObjectDisposedException){}
     }
-    void FitColumns(){
-        int[] widths=[210,60,161];
-        for(int n=0;n<3;n++)jobs.Columns[n].Width=LogicalToDeviceUnits(widths[n]);
-        jobs.Columns[3].Width=Math.Max(90,Math.Min(jobs.ClientSize.Width,jobs.Width-LogicalToDeviceUnits(18))-jobs.Columns.Cast<ColumnHeader>().Take(3).Sum(c=>c.Width)-4);
+    void FitColumns()=>FitList(jobs,210,60,161);
+    static void FitList(ListView list,int first,int episode,int status){
+        if(list.Columns.Count!=4||list.ClientSize.Width<=0)return;
+        int available=list.ClientSize.Width;
+        int[] widths=[first,episode,status];
+        for(int i=0;i<widths.Length;i++){
+            int width=list.LogicalToDeviceUnits(widths[i]);
+            if(list.Columns[i].Width!=width)list.Columns[i].Width=width;
+            available-=width;
+        }
+        // ClientSize already excludes a visible scrollbar. The native header
+        // paints unused space in the system colour even with owner-drawn rows.
+        int last=Math.Max(1,available);
+        if(list.Columns[3].Width!=last)list.Columns[3].Width=last;
     }
     public void ValidateLayout(string folder){
         CreateControl();_=Handle;PerformAutoScale();PerformLayout();FitColumns();
@@ -244,9 +254,10 @@ partial class Desk:Form{
         int Rank(Job j) => j.Local ? 1 : tasks.TryGetValue(j.Hash,out var t) ?
             t.progress>=1 ? 1 : t.state is "downloading" or "forcedDL" ? 0 : t.state=="queuedDL" ? 3 : 2 : 4;
         var movable=Movable(tasks);
+        bool offline=tasks.Count==0&&viewChecked&&state.Jobs.Count>0&&!Downloader.Running();
         foreach(var j in state.Jobs.Values.Where(Match).OrderBy(j=>movable.Contains(j.Hash)?-1:Rank(j))
             .ThenBy(j=>movable.Contains(j.Hash)?tasks[j.Hash].priority:0).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
-            string msg=j.Local?"已完成":"未连接或已移除";
+            string msg=j.Local?"已完成":offline?"下载器未启动":"未连接或已移除";
             if(!j.Local&&tasks.TryGetValue(j.Hash,out var t)){
                 var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MiB/s":$"{t.dlspeed/1024d:0.#} KiB/s";
                 msg=t.progress>=1?"已完成":t.state switch{
@@ -280,6 +291,7 @@ partial class Desk:Form{
                 }
                 jobPicked.Clear();jobPicked.UnionWith(wanted.Where(i=>selected.Contains(i.Name)).Select(i=>i.Name));
             }finally{jobs.EndUpdate();batchingSelection=false;}
+            FitColumns();
             if(top>0&&jobs.Items.Count>top)jobs.TopItem=jobs.Items[top];
         }
         UpdateSelection();
