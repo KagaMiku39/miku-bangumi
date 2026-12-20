@@ -247,13 +247,13 @@ internal sealed class Window:Form {
                     }
                 }
             }
-            bool desk=desktop.Checked,auto=startup.Checked,pot=player.Checked,v=vlc.Checked,t=thunder.Checked,c=comet.Checked;
+            bool desk=desktop.Checked,auto=startup.Checked,pot=player.Checked,installVlc=vlc.Checked,t=thunder.Checked,c=comet.Checked;
             busy=true;back.Enabled=next.Enabled=cancel.Enabled=false;progress.Visible=true;
             title.Text=registered!=null?"正在更新":"正在安装";note.Text="正在校验并安装主程序…";
             var p=new Progress<int>(delegate(int v){if(busy)progress.Value=v*8/10;});
             await Task.Run(delegate{Setup.Unpack(true,p,desk,auto);});
             note.Text="正在安装选装组件，请按各组件提示完成安装。";
-            var warnings=await Task.Run(delegate{return Setup.Optional(pot,v,t,c);});
+            var warnings=await Task.Run(delegate{return Setup.Optional(pot,installVlc,t,c);});
             done=true;progress.Value=100;title.Text=registered!=null?"更新完成":"安装完成";back.Visible=false;
             note.ForeColor=Color.FromArgb(0,128,84);
             note.Text=warnings.Count==0?"可以开始追番了。":"未安装："+String.Join("、",warnings)+"。可稍后单独安装。";
