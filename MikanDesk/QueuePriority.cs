@@ -1,6 +1,6 @@
 static class QueuePriority {
     internal static bool Eligible(Job j,Transfer t)=>!j.Local&&j.Hash==t.hash&&
-        j.Origin is JobOrigin.ManualMagnet or JobOrigin.ManualPlan&&
+        j.Origin is JobOrigin.ManualMagnet or JobOrigin.ManualPlan or JobOrigin.DirectSelection&&
         t.priority>0&&t.progress<1&&t.state is "queuedDL" or "downloading" or "stalledDL" or "metaDL";
 
     internal static string[] Snapshot(IEnumerable<Transfer> tasks){
@@ -61,8 +61,10 @@ static class QueuePriority {
             for(int i=0;;i++){
                 var live=await Read();
                 if(expected.SequenceEqual(Snapshot(live.Values)))return live;
-                if(i>=3)throw new InvalidDataException();
-                await Task.Delay(150);
+                // qB can report its previous snapshot for over a second after a
+                // successful priority change. Poll only, never repeat the POST.
+                if(i>=16)throw new InvalidDataException();
+                await Task.Delay(i<2?100:250);
             }
         }
         (string Hash,bool Up)? pending=null;
@@ -152,7 +154,7 @@ partial class Desk {
             var target=QueuePriority.Arrange(start,group,original,from,to);
             if(from!=null&&start.SequenceEqual(target))return;
             var saved=from==null?new List<string>():original.Union(start.Where(group.Contains)).ToList();
-            status.Text="正在调整 qB 队列…";
+            status.Text="正在调整下载顺序…";
             await QueuePriority.Apply(client,start,target,group,Movable,live=>{
                 state.AutomaticOrder=saved;
                 try{state.Save();}catch{state.AutomaticOrder=original;throw;}

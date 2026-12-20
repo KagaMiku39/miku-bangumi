@@ -34,7 +34,7 @@ partial class Desk:Form{
     readonly QueueList jobs=new(){View=View.Details,FullRowSelect=true,MultiSelect=true,HideSelection=false,ShowItemToolTips=true};
     readonly NotifyIcon tray=new(){Icon=SystemIcons.Application,Text="米库追番",Visible=true};
     readonly System.Windows.Forms.Timer clock=new(){Interval=1500};
-    readonly SoftButton refresh,pause,latestButton;
+    readonly SoftButton refresh,pause;
     DateTime next=DateTime.Now,nextView=DateTime.Now;
     bool busy,updating,quit,viewChecked;
     bool Paused=>state.DownloadsPaused;
@@ -63,7 +63,6 @@ partial class Desk:Form{
             tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&Active(t));
         pause.Enabled=(resume||canPause)&&!working&&!busy;
         refresh.Enabled=!working&&!busy&&!directWorking&&!directPlanning;
-        latestButton.Enabled=refresh.Enabled&&DirectStore.All.Count>0;
     }
     void UpdateHead(){
         UpdateDownloadControls();
@@ -110,8 +109,6 @@ partial class Desk:Form{
         DoubleBuffered=true;Text="米库追番";FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;ClientSize=new(DesignWidth,DesignHeight);StartPosition=FormStartPosition.CenterScreen;
         Side();
         Caption(summary,"",801,570,195,27,muted,9);summary.TextAlign=ContentAlignment.MiddleRight;
-        latestButton=Btn("补最新集",435,18,107,()=>_=FillLatest(),false,"\uE896");
-        Tip(latestButton,"每部追番补最新一集，跳过已有或已删除的集数。在我的番剧中可先选番。");
         refresh=Btn("同步",638,18,83,()=>_=RefreshAll(),false,"\uE72C");
         pause=Btn("暂停下载",729,18,109,()=>_=ToggleDownloads(),false,"\uE769");
         var more=new TrayStrip();
@@ -125,7 +122,7 @@ partial class Desk:Form{
         var settings=Btn("设置",924,18,72,Settings,false,"\uE713");
         garden.AccessibleName="更多";settings.AccessibleName="设置";
         pause.BackColor=aqua;pause.ForeColor=Color.White;
-        Tip(refresh,"检查追番更新（F5）");
+        Tip(refresh,"补齐所有追番的最新集并开始下载（F5），保留单独暂停");
         Tip(pause,"全局暂停或继续内置下载（番剧库和下载列表都可用），保留单独暂停的集数");
         Tip(settings,"常规、下载和扩展");
         Tip(garden,"添加磁链、匹配字幕、扩展管理与资源站");
@@ -160,7 +157,7 @@ partial class Desk:Form{
         Shown+=(_,_)=>{
             if(prefs.Floating)ShowBall(true);
             _=ResumeAtLogin(login);
-            _=SyncDirect(false);
+            _=SyncDirect();
             if(!silent)EnsureCalendar();
         };
         FormClosed+=(_,_)=>ball?.Dispose();
@@ -169,7 +166,7 @@ partial class Desk:Form{
             if(busy)elapsed.Text=(DateTime.Now-started).ToString(@"mm\:ss");
             if(File.Exists("show.flag")){File.Delete("show.flag");Display();}
             if(!switchRunning&&!busy && !working && Linked && DateTime.Now>=next)_=Run(false);
-            if(!switchRunning&&!busy&&!working&&!directWorking)_=SyncDirect(false);
+            if(!switchRunning&&!busy&&!working&&!directWorking)_=SyncDirect();
             if(!busy&&!working&&!directWorking&&!directPlanning&&!Paused)_=AdvanceDirectPlan();
             if((DirectPlanStore.Data.Active||Visible||prefs.Floating||(!Paused&&applied?.Down==0))&&!working&&!directPlanning&&!updating&&DateTime.Now>=nextView)_=UpdateJobs();
         };clock.Start();
@@ -290,24 +287,40 @@ partial class Desk:Form{
             wanted.Add(item);
         }
         visibleJobCount=wanted.Count(x=>x.Tag is Job);
-        if(wanted.Count==jobs.Items.Count && wanted.Select(x=>x.Name).SequenceEqual(jobs.Items.Cast<ListViewItem>().Select(x=>x.Name))){
+        // Keep the native rows, scroll offset and selection when a queue poll changes ranks.
+        bool resized=wanted.Count!=jobs.Items.Count,changed=resized;
+        batchingSelection=true;
+        if(resized)jobs.BeginUpdate();
+        try{
+            while(jobs.Items.Count>wanted.Count)jobs.Items.RemoveAt(jobs.Items.Count-1);
             for(int i=0;i<wanted.Count;i++){
+                var nextRow=wanted[i];
+                bool append=i==jobs.Items.Count;
+                if(append)jobs.Items.Add(nextRow);
                 var row=jobs.Items[i];
-                if(row.SubItems[2].Text!=wanted[i].SubItems[2].Text)row.SubItems[2].Text=wanted[i].SubItems[2].Text;
-                row.Tag=wanted[i].Tag;
-                if(row.ToolTipText!=wanted[i].ToolTipText)row.ToolTipText=wanted[i].ToolTipText;
-                if(row.ForeColor!=wanted[i].ForeColor)row.ForeColor=wanted[i].ForeColor;
-            }
-        }else{
-            batchingSelection=true;jobs.BeginUpdate();
-            try{
-                jobs.Items.Clear();jobs.Items.AddRange(wanted.ToArray());
-                foreach(var item in wanted){
-                    if(selected.Contains(item.Name))item.Selected=true;
-                    if(item.Name==focus)item.Focused=true;
+                bool different=append||row.Name!=nextRow.Name;
+                changed|=different;
+                if(different)row.Name=nextRow.Name;
+                for(int col=0;col<nextRow.SubItems.Count;col++){
+                    var value=nextRow.SubItems[col].Text;
+                    if(row.SubItems[col].Text!=value)row.SubItems[col].Text=value;
                 }
+                row.Tag=nextRow.Tag;
+                if(row.ToolTipText!=nextRow.ToolTipText)row.ToolTipText=nextRow.ToolTipText;
+                if(row.ForeColor!=nextRow.ForeColor)row.ForeColor=nextRow.ForeColor;
+                if(different){
+                    row.Selected=selected.Contains(row.Name);
+                    row.Focused=row.Name==focus;
+                }
+            }
+            if(changed){
                 jobPicked.Clear();jobPicked.UnionWith(wanted.Where(i=>selected.Contains(i.Name)).Select(i=>i.Name));
-            }finally{jobs.EndUpdate();batchingSelection=false;}
+            }
+        }finally{
+            if(resized)jobs.EndUpdate();
+            batchingSelection=false;
+        }
+        if(resized){
             FitColumns();
             if(top>0&&jobs.Items.Count>top)jobs.TopItem=jobs.Items[top];
         }

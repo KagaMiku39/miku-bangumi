@@ -25,17 +25,19 @@ partial class Desk{
         Render();
         DesktopTests.Check(!pause.Enabled&&Paused,"empty saved pause is inert and retained on opening");
         Click(0);
-        DesktopTests.Check(DirectStore.All.Values.Single().Baseline==3&&latestButton.Enabled&&poll.Submitted.Count==0,"calendar follow only records baseline");
-        refresh.PerformClick();Pump();
-        DesktopTests.Check(status.Text.Contains("暂无新集")&&status.Text.Contains("补最新集")&&poll.Submitted.Count==0,"manual sync reports no new release");
+        DesktopTests.Check(DirectStore.All.Values.Single().Baseline==3&&refresh.Enabled&&poll.Submitted.Count==0,"calendar follow only records baseline");
+        var first=DirectStore.All.Values.Single();
+        first.LastAttemptUtc=DateTime.MinValue;
+        var check=SyncDirect();Pump();check.GetAwaiter().GetResult();
+        DesktopTests.Check(poll.Submitted.Count==0,"timer does not backfill first subscription");
         Click(0);
         DesktopTests.Check(DirectStore.All.Count==0,"calendar unfollow");
         Click(1);
         DesktopTests.Check(state.Jobs.Values.Single().Episode==3&&DirectStore.All.Count==0&&poll.Submitted.Count==1&&!Paused&&pause.Enabled,"one-off latest starts without subscription after empty pause");
         last=4;Click(2);
         DesktopTests.Check(DirectStore.All.Count==1&&state.Jobs.Values.Any(j=>j.Episode==4)&&poll.Submitted.Count==2,"follow and latest downloads exactly once");
-        latestButton.PerformClick();Pump();
-        DesktopTests.Check(poll.Submitted.Count==2,"latest button never walks back through history");
+        refresh.PerformClick();Pump();
+        DesktopTests.Check(poll.Submitted.Count==2,"sync never walks back through history");
         bool clicked=false;
         BeginInvoke((Action)(()=>{
             var dialog=OwnedForms.Single(f=>f.Text=="选集下载");
@@ -47,14 +49,53 @@ partial class Desk{
         }));
         Click(3);
         DesktopTests.Check(clicked&&poll.Submitted.Count==3&&state.Jobs.Values.Any(j=>j.Episode==2),"calendar selection submits only requested episode");
-        state.DownloadsPaused=true;last=5;
+        void Full(bool accept){
+            BeginInvoke((Action)(()=>{
+                var dialog=OwnedForms.Single(f=>f.Text=="下载全集");
+                DesktopTests.Check(dialog.Controls.OfType<Label>().Any(l=>l.Text.Contains("可添加 1 集")),"full series skips existing");
+                dialog.Controls.OfType<SoftButton>().Single(b=>b.Text==(accept?"下载全集":"取消")).PerformClick();
+            }));
+            Click(4);
+        }
+        Full(false);
+        DesktopTests.Check(poll.Submitted.Count==3,"cancel full series is read only");
+        Full(true);
+        DesktopTests.Check(poll.Submitted.Count==4&&state.Jobs.Values.Any(j=>j.Episode==1),"full series fills missing episode");
+        var manualStop=poll.Queue![0].hash;
+        poll.Queue[0]=poll.Queue[0] with{state="stoppedDL"};
+        var globalStop=ToggleDownloads();Pump();globalStop.GetAwaiter().GetResult();
+        DesktopTests.Check(Paused&&prefs.Resume.Count==3&&!prefs.Resume.Contains(manualStop),"global pause records only running tasks");
+        last=5;
         DirectStore.All.Values.Single().Dismissed.Add(5);
-        latestButton.PerformClick();Pump();
-        DesktopTests.Check(poll.Submitted.Count==3,"removed latest skipped");
-        last=6;latestButton.PerformClick();Pump();
-        DesktopTests.Check(Paused&&prefs.Resume.Contains(506.ToString("x40"))&&poll.Queue!.Last().state=="stoppedDL","new episode respects populated pause queue");
+        refresh.PerformClick();Pump();
+        DesktopTests.Check(poll.Submitted.Count==4,"removed latest skipped");
+        DesktopTests.Check(!Paused&&poll.Queue.Count(t=>Stopped(t))==1&&Stopped(poll.Queue[0]),"sync resumes global pause even without new episodes");
+        globalStop=ToggleDownloads();Pump();globalStop.GetAwaiter().GetResult();
+        DirectStore.All.Values.Single().LastAttemptUtc=DateTime.MinValue;
+        last=6;
+        var timer=SyncDirect();Pump();timer.GetAwaiter().GetResult();
+        DesktopTests.Check(Paused&&poll.Submitted.Count==4&&poll.Queue.All(Stopped),"timer respects global pause");
+        refresh.PerformClick();Pump();
+        DesktopTests.Check(!Paused&&prefs.Resume.Count==0&&poll.Queue.Last().state=="downloading"&&Stopped(poll.Queue[0])&&
+            poll.Queue.Count(t=>Active(t))==4,"sync starts new episodes and restores only globally paused tasks");
         foreach(var t in tasks.Values.ToList())tasks[t.hash]=t with{progress=1,state="stoppedUP"};
         Render();DesktopTests.Check(!pause.Enabled,"completed queue disables global pause");
+        state.Jobs.Clear();tasks.Clear();prefs.Resume.Clear();poll.Queue!.Clear();poll.Submitted.Clear();
+        DirectStore.All.Clear();state.DownloadsPaused=true;
+        foreach(var i in Enumerable.Range(1,4)){
+            string id=(810000000+i).ToString();
+            DirectStore.All[id]=new(){Id=id,Title="测试"+i,Baseline=i+6,LastAttemptUtc=DateTime.UtcNow};
+        }
+        LookupEpisodes=(sub,after,backfill)=>Task.FromResult(new SearchResult(Enumerable.Range(1,sub.Baseline).Select(i=>{
+            var hash=(long.Parse(sub.Id)*100+i).ToString("x40");
+            return new DirectRelease("测试",sub.Title,hash,"","magnet:?xt=urn:btih:"+hash,i,355,400000000);
+        }).ToList(),""));
+        Switch(true);picked.Clear();picked.Add("810000001");
+        refresh.PerformClick();Pump();
+        DesktopTests.Check(state.Jobs.Count==4&&poll.Submitted.Count==4&&!Paused&&
+            DirectStore.All.Values.All(s=>state.Jobs.ContainsKey(s.Id+"-"+s.Baseline)),"sync starts all four latest ignoring shelf selection");
+        refresh.PerformClick();Pump();
+        DesktopTests.Check(poll.Submitted.Count==4&&status.Text.Contains("已是最新"),"repeat sync never queues older episodes");
         Hide();
     }
 }

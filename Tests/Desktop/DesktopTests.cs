@@ -374,7 +374,8 @@ sealed class PlanPoll:HttpMessageHandler{
     internal TaskCompletionSource<Transfer> Reply=null!;
     internal List<Transfer>? Queue;
     internal readonly List<string> Submitted=[];
-    internal int Posts,FailAt;
+    internal int Posts,FailAt,DelayedReads;
+    Transfer[]? previous;
     internal int Lists;
     internal bool FailList,TestRemoval;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
@@ -392,7 +393,11 @@ sealed class PlanPoll:HttpMessageHandler{
             }
         }
         if(Queue!=null){
-            if(path=="/torrents/info")return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(Queue),Encoding.UTF8,"application/json")};
+            if(path=="/torrents/info"){
+                var snapshot=previous!=null&&DelayedReads>0?previous:Queue.ToArray();
+                if(previous!=null&&DelayedReads>0)DelayedReads--;
+                return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(snapshot),Encoding.UTF8,"application/json")};
+            }
             if(request.Method!=HttpMethod.Post)throw new InvalidOperationException();
             string body=await request.Content!.ReadAsStringAsync(token);
             if(path=="/torrents/add"){
@@ -402,9 +407,16 @@ sealed class PlanPoll:HttpMessageHandler{
                 Queue.Add(new Transfer(hash,"测试",form["stopped"]=="true"?"stoppedDL":"downloading",0,0,"",form["savepath"],300));
                 return new(){Content=new StringContent("Ok.")};
             }
+            if(path is "/torrents/start" or "/torrents/stop"){
+                var hashes=System.Net.WebUtility.UrlDecode(body).Substring("hashes=".Length).Split('|');
+                for(int n=0;n<Queue.Count;n++)if(hashes.Contains(Queue[n].hash))
+                    Queue[n]=Queue[n] with{state=path=="/torrents/start"?"downloading":"stoppedDL"};
+                return new();
+            }
             int i=Queue.FindIndex(t=>"hashes="+t.hash==body);
             int j=i+(path switch{"/torrents/increasePrio"=>-1,"/torrents/decreasePrio"=>1,_=>throw new InvalidOperationException(path)});
             if(Queue[i].hash==903.ToString("x40"))throw new InvalidOperationException("fixed torrent");
+            if(DelayedReads>0)previous=Queue.ToArray();
             (Queue[i],Queue[j])=(Queue[j] with{priority=i+1},Queue[i] with{priority=j+1});
             if(++Posts==FailAt)throw new HttpRequestException();
             return new();
@@ -482,7 +494,7 @@ partial class Desk{
         var old=System.Text.Json.JsonSerializer.Deserialize<State>("""{"Jobs":{"a":{"Key":"a"}}}""")!;
         DesktopTests.Check(old.AutomaticOrder.Count==0&&old.Jobs["a"].Origin==JobOrigin.Legacy,"legacy state defaults to system order");
         DesktopTests.Check(Enum.GetValues<JobOrigin>().All(o=>QueuePriority.Eligible(a with{Origin=o},t)==
-            (o is JobOrigin.ManualPlan or JobOrigin.ManualMagnet)),"only explicit plan and manual magnet origins");
+            (o is JobOrigin.ManualPlan or JobOrigin.ManualMagnet or JobOrigin.DirectSelection)),"prioritize plans, manual magnets and explicit episode downloads");
         DesktopTests.Check(new[]{"checkingDL","checkingResumeData","pausedDL","stoppedDL","forcedDL"}.All(s=>
             !QueuePriority.Eligible(a,t with{state=s}))&&!QueuePriority.Eligible(a,t with{progress=1})&&
             !QueuePriority.Eligible(a,t with{priority=0}),"exclude paused checking completed forced and unordered");
@@ -507,9 +519,16 @@ partial class Desk{
             System.Reflection.BindingFlags.Instance)!.Invoke(jobs,[e]);
         Raise("OnDragOver");
         DesktopTests.Check(e.Effect==DragDropEffects.Move,"download drag accepts manual target");
+        // DoEvents can clear the WinForms context between simulated clicks.
+        using var dragContext=new WindowsFormsSynchronizationContext();
+        SynchronizationContext.SetSynchronizationContext(dragContext);
+        poll.DelayedReads=6;
         Raise("OnDragDrop");dragging=null;Wait();
-        DesktopTests.Check(status.Text=="优先级已手动调整"&&poll.Queue[0].hash==b.Hash&&poll.Queue[1].hash==x.Hash&&
-            State.Read().AutomaticOrder.SequenceEqual([a.Hash,b.Hash])&&jobs.Items[0].Name==b.Hash,"drop writes qB and persists baseline "+status.Text);
+        Application.DoEvents();
+        DesktopTests.Check(poll.DelayedReads==0&&poll.Posts==3,"stale priority snapshots do not repeat commands");
+        DesktopTests.Check(status.Text=="优先级已手动调整"&&poll.Queue[0].hash==b.Hash&&poll.Queue[1].hash==x.Hash,"drop writes qB "+status.Text);
+        DesktopTests.Check(State.Read().AutomaticOrder.SequenceEqual([a.Hash,b.Hash]),"drop persists baseline");
+        DesktopTests.Check(jobs.Items[0].Name==b.Hash,"drop renders new order "+jobs.Items[0].Name+" "+home+" "+library+" "+tasks.GetValueOrDefault(b.Hash)?.priority);
         BeginInvoke((Action)(()=>{
             var options=OwnedForms.Single(w=>w.Text is "下载选项" or "下载计划");
             options.Controls.OfType<SoftButton>().Single(b=>b.Text=="恢复自动顺序").PerformClick();
@@ -546,8 +565,7 @@ partial class Desk{
             Raise("OnDragOver",drag);
             DesktopTests.Check(drag.Effect==DragDropEffects.Move&&list.SelectedIndex==1,"plan drag previews destination");
             Raise("OnDragDrop",drag);
-            var saved=System.Text.Json.JsonSerializer.Deserialize<DirectPlanState>(File.ReadAllText("direct-plan.json"))!;
-            DesktopTests.Check(saved.ShowOrder.SequenceEqual(["8001","8000"])&&saved.Directions["8000"]=="asc"&&list.SelectedIndex==1,"saved order keeps direction by ID");
+            DesktopTests.Check(list.SelectedIndex==1&&list.Items[1]!.ToString()!.Contains("8000"),"drag retains moved row");
             using(var snap=new Bitmap(dialog.Width,dialog.Height)){
                 dialog.DrawToBitmap(snap,dialog.ClientRectangle);snap.Save("options.png",ImageFormat.Png);
             }
@@ -564,6 +582,8 @@ partial class Desk{
             dialog.Close();
         }));
         PlanDownloads();
+        var saved=System.Text.Json.JsonSerializer.Deserialize<DirectPlanState>(File.ReadAllText("direct-plan.json"))!;
+        DesktopTests.Check(saved.ShowOrder.SequenceEqual(["8001","8000"])&&saved.Directions["8000"]=="asc","closing flushes staged order by ID");
         picked.Clear();picked.Add("8002");
         // A regression must fail the assertion instead of hanging in a hidden dialog.
         BeginInvoke((Action)(()=>OwnedForms.FirstOrDefault(f=>f.Text=="下载计划")?.Close()));

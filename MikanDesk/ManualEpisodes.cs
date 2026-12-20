@@ -1,7 +1,35 @@
 partial class Desk {
-    Task FillLatest(){
-        var ids=DirectStore.All.Keys.Where(id=>!library||picked.Count==0||picked.Contains(id)).ToArray();
-        return DownloadDirectAvailable(ids,false,skipRemoved:true);
+    bool ConfirmSeries(DirectSubscription sub,List<DirectRelease> choices){
+        using var f=Dialog("下载全集",464,223);
+        Say(f,sub.Title,24,10,416,36,true);
+        long bytes=choices.Sum(r=>Math.Max(0,r.Size));
+        var size=choices.All(r=>r.Size>0)?$"  ·  {bytes/1073741824d:0.##} GiB":"";
+        Say(f,$"可添加 {choices.Count} 集{size}  ·  1080p",24,54,416,30);
+        Say(f,"仅下载已找到的集数，跳过已有任务。",24,87,416,27);
+        Say(f,PausedQueue?"全局暂停中，继续后开始下载。":Host.Root,24,115,416,28);
+        Command(f,"取消",168,163,112,f.Close);
+        Command(f,PausedQueue?"加入队列":"下载全集",292,163,148,()=>f.DialogResult=DialogResult.OK,true);
+        ScaleDialog(f);if(testing)f.Opacity=0;
+        return f.ShowDialog(this)==DialogResult.OK;
+    }
+    async IAsyncEnumerable<(DirectSubscription Sub,SearchResult Result)> SearchManual(
+        string[] ids,DirectSubscription? single,bool backfill,bool sync){
+        var requested=ids.Distinct().Select(id=>single??DirectStore.All.GetValueOrDefault(id))
+            .OfType<DirectSubscription>().Where(s=>!sync||!state.Blocked.Contains(s.Id)).ToArray();
+        async Task<SearchResult> Read(DirectSubscription s){
+            try{return await LookupEpisodes(s,0,backfill);}
+            catch(Exception ex){return new([],Sync.Explain(ex));}
+        }
+        int done=0;
+        foreach(var batch in requested.Chunk(3)){
+            if(IsDisposed||quit)yield break;
+            var reads=batch.Select(Read).ToArray();
+            for(int i=0;i<batch.Length;i++){
+                var sub=batch[i];
+                status.Text=$"检索 {++done}/{requested.Length} · {sub.Title}";
+                yield return (sub,await reads[i]);
+            }
+        }
     }
     internal static List<DirectRelease> ManualChoices(DirectSubscription sub,List<DirectRelease> rows,
         Func<IEnumerable<DirectRelease>,DirectRelease> best,bool latest,bool skipRemoved,Func<int,bool> exists){
@@ -25,31 +53,31 @@ partial class Desk {
             status.Text="正在处理其他任务，请稍后重试";return;
         }
         directWorking=true;UpdateDownloadControls();
-        int added=0,failed=0,skipped=0;
+        int added=0,failed=0,skipped=0,unavailable=0;
         string note="";
         try{
-            foreach(string id in ids.Distinct()){
-                var sub=single??DirectStore.All.GetValueOrDefault(id);
-                if(sub==null||sub.Id!=id||skipRemoved&&state.Blocked.Contains(id))continue;
-                if(IsDisposed||quit)return;
-                status.Text="正在检索 · "+sub.Title;
-                var (rows,error)=await LookupEpisodes(sub,0,all||choose);
+            await foreach(var (sub,result) in SearchManual(ids,single,all||choose,skipRemoved)){
+                var id=sub.Id;
+                var (rows,error)=result;
                 if(IsDisposed||quit)return;
                 if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){note="追番已取消";continue;}
                 if(rows.Count==0){
-                    if(error.Length>0){failed++;note="检索失败，请稍后重试";}else note="暂无可下载的剧集";
+                    if(error.Length>0){failed++;note="检索失败，请稍后重试";}else{unavailable++;note="暂无可下载的剧集";}
                     continue;
                 }
                 bool Exists(int ep)=>state.Jobs.ContainsKey(id+"-"+ep);
                 var choices=ManualChoices(sub,rows,BestDirectRelease,!all&&!choose,skipRemoved,Exists);
+                if(skipRemoved&&rows.Max(r=>r.Episode)<sub.Baseline){unavailable++;note="暂未找到最新集";continue;}
                 if(choices.Count==0){skipped++;note=skipRemoved?"没有需要补的最新集":"所选剧集已在列表中";continue;}
+                if(all&&!ConfirmSeries(sub,choices)){status.Text="已取消下载";return;}
                 if(choose){
                     choices=PickDirectEpisodes(sub,choices);
                     if(choices.Count==0){status.Text="已取消选集";return;}
                 }
                 if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){note="追番已取消";continue;}
                 status.Text="正在添加 · "+sub.Title;
-                await client.Connect();
+                try{await client.Connect();}
+                catch(Exception ex){status.Text="下载器连接失败 · "+Sync.Explain(ex);return;}
                 int before=state.Jobs.Count;
                 sub.LastError="";
                 await AddDirectReleases(sub,choices,JobOrigin.DirectSelection,detached:single!=null);
@@ -59,9 +87,10 @@ partial class Desk {
             }
             if(single==null)DirectStore.Save();
             if(added>0){
-                status.Text=$"已添加 {added} 集"+(Paused?" · 等待继续下载":"")+(failed>0?$" · {failed} 部失败":"");
+                status.Text=$"已添加 {added} 集"+(Paused?" · 等待继续下载":"")+(failed>0?$" · {failed} 部失败":"")+(unavailable>0?$" · {unavailable} 部暂无资源":"");
                 try{tasks=(await client.List()).ToDictionary(t=>t.hash);}catch(Exception ex){Sync.Note("等待下载器更新 · "+Sync.Explain(ex));}
-            }else status.Text=failed>0?$"{failed} 部未添加 · "+note:skipped==ids.Length&&skipRemoved?"没有需要补的最新集":note.Length>0?note:"没有可添加的剧集";
+            }else status.Text=failed>0?$"{failed} 部未添加 · "+(ids.Length==1?note:"请稍后重试"):unavailable>0?$"{unavailable} 部暂无可下载的剧集":skipped==ids.Length&&skipRemoved?"追番已是最新":note.Length>0?note:"没有可添加的剧集";
+            if(skipRemoved)Sync.Note("同步下载 · "+status.Text);
         }catch(Exception ex){status.Text=Sync.Explain(ex);Sync.Note("手动下载 · "+status.Text);}
         finally{
             directWorking=false;nextView=DateTime.MinValue;

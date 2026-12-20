@@ -14,6 +14,7 @@ sealed class CalendarGrid : ScrollableControl {
     internal Action<Airing>? DownloadLatest;
     internal Action<Airing>? FollowAndDownload;
     internal Action<Airing>? ChooseDownload;
+    internal Action<Airing>? DownloadAll;
     internal readonly ContextMenuStrip actions=new Desk.TrayStrip();
     internal Func<Airing,bool>? IsFollowed;
     internal bool LoadImages=true;
@@ -114,6 +115,7 @@ sealed class CalendarGrid : ScrollableControl {
         actions.Items.Add("仅下载最新集",null,(_,_)=>DownloadLatest?.Invoke(row));
         actions.Items.Add("追番并下最新集",null,(_,_)=>FollowAndDownload?.Invoke(row));
         actions.Items.Add("追番并选集…",null,(_,_)=>ChooseDownload?.Invoke(row));
+        actions.Items.Add("下载全集…",null,(_,_)=>DownloadAll?.Invoke(row));
         actions.Items.Add(new ToolStripSeparator());
         actions.Items.Add("Bangumi 搜索",null,(_,_)=>OpenTitle?.Invoke(row.Id));
         actions.Show(this,point);

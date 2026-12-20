@@ -1,4 +1,7 @@
 partial class Desk {
+    sealed class PlanLabel(Func<string> caption){
+        public override string ToString()=>caption();
+    }
     internal static void MovePlanRow(List<string> order,List<string> visible,int from,int to){
         var slots=visible.Select(id=>order.IndexOf(id)).ToArray();
         var moved=visible.ToList();
@@ -49,6 +52,8 @@ partial class Desk {
         int source=-1,destination=-1;
         int U(int n)=>list.LogicalToDeviceUnits(n);
         Rectangle OrderChip(Rectangle row)=>new(row.Right-U(120),row.Top+(row.Height-U(26))/2,U(79),U(26));
+        var thumbnails=new Dictionary<string,Bitmap>();
+        f.Disposed+=(_,_)=>{foreach(var image in thumbnails.Values)image.Dispose();};
         list.DrawItem+=(_,e)=>{
             if(e.Index<0||e.Index>=visible.Count)return;
             int row=e.Index;
@@ -77,7 +82,12 @@ partial class Desk {
             Glass.Pane(g,box,U(9),fill,fill,active?accent:fill);
             int left=box.Left+U(12);
             if(covers.GetValueOrDefault(id) is {} cover){
-                g.DrawImage(cover,new Rectangle(left,y-U(14),U(21),U(28)));
+                if(!thumbnails.TryGetValue(id,out var thumbnail)||thumbnail.Width!=U(21)){
+                    thumbnail?.Dispose();
+                    thumbnail=new Bitmap(cover,U(21),U(28));
+                    thumbnails[id]=thumbnail;
+                }
+                g.DrawImageUnscaled(thumbnail,left,y-U(14));
                 left+=U(29);
             }
             string title=DirectStore.All.GetValueOrDefault(id)?.Title??id;
@@ -95,7 +105,11 @@ partial class Desk {
 
         string? Current()=>list.SelectedIndex>=0?visible[list.SelectedIndex]:null;
         bool Desc(string id)=>overrides.TryGetValue(id,out var mode)?mode=="desc":direction.SelectedIndex==0;
-        void SaveOrder(){
+        using var saveDelay=new System.Windows.Forms.Timer{Interval=320};
+        void SaveOrder(){saveDelay.Stop();saveDelay.Start();}
+        void FlushOrder(){
+            if(!saveDelay.Enabled)return;
+            saveDelay.Stop();
             var prior=cfg.ShowOrder;var dirs=cfg.Directions;
             cfg.ShowOrder=order.ToList();cfg.Directions=new(overrides);
             try{DirectPlanStore.Save();}
@@ -105,10 +119,31 @@ partial class Desk {
                 RefreshList();hint.Text="无法保存顺序，请检查磁盘空间和写入权限。";
             }
         }
+        saveDelay.Tick+=(_,_)=>FlushOrder();
+        f.FormClosing+=(_,_)=>FlushOrder();
+        string LabelFor(int i){
+            string id=visible[i];
+            return $" {i+1:00}    {(Desc(id)?newest:earliest)}  {(overrides.ContainsKey(id)?"*":" ")}  {DirectStore.All.GetValueOrDefault(id)?.Title??id}";
+        }
+        SoftButton up=null!,down=null!,reset=null!;
+        void UpdateRows(int from,int to){
+            int first=Math.Min(from,to),last=Math.Max(from,to);
+            // Labels follow the model. Keep native list handles and scroll offsets stable.
+            list.SelectedIndex=to;
+            list.Invalidate(Rectangle.Union(list.GetItemRectangle(first),list.GetItemRectangle(last)));
+            Buttons();
+        }
+        void EditDirection(string id,string? value){
+            if(value==null)overrides.Remove(id);else overrides[id]=value;
+            int index=visible.IndexOf(id);
+            if(index>=0)UpdateRows(index,index);
+            SaveOrder();
+        }
         void MoveRow(int i,int j){
-            if(i<0||j<0||j>=visible.Count)return;
-            list.SelectedIndex=i;
-            MovePlanRow(order,visible,i,j);RefreshList();SaveOrder();
+            if(i<0||j<0||i>=visible.Count||j>=visible.Count||i==j)return;
+            MovePlanRow(order,visible,i,j);
+            var moved=visible[i];visible.RemoveAt(i);visible.Insert(j,moved);
+            UpdateRows(i,j);SaveOrder();
         }
         void MoveBy(int delta)=>MoveRow(list.SelectedIndex,list.SelectedIndex+delta);
         const string dragFormat="MikuPlanRow";
@@ -118,7 +153,7 @@ partial class Desk {
             source=e.Button==MouseButtons.Left?list.IndexFromPoint(e.Location):-1;
             if(source>=0&&OrderChip(list.GetItemRectangle(source)).Contains(e.Location)){
                 var id=visible[source];list.SelectedIndex=source;source=-1;
-                overrides[id]=Desc(id)?"asc":"desc";RefreshList();SaveOrder();return;
+                EditDirection(id,Desc(id)?"asc":"desc");return;
             }
             var size=SystemInformation.DragSize;
             threshold=new Rectangle(e.X-size.Width/2,e.Y-size.Height/2,size.Width,size.Height);
@@ -152,10 +187,10 @@ partial class Desk {
             int from=source,to=Target(e);source=destination=-1;
             MoveRow(from,to);list.Invalidate();
         };
-        var up=Command(f,"上移",508,145,124,()=>MoveBy(-1));
-        var down=Command(f,"下移",508,190,124,()=>MoveBy(1));
-        Command(f,"切换集序",508,243,124,()=>{if(Current() is string id){overrides[id]=Desc(id)?"asc":"desc";RefreshList();SaveOrder();}});
-        var reset=Command(f,"跟随默认",508,288,124,()=>{if(Current() is string id){overrides.Remove(id);RefreshList();SaveOrder();}});
+        up=Command(f,"上移",508,145,124,()=>MoveBy(-1));
+        down=Command(f,"下移",508,190,124,()=>MoveBy(1));
+        Command(f,"切换集序",508,243,124,()=>{if(Current() is string id){EditDirection(id,Desc(id)?"asc":"desc");}});
+        reset=Command(f,"跟随默认",508,288,124,()=>{if(Current() is string id){EditDirection(id,null);}});
         up.Symbol="\uE74A";down.Symbol="\uE74B";reset.Symbol="\uE72C";
         void Buttons(){
             up.Enabled=list.SelectedIndex>0;down.Enabled=list.SelectedIndex>=0&&list.SelectedIndex+1<visible.Count;
@@ -165,10 +200,7 @@ partial class Desk {
             string? keep=Current();
             list.BeginUpdate();list.Items.Clear();
             visible=order.Where(id=>scope.SelectedIndex>0||selected.Contains(id)).ToList();
-            foreach(string id in visible){
-                string label=Desc(id)?newest:earliest;
-                list.Items.Add($" {list.Items.Count+1:00}    {label}  {(overrides.ContainsKey(id)?"*":" ")}  {DirectStore.All[id].Title}");
-            }
+            for(int i=0;i<visible.Count;i++){int row=i;list.Items.Add(new PlanLabel(()=>row<visible.Count?LabelFor(row):""));}
             list.EndUpdate();list.SelectedIndex=keep==null?0:Math.Max(0,visible.IndexOf(keep));
             hint.Text=PausedQueue?"已暂停":"";
         }
@@ -192,6 +224,7 @@ partial class Desk {
         Command(f,"关闭",397,402,85,f.Close);
         var start=Command(f,cfg.Active?"替换计划":"开始下载",492,402,140,()=>{
             if(PausedQueue||directWorking||directPlanning||busy||working){hint.Text=Paused?"请先继续下载。":"正在处理任务，请稍后重试。";return;}
+            FlushOrder();
             cfg.Backfill=backfill.Checked;DirectPlanStore.Save();f.Close();
             _=StartDirectPlan(visible.ToArray(),strategy.SelectedIndex==0?"waves":"sequential",direction.SelectedIndex==0,order,overrides);
         },true);

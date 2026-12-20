@@ -33,13 +33,13 @@ partial class Desk{
             await ToggleDownloads(true);
         }catch(Exception ex){Sync.Note("登录恢复失败 · "+Sync.Explain(ex));}
     }
-    Task ToggleDownloads(bool login=false)=>Work(async()=>{
-        if(login&&!Paused)return;
+    Task ToggleDownloads(bool resumeOnly=false)=>Work(async()=>{
+        if(resumeOnly&&!Paused)return;
         // Work holds the working flag, so no new submission can start during pause.
         await directSubmission.WaitAsync();
         try{tasks=(await client.List()).ToDictionary(t=>t.hash);}
         finally{directSubmission.Release();}
-        if(login||Paused){
+        if(resumeOnly||Paused){
             // qB may accept connections before loading its saved torrents.
             for(int n=0;n<20&&state.Jobs.Values.Any(j=>prefs.Resume.Contains(j.Hash)&&!tasks.ContainsKey(j.Hash));n++){
                 await Task.Delay(500);

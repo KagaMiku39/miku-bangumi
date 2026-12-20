@@ -174,29 +174,25 @@ partial class Desk {
         using var cover=await Covers.Load(sub.Id,sub.Cover);
     }
     bool checkingSubscriptions;
-    async Task SyncDirect(bool manual=false){
-        if(switchRunning||directWorking||directPlanning||busy||working){if(manual)status.Text="正在处理其他任务，请稍后再试。";return;}
-        if(DirectPlanStore.Data.Active){if(manual)status.Text="计划结束后会自动检查新集。";return;}
-        if(DirectStore.All.Count==0){if(manual)status.Text="还没有直接追番。打开新番表，右键卡片即可追番。";return;}
+    async Task SyncDirect(){
+        if(switchRunning||directWorking||directPlanning||busy||working)return;
+        if(DirectPlanStore.Data.Active||DirectStore.All.Count==0)return;
         directWorking=true;
         try{
-            var due=DirectStore.All.Values.Where(s=>manual||
+            var due=DirectStore.All.Values.Where(s=>
                 (s.Baseline<0?DateTime.UtcNow-s.LastAttemptUtc>=TimeSpan.FromSeconds(20):DateTime.UtcNow-s.LastAttemptUtc>=TimeSpan.FromMinutes(15))).ToArray();
             if(due.Length==0)return;
             checkingSubscriptions=true;UpdateDownloadControls();
-            int initial=state.Jobs.Count,waiting=0,pendingChecks=0;
             foreach(var sub in due){
                 if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
-                if(sub.Baseline<0){await EstablishDirectBaseline(sub);if(sub.Baseline<0)pendingChecks++;continue;}
+                if(sub.Baseline<0){await EstablishDirectBaseline(sub);continue;}
                 sub.LastAttemptUtc=DateTime.UtcNow;
-                if(manual)status.Text=$"正在查找新集 · {sub.Title}";
                 var (rows,error)=await LookupEpisodes(sub,sub.Baseline,false);
                 if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
                 if(rows.Count==0&&error.Length>0){sub.LastError=error;DirectStore.Save();continue;}
                 sub.LastError="";
                 var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
                 chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
-                if(Paused&&!state.Blocked.Contains(sub.Id))waiting+=chosen.Count;
                 bool added=false;
                 if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
                     await client.Connect();
@@ -207,27 +203,28 @@ partial class Desk {
                 state.Save();DirectStore.Save();
                 if(added)Render();
             }
-            if(manual){
-                int failures=DirectStore.All.Values.Count(s=>s.LastError.Length>0);
-                status.Text=SyncFeedback(state.Jobs.Count-initial,waiting,pendingChecks,failures);
-                Sync.Note("手动同步 · "+status.Text);
-            }
-        }catch(Exception ex){if(manual)status.Text=Sync.Explain(ex);Sync.Note("直接订阅 · "+Sync.Explain(ex));}
+        }catch(Exception ex){Sync.Note("直接订阅 · "+Sync.Explain(ex));}
         finally{
             directWorking=false;nextView=DateTime.MinValue;
             if(checkingSubscriptions){checkingSubscriptions=false;UpdateDownloadControls();}
         }
     }
-    internal static string SyncFeedback(int added,int waiting,int pendingChecks,int failures){
-        if(added>0)return $"已添加 {added} 集"+(failures>0?$" · {failures} 部未完成":"");
-        if(waiting>0)return $"发现 {waiting} 集 · 已暂停，可点「补最新集」";
-        if(failures>0)return $"{failures} 部检索失败，请稍后重试";
-        if(pendingChecks>0)return $"{pendingChecks} 部暂未查到集数";
-        return "暂无新集 · 可点「补最新集」";
-    }
     async Task RefreshAll(){
+        if(working||busy||directPlanning||switchRunning||directWorking&&!checkingSubscriptions){
+            status.Text="正在处理其他任务，请稍后重试";return;
+        }
+        // Only an explicit sync may release a global pause. Reuse the saved resume set
+        // so individually stopped episodes stay stopped, including on a repeat sync.
+        if(Paused&&(DirectStore.All.Count>0||Linked||HasDownloadWork())){
+            await ToggleDownloads(resumeOnly:true);
+            if(Paused||IsDisposed||quit)return;
+        }
         if(Linked)await Run(false);
-        await SyncDirect(true);
+        if(DirectStore.All.Count==0){
+            if(!Linked&&!HasDownloadWork())status.Text="先在新番表点击封面追番";
+            return;
+        }
+        await DownloadDirectAvailable(DirectStore.All.Keys.ToArray(),false,skipRemoved:true);
     }
     async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));

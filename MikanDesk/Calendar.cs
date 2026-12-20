@@ -160,7 +160,7 @@ partial class Desk {
         }
         Airing[] rows=[];
         grid.ToggleFollow=row=>_=ToggleDirect(row);
-        async Task DownloadFromCalendar(Airing a,bool alsoFollow,bool choose=false){
+        async Task DownloadFromCalendar(Airing a,bool alsoFollow,bool choose=false,bool all=false){
             var key=TitleMatch.Key(a.Name);
             DirectSubscription? Existing()=>DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
             var sub=Existing();
@@ -171,11 +171,12 @@ partial class Desk {
             }
             // One-off downloads must never appear in the persistent subscription list.
             var single=sub==null?MakeSubscription(a):null;
-            await DownloadDirectAvailable([(sub??single!).Id],false,choose:choose,single:single);
+            await DownloadDirectAvailable([(sub??single!).Id],all,choose:choose,single:single);
         }
         grid.DownloadLatest=row=>_=DownloadFromCalendar(row,false);
         grid.FollowAndDownload=row=>_=DownloadFromCalendar(row,true);
         grid.ChooseDownload=row=>_=DownloadFromCalendar(row,true,true);
+        grid.DownloadAll=row=>_=DownloadFromCalendar(row,false,all:true);
         grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)Details(row);};
         var quarters=new List<SoftButton>();
         var days=new Dictionary<int,SoftButton>();
