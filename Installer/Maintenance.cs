@@ -33,6 +33,7 @@ internal static partial class Setup {
                 "\" -NoProfile -ExecutionPolicy Bypass -File \""+Path.Combine(Target,"Uninstall.ps1")+"\"";
             key.SetValue("InstallLocation",Target);
             key.SetValue("DisplayName",Product);
+            key.SetValue("DisplayVersion",System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.Combine(Target,AppFile)).ProductVersion??"");
             key.SetValue("DisplayIcon",Path.Combine(Target,AppFile));
             key.SetValue("UninstallString",command);
             key.SetValue("NoModify",1);key.SetValue("NoRepair",1);

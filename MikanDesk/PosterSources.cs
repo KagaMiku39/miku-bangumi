@@ -14,7 +14,7 @@ static class PosterSources {
         // Public poster/index metadata follows the system proxy; BT peers do not.
         UseCookies=false,AllowAutoRedirect=false,UseProxy=true,AutomaticDecompression=DecompressionMethods.All
     }){Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=2<<20};
-    static PosterSources()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
+    static PosterSources()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
     internal static string Key(string name){
         var s=name.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
         s=Regex.Replace(s,@"第\s*([0-9一二三四五六七八九十]+)\s*期","第$1季");

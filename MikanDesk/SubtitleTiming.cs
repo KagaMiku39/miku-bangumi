@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 using System.Text;
 using System.Globalization;
 
-// Off-line feasibility tool. Compare dialogue onsets only, never process or upload dialogue text.
+// Shared desktop and CLI comparison. Dialogue onsets stay on this computer.
 static partial class Timing {
     public record Match(int ShiftMs,double Scale,int Matches,double Coverage,double WorstQuarter,int MedianError,int P90,bool Reliable);
     static readonly Regex Ass=new(@"(?im)^Dialogue:\s*[^,\r\n]*,(?<s>\d:\d\d:\d\d\.\d\d),(?<e>\d:\d\d:\d\d\.\d\d),(?<style>[^,\r\n]+),");
@@ -10,13 +10,32 @@ static partial class Timing {
     static int Time(string t)=>checked((int)TimeSpan.ParseExact(t.Replace(',','.'),t.Length==10?@"h\:mm\:ss\.ff":@"hh\:mm\:ss\.fff",CultureInfo.InvariantCulture).TotalMilliseconds);
     internal static int[] Read(string file){
         if(new FileInfo(file).Length>4<<20)throw new InvalidDataException();
-        string text=File.ReadAllText(file,new UTF8Encoding(false,true));
+        return Onsets(File.ReadAllText(file,new UTF8Encoding(false,true)));
+    }
+    internal static int[] Onsets(string text){
         var items=Ass.Matches(text);
         if(items.Count==0)items=Srt.Matches(text);
         bool dialogue=items.Any(m=>m.Groups["style"].Value.StartsWith("Dial",StringComparison.OrdinalIgnoreCase));
         return items.Where(m=>!dialogue||m.Groups["style"].Value.StartsWith("Dial",StringComparison.OrdinalIgnoreCase))
             .Where(m=>Time(m.Groups["e"].Value)-Time(m.Groups["s"].Value) is >=300 and <=15000)
             .Select(m=>Time(m.Groups["s"].Value)).Distinct().Order().Take(2000).ToArray();
+    }
+    internal static byte[] Shift(byte[] source,int ms){
+        string text=new UTF8Encoding(false,true).GetString(source);
+        int count=0;
+        string Stamp(Group time){
+            int adjusted=Time(time.Value)+ms;
+            if(adjusted<0||adjusted>=36000000)throw new InvalidDataException();
+            return TimeSpan.FromMilliseconds(adjusted).ToString(@"h\:mm\:ss\.ff",CultureInfo.InvariantCulture);
+        }
+        string result=Ass.Replace(text,m=>{
+            var a=m.Groups["s"];var b=m.Groups["e"];
+            if(Time(b.Value)<=Time(a.Value))throw new InvalidDataException();
+            count++;
+            return m.Value[..(a.Index-m.Index)]+Stamp(a)+","+Stamp(b)+m.Value[(b.Index+b.Length-m.Index)..];
+        });
+        if(count==0||count!=Regex.Matches(text,@"(?im)^Dialogue:").Count)throw new InvalidDataException();
+        return Encoding.UTF8.GetBytes(result);
     }
     internal static Match? Compare(int[] input,int[] reference){
         if(input.Length<60||reference.Length<60||input[^1]-input[0]<120000)return null;

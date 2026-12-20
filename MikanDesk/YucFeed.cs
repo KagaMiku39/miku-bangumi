@@ -64,7 +64,7 @@ static class YucFeed {
         // qBittorrent's peer/tracker traffic is a separate process and stays direct.
         AllowAutoRedirect=false,UseCookies=false,UseProxy=true,AutomaticDecompression=DecompressionMethods.All
     }){Timeout=TimeSpan.FromSeconds(15),MaxResponseContentBufferSize=4<<20};
-    static YucFeed()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
+    static YucFeed()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
     static string CacheFile(int season){
         var dir=Directory.CreateDirectory("calendar");
         if(dir.Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException();

@@ -165,12 +165,26 @@ try{
     }
     Remove-Item -LiteralPath $receipt
     if($PSCommandPath -in $files){Remove-Item -LiteralPath $PSCommandPath}
-    # Full clean uninstall: remove every remaining cache/config/credential/state
-    # item from this verified install directory, then the directory itself.
-    # Downloaded videos live in the separately selected Anime folder and are
-    # only cleared by the explicit opt-in above.
-    try{Clear-MikuAnimeDirectory $homeDir;[IO.Directory]::Delete($homeDir,$false)}
-    catch{throw "米库追番程序文件已卸载，但程序数据未完全清理：$($_.Exception.Message)。请确认米库和内置 qB 已退出后重试。"}
+    # Clean app data only. Do not erase unrelated contents, changed bundle files or another qB installation.
+    $data=@('state.json','library.json','library.path','modes.json','engine.port','qb.key','personal.bin',
+        'direct-plan.json','direct-subs.json','direct-aliases.json','direct-speeds.json','direct-shadow.v1.json',
+        'bangumi-info.json','float.position','moegirl-aliases.json','yuc-days.json','yuc-names.json',
+        'bitcomet.path','thunder.path','同步记录.txt','上次同步记录.txt')
+    foreach($name in $data){
+        foreach($suffix in '','.bak','.tmp'){
+            $item=Join-Path $homeDir ($name+$suffix)
+            if(Test-Path -LiteralPath $item -PathType Leaf){Assert-MikuPath $item;Remove-Item -LiteralPath $item -Force}
+        }
+    }
+    $cache=@('calendar','covers','seeds','direct-switch.v1')
+    if((Join-Path $homeDir 'qb/qbittorrent.exe') -in $files){$cache+='qb\profile'}
+    foreach($name in $cache){
+        $item=Join-Path $homeDir $name
+        if([IO.Directory]::Exists($item)){Assert-MikuPath $item;Clear-MikuAnimeDirectory $item;[IO.Directory]::Delete($item,$false)}
+    }
+    foreach($item in @((Join-Path $homeDir 'qb\translations'),(Join-Path $homeDir 'qb'),$homeDir)){
+        if([IO.Directory]::Exists($item) -and ![IO.Directory]::GetFileSystemEntries($item).Length){[IO.Directory]::Delete($item,$false)}
+    }
     if($ClearAnime -and $animeDir){
         try{Clear-MikuAnimeDirectory $animeDir}
         catch{throw "米库追番已卸载，但清空番剧目录未完成：$($_.Exception.Message)"}

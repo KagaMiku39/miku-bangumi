@@ -23,7 +23,7 @@ static class BangumiInfo {
     static readonly Dictionary<string,BangumiSubject?> cache=Load();
     static readonly Dictionary<string,BangumiSubject> recentAliases=new();
     static readonly Dictionary<string,Task<BangumiSubject?>> pending=new();
-    static BangumiInfo()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
+    static BangumiInfo()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
     static Dictionary<string,BangumiSubject?> Load(){
         try{if(File.Exists(FileName))return JsonSerializer.Deserialize<Dictionary<string,BangumiSubject?>>(File.ReadAllBytes(FileName))??new();}
         catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}

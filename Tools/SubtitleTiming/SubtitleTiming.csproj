@@ -6,4 +6,5 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
+  <ItemGroup><Compile Include="../../MikanDesk/SubtitleTiming.cs" /></ItemGroup>
 </Project>

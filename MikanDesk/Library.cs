@@ -209,8 +209,6 @@ partial class Desk{
     bool switchingPage;
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern IntPtr SendMessageW(IntPtr window,int message,IntPtr value,IntPtr data);
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern bool RedrawWindow(IntPtr window,IntPtr area,IntPtr region,uint flags);
     void SelectPage(Page page){
         if(switchingPage)return;
         bool paint=IsHandleCreated&&Visible&&WindowState!=FormWindowState.Minimized;
@@ -226,7 +224,7 @@ partial class Desk{
                 // One paint for the finished page, with its child windows.
                 Invalidate(new Rectangle(LogicalToDeviceUnits(193),0,ClientSize.Width,ClientSize.Height),true);
                 foreach(var tab in navigation)tab.Invalidate();
-                RedrawWindow(Handle,0,0,0x0080|0x0100);
+                // Let the message pump coalesce focus and page invalidations.
             }
         }
         if(home){EnsureCalendar();calendarGrid.Focus();}

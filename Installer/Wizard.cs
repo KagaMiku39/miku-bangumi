@@ -8,13 +8,13 @@ using System.Collections.Generic;
 
 internal sealed class Window:Form {
     static readonly Color ink=Color.FromArgb(27,48,65),muted=Color.FromArgb(82,102,119),
-        teal=Color.FromArgb(0,118,118),pale=Color.FromArgb(240,246,248),mint=Color.FromArgb(215,245,239);
+        teal=Color.FromArgb(0,116,125),pale=Color.FromArgb(242,246,249),mint=Color.FromArgb(215,245,239);
     readonly TextBox path=new TextBox();
     readonly TextBox animePath=new TextBox();
     readonly CheckBox desktop=new CheckBox(),startup=new CheckBox(),thunder=new CheckBox(),comet=new CheckBox();
     readonly Label[] steps=new Label[3];
     readonly Panel[] pages=new Panel[3];
-    readonly Label title,note,summary,place;
+    readonly Label title,note,summary,place,library;
     readonly Button back,next,cancel,uninstall;
     readonly ProgressBar progress;
     readonly Panel uninstallPage;
@@ -48,7 +48,7 @@ internal sealed class Window:Form {
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;AutoScroll=true;
         BackColor=Color.White;ForeColor=ink;Font=new Font("Microsoft YaHei UI",10);
         ClientSize=new Size(704,570);
-        var side=Put(this,new Panel{BackColor=Color.FromArgb(231,247,245)},"",0,0,196,570);
+        var side=Put(this,new Panel{BackColor=Color.FromArgb(235,247,248)},"",0,0,196,570);
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Put(side,new PictureBox{Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom},"",25,31,49,49);
         Say(side,"米库追番",22,88,165,41,18,ink,true);
@@ -78,34 +78,35 @@ internal sealed class Window:Form {
         uninstall.Visible=!string.IsNullOrEmpty(registered)&&File.Exists(Path.Combine(registered,"Uninstall.ps1"));
         Say(loc,"程序目录",0,0,315,30,10,ink,true);
         path.BorderStyle=BorderStyle.None;path.ReadOnly=registered!=null;path.BackColor=pale;path.ForeColor=ink;
-        var pathFrame=Put(loc,new Panel{BackColor=pale},"",0,42,353,36);
+        var pathFrame=Put(loc,new Panel{BackColor=pale},"",0,36,353,38);
         Put(pathFrame,path,registered??Setup.DefaultTarget,9,8,335,22);
-        Btn(loc,"浏览…",361,37,87,false,Browse).Enabled=registered==null;
-        Say(loc,registered==null?"此处只设置程序位置。":"已找到现有安装，将在原位置更新。",0,79,445,30,9,muted);
-        Say(loc,"快捷方式",0,139,420,30,10,ink,true);
-        Put(loc,desktop,"创建桌面快捷方式",1,177,421,33);
+        Btn(loc,"更改…",361,36,87,false,Browse).Enabled=registered==null;
+        Say(loc,"启动选项",0,192,420,30,10,ink,true);
+        Put(loc,desktop,"创建桌面快捷方式",1,232,421,33);
         desktop.Checked=true;
-        Put(loc,startup,"登录 Windows 后启动并继续下载",1,215,440,34);
-        Say(loc,"番剧下载目录",0,250,420,25,10,ink,true);
-        animePath.BorderStyle=BorderStyle.FixedSingle;
+        Put(loc,startup,"开机启动并继续下载",1,272,440,34);
+        Say(loc,"下载目录",0,96,420,30,10,ink,true);
         string initialAnime=Setup.DefaultAnimeTarget;
         if(registered!=null)try{string saved=Path.Combine(registered,"library.path");if(File.Exists(saved)){string read=File.ReadAllText(saved).Trim();if(read.Length>0)initialAnime=read;}}catch(IOException){}
         animePath.BorderStyle=BorderStyle.None;animePath.BackColor=pale;animePath.ForeColor=ink;
-        var animeFrame=Put(loc,new Panel{BackColor=pale},"",0,279,353,36);
+        var animeFrame=Put(loc,new Panel{BackColor=pale},"",0,132,353,38);
         Put(animeFrame,animePath,initialAnime,9,8,335,22);
-        Btn(loc,"浏览…",361,274,87,false,BrowseAnime);
+        Btn(loc,"更改…",361,132,87,false,BrowseAnime);
         Existing(desktop,Environment.SpecialFolder.DesktopDirectory,"桌面快捷方式");
         Existing(startup,Environment.SpecialFolder.Startup,"启动项");
         var components=pages[1];
-        Choice(components,0,"米库追番","包含内置 qBittorrent",null,false);
+        Choice(components,0,"米库追番","内置 qBittorrent",null,false);
         Choice(components,67,"PotPlayer","本地视频播放",null,Has(Dependency.Player));
-        Choice(components,134,"迅雷","可选下载工具",thunder,Has(Dependency.Thunder));
-        Choice(components,201,"比特彗星","可选 BT 下载工具",comet,Has(Dependency.Comet));
+        Choice(components,134,"迅雷","外部下载器",thunder,Has(Dependency.Thunder));
+        Choice(components,201,"比特彗星","外部 BT 下载器",comet,Has(Dependency.Comet));
         var review=pages[2];
-        Say(review,"安装到",0,0,420,25,10,teal,true);
-        place=Say(review,"",0,28,446,58,10,ink);
-        summary=Say(review,"",0,90,445,132,10,ink);
-        progress=Put(review,new ProgressBar(),"",0,236,448,10);progress.Visible=false;
+        Say(review,"程序目录",0,0,420,25,10,teal,true);
+        place=Say(review,"",0,27,446,50,10,ink);
+        Say(review,"下载目录",0,85,420,25,10,teal,true);
+        library=Say(review,"",0,112,446,50,10,ink);
+        Put(review,new Panel{BackColor=pale},"",0,175,448,2);
+        summary=Say(review,"",0,185,445,112,10,ink);
+        progress=Put(review,new ProgressBar(),"",0,313,448,9);progress.Visible=false;
         FormClosing+=delegate(object s,FormClosingEventArgs e){if(busy&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
         ShowPage(0);
         AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;ResumeLayout(true);
@@ -153,11 +154,11 @@ internal sealed class Window:Form {
         if(Has(Dependency.Player))installedNames.Add("PotPlayer");
         if(Has(Dependency.Thunder))installedNames.Add("迅雷");
         if(Has(Dependency.Comet))installedNames.Add("比特彗星");
-        uninstallComponents.Enabled=installedNames.Count>0;uninstallComponents.Checked=installedNames.Count>0;
+        uninstallComponents.Enabled=installedNames.Count>0;uninstallComponents.Checked=false;
         uninstallComponents.Text=installedNames.Count>0?"同时卸载已检测到的组件："+String.Join("、",installedNames):"未检测到可选播放器/下载组件";
         uninstallInfo.Text="程序目录\r\n"+registered+"\r\n\r\n将彻底清理缓存、订阅、设置和下载记录。";
         title.Text="卸载米库追番";note.ForeColor=muted;
-        note.Text="以下选项均在向导内完成，不再弹出确认窗口；卸载后不可恢复。";
+        note.Text="默认保留视频和独立组件。勾选清空后无法恢复。";
         back.Visible=false;uninstall.Visible=false;next.Text="开始卸载";next.Enabled=true;cancel.Text="取消";
     }
     async Task RunUninstall(){
@@ -201,14 +202,13 @@ internal sealed class Window:Form {
         title.Text=new[]{"安装位置","选择组件","确认安装"}[n];
         note.ForeColor=muted;
         note.Text=n==0?(File.Exists(Path.Combine(Setup.Target,Setup.AppFile))?"更新前请从托盘退出米库追番。":"仅为当前用户安装。"):
-                n==1?"仅下载所需组件，自动校验来源。":"BT 下载时会上传。卸载会清理程序数据，保留视频。";
+                n==1?"已安装的组件将保留，选装组件需要联网。":"BT 下载时可能上传分片。";
         if(n==2){
-            place.Text=Setup.Target;
+            place.Text=Setup.Target;library.Text=Setup.AnimeTarget;
             var items=new List<string>{"米库追番","内置 qBittorrent","PotPlayer"};
             if(thunder.Checked)items.Add("迅雷");if(comet.Checked)items.Add("比特彗星");
             summary.Text=String.Join("  ·  ",items)+"\r\n\r\n"+(desktop.Enabled?(desktop.Checked?"创建桌面快捷方式":"不创建桌面快捷方式"):"保留桌面快捷方式")+
-                "\r\n"+(startup.Enabled?(startup.Checked?"登录后继续下载":"不随系统启动"):"保留原启动项")+
-                "\r\n番剧保存："+Setup.AnimeTarget;
+                "\r\n"+(startup.Enabled?(startup.Checked?"登录后继续下载":"不随系统启动"):"保留原启动项");
             if(!String.Equals(Setup.Target,Setup.DefaultTarget,StringComparison.OrdinalIgnoreCase)&&
                File.Exists(Path.Combine(Setup.DefaultTarget,"state.json"))&&!File.Exists(Path.Combine(Setup.Target,"state.json")))
                 note.Text="新目录不迁移订阅和进度。原快捷方式仍指向旧版。";
@@ -226,6 +226,10 @@ internal sealed class Window:Form {
             if(page==0){
                 string target=Setup.CheckPath(path.Text);
                 string anime=Setup.CheckAnimePath(animePath.Text);
+                if(String.Equals(target,anime,StringComparison.OrdinalIgnoreCase)||
+                   (target+"\\").StartsWith(anime+"\\",StringComparison.OrdinalIgnoreCase)||
+                   (anime+"\\").StartsWith(target+"\\",StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("请选择两个独立的目录，避免程序和视频混放。");
                 Setup.Target=target;Setup.AnimeTarget=anime;ShowPage(1);return;
             }
             if(page==1){ShowPage(2);return;}

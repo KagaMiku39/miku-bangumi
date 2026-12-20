@@ -20,7 +20,7 @@ try{
     $local=Join-Path $env:TEMP ('test-'+[Guid]::NewGuid().ToString('N'))
     $null=New-Item -ItemType Directory -Path $local
     $bin=Join-Path $local 'TestSetup.exe'
-    $target="$env:LOCALAPPDATA\MikanDesk"
+    $target="$env:LOCALAPPDATA\MikuBangumi"
     $assets=@('miku.jpg','miku-float.jpg','miku-ball.jpg','miku-mini.jpg','miku-tray.ico')
     $newAssets=@('miku-ball.jpg','miku-mini.jpg','miku-tray.ico')
     $reg='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MikuBangumi'
@@ -51,7 +51,7 @@ try{
     Confirm-MikuTest ((Test-Path $link) -and (Test-Path $auto)) 'desktop and startup'
     foreach($asset in $assets){Confirm-MikuTest (Test-Path -LiteralPath "$target\$asset") "installed resource $asset"}
     $qtime=(Get-Item $qb).LastWriteTimeUtc
-    $fixture=@('state.json','library.json','modes.json','qb\profile\fixture','seeds\fixture','covers\fixture','calendar\fixture','personal.bin','qb.key','Anime\episode.mp4')
+    $fixture=@('state.json','library.json','modes.json','qb\profile\fixture','seeds\fixture','covers\fixture','calendar\fixture','personal.bin','qb.key','Anime\episode.mp4','unrelated.txt')
     foreach($rel in $fixture){
         $path=Join-Path $target $rel
         $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
@@ -73,9 +73,11 @@ try{
     $result=Start-Process $ps -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}\Uninstall.ps1"' -f $target),'-SandboxTest') -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput C:\Results\remove.txt
     Confirm-MikuTest ($result.ExitCode -eq 0 -and !(Test-Path $app) -and !(Test-Path $qb) -and !(Test-Path $reg) -and !(Test-Path $link) -and !(Test-Path $auto)) 'uninstall removes owned files, links and registration'
     Confirm-MikuTest (@($assets | Where-Object {Test-Path -LiteralPath (Join-Path $target $_)}).Count -eq 0) 'uninstall removes shipped image and icon resources'
-    foreach($rel in $fixture){Confirm-MikuTest ([IO.File]::ReadAllText((Join-Path $target $rel)) -eq 'sample') "preserved $rel"}
+    foreach($rel in $fixture[0..($fixture.Length-3)]){Confirm-MikuTest (!(Test-Path -LiteralPath (Join-Path $target $rel))) "removed app data $rel"}
+    foreach($rel in @('Anime\episode.mp4','unrelated.txt')){Confirm-MikuTest ([IO.File]::ReadAllText((Join-Path $target $rel)) -eq 'sample') "preserved $rel"}
     Confirm-MikuTest ((Test-Path $pot) -and [IO.File]::ReadAllText("$target\使用说明.txt") -eq 'custom') 'kept player and modified document'
     Move-Item -LiteralPath "$target\使用说明.txt" -Destination "$local\custom.txt"
+    $null=[IO.Directory]::CreateDirectory((Split-Path $qb))
     Copy-Item -LiteralPath C:\Kit\clean\qb\qbittorrent.exe -Destination $qb
     $qtime=(Get-Item $qb).LastWriteTimeUtc
     [IO.File]::WriteAllText($link,'other shortcut')

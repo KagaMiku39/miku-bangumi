@@ -11,7 +11,7 @@ partial class Desk {
     static readonly HttpClient ExtraHttp=new(new SocketsHttpHandler{
         UseCookies=false,AllowAutoRedirect=false,AutomaticDecompression=System.Net.DecompressionMethods.All,
         ConnectTimeout=TimeSpan.FromSeconds(3),PooledConnectionIdleTimeout=TimeSpan.FromMinutes(2)
-    }){MaxResponseContentBufferSize=2<<20,DefaultRequestHeaders={{"User-Agent","MikuBangumi/0.3.9"}}};
+    }){MaxResponseContentBufferSize=2<<20,DefaultRequestHeaders={{"User-Agent","MikuBangumi/0.4.0"}}};
     internal enum ExtraSite { AcgnX, KissSub, ComiCat, BangumiMoe }
     static string Endpoint(ExtraSite site,string keyword)=>site switch{
         ExtraSite.AcgnX=>"https://share.acgnx.se/rss.xml?keyword="+keyword,

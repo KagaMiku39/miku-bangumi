@@ -93,6 +93,11 @@ class Downloader {
     public Task Start(string hash)=>PauseSet([hash],false);
     public Task PauseSet(IEnumerable<string> hashes,bool stop)=>Post("torrents/"+(stop?"stop":"start"),new(){["hashes"]=Hashes(hashes)});
     public Task RemoveLinks(IEnumerable<string> hashes)=>Post("torrents/delete",new(){["hashes"]=Hashes(hashes),["deleteFiles"]="false"});
+    internal async Task<string[]> CompletedVideos(string hash){
+        var files=await Read<JsonElement[]>("torrents/files?hash="+Hashes([hash]))??[];
+        return files.Where(x=>x.GetProperty("priority").GetInt32()>0&&x.GetProperty("progress").GetDouble()>=1)
+            .Select(x=>x.GetProperty("name").GetString()!).Where(x=>Path.GetExtension(x).ToLowerInvariant() is ".mkv" or ".mp4" or ".webm" or ".m4v" or ".ts").ToArray();
+    }
     public async Task<string[]> Files(string hash){
         var files=await Read<JsonElement[]>("torrents/files?hash="+Hashes([hash]));
         return files!.Select(x=>x.GetProperty("name").GetString()!).ToArray();
@@ -172,15 +177,15 @@ class Downloader {
         throw new IOException("尚未确认续传数据的保存位置");
     }
     public static void Validate(byte[] data,string hash,bool test=false)=>TorrentGuard.Validate(data,hash,test);
-    public async Task Add(byte[] seed,string folder,string hash,bool test=false){
-        Validate(seed,hash,test);
+    public async Task Add(byte[] seed,string folder,string hash,bool test=false,bool stopped=false){
+        if(test)Validate(seed,hash,true);
+        else StoreSeed(hash,seed);
         Directory.CreateDirectory(folder);
-        if(!test)StoreSeed(hash,seed);
         using var data=new MultipartFormDataContent();
         data.Add(new ByteArrayContent(seed),"torrents",hash+".torrent");
         data.Add(new StringContent(folder),"savepath");
         data.Add(new StringContent("false"),"autoTMM");
-        data.Add(new StringContent(test?"true":"false"),"stopped");
+        data.Add(new StringContent(test||stopped?"true":"false"),"stopped");
         data.Add(new StringContent(test?"MikanTest":"Mikan"),"tags");
         using var resp=await api.PostAsync("torrents/add",data);
         resp.EnsureSuccessStatusCode();
@@ -195,10 +200,43 @@ class Downloader {
         }
         throw new IOException();
     }
+    // Never run a collection until qB has acknowledged the exact set of wanted paths.
+    internal async Task AddSelection(byte[] seed,string folder,string hash,string[] selected){
+        var all=TorrentGuard.Inspect(seed,hash).Files.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var wanted=selected.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if(wanted.Count==0||!wanted.IsSubsetOf(all))throw new InvalidDataException();
+        async Task<Transfer?> Current()=> (await List()).SingleOrDefault(t=>t.hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
+        if(await Current()!=null)throw new InvalidOperationException("该合集已在下载列表中。");
+        await Add(seed,folder,hash,stopped:true);
+        bool ours=false;
+        try{
+            var t=await Current();
+            if(t==null||!Path.GetFullPath(t.save_path).TrimEnd('\\').Equals(Path.GetFullPath(folder).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase))
+                throw new IOException("无法确认合集目录。");
+            ours=true;
+            async Task<JsonElement[]> Files()=>await Read<JsonElement[]>("torrents/files?hash="+Hashes([hash]))??[];
+            static string Name(JsonElement row)=>row.GetProperty("name").GetString()!.Replace('\\','/').Normalize();
+            var rows=await Files();
+            if(rows.Length!=all.Count||!all.SetEquals(rows.Select(Name)))throw new InvalidDataException("合集文件列表不一致。");
+            var skip=rows.Where(x=>!wanted.Contains(Name(x))).Select(x=>x.GetProperty("index").GetInt32()).ToArray();
+            if(skip.Length>0)await Post("torrents/filePrio",new(){["hash"]=hash,["id"]=string.Join('|',skip),["priority"]="0"});
+            for(int i=0;i<18;i++){
+                var check=await Files();
+                if(check.Length==all.Count&&all.SetEquals(check.Select(Name))&&
+                    check.All(x=>wanted.Contains(Name(x))==(x.GetProperty("priority").GetInt32()>0))&&
+                    (await Current())?.state is "stoppedDL" or "pausedDL")return;
+                await Task.Delay(150);
+            }
+            throw new IOException("选集未生效，下载已取消。");
+        }catch{
+            if(ours)await RemoveLinks([hash]);
+            throw;
+        }
+    }
     public async Task Play(Transfer t){
         if(t.progress<1)throw new InvalidOperationException();
         var files=await Read<JsonElement[]>("torrents/files?hash="+t.hash);
-        var media=files!.OrderByDescending(x=>x.GetProperty("size").GetInt64()).Select(x=>Path.GetFullPath(Path.Combine(t.save_path,x.GetProperty("name").GetString()!))).First(f=>f.StartsWith(Host.Prefix,StringComparison.OrdinalIgnoreCase)&&File.Exists(f)&&Path.GetExtension(f).ToLowerInvariant() is ".mp4" or ".mkv" or ".webm" or ".ts" or ".m4v");
+        var media=files!.Where(x=>x.GetProperty("priority").GetInt32()>0).OrderByDescending(x=>x.GetProperty("size").GetInt64()).Select(x=>Path.GetFullPath(Path.Combine(t.save_path,x.GetProperty("name").GetString()!))).First(f=>f.StartsWith(Host.Prefix,StringComparison.OrdinalIgnoreCase)&&File.Exists(f)&&Path.GetExtension(f).ToLowerInvariant() is ".mp4" or ".mkv" or ".webm" or ".ts" or ".m4v");
         Host.Play(media);
     }
 }

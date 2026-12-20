@@ -32,10 +32,36 @@ static partial class DesktopTests {
         Check(entry.Url.StartsWith("https://raw.githubusercontent.com/SweetSub/SweetSub/")&&entry.Url.Contains("%26"),"allowlisted host and escaped path");
         Check(SubtitleCatalog.Parse(source,Tree(false,node,node with{path="other/"+node.path})).Count==0,"ambiguous release ignored");
         try{SubtitleCatalog.Parse(source,Tree(true,node));Check(false,"truncation rejected");}catch(InvalidDataException){Check(true,"truncation rejected");}
+        var english="[Judas] Test S1 - 01";
+        Check(SubtitleCatalog.Choose(english,files) is {Cross:true,Suffix:".chs.ass"},"foreign batch S1 matches first season");
+        Check(SubtitleCatalog.Key("Test S01E01")==SubtitleCatalog.Key(english)&&SubtitleCatalog.Key(english)!=null,"SxxExx canonical");
+        foreach(var bad in new[]{"Test S2 - 01","Test - 02","Test OVA - 01","Test - 01-12","Test II - 01","Different - 01"})
+            Check(SubtitleCatalog.Choose(bad,files)==null,"reject wrong episode or season "+bad);
+        var billion=SubtitleCatalog.Parse(SubtitleCatalog.Billion,Tree(false,node with{path="测试番剧/简日双语/01.chs&jpn.ass"}));
+        Check(SubtitleCatalog.Choose("测试番剧 - 01",billion) is {Language:"简日"},"folder identifies numbered subtitle");
+        Check(Timing.Compare([1,2,3],[4,5,6])==null,"short timeline cannot be verified");
+        var onset=Enumerable.Range(0,140).Select(i=>i*3000+(i*i*67%2600)).ToArray();
+        Check(Timing.Compare(onset,onset.Select(t=>t+910).ToArray()) is {Reliable:true,ShiftMs:910,Scale:1},"consistent offset");
+        Check(Encoding.UTF8.GetString(Timing.Shift(data,910)).Contains("0:00:00.92,0:00:01.41"),"shift ASS start and end");
+        try{Timing.Shift(data,-900);Check(false,"negative timestamp");}catch(InvalidDataException){Check(true,"no negative timestamp");}
+        string rss="<rss><channel><item><title>Sample (Season 1) [1080p]</title><infoHash>"+new string('b',40)+"</infoHash><size>2.9 GiB</size><seeders>21</seeders><link>https://nyaa.si/download/123.torrent</link></item></channel></rss>";
+        Check(Desk.Collections(Encoding.UTF8.GetBytes(rss)) is [{Seeds:21}],"1080p batch");
+        foreach(var rejectedFeed in new[]{rss.Replace("1080","2160"),rss.Replace("nyaa.si","nyaa.si.invalid"),rss.Replace("2.9","20.9")})
+            Check(Desk.Collections(Encoding.UTF8.GetBytes(rejectedFeed)).Length==0,"reject unapproved link, size or format");
         var folder=Directory.CreateTempSubdirectory("miku-ass-");
         string media=Path.Combine(folder.FullName,stem+".mkv"),sidecar=Path.ChangeExtension(media,"chs.ass"),other=Path.ChangeExtension(media,"zh.srt");
         try{
             File.WriteAllText(media,"fixture");
+            string englishRef=Path.ChangeExtension(media,"eng.ass");
+            string AssAt(int ms)=>TimeSpan.FromMilliseconds(ms).ToString(@"h\:mm\:ss\.ff");
+            string Sample(int shift)=>"[Script Info]\n[Events]\n"+string.Join('\n',onset.Select(t=>$"Dialogue: 0,{AssAt(t+shift)},{AssAt(t+shift+900)},Default,,0,0,0,,Test"));
+            File.WriteAllText(englishRef,Sample(910));
+            var raw=Encoding.UTF8.GetBytes(Sample(0));
+            var verified=SubtitleCatalog.Align(media,entry with{Size=raw.Length,Cross=true},raw,default);
+            Check(!SubtitleCatalog.HasSidecar(media)&&verified.Verified&&verified.Fit?.ShiftMs==910&&
+                Encoding.UTF8.GetString(verified.Data)==File.ReadAllText(englishRef),"existing English reference verifies Chinese alignment");
+            File.Delete(englishRef);
+            Check(!SubtitleCatalog.Align(media,entry with{Size=raw.Length,Cross=true},raw,default).Verified,"no reference no automatic cross-version write");
             async Task Reject(byte[] bytes,CancellationToken token=default){
                 try{await SubtitleCatalog.Save(media,entry with{Size=bytes.Length},bytes,token);Check(false,"unexpected write");}
                 catch(Exception e)when(e is InvalidDataException or ArgumentException or IOException or OperationCanceledException){}
@@ -52,7 +78,7 @@ static partial class DesktopTests {
             try{await SubtitleCatalog.Save(media,entry,data,default);Check(false,"no duplicate");}catch(IOException){}
             Check(File.ReadAllText(media)=="fixture"&&File.ReadAllBytes(sidecar).SequenceEqual(data),"preserve video and original subtitle bytes");
         }finally{
-            foreach(var file in new[]{media,sidecar,other})File.Delete(file);
+            foreach(var file in new[]{media,sidecar,other,Path.ChangeExtension(media,"eng.ass")})File.Delete(file);
             folder.Delete();
         }
     }

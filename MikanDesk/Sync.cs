@@ -16,13 +16,14 @@ static class SeedBatch {
         }catch(Exception ex){return new(null,ex);}
     }
     internal static IEnumerable<(T,Task<Result>)> Ordered<T>(IEnumerable<T> source,Func<T,Entry?> select,
-        Func<string,Task<byte[]>> fetch,Func<bool> paused){
+        Func<string,Task<byte[]>> fetch,Func<bool> paused)=>Prefetch(source,item=>Read(select(item),fetch),paused);
+    internal static IEnumerable<(T,Task<Result>)> Prefetch<T>(IEnumerable<T> source,Func<T,Task<Result>> read,Func<bool> paused){
         using var iterator=source.GetEnumerator();
         var window=new Queue<(T,Task<Result>)>();
         while(!paused()){
             while(window.Count<3&&iterator.MoveNext()){
                 var item=iterator.Current;
-                window.Enqueue((item,Read(select(item),fetch)));
+                window.Enqueue((item,read(item)));
             }
             if(window.Count==0)yield break;
             yield return window.Dequeue();

@@ -25,8 +25,9 @@
 「删除所选」只处理选中的行。未选择时「清空列表」包括筛选外的任务。默认只移除任务，按 Enter 或 Esc 取消。
 勾选「同时将文件移到回收站」可回收未完成文件。只处理下载清单中能核对归属的文件，保留其他集和无关文件。
 删除任务不会取消追番。直连自动追新会跳过已移除的集数，仍可手动安排下载。
-「更多 → 匹配中文字幕」选择本地视频，按原始文件名在对应字幕组的公开目录中查找同名 ASS。优先简中，确认后保存到视频旁，不修改视频，不覆盖已有外挂。文件名比对在本地进行，不检查内封字幕或时间轴。
-字幕由 SweetSub（https://github.com/SweetSub/SweetSub）、北宇治字幕组（https://github.com/Kitauji-Sub/Subtitles）、绿茶字幕组（https://github.com/Studio-Green-Tea/Studio-GreenTea-Subtitle-Storage）、Haruhana（https://github.com/HaruhanaSub/Haruhana-Storage）或喵萌奶茶屋 MIR（https://github.com/WingRises/Nekomoekissaten-MIR-Subs）提供，请遵守各组署名和使用要求。
+「更多 → 合集选集」搜索 Nyaa 的 1080p 合集，或打开本地种子。每个种子最大 16 GiB，勾选的视频合并为一项任务。未选文件可能留下少量共享分片。
+「完成后匹配中文字幕」会在合集下载完成后查找外挂字幕。也可从「更多 → 匹配中文字幕」选择本地视频。优先同版本，其次按标题、季、集匹配。跨版本用 MKV 内封字幕或同名英日文外挂（.en/.eng/.ja/.jpn 的 ASS、SRT）核对时间轴，只自动应用高置信度固定偏移。未确认时可手动保存原轴。保留已有外挂，不改视频。文件名和时间轴在本地比对。
+字幕由 SweetSub（https://github.com/SweetSub/SweetSub）、北宇治字幕组（https://github.com/Kitauji-Sub/Subtitles）、绿茶字幕组（https://github.com/Studio-Green-Tea/Studio-GreenTea-Subtitle-Storage）、Haruhana（https://github.com/HaruhanaSub/Haruhana-Storage）、Billion Meta Lab（https://github.com/microseventh/BillionMetaLab_AssSubs）、圣翔燃料生产科（https://github.com/EastonYuu/Seishou-Combustifac_Subtitles）或喵萌奶茶屋 MIR（https://github.com/WingRises/Nekomoekissaten-MIR-Subs）提供，请遵守各组署名和使用要求。
 
 在「下载列表」底部点「下载设置」可调整并发、限速与换源规则。「更多 → 资源站」可打开站点，添加磁链时也可进入。海盗湾、SubsPlease、Erai-raws 等仅供手动访问。只打开固定的 HTTPS 入口，不代传关键词。手动磁链交给内置下载器，保存在下载目录的「手动下载_哈希前缀」文件夹。
 底部「打开目录」可查看目录、修改路径或扫描已有番剧。扫描不会移动、删除或重新下载视频。

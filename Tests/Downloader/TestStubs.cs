@@ -9,6 +9,7 @@ static class Feed {
     public static string Secret(string name)=>throw new InvalidOperationException("Tests must not read real credentials");
 }
 static class TorrentGuard {
+    public static (long Size,string[] Files) Inspect(byte[] data,string hash)=>(2,["a.mkv","b.mkv"]);
     public static void Validate(byte[] data,string hash,bool test=false){}
 }
 record Profile(int Down,int Up,int Jobs);

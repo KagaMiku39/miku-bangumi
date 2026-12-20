@@ -67,7 +67,7 @@ partial class Desk {
             AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(5),
             PooledConnectionIdleTimeout=TimeSpan.FromMinutes(2)};
         var client=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=4<<20};
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
         return client;
     }
     internal static string DirectQuery(string title){
@@ -234,15 +234,23 @@ partial class Desk {
     async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
         var series=new Series(sub.Id,"direct",sub.Title);
-        foreach(var r in chosen){
-            if(Paused||working||!DirectStore.All.ContainsKey(sub.Id))return;
+        bool Interrupted()=>Paused||working||DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
+        async Task<SeedBatch.Result> ReadSeed(DirectRelease release){
+            if(release.Source!="NYAA")return new(null,null);
+            try{
+                return new(await DirectHttp.GetByteArrayAsync(release.TorrentUrl,CancellationToken.None).ConfigureAwait(false),null);
+            }catch(Exception error){return new(null,error);}
+        }
+        var missing=chosen.Where(r=>!state.Jobs.ContainsKey(sub.Id+"-"+r.Episode)).ToArray();
+        foreach(var (r,read) in SeedBatch.Prefetch(missing,ReadSeed,Interrupted)){
+            if(Interrupted())return;
             string key=sub.Id+"-"+r.Episode;if(state.Jobs.ContainsKey(key))continue;
             try{
                 Directory.CreateDirectory(folder);
                 byte[]? seed=null;
                 if(r.Source=="NYAA"){
-                    seed=await DirectHttp.GetByteArrayAsync(r.TorrentUrl,CancellationToken.None);
-                    TorrentGuard.Inspect(seed,r.Hash);Downloader.StoreSeed(r.Hash,seed);
+                    // Add validates the hash and persists the metadata once, in submission order.
+                    seed=(await read).Require();
                 }
                 if(Paused||working||!DirectStore.All.ContainsKey(sub.Id))return;
                 await directSubmission.WaitAsync();

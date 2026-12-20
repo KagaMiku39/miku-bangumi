@@ -100,6 +100,7 @@ partial class Desk:Form{
         pause=Btn("暂停下载",729,18,109,()=>_=ToggleDownloads(),false,"\uE769");
         var more=new TrayStrip();
         more.Items.Add("添加磁链…",null,(_,_)=>AddDownloadDialog());
+        more.Items.Add("合集选集…",null,(_,_)=>CollectionDialog());
         more.Items.Add("匹配中文字幕…",null,(_,_)=>MatchSubtitles());
         more.Items.Add("扩展管理…",null,(_,_)=>Settings(SettingsPage.Extensions));
         more.Items.Add(new ToolStripSeparator());
@@ -198,6 +199,7 @@ partial class Desk:Form{
             updating=false;
             RefreshJobView(sampled,unrestricted);
         }
+        if(sampled&&!busy&&!working)_=MatchFinished();
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
     void RefreshJobView(bool sampled,bool unrestricted=false){

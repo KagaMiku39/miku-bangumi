@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-record SubtitleEntry(string Source,string Url,string Suffix,int Size,bool Bilingual=false){
+record SubtitleEntry(string Source,string Url,string Suffix,int Size,bool Bilingual=false,bool Cross=false){
     internal string Language=>(Suffix,Bilingual) switch{
         (".chs.ass",true)=>"简日",(".cht.ass",true)=>"繁日",(".chs.ass",_)=>"简中",_=>"繁中"};
 }
@@ -14,16 +14,20 @@ sealed class SubtitleCatalog {
     internal static readonly Source GreenTea=new("绿茶字幕组","Studio-Green-Tea/Studio-GreenTea-Subtitle-Storage","HEAD");
     internal static readonly Source Haruhana=new("Haruhana","HaruhanaSub/Haruhana-Storage","HEAD");
     internal static readonly Source Mir=new("喵萌奶茶屋 MIR","WingRises/Nekomoekissaten-MIR-Subs","HEAD");
+    internal static readonly Source Billion=new("Billion Meta Lab","microseventh/BillionMetaLab_AssSubs","HEAD");
+    internal static readonly Source Seishou=new("圣翔燃料生产科","EastonYuu/Seishou-Combustifac_Subtitles","HEAD");
+    static readonly Source[] Sources=[Sweet,Kitauji,GreenTea,Haruhana,Mir,Billion,Seishou];
     // Map only explicit Chinese language tags. Reject Japanese-only, fonts and archives.
     static readonly Dictionary<string,(string Suffix,bool Dual)> Languages=new(StringComparer.OrdinalIgnoreCase){
         ["chs"]=(".chs.ass",false),["sc"]=(".chs.ass",false),["cht"]=(".cht.ass",false),["tc"]=(".cht.ass",false),
+        ["chs&jpn"]=(".chs.ass",true),["cht&jpn"]=(".cht.ass",true),
         ["jpsc"]=(".chs.ass",true),["chs_jpn"]=(".chs.ass",true),["jptc"]=(".cht.ass",true),["cht_jpn"]=(".cht.ass",true)
     };
     static readonly HttpClient http=new(new SocketsHttpHandler{
         AllowAutoRedirect=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(5),
         AutomaticDecompression=System.Net.DecompressionMethods.All
     }){Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=4<<20};
-    static SubtitleCatalog()=>http.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.3.9");
+    static SubtitleCatalog()=>http.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
     readonly Dictionary<Source,(long Until,Dictionary<string,SubtitleEntry> Entries)> cache=new();
     static readonly StringComparer Compare=StringComparer.OrdinalIgnoreCase;
 
@@ -33,7 +37,8 @@ sealed class SubtitleCatalog {
         var group=stem[1..stem.IndexOf(']')].Split('&',StringSplitOptions.TrimEntries);
         return group.Contains("SweetSub",Compare)?Sweet:group.Contains("KitaujiSub",Compare)?Kitauji:
             group.Contains("Studio GreenTea",Compare)?GreenTea:group.Contains("Haruhana",Compare)?Haruhana:
-            group.Contains("Nekomoe kissaten",Compare)?Mir:null;
+            group.Contains("Nekomoe kissaten",Compare)?Mir:group.Contains("Billion Meta Lab",Compare)?Billion:
+            group.Contains("Seishou Combustifac",Compare)?Seishou:null;
     }
     internal static Dictionary<string,SubtitleEntry> Parse(Source source,byte[] catalog){
         using var doc=JsonDocument.Parse(catalog);
@@ -52,6 +57,12 @@ sealed class SubtitleCatalog {
             string file=parts[^1];
             if(!file.EndsWith(".ass",StringComparison.OrdinalIgnoreCase)||file.Length<10)continue;
             int dot=file.LastIndexOf('.',file.Length-5);
+            if(source==Billion&&dot>0&&Regex.IsMatch(file[..dot],@"^\d{1,3}$")&&parts.Length>=2){
+                int parent=parts[^2] is "简日双语" or "繁日雙語" or "简体字幕" or "繁體字幕"?3:2;
+                if(parts.Length<parent)continue;
+                file="[Billion Meta Lab] "+parts[^parent]+" - "+file;
+                dot=file.LastIndexOf('.',file.Length-5);
+            }
             if(dot<1||!Languages.TryGetValue(file[(dot+1)..^4],out var language)||Provider(file[..dot])!=source)continue;
             // chs/sc and chs_jpn/jpsc normalize to a language, not a different episode.
             string key=file[..dot]+language.Suffix;
@@ -62,22 +73,53 @@ sealed class SubtitleCatalog {
         foreach(string file in ambiguous)entries.Remove(file);
         return entries;
     }
-    internal async Task<SubtitleEntry?> Find(string stem,CancellationToken token){
-        var source=Provider(stem);
-        if(source==null)return null;
-        if(!cache.TryGetValue(source,out var hit)||hit.Until<Environment.TickCount64){
+    static readonly Regex Episode=new(@"^\s*(?:\[[^\]]+\]\s*)?(?<name>.+?)(?:\s*(?:Season\s*|S)(?<season>\d{1,2}))?(?:\s*[-–]\s*|\s*\[\s*|\s+|E)(?<ep>\d{1,3})(?:v\d+)?\]?(?:\s*(?:\[[^\]]+\]|\([^)]+\)))*\s*$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(150));
+    internal static (string Name,int Season,int Number)? Key(string stem){
+        if(stem.Length>512||Regex.IsMatch(stem,@"(?i)\b(?:NCOP|NCED|OVA|OAD|SP|Specials?|PV|OP|ED)\d*\b|\b\d+\s*[-~]\s*\d+"))return null;
+        var m=Episode.Match(stem);
+        if(!m.Success)return null;
+        string title=string.Concat(m.Groups["name"].Value.Normalize().Where(char.IsLetterOrDigit)).ToUpperInvariant();
+        if(title.Length<3||!int.TryParse(m.Groups["ep"].Value,out int number)||number<1)return null;
+        return (title,int.TryParse(m.Groups["season"].Value,out int season)?season:1,number);
+    }
+    async Task<Dictionary<string,SubtitleEntry>> Index(Source source,CancellationToken token){
+        lock(cache)if(cache.TryGetValue(source,out var hit)&&hit.Until>=Environment.TickCount64)return hit.Entries;
+        try{
             var url=$"https://api.github.com/repos/{source.Repository}/git/trees/{source.Branch}?recursive=1";
             var data=await http.GetByteArrayAsync(url,token).ConfigureAwait(false);
             var entries=await Task.Run(()=>Parse(source,data),token).ConfigureAwait(false);
-            cache[source]=hit=(Environment.TickCount64+3600000,entries);
+            lock(cache)cache[source]=(Environment.TickCount64+3600000,entries);
+            return entries;
+        }catch(Exception e)when(e is HttpRequestException or IOException or InvalidDataException or JsonException or KeyNotFoundException or InvalidOperationException or OperationCanceledException){
+            token.ThrowIfCancellationRequested();
+            lock(cache)cache[source]=(Environment.TickCount64+60000,new());
+            return new();
         }
-        return hit.Entries.GetValueOrDefault(stem+".chs.ass")??hit.Entries.GetValueOrDefault(stem+".cht.ass");
     }
+    internal static SubtitleEntry? Choose(string stem,IEnumerable<KeyValuePair<string,SubtitleEntry>> rows){
+        var key=Key(stem);
+        if(key==null)return null;
+        return rows.Where(row=>Key(row.Key[..^row.Value.Suffix.Length])==key)
+            .OrderBy(row=>row.Value.Suffix!=".chs.ass").ThenBy(row=>row.Key,StringComparer.Ordinal)
+            .Select(row=>row.Value with{Cross=true}).FirstOrDefault();
+    }
+    internal async Task<SubtitleEntry?> Find(string stem,CancellationToken token){
+        if(Provider(stem) is {} source){
+            var entries=await Index(source,token).ConfigureAwait(false);
+            var exact=entries.GetValueOrDefault(stem+".chs.ass")??entries.GetValueOrDefault(stem+".cht.ass");
+            if(exact!=null)return exact;
+        }
+        if(Key(stem)==null)return null;
+        var groups=await Task.WhenAll(Sources.Select(x=>Index(x,token))).ConfigureAwait(false);
+        return await Task.Run(()=>Choose(stem,groups.SelectMany(x=>x)),token).ConfigureAwait(false);
+    }
+    static readonly string[] References=[".en.srt",".eng.srt",".ja.srt",".jpn.srt",".en.ass",".eng.ass",".ja.ass",".jpn.ass"];
     internal static bool HasSidecar(string video){
         var stem=Path.GetFileNameWithoutExtension(video);
         return Directory.EnumerateFiles(Path.GetDirectoryName(video)!).Any(path=>{
             var name=Path.GetFileName(path);
             if(!name.StartsWith(stem+".",StringComparison.OrdinalIgnoreCase))return false;
+            if(References.Contains(name[stem.Length..],Compare))return false;
             return Path.GetExtension(path).ToLowerInvariant() is ".ass" or ".srt" or ".ssa" or ".sub" or ".idx" or ".vtt" or ".sup";
         });
     }
@@ -103,8 +145,34 @@ sealed class SubtitleCatalog {
             created=false;
         }finally{if(created)File.Delete(temp);}
     }
-    internal static async Task Download(string video,SubtitleEntry entry,CancellationToken token){
+    internal record Prepared(SubtitleEntry Entry,byte[] Data,Timing.Match? Fit,bool Verified);
+    internal static Prepared Align(string video,SubtitleEntry entry,byte[] data,CancellationToken token){
+        if(data.Length!=entry.Size)throw new InvalidDataException();
+        if(!entry.Cross)return new(entry,data,null,true);
+        var input=Timing.Onsets(new UTF8Encoding(false,true).GetString(data));
+        var tracks=new List<int[]>();
+        foreach(var suffix in References){
+            string path=Path.ChangeExtension(video,suffix);
+            if(!File.Exists(path)||File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))continue;
+            try{tracks.Add(Timing.Read(path));}
+            catch(Exception ex)when(ex is IOException or InvalidDataException or ArgumentException or FormatException or OverflowException){}
+        }
+        if(Path.GetExtension(video).Equals(".mkv",StringComparison.OrdinalIgnoreCase)){
+            try{tracks.AddRange(Matroska.Tracks(video,token));}
+            catch(Exception ex)when(ex is IOException or InvalidDataException or OverflowException){}
+        }
+        var matches=tracks.Select(t=>Timing.Compare(input,t)).OfType<Timing.Match>()
+            .OrderByDescending(m=>m.Reliable).ThenByDescending(m=>m.Coverage).ToArray();
+        var fit=matches.FirstOrDefault();
+        if(fit is not {Reliable:true,Scale:1}||matches.Any(m=>m.Reliable&&Math.Abs(m.ShiftMs-fit.ShiftMs)>500))
+            return new(entry,data,fit,false);
+        try{
+            if(Math.Abs(fit.ShiftMs)>=50)data=Timing.Shift(data,(int)Math.Round(fit.ShiftMs/10d)*10);
+            return new(entry with{Size=data.Length},data,fit,true);
+        }catch(InvalidDataException){return new(entry,data,fit,false);}
+    }
+    internal static async Task<Prepared> Prepare(string video,SubtitleEntry entry,CancellationToken token){
         var data=await http.GetByteArrayAsync(entry.Url,token).ConfigureAwait(false);
-        await Save(video,entry,data,token).ConfigureAwait(false);
+        return await Task.Run(()=>Align(video,entry,data,token),token).ConfigureAwait(false);
     }
 }

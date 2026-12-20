@@ -205,6 +205,12 @@ static class TorrentGuard {
         }
         return (sum,chosen.Files.Keys.ToArray());
     }
+    internal static (string Hash,string[] Files) Local(byte[] data){
+        Require(data is {Length:>0 and <=MaxMetadata});
+        var info=new Reader(data).Read().Get("info");
+        var hash=Convert.ToHexStringLower(SHA1.HashData(data.AsSpan(info.Start,info.End-info.Start)));
+        return (hash,Inspect(data,hash).Files);
+    }
     public static (long Size,string[] Files) Inspect(byte[] data,string hash,bool test=false){
         Require(data is { Length:>0 and <=MaxMetadata } && hash is {Length:40});
         try{
