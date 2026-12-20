@@ -233,10 +233,10 @@ class Downloader {
             throw;
         }
     }
-    public async Task Play(Transfer t){
+    public async Task Play(Transfer t,Action<string>? launch=null){
         if(t.progress<1)throw new InvalidOperationException();
         var files=await Read<JsonElement[]>("torrents/files?hash="+t.hash);
         var media=files!.Where(x=>x.GetProperty("priority").GetInt32()>0).OrderByDescending(x=>x.GetProperty("size").GetInt64()).Select(x=>Path.GetFullPath(Path.Combine(t.save_path,x.GetProperty("name").GetString()!))).First(f=>f.StartsWith(Host.Prefix,StringComparison.OrdinalIgnoreCase)&&File.Exists(f)&&Path.GetExtension(f).ToLowerInvariant() is ".mp4" or ".mkv" or ".webm" or ".ts" or ".m4v");
-        Host.Play(media);
+        if(launch!=null)launch(media);else Host.Play(media);
     }
 }

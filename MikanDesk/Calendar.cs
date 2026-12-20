@@ -150,6 +150,7 @@ partial class Desk {
             }
             var sub=MakeSubscription(a);string id=sub.Id;
             if(state.Blocked.Remove(id))state.Save();
+            sub.FollowedUtc=DateTime.UtcNow;
             DirectStore.All[id]=sub;DirectStore.Save();grid.RefreshTiles();
             UpdateDownloadControls();status.Text="已追番 · 正在查询集数";
             summary=info.Text=a.Name;

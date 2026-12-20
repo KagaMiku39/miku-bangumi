@@ -46,7 +46,7 @@ sealed partial class FloatWindow : Form {
         using(var g=Graphics.FromImage(face))g.DrawIcon(icon,new Rectangle(0,0,240,240));
         return face;
     }
-    public FloatWindow(Action showMain,Action hideBall,Image? avatar=null){
+    public FloatWindow(Action showMain,Action hideBall,Image? avatar=null,Action? exit=null){
         this.showMain=showMain;
         this.hideBall=hideBall;
         Text="米库追番 · 下载概览";
@@ -62,6 +62,7 @@ sealed partial class FloatWindow : Form {
         var detailsItem=menu.Items.Add("展开详情",null,(_,_)=>ToggleDetails());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("隐藏悬浮窗",null,(_,_)=>hideBall());
+        if(exit!=null)menu.Items.Add("退出米库追番",null,(_,_)=>exit());
         menu.Opening+=(_,_)=>{
             sizeItem.Text=mini?"展开悬浮窗":"缩为小球";
             detailsItem.Text=!mini&&expanded?"收起详情":"展开详情";

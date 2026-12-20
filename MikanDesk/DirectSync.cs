@@ -10,6 +10,7 @@ class DirectSubscription {
     public string Id {get;set;}="";
     public string Title {get;set;}="";
     public string Query {get;set;}="";
+    public DateTime FollowedUtc {get;set;}
     public int Season {get;set;}
     public int Day {get;set;}
     public string Cover {get;set;}="";
@@ -44,6 +45,7 @@ static class DirectStore {
         foreach(var sub in data.Values)sub.Dismissed??=new();
         return data;
     }
+    internal static DirectSubscription[] NewestFirst()=>All.Values.Reverse().OrderByDescending(s=>s.FollowedUtc).ToArray();
     internal static void Save(){
         string tmp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
@@ -176,13 +178,15 @@ partial class Desk {
     bool checkingSubscriptions;
     async Task SyncDirect(){
         if(switchRunning||directWorking||directPlanning||busy||working)return;
-        if(DirectPlanStore.Data.Active||DirectStore.All.Count==0)return;
+        if(DirectStore.All.Count==0)return;
         directWorking=true;
         try{
-            var due=DirectStore.All.Values.Where(s=>
+            var due=DirectStore.NewestFirst().Where(s=>
                 (s.Baseline<0?DateTime.UtcNow-s.LastAttemptUtc>=TimeSpan.FromSeconds(20):DateTime.UtcNow-s.LastAttemptUtc>=TimeSpan.FromMinutes(15))).ToArray();
             if(due.Length==0)return;
             checkingSubscriptions=true;UpdateDownloadControls();
+            var addedHeads=new List<string>();
+            var upgrades=new List<(DirectSubscription,DirectRelease)>();
             foreach(var sub in due){
                 if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
                 if(sub.Baseline<0){await EstablishDirectBaseline(sub);continue;}
@@ -197,16 +201,20 @@ partial class Desk {
                 if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
                     await ConnectForQueue();
                     int before=state.Jobs.Count;
-                    await AddDirectReleases(sub,chosen,JobOrigin.AutoFollow);
+                    await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow);
+                    if(state.Jobs.Count>before)addedHeads.Add(sub.Id+"-"+chosen.Max(r=>r.Episode));
                     added=state.Jobs.Count>before;
                 }
-                state.Save();DirectStore.Save();
-                if(added)Render();
+                else if(chosen.Count==0&&!DirectPlanStore.Data.Active)ConsiderBilingual(sub,rows,upgrades);
+                if(added){state.Save();Render();}
             }
+            DirectStore.Save();
+            await PrioritizeSync(addedHeads);
+            await StageBilingual(upgrades);
         }catch(Exception ex){Sync.Note("直接订阅 · "+Sync.Explain(ex));}
         finally{
-            directWorking=false;nextView=DateTime.MinValue;
-            if(checkingSubscriptions){checkingSubscriptions=false;UpdateDownloadControls();}
+            directWorking=false;
+            if(checkingSubscriptions){nextView=DateTime.MinValue;checkingSubscriptions=false;UpdateDownloadControls();}
         }
     }
     async Task RefreshAll(){
@@ -224,7 +232,7 @@ partial class Desk {
             if(!Linked&&!HasDownloadWork())status.Text="先在新番表点击封面追番";
             return;
         }
-        await DownloadDirectAvailable(DirectStore.All.Keys.ToArray(),false,skipRemoved:true);
+        await DownloadDirectAvailable(DirectStore.NewestFirst().Select(s=>s.Id).ToArray(),false,skipRemoved:true);
     }
     async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));

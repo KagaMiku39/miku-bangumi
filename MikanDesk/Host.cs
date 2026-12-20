@@ -99,9 +99,23 @@ static class Host {
         File.WriteAllBytes("qb.key",Feed.Lock(key));
         try{File.Move(path+".new",path);}catch{File.Delete("qb.key");throw;}
     }
-    public static void Play(string file){
+    internal static string? FindVlc(){
+        foreach(string folder in new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),@"D:\"}){
+            foreach(string leaf in new[]{@"VideoLAN\VLC","VLC"}){
+                var exe=Path.Combine(folder,leaf,"vlc.exe");
+                if(Path.IsPathFullyQualified(exe)&&File.Exists(exe)&&
+                    System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).ProductName=="VLC media player")return exe;
+            }
+        }
+        return null;
+    }
+    public static void Play(string file,string player="PotPlayer"){
         if(!Path.GetFullPath(file).StartsWith(Prefix,StringComparison.OrdinalIgnoreCase)||!File.Exists(file))throw new IOException();
-        foreach(var dir in new[]{@"D:\PotPlayer",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"DAUM","PotPlayer"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PotPlayer")}){
+        if(player=="VLC"&&FindVlc() is {} vlc){
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(vlc){ArgumentList={file},UseShellExecute=false});return;
+        }
+        if(player=="PotPlayer")foreach(var dir in new[]{@"D:\PotPlayer",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"DAUM","PotPlayer"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PotPlayer")}){
             string exe=Path.Combine(dir,"PotPlayerMini64.exe");
             if(File.Exists(exe)&&System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).ProductName?.Contains("PotPlayer",StringComparison.OrdinalIgnoreCase)==true){
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe){ArgumentList={file},UseShellExecute=false});return;

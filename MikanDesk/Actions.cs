@@ -33,13 +33,14 @@ partial class Desk{
             await ToggleDownloads(true);
         }catch(Exception ex){Sync.Note("登录恢复失败 · "+Sync.Explain(ex));}
     }
-    Task ToggleDownloads(bool resumeOnly=false)=>Work(async()=>{
+    Task ToggleDownloads(bool resumeOnly=false,bool? requestStop=null)=>Work(async()=>{
+        bool stop=!resumeOnly&&(requestStop??(!Paused||HasRunningDownloads()));
         if(resumeOnly&&!Paused)return;
         // Work holds the working flag, so no new submission can start during pause.
         await directSubmission.WaitAsync();
         try{tasks=(await client.List()).ToDictionary(t=>t.hash);}
         finally{directSubmission.Release();}
-        if(resumeOnly||Paused){
+        if(!stop){
             // qB may accept connections before loading its saved torrents.
             for(int n=0;n<20&&state.Jobs.Values.Any(j=>prefs.Resume.Contains(j.Hash)&&!tasks.ContainsKey(j.Hash));n++){
                 await Task.Delay(500);
@@ -48,18 +49,31 @@ partial class Desk{
             if(state.Jobs.Values.Any(j=>prefs.Resume.Contains(j.Hash)&&!tasks.ContainsKey(j.Hash)))
                 throw new InvalidOperationException("提示：下载器尚未加载完毕，已保留暂停状态。");
         }
-        bool stop=!Paused;
         // A global pause also covers a submitted candidate. Only tracked jobs
         // may be resumed automatically, never an uncertain or archived task.
         var pauseOnly=state.DirectSwitches.Values.Where(s=>s.Phase!=DirectSwitchPhase.Switched).Select(s=>s.NewJob);
         var select=state.Jobs.Values.Concat(stop?pauseOnly:[]).Where(j=>tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&
             (stop?Active(t):ShouldResume(t,prefs.Resume))).Select(j=>j.Hash).ToArray();
-        if(stop){prefs.Resume=state.Jobs.Values.Select(j=>j.Hash).Intersect(select).ToHashSet();prefs.Save();}
+        if(stop){
+            // A restart in qB during a global pause must not discard the previous resume set.
+            if(!Paused)prefs.Resume.Clear();
+            prefs.Resume.UnionWith(state.Jobs.Values.Select(j=>j.Hash).Intersect(select));
+            prefs.Save();
+        }
         if(select.Length>0)await client.PauseSet(select,stop);
         state.DownloadsPaused=stop;state.Save();
         if(!stop){prefs.Resume.Clear();prefs.Save();next=DateTime.Now;}
+        await RefreshControlsAfterChange(select,stop);
         status.Text=stop?$"已暂停 {select.Length} 集":"下载已恢复";
     });
+    async Task RefreshControlsAfterChange(string[] hashes,bool stop){
+        if(hashes.Length==0)return;
+        for(int n=0;n<4;n++){
+            if(n>0)await Task.Delay(100*n);
+            tasks=(await client.List()).ToDictionary(t=>t.hash);
+            if(!hashes.Any(h=>tasks.TryGetValue(h,out var t)&&t.progress<1&&Stopped(t)!=stop))break;
+        }
+    }
     // The stop endpoint can return before the new state is visible in torrents/info.
     internal static bool ShouldResume(Transfer t,HashSet<string> resume)=>
         resume.Contains(t.hash)&&t.progress<1&&t.state is not ("error" or "missingFiles");
@@ -69,16 +83,21 @@ partial class Desk{
         if(!result.Launched)throw new IOException();
         return Task.FromResult<string?>(kind.ToString());
     }
-    async Task Play(string hash){
+    internal Action<string>? PreviewPlayback=null;
+    async Task<bool> Play(string hash){
+        void Launch(string path){
+            if(testing){PreviewPlayback?.Invoke(path);return;}
+            Host.Play(path,prefs.Player);
+        }
         try{
             if(state.Jobs.Values.FirstOrDefault(j=>j.Local&&string.Equals(j.Hash,hash,StringComparison.OrdinalIgnoreCase)) is {} local){
                 string file=Path.Combine(local.Folder,local.FileName);
-                if(!File.Exists(file)){status.Text="本地视频文件已不存在，请重新扫描下载目录。";return;}
-                Host.Play(file);return;
+                if(!File.Exists(file)){status.Text="本地视频文件已不存在，请重新扫描下载目录。";return false;}
+                Launch(file);return true;
             }
-            if(!tasks.TryGetValue(hash,out var t)||t.progress<1){status.Text="该集尚未完成，下载后即可播放。";return;}
-            await client.Play(t);
-        }catch{status.Text="没有找到已完成的视频，请打开下载目录检查。";}
+            if(!tasks.TryGetValue(hash,out var t)||t.progress<1){status.Text="该集尚未完成，下载后即可播放。";return false;}
+            await client.Play(t,Launch);return true;
+        }catch{status.Text="没有找到已完成的视频，请打开下载目录检查。";return false;}
     }
     sealed class EpisodeRule(int last,bool latest,bool follow){
         internal int Last=>last;
@@ -159,6 +178,7 @@ partial class Desk{
             if(Paused&&!stop){status.Text="当前为全局暂停，请先点「继续下载」。";return;}
             if(stop){prefs.Resume.ExceptWith(selected.Select(x=>x.Hash));prefs.Save();}
             if(hashes.Length>0)await client.PauseSet(hashes,stop);
+            await RefreshControlsAfterChange(hashes,stop);
             status.Text=$"已{(stop?"暂停":"恢复")} {hashes.Length} 集。已完成、扩展任务或状态不匹配的集数会跳过。";
         });
     }

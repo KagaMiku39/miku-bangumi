@@ -189,7 +189,7 @@ partial class Desk{
         var first=eps[0];using var f=Dialog("选集播放",745,479);
         Put(f,new PictureBox{Image=covers.GetValueOrDefault(first.Id),SizeMode=PictureBoxSizeMode.Zoom,BackColor=soft},22,24,177,249);
         Say(f,first.Name,22,280,181,80,true);
-        int done=eps.Count(e=>tasks.GetValueOrDefault(e.Hash)?.progress>=1);
+        int done=eps.Count(e=>e.Job?.Local==true||tasks.GetValueOrDefault(e.Hash)?.progress>=1);
         Say(f,$"共 {eps.Count} 集  ·  {done} 集可播放",222,20,365,35,true);
         
         var latest=Put(f,new SwitchBox{Text="只追最新集",Checked=prefs.LatestOnly.Contains(first.Id),Enabled=!busy},22,369,195,32);
@@ -199,15 +199,28 @@ partial class Desk{
         foreach(var ep in eps){
             bool ready=ep.Job?.Local==true||tasks.GetValueOrDefault(ep.Hash) is {progress:>=1};
             var btn=new SoftButton{Text=$"第 {ep.Number:00} 集",Tag=ep,Size=new(86,40),Margin=new Padding(4),Enabled=ready,BackColor=mint,ForeColor=accent};
-            btn.Click+=(_,_)=>{f.Tag=ep;f.DialogResult=DialogResult.OK;};grid.Controls.Add(btn);
+            btn.Click+=async (_,_)=>{
+                if(!btn.Enabled)return;
+                btn.Enabled=false;
+                try{
+                    if(await Play(ep.Hash)&&!f.IsDisposed){
+                        if(f.Tag is SoftButton previous){previous.BackColor=mint;previous.ForeColor=accent;}
+                        f.Tag=btn;btn.BackColor=aqua;btn.ForeColor=Color.White;
+                    }
+                }finally{if(!btn.IsDisposed)btn.Enabled=true;}
+            };
+            grid.Controls.Add(btn);
         }
         Command(f,"打开目录",22,410,174,()=>Open(eps.Select(x=>x.Job?.Folder).FirstOrDefault(Directory.Exists)??Host.Root));
         Command(f,"选集下载",472,410,124,()=>f.DialogResult=DialogResult.Retry,true);
         Command(f,"关闭",609,410,109,f.Close);
         ScaleDialog(f);
         f.Shown+=(_,_)=>{foreach(Control b in grid.Controls){b.Size=new(f.LogicalToDeviceUnits(86),f.LogicalToDeviceUnits(40));b.Margin=new Padding(f.LogicalToDeviceUnits(4));}};
+        if(testing)f.Opacity=0;
         var r=f.ShowDialog(this);
-        if(r==DialogResult.OK&&f.Tag is Episode e)_=Play(e.Hash);
-        if(r==DialogResult.Retry)OpenSelection(false);
+        if(r==DialogResult.Retry){
+            if(DirectStore.All.ContainsKey(first.Id))_=DownloadDirectAvailable([first.Id],false,choose:true);
+            else OpenSelection(false);
+        }
     }
 }

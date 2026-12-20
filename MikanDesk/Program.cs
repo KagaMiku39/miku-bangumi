@@ -55,12 +55,16 @@ partial class Desk:Form{
         (tasks.TryGetValue(j.Hash,out var t)?Own(j,t)&&t.progress<1&&t.state is not ("error" or "missingFiles"):
         prefs.Resume.Contains(j.Hash)||!viewChecked));
     bool PausedQueue=>Paused&&HasDownloadWork();
+    bool HasRunningDownloads()=>state.Jobs.Values.Concat(state.DirectSwitches.Values
+        .Where(change=>change.Phase!=DirectSwitchPhase.Switched).Select(change=>change.NewJob))
+        .Any(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&Active(t));
+    bool showResume;
     void UpdateDownloadControls(){
-        bool has=HasDownloadWork(),resume=has&&Paused;
+        bool running=HasRunningDownloads();
+        bool resume=showResume=Paused&&!running&&HasDownloadWork();
         pause.Text=resume?"继续下载":"暂停下载";
         pause.Symbol=resume?"\uE768":"\uE769";
-        bool canPause=DirectPlanStore.Data.Active||state.Jobs.Values.Any(j=>!j.Local&&
-            tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&Active(t));
+        bool canPause=running||DirectPlanStore.Data.Active;
         pause.Enabled=(resume||canPause)&&!working&&!busy;
         refresh.Enabled=!working&&!busy&&!directWorking&&!directPlanning;
     }
@@ -110,7 +114,7 @@ partial class Desk:Form{
         Side();
         Caption(summary,"",801,570,195,27,muted,9);summary.TextAlign=ContentAlignment.MiddleRight;
         refresh=Btn("同步",638,18,83,()=>_=RefreshAll(),false,"\uE72C");
-        pause=Btn("暂停下载",729,18,109,()=>_=ToggleDownloads(),false,"\uE769");
+        pause=Btn("暂停下载",729,18,109,()=>_=ToggleDownloads(requestStop:!showResume),false,"\uE769");
         var more=new TrayStrip();
         more.Items.Add("添加磁链…",null,(_,_)=>AddDownloadDialog());
         more.Items.Add("合集选集…",null,(_,_)=>CollectionDialog());
@@ -212,7 +216,7 @@ partial class Desk:Form{
             updating=false;
             RefreshJobView(sampled,unrestricted);
         }
-        if(sampled&&!busy&&!working)_=MatchFinished();
+        if(sampled&&!busy&&!working){_=MatchFinished();_=CommitBilingual();}
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
     void RefreshJobView(bool sampled,bool unrestricted=false){
@@ -230,7 +234,7 @@ partial class Desk:Form{
         else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
         if(!sampled)speeds.Interrupt();
         ObserveSwitches(sampled,unrestricted);
-        viewChecked=true;Render();nextView=DateTime.Now.AddSeconds(3);
+        viewChecked=true;Render();nextView=DateTime.Now.AddSeconds(Paused&&Visible?1.5:3);
     }
     async Task AdviseWeakSource(string hash){
         try{
@@ -251,6 +255,9 @@ partial class Desk:Form{
             Sync.Note($"弱源复查 · {job.Title} · {hint}");
         }catch(Exception ex)when(ex is HttpRequestException or OperationCanceledException or InvalidDataException or IOException or System.Text.Json.JsonException){Sync.Note("弱源复查失败 · "+Sync.Explain(ex));}
     }
+    readonly record struct PaintedJob(Job Job,string Title,string State,long Rate,double Progress,int Priority,
+        long Seeds,long Peers,bool Editable,bool External,bool Night,double? Mean,Color Ink);
+    readonly Dictionary<string,PaintedJob> paintedJobs=new();
     void Render(){
         if(library)UpdateShelf();
         Stats();
@@ -259,7 +266,9 @@ partial class Desk:Form{
         var focus=jobs.FocusedItem?.Name;
         
         int top=jobs.TopItem?.Index??0;
-        var wanted=new List<ListViewItem>();
+        if(paintedJobs.Count>state.Jobs.Count+64)paintedJobs.Clear();
+        var wanted=new List<ListViewItem>(state.Jobs.Count);
+        var current=jobs.Items;
         rendered=state.Jobs.Count;
         if(busy && rendered==0 && pending.Count==0)
             wanted.Add(new ListViewItem(new[]{"个人订阅","—","读取中","正在查询往期剧集…"}){Name="loading"});
@@ -271,6 +280,18 @@ partial class Desk:Form{
         bool offline=tasks.Count==0&&viewChecked&&state.Jobs.Count>0&&!Downloader.Running();
         foreach(var j in state.Jobs.Values.Where(Match).OrderBy(j=>movable.Contains(j.Hash)?-1:Rank(j))
             .ThenBy(j=>movable.Contains(j.Hash)?tasks[j.Hash].priority:0).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
+            string shownName=YucFeed.Name(IdOf(j.Key),j.Name);
+            if(j.Origin==JobOrigin.Bilingual)shownName+=" · 双语升级";
+            var snapshot=tasks.GetValueOrDefault(j.Hash);
+            var meanRate=speeds.Live(j.Hash);
+            var stamp=new PaintedJob(j,shownName,snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
+                snapshot?.dlspeed??0,snapshot?.progress??0,snapshot?.priority??0,snapshot?.num_seeds??0,snapshot?.num_leechs??0,
+                movable.Contains(j.Hash),state.ExternalJobs.ContainsKey(j.Hash),Night,meanRate,ForeColor);
+            bool sameIndex=wanted.Count<current.Count&&current[wanted.Count].Name==j.Hash;
+            if(sameIndex&&paintedJobs.TryGetValue(j.Hash,out var previous)&&previous==stamp){
+                wanted.Add(current[wanted.Count]);continue;
+            }
+            paintedJobs[j.Hash]=stamp;
             string msg=j.Local?"已完成":offline?"下载器未启动":"未连接或已移除";
             if(!j.Local&&tasks.TryGetValue(j.Hash,out var t)){
                 var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MiB/s":$"{t.dlspeed/1024d:0.#} KiB/s";
@@ -280,12 +301,22 @@ partial class Desk:Form{
             }else if(busy || !viewChecked)msg="获取状态中";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";
             if(movable.Contains(j.Hash))msg=$"↕ {tasks[j.Hash].priority} · {msg}";
-            string shownName=YucFeed.Name(IdOf(j.Key),j.Name);
-            var item=new ListViewItem(new[]{shownName,j.Episode.ToString("00"),msg,j.Title}){Tag=j,Name=j.Hash,ToolTipText=movable.Contains(j.Hash)?"拖到另一条 ↕ 任务调整优先级 · "+j.Title:j.Title,ForeColor=Rank(j)==0?accent:ForeColor};
+            var item=sameIndex?current[wanted.Count]:new ListViewItem(new[]{shownName,j.Episode.ToString("00"),msg,j.Title}){Tag=j,Name=j.Hash};
+            if(sameIndex){
+                if(item.Text!=shownName)item.Text=shownName;
+                if(item.SubItems[1].Text!=j.Episode.ToString("00"))item.SubItems[1].Text=j.Episode.ToString("00");
+                if(item.SubItems[2].Text!=msg)item.SubItems[2].Text=msg;
+                if(item.SubItems[3].Text!=j.Title)item.SubItems[3].Text=j.Title;
+                item.Tag=j;
+            }
+            var color=Rank(j)==0?accent:ForeColor;
+            if(item.ForeColor!=color)item.ForeColor=color;
+            string tooltip=movable.Contains(j.Hash)?"拖到另一条 ↕ 任务调整优先级 · "+j.Title:j.Title;
             if(!j.Local&&tasks.TryGetValue(j.Hash,out var peer)&&peer.progress<1&&!Stopped(peer))
-                item.ToolTipText+=$"\n已连做种 {peer.num_seeds} · 下载节点 {peer.num_leechs}";
-            if(speeds.Live(j.Hash) is double mean)
-                item.ToolTipText+=$"\n近 30 秒均速 {mean:0.00} MiB/s";
+                tooltip+=$"\n已连做种 {peer.num_seeds} · 下载节点 {peer.num_leechs}";
+            if(meanRate is double mean)
+                tooltip+=$"\n近 30 秒均速 {mean:0.00} MiB/s";
+            if(item.ToolTipText!=tooltip)item.ToolTipText=tooltip;
             wanted.Add(item);
         }
         visibleJobCount=wanted.Count(x=>x.Tag is Job);
@@ -300,6 +331,7 @@ partial class Desk:Form{
                 bool append=i==jobs.Items.Count;
                 if(append)jobs.Items.Add(nextRow);
                 var row=jobs.Items[i];
+                if(!append&&ReferenceEquals(row,nextRow))continue;
                 bool different=append||row.Name!=nextRow.Name;
                 changed|=different;
                 if(different)row.Name=nextRow.Name;

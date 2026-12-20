@@ -198,10 +198,11 @@ internal sealed class Window:Form {
             pages[i].Visible=i==n;steps[i].BackColor=i==n?teal:Color.Transparent;
             steps[i].ForeColor=i==n?Color.White:i<n?teal:muted;
         }
-        back.Visible=n>0;next.Text=n==2?"安装":"下一步";
-        title.Text=new[]{"安装位置","选择组件","确认安装"}[n];
+        bool update=registered!=null;
+        back.Visible=n>0;next.Text=n==2?(update?"保留数据更新":"安装"):"下一步";
+        title.Text=update?new[]{"更新米库追番","选择组件","确认更新"}[n]:new[]{"安装位置","选择组件","确认安装"}[n];
         note.ForeColor=muted;
-        note.Text=n==0?(File.Exists(Path.Combine(Setup.Target,Setup.AppFile))?"更新前请从托盘退出米库追番。":"仅为当前用户安装。"):
+        note.Text=n==0?(update?"请先退出米库追番。更新保留追番、设置和下载进度。":"仅为当前用户安装。"):
                 n==1?"已安装的组件将保留，选装组件需要联网。":"BT 下载时可能上传分片。";
         if(n==2){
             place.Text=Setup.Target;library.Text=Setup.AnimeTarget;
@@ -233,19 +234,29 @@ internal sealed class Window:Form {
                 Setup.Target=target;Setup.AnimeTarget=anime;ShowPage(1);return;
             }
             if(page==1){ShowPage(2);return;}
+            if(registered!=null){
+                foreach(var process in Process.GetProcessesByName("MikuBangumi")){
+                    using(process){
+                        try{
+                            if(!String.Equals(process.MainModule.FileName,Path.Combine(registered,Setup.AppFile),StringComparison.OrdinalIgnoreCase))continue;
+                            note.ForeColor=Color.Firebrick;note.Text="请右键悬浮窗或托盘，退出米库追番后再更新。";return;
+                        }catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+                    }
+                }
+            }
             bool desk=desktop.Checked,auto=startup.Checked,t=thunder.Checked,c=comet.Checked;
             busy=true;back.Enabled=next.Enabled=cancel.Enabled=false;progress.Visible=true;
-            title.Text="正在安装";note.Text="校验文件并检查播放器…";
+            title.Text=registered!=null?"正在更新":"正在安装";note.Text="校验文件并检查播放器…";
             var p=new Progress<int>(delegate(int v){if(busy)progress.Value=v*8/10;});
             await Task.Run(delegate{Setup.Unpack(true,p,desk,auto);});
             note.Text="正在检查选装组件…";
             var warnings=await Task.Run(delegate{return Setup.Optional(t,c);});
-            done=true;progress.Value=100;title.Text="安装完成";back.Visible=false;
+            done=true;progress.Value=100;title.Text=registered!=null?"更新完成":"安装完成";back.Visible=false;
             note.ForeColor=Color.FromArgb(0,128,84);
             note.Text=warnings.Count==0?"可以开始追番了。":"未安装："+String.Join("、",warnings)+"。可稍后单独安装。";
             next.Text="打开米库追番";cancel.Text="关闭";
         }catch(Exception error){
-            if(busy){progress.Visible=false;title.Text="安装未完成";next.Text="重试";}
+            if(busy){progress.Visible=false;title.Text=registered!=null?"更新未完成":"安装未完成";next.Text="重试";}
             note.ForeColor=Color.Firebrick;
             note.Text=error is IOException||error is InvalidDataException?error.Message:"请检查目录权限、文件占用或网络连接。";
         }finally{busy=false;back.Enabled=next.Enabled=cancel.Enabled=true;}

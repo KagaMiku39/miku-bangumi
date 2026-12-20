@@ -67,7 +67,11 @@ try{
     })
     [IO.File]::WriteAllLines($receiptPath,$oldReceipt,(New-Object Text.UTF8Encoding($false)))
     foreach($asset in $newAssets){Move-Item -LiteralPath "$target\$asset" -Destination "$local\$asset"}
+    $oldState=(Get-FileHash "$target\state.json").Hash
+    $oldLibrary=(Get-FileHash "$target\library.json").Hash
+    $oldProfile=(Get-FileHash "$target\qb\profile\fixture").Hash
     Invoke-MikuSetup 0
+    Confirm-MikuTest ((Get-FileHash "$target\state.json").Hash -eq $oldState -and (Get-FileHash "$target\library.json").Hash -eq $oldLibrary -and (Get-FileHash "$target\qb\profile\fixture").Hash -eq $oldProfile) 'in-place update keeps library and qB state byte-for-byte'
     $updated=[IO.File]::ReadAllLines($receiptPath)
     foreach($asset in $newAssets){Confirm-MikuTest (@($updated | Where-Object {$_.EndsWith(" $asset")}).Count -eq 1) "upgrade records ownership of $asset"}
     Confirm-MikuTest (((Get-Item $qb).LastWriteTimeUtc -eq $qtime) -and ((Get-Item $pot).LastWriteTimeUtc -eq $before)) 'upgrade skips installed engines and player'

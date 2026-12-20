@@ -54,6 +54,8 @@ partial class Desk {
         }
         directWorking=true;UpdateDownloadControls();
         int added=0,failed=0,skipped=0,unavailable=0;
+        var newHeads=new List<string>();
+        var upgrades=new List<(DirectSubscription,DirectRelease)>();
         string note="";
         try{
             await foreach(var (sub,result) in SearchManual(ids,single,all||choose,skipRemoved)){
@@ -68,6 +70,7 @@ partial class Desk {
                 bool Exists(int ep)=>state.Jobs.ContainsKey(id+"-"+ep);
                 var choices=ManualChoices(sub,rows,BestDirectRelease,!all&&!choose,skipRemoved,Exists);
                 if(skipRemoved&&rows.Max(r=>r.Episode)<sub.Baseline){unavailable++;note="暂未找到最新集";continue;}
+                if(skipRemoved&&choices.Count==0)ConsiderBilingual(sub,rows,upgrades);
                 if(choices.Count==0){skipped++;note=skipRemoved?"没有需要补的最新集":"所选剧集已在列表中";continue;}
                 if(all&&!ConfirmSeries(sub,choices)){status.Text="已取消下载";return;}
                 if(choose){
@@ -82,6 +85,7 @@ partial class Desk {
                 sub.LastError="";
                 await AddDirectReleases(sub,choices,JobOrigin.DirectSelection,detached:single!=null);
                 added+=state.Jobs.Count-before;
+                if(skipRemoved&&state.Jobs.Count>before)newHeads.Add(id+"-"+choices.Max(r=>r.Episode));
                 if(sub.LastError.Length>0){note=sub.LastError;failed++;}
                 else if(state.Jobs.Count==before)note="该资源已在列表中";
             }
@@ -90,7 +94,12 @@ partial class Desk {
                 status.Text=$"已添加 {added} 集"+(Paused?" · 等待继续下载":"")+(failed>0?$" · {failed} 部失败":"")+(unavailable>0?$" · {unavailable} 部暂无资源":"");
                 try{tasks=(await client.List()).ToDictionary(t=>t.hash);}catch(Exception ex){Sync.Note("等待下载器更新 · "+Sync.Explain(ex));}
             }else status.Text=failed>0?$"{failed} 部未添加 · "+(ids.Length==1?note:"请稍后重试"):unavailable>0?$"{unavailable} 部暂无可下载的剧集":skipped==ids.Length&&skipRemoved?"追番已是最新":note.Length>0?note:"没有可添加的剧集";
-            if(skipRemoved)Sync.Note("同步下载 · "+status.Text);
+            if(skipRemoved){
+                await PrioritizeSync(newHeads);
+                int staged=await StageBilingual(upgrades);
+                if(staged>0)status.Text=$"正在下载 {staged} 个简日双语版 · 保留原版";
+                Sync.Note("同步下载 · "+status.Text);
+            }
         }catch(Exception ex){status.Text=Sync.Explain(ex);Sync.Note("手动下载 · "+status.Text);}
         finally{
             directWorking=false;nextView=DateTime.MinValue;

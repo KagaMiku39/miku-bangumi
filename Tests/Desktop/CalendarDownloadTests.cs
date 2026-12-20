@@ -65,6 +65,13 @@ partial class Desk{
         poll.Queue[0]=poll.Queue[0] with{state="stoppedDL"};
         var globalStop=ToggleDownloads();Pump();globalStop.GetAwaiter().GetResult();
         DesktopTests.Check(Paused&&prefs.Resume.Count==3&&!prefs.Resume.Contains(manualStop),"global pause records only running tasks");
+        // Restart one job in qB while Miku retains the global pause.
+        poll.Queue[1]=poll.Queue[1] with{state="forcedDL",dlspeed=900000};
+        tasks=poll.Queue.ToDictionary(t=>t.hash);Render();
+        DesktopTests.Check(pause.Enabled&&pause.Text=="暂停下载"&&activityLabel.Text=="下载中","qB restart overrides stale global pause UI");
+        pause.PerformClick();Pump();
+        DesktopTests.Check(Paused&&poll.Queue.All(Stopped)&&prefs.Resume.Count==3&&!prefs.Resume.Contains(manualStop)&&pause.Text=="继续下载",
+            "global pause handles a qB restart and preserves previously queued resumes");
         last=5;
         DirectStore.All.Values.Single().Dismissed.Add(5);
         refresh.PerformClick();Pump();
@@ -96,6 +103,51 @@ partial class Desk{
             DirectStore.All.Values.All(s=>state.Jobs.ContainsKey(s.Id+"-"+s.Baseline)),"sync starts all four latest ignoring shelf selection");
         refresh.PerformClick();Pump();
         DesktopTests.Check(poll.Submitted.Count==4&&status.Text.Contains("已是最新"),"repeat sync never queues older episodes");
+        DesktopTests.Check(poll.Submitted[0]==state.Jobs["810000004-10"].Hash,"sync submits most recently followed first on old profiles");
+        DirectStore.All["810000001"].FollowedUtc=DateTime.UtcNow;
+        DesktopTests.Check(DirectStore.NewestFirst()[0].Id=="810000001","explicit subscription time wins after a refollow");
+        SelectDay(-1);Render();
+        var local=state.Jobs["810000004-10"];
+        Directory.CreateDirectory(local.Folder);
+        File.WriteAllBytes(Path.Combine(local.Folder,"fixture.mkv"),[]);
+        state.Jobs[local.Key]=local with{Local=true,FileName="fixture.mkv"};
+        Render();
+        int opened=0;
+        PreviewPlayback=file=>{if(file.EndsWith("fixture.mkv"))opened++;};
+        var poster=shelf.Controls.OfType<Poster>().Single(p=>p.Id=="810000004");
+        BeginInvoke((Action)(()=>{
+            var dialog=OwnedForms.Single(f=>f.Text=="选集播放");
+            var episode=dialog.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().Single();
+            episode.PerformClick();
+            DesktopTests.Check(opened==1&&dialog.Visible&&dialog.Tag==episode,"single click plays without exiting the episode window");
+            dialog.Close();
+        }));
+        typeof(Poster).GetMethod("OnMouseClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
+            .Invoke(poster,[new MouseEventArgs(MouseButtons.Left,1,20,20,0)]);
+        DesktopTests.Check(opened==1,"single poster click opens the episode grid");
+        picked.Clear();picked.Add("810000001");picked.Add("810000002");
+        BeginInvoke((Action)(()=>{
+            var dialog=OwnedForms.Single(f=>f.Text=="取消追番");
+            DesktopTests.Check(!dialog.Controls.OfType<SwitchBox>().Single().Checked,"unfollow defaults to keeping files");
+            dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="取消追番").PerformClick();
+        }));
+        poster.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(m=>m.Text=="取消追番").PerformClick();
+        Pump();
+        DesktopTests.Check(!DirectStore.All.ContainsKey("810000004")&&DirectStore.All.Count==3&&state.Jobs.Count==4&&
+            File.Exists(Path.Combine(local.Folder,"fixture.mkv")),"context action unfollows only the clicked show");
+        var candidate=new DirectRelease("NYAA","[Group] 测试一 - 07 [1080p][简日双语]",new string('d',40),"","",7,204,400000000,3);
+        var options=new List<(DirectSubscription,DirectRelease)>();
+        var sub1=DirectStore.All["810000001"];
+        prefs.UpgradeBilingual=true;
+        ConsiderBilingual(sub1,[candidate],options);
+        DesktopTests.Check(options.Count==1,"same episode Simplified/Japanese release eligible for staging");
+        options.Clear();
+        ConsiderBilingual(sub1,[candidate with{Score=300,Title="测试一 - 07 [1080p][简中]"}],options);
+        ConsiderBilingual(sub1,[candidate with{Seeders=0}],options);
+        ConsiderBilingual(sub1,[candidate with{Episode=6}],options);
+        ConsiderBilingual(sub1,[candidate with{Title="测试一 - 07 [2160p][简日双语]"}],options);
+        prefs.UpgradeBilingual=false;ConsiderBilingual(sub1,[candidate],options);
+        DesktopTests.Check(options.Count==0,"no downgrade, zero-seed, old, UHD or opted-out upgrade");
         Hide();
     }
 }

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Drawing.Drawing2D;
 
 partial class Desk {
+    void ExitMiku(){quit=true;Close();}
     private ContextMenuStrip CreateTrayMenu(){
         var menu=new TrayStrip();
         ToolStripMenuItem Add(string label,Action action,Choice? mode=null){
@@ -21,7 +22,7 @@ partial class Desk {
         Add("添加下载…",()=>{Display();AddDownloadDialog();});
         Add("动漫花园",OpenDmhy);
         Add("设置",Settings);
-        Add("退出",()=>{quit=true;Close();});
+        Add("退出",ExitMiku);
         void RefreshItems(){
             floating.Text=prefs.Floating?"隐藏悬浮窗":"显示悬浮窗";
             foreach(var item in menu.Items.OfType<ToolStripMenuItem>())
@@ -129,6 +130,14 @@ partial class Desk {
             }
             if(item.Tag is not (Choice or int)){
                 string glyph=item.Text switch{
+                    "退出米库追番" or "退出"=>"\uE7E8",
+                    "打开米库追番" or "打开窗口"=>"\uE80F",
+                    "缩为小球"=>"\uE73F",
+                    "展开悬浮窗"=>"\uE740",
+                    "展开详情"=>"\uE70D",
+                    "收起详情"=>"\uE70E",
+                    "隐藏悬浮窗"=>"\uED1A",
+                    "显示悬浮窗"=>"\uE7B3",
                     string t when t.Contains("取消")=>"\uE711",
                     string t when t.Contains("追番")=>"\uE734",
                     string t when t.Contains("目录")=>"\uED25",

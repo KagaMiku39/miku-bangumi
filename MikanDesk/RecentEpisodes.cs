@@ -30,6 +30,26 @@ static class RecentEpisodes {
 }
 partial class Desk {
     long nextPromote;
+    // Change qB priorities only. Preempted items remain queued, never manually stopped.
+    async Task PrioritizeSync(List<string> keys){
+        if(!config.RecentFirst||keys.Count==0||Paused||state.AutomaticOrder.Count!=0)return;
+        await directSubmission.WaitAsync();
+        try{
+            var live=(await client.List()).ToDictionary(t=>t.hash);
+            var heads=keys.Distinct().Select(key=>state.Jobs.GetValueOrDefault(key)).OfType<Job>()
+                .Where(j=>!j.Local&&live.TryGetValue(j.Hash,out var t)&&Own(j,t)&&t.priority>0&&Active(t))
+                .OrderByDescending(j=>DirectStore.All.TryGetValue(IdOf(j.Key),out var sub)&&sub.Baseline>=0&&j.Episode>sub.Baseline)
+                .Select(j=>j.Hash).ToArray();
+            if(heads.Length==0||heads.Select((hash,i)=>live[hash].priority==i+1).All(x=>x))return;
+            foreach(var hash in heads.Reverse()){
+                if(Paused||working||quit||!config.RecentFirst)return;
+                await client.Prioritize(hash);
+            }
+            nextPromote=Environment.TickCount64+120000;
+            tasks=(await client.List()).ToDictionary(t=>t.hash);
+        }catch(Exception ex){Sync.Note("追更顺序 · "+Sync.Explain(ex));}
+        finally{directSubmission.Release();}
+    }
     async Task PromoteRecent(){
         if(!config.RecentFirst||Paused||busy||working||applied==null||Environment.TickCount64<nextPromote)return;
         var candidates=RecentEpisodes.Candidates(state.Jobs.Values,tasks,Own,applied.Jobs,DateOnly.FromDateTime(DateTime.Today),state.AutomaticOrder);

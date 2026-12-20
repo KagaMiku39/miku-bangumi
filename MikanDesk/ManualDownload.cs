@@ -113,20 +113,22 @@ partial class Desk {
         status.Text=added>0?$"已扫描并导入 {added} 集本地番剧，可在番剧库播放。":found.Count>0?"下载目录中的本地番剧都已导入。":"下载目录里没有找到可导入的视频。";
     }
     void AddDownloadDialog(){
-        using var f=Dialog("添加下载",620,195);
+        using var f=Dialog("添加下载",620,222);
         var input=Put(f,new TextBox{BorderStyle=BorderStyle.FixedSingle,PlaceholderText="粘贴磁力链接  magnet:?xt=urn:btih:…"},24,24,572,36);
         var error=Say(f,"",24,70,572,27);error.ForeColor=pink;
-        Command(f,"资源站…",24,126,116,()=>SourceBrowser(f));
-        Command(f,"外部下载…",152,126,135,()=>{
+        var chinese=Put(f,new SwitchBox{Text="完成后匹配中文字幕",Checked=true},24,99,375,32);
+        Tip(chinese,"仅内置下载。跨版本需通过时间轴核对，已有外挂不会覆盖。");
+        Command(f,"资源站…",24,154,116,()=>SourceBrowser(f));
+        Command(f,"外部下载…",152,154,135,()=>{
             string raw=input.Text.Trim();
             if(!raw.StartsWith("magnet:?",StringComparison.OrdinalIgnoreCase)||!TryMagnetHash(raw,out var key)){
                 error.Text="请先粘贴有效的磁链";input.Focus();return;
             }
             ClientDialog(f,[new ClientItem(MagnetName(raw,key),key)]);
         });
-        Command(f,"取消",392,126,88,f.Close);
+        Command(f,"取消",392,154,88,f.Close);
         string magnet="",hash="";
-        Command(f,"内置下载",488,126,108,()=>{
+        Command(f,"内置下载",488,154,108,()=>{
             magnet=input.Text.Trim();
             if(!TryMagnetHash(magnet,out hash)){error.Text="请粘贴有效的磁力链接（magnet:?xt=urn:btih:…）";input.Focus();return;}
             f.DialogResult=DialogResult.OK;f.Close();
@@ -134,9 +136,9 @@ partial class Desk {
         ScaleDialog(f);
         input.SelectAll();input.Focus();
         if(testing)f.Opacity=0;
-        if(f.ShowDialog(this)==DialogResult.OK)_=AddManualMagnet(magnet,hash);
+        if(f.ShowDialog(this)==DialogResult.OK)_=AddManualMagnet(magnet,hash,chinese.Checked);
     }
-    async Task AddManualMagnet(string magnet,string hash){
+    async Task AddManualMagnet(string magnet,string hash,bool matchChinese=false){
         await Work(async()=>{
             if(state.ExternalJobs.ContainsKey(hash))throw new InvalidOperationException("提示：该任务已交给扩展下载器。");
             if(state.Jobs.Values.Any(j=>string.Equals(j.Hash,hash,StringComparison.OrdinalIgnoreCase))||tasks.ContainsKey(hash)){
@@ -157,7 +159,7 @@ partial class Desk {
                 string id=((1000000000+(Convert.ToUInt32(hash[..7],16)%900000000))).ToString(CultureInfo.InvariantCulture);
                 while(state.Jobs.Keys.Any(k=>k.StartsWith(id+"-",StringComparison.Ordinal)))id=(long.Parse(id)+1).ToString(CultureInfo.InvariantCulture);
                 string key=id+"-1";
-                var j=new Job(key,name,1,name,hash,candidate,Origin:JobOrigin.ManualMagnet);
+                var j=new Job(key,name,1,name,hash,candidate,Origin:JobOrigin.ManualMagnet,MatchChinese:matchChinese);
                 state.Jobs.Add(key,j);
                 if(Paused)prefs.Resume.Add(hash);
                 state.Save();prefs.Save();

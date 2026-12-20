@@ -10,8 +10,10 @@ class LibraryPrefs {
     public bool ManualNew {get;set;}=true;
     int simplifiedFloor=3;
     public int SimplifiedFloor {get=>simplifiedFloor;set=>simplifiedFloor=value is 2 or 3 or 5?value:3;}
+    public bool UpgradeBilingual {get;set;}=true;
     public bool AutoSwitchWeakSource {get;set;}
     public string CalendarSource {get;set;}="yuc";
+    public string Player {get;set;}="PotPlayer";
     public string Engine {get;set;}="Default";
     public Dictionary<string,int> ManualThrough {get;set;}=new();
     public HashSet<string> LatestOnly {get;set;}=new();
@@ -118,7 +120,7 @@ partial class Desk{
         prefs.Floating=value;prefs.Save();
         if(value){
             if(ball==null){
-                ball=new FloatWindow(Display,()=>ShowBall(false));
+                ball=new FloatWindow(Display,()=>ShowBall(false),exit:ExitMiku);
             }
             ball.Show();nextView=DateTime.MinValue;
         }else ball?.Hide();
@@ -153,7 +155,7 @@ partial class Desk{
         return !prefs.Requested.Contains(j.Key)&&prefs.Manual(id,j.Episode,state.Jobs.Keys.Any(k=>k.StartsWith(id+"-",StringComparison.Ordinal)));
     }
     IEnumerable<Episode> Episodes(){
-        foreach(var j in state.Jobs.Values){var id=IdOf(j.Key);yield return new(j.Key,id,YucFeed.Name(id,j.Name),j.Episode,j.Title,j.Hash,j,null);}
+        foreach(var j in state.Jobs.Values){if(j.Origin==JobOrigin.Bilingual&&state.Jobs.ContainsKey(IdOf(j.Key)+"-"+j.Episode))continue;var id=IdOf(j.Key);yield return new(j.Key,id,YucFeed.Name(id,j.Name),j.Episode,j.Title,j.Hash,j,null);}
         if(!testing&&!prefs.MikanEnabled)yield break;
         foreach(var p in state.Choices.Concat(state.Pending).DistinctBy(p=>p.Key)){
             if(state.Jobs.ContainsKey(p.Key))continue;
@@ -291,23 +293,40 @@ partial class Desk{
             foreach(var (id,name) in map){
                 var p=new Poster(id,name){Font=small,Cover=covers.GetValueOrDefault(id)};
                 shelf.Controls.Add(p);Tip(p,name);
-                p.Click+=(_,_)=>PickPoster(p);
+                void OpenPoster(){
+                    picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
+                    if(Episodes().Any(ep=>ep.Id==id))OpenSelection(true);
+                    else status.Text="等待新集 · 右键可选集下载";
+                }
+                p.MouseClick+=(_,e)=>{
+                    if(e.Button!=MouseButtons.Left)return;
+                    if((ModifierKeys&(Keys.Shift|Keys.Control))!=0)PickPoster(p);
+                    else OpenPoster();
+                };
                 var menu=new TrayStrip();
                 var latest=new ToolStripMenuItem("只追最新集"){Tag=1};
                 menu.Items.Add(latest);
                 menu.Items.Add(new ToolStripSeparator());
                 var planItem=new ToolStripMenuItem("下载计划…");
-                if(DirectStore.All.ContainsKey(id))menu.Items.Add("选集下载…",null,(_,_)=>_=DownloadDirectAvailable([id],false,choose:true));
+                var select=menu.Items.Add("选集下载…",null,(_,_)=>_=DownloadDirectAvailable([id],false,choose:true));
                 menu.Items.Add(planItem);
-                menu.Opening+=(_,_)=>{latest.Checked=prefs.LatestOnly.Contains(id);latest.Enabled=!busy&&!working;planItem.Enabled=DirectStore.All.ContainsKey(id)&&!busy&&!working&&!directPlanning;};
+                var separator=new ToolStripSeparator();menu.Items.Add(separator);
+                var cancel=menu.Items.Add("取消追番",null,(_,_)=>{
+                    if(!DirectStore.All.ContainsKey(id))return;
+                    picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
+                    if(picked.SetEquals([id]))Unsubscribe();
+                });
+                menu.Opening+=(_,_)=>{
+                    bool followed=DirectStore.All.ContainsKey(id);
+                    latest.Checked=prefs.LatestOnly.Contains(id);latest.Enabled=!busy&&!working;
+                    separator.Visible=cancel.Visible=select.Visible=followed;
+                    select.Enabled=planItem.Enabled=cancel.Enabled=followed&&!busy&&!working&&!directPlanning;
+                };
                 latest.Click+=(_,_)=>SetLatest(id,!prefs.LatestOnly.Contains(id));
                 planItem.Click+=(_,_)=>{picked.Clear();picked.Add(id);UpdateShelf();PlanDownloads();};
                 p.ContextMenuStrip=menu;
                 p.Disposed+=(_,_)=>menu.Dispose();
-                p.DoubleClick+=(_,_)=>{
-                    picked.Clear();picked.Add(p.Id);anchor=p.Id;UpdateShelf();OpenSelection(true);
-                };
-                p.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Space){e.SuppressKeyPress=true;picked.Clear();picked.Add(p.Id);anchor=p.Id;UpdateShelf();OpenSelection(true);}};
+                p.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Space){e.SuppressKeyPress=true;OpenPoster();}};
                 if(p.Cover==null)
                 {
                     p.OnFirstPaint=()=>_=LoadCover(id);

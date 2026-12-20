@@ -29,6 +29,8 @@ partial class Desk {
         bool original=startup.Checked;
         if(!startup.Enabled&&!testing)startup.Text="无法读取启动项";
         help.SetToolTip(startup,"登录 Windows 后继续下载，单独暂停的任务除外。");
+        var player=Put(general,new ChoiceBar("播放器",prefs.Player=="VLC"?1:prefs.Player=="System"?2:0,"PotPlayer","VLC","系统默认"),324,8,302,36);
+        help.SetToolTip(player,"播放器 · 使用本机已安装的程序");
         Say(general,"默认下载器",24,59,290,32,true);
         var engine=EngineButtons(general,98,600,prefs.Engine=="Thunder"?1:prefs.Engine=="BitComet"?2:0);
         Say(general,"下载目录",24,154,290,30,true);
@@ -42,7 +44,7 @@ partial class Desk {
         var idle=Number(downloads,434,"空闲判定（分钟）",1,60,1,config.IdleMinutes,help);
         var recent=Put(downloads,new SwitchBox{Text="新集优先",Checked=config.RecentFirst},24,92,260,34);
         var boost=Put(downloads,new SwitchBox{Text="空闲提速",Checked=config.IdleBoost},329,92,290,34);
-        help.SetToolTip(recent,"优先下载近 7 天内每部番的最新一集。");
+        help.SetToolTip(recent,"新集优先，同批先下最近追的番。其他任务继续排队。");
         help.SetToolTip(boost,"空闲时试升上传上限至 320 KiB/s。操作电脑或播放时停止提速。");
         int[] floors=[2,3,5];
         var threshold=Say(downloads,"换源阈值",24,143,145,36,true);
@@ -50,8 +52,10 @@ partial class Desk {
         const string rule="单集近 30 秒均速达标时保留简中。低于阈值时，双语须快 50%，繁中须快一倍，且至少多 1 MiB/s。已有进度只提示备选。";
         help.SetToolTip(threshold,rule);
         foreach(Control button in floor.Controls)help.SetToolTip(button,rule);
-        var autoSwitch=Put(downloads,new SwitchBox{Text="无进度时自动换源（实验）",Checked=prefs.AutoSwitchWeakSource},24,198,300,34);
-        var adaptive=Put(downloads,new SwitchBox{Text="动态并发",Checked=config.Adaptive},329,198,290,34);
+        var autoSwitch=Put(downloads,new SwitchBox{Text="无进度换源",Checked=prefs.AutoSwitchWeakSource},24,198,183,34);
+        var adaptive=Put(downloads,new SwitchBox{Text="动态并发",Checked=config.Adaptive},229,198,177,34);
+        var bilingual=Put(downloads,new SwitchBox{Text="升级简日双语",Checked=prefs.UpgradeBilingual},418,198,208,34);
+        help.SetToolTip(bilingual,"同步时检查已完成的最新集，双语版下载完成后再切换。原视频保留在原目录。");
         help.SetToolTip(adaptive,"全速时从最多 4 集开始，根据每 20 秒的速度变化试调，不超过设定值。设为 1 可单集下载。");
         help.SetToolTip(autoSwitch,"仅限自动追番。连续 120 秒未收到数据时尝试换源，每集一次。");
 
@@ -104,6 +108,9 @@ partial class Desk {
         bool canSave=!busy&&!working;
         Command(f,"取消",354,314,112,f.Close);
         var apply=Command(f,"保存",478,314,148,()=>{
+            if(player.SelectedIndex==1&&Host.FindVlc()==null){
+                tabs.SelectedIndex=0;MessageBox.Show(f,"未找到 VLC，请先安装或选用系统默认播放器。");return;
+            }
             bool extension=enable.Checked;
             string url=extension?source.Text.Trim():"";
             if(autoSwitch.Checked&&!prefs.AutoSwitchWeakSource&&MessageBox.Show(f,
@@ -133,6 +140,7 @@ partial class Desk {
             catch(Exception ex)when(ex is ArgumentException or IOException or UnauthorizedAccessException){
                 tabs.SelectedIndex=(int)SettingsPage.Extensions;MessageBox.Show(f,ex.Message,"下载器路径未保存");return;
             }
+            prefs.Player=player.SelectedIndex switch{1=>"VLC",2=>"System",_=>"PotPlayer"};
             prefs.Engine=newEngine;
             prefs.MikanEnabled=extension;Covers.MikanEnabled=extension;
             prefs.ManualNew=manual.Checked;prefs.Mirror=mirror.Checked;Feed.PreferMirror=extension&&prefs.Mirror;
@@ -140,6 +148,7 @@ partial class Desk {
             bool previous=prefs.AutoSwitchWeakSource;
             int previousFloor=prefs.SimplifiedFloor;
             prefs.SimplifiedFloor=floors[floor.SelectedIndex];
+            prefs.UpgradeBilingual=bilingual.Checked;
             prefs.AutoSwitchWeakSource=autoSwitch.Checked;
             try{prefs.Save();}catch{prefs.AutoSwitchWeakSource=previous;prefs.SimplifiedFloor=previousFloor;throw;}
             if(previous!=autoSwitch.Checked)ResetSwitchWatch();

@@ -10,7 +10,7 @@ using System.Text.Json;
 
 record Entry(string Title,string Hash,string Url,int Number,int Score,long Size,string SeriesKey);
 record Series(string Id,string Group,string Name);
-enum JobOrigin { Legacy, AutoFollow, ManualPlan, ManualMagnet, Backfill, DirectSelection }
+enum JobOrigin { Legacy, AutoFollow, ManualPlan, ManualMagnet, Backfill, DirectSelection, Bilingual }
 record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null,bool Local=false,string FileName="",long Size=0,JobOrigin Origin=JobOrigin.Legacy,bool MatchChinese=false);
 record PendingEntry(Series Series,Entry Entry);
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<DirectSwitchPhase>))]
@@ -29,6 +29,7 @@ class State {
     public Dictionary<string,PendingEntry> Pending {get;set;}=new();
     public Dictionary<string,PendingEntry> Choices {get;set;}=new();
     public Dictionary<string,PendingEntry> Upgrades {get;set;}=new();
+    public Dictionary<string,Job> EditionBackups {get;set;}=new();
     public Dictionary<string,Job> Replaced {get;set;}=new();
     public HashSet<string> Blocked {get;set;}=new();
     public Dictionary<string,string> ExternalJobs {get;set;}=new();
@@ -42,7 +43,7 @@ class State {
         if(data.RootElement.ValueKind!=JsonValueKind.Object || !data.RootElement.TryGetProperty("Jobs",out _))
             throw new InvalidDataException();
         var state=data.Deserialize<State>()??throw new InvalidDataException();
-        state.AutomaticOrder??=new();
+        state.AutomaticOrder??=new();state.EditionBackups??=new();
         if(state.DirectSwitches==null||state.DirectSwitches.Any(p=>!Regex.IsMatch(p.Key,@"\A[0-9]{1,12}-[1-9][0-9]*\z")||
             p.Value?.OldJob?.Key!=p.Key||p.Value.AttemptUtc==default||
             p.Value.NewJob?.Key!=p.Key||!Enum.IsDefined(p.Value.Phase)||

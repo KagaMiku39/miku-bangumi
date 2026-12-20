@@ -42,12 +42,15 @@ partial class Desk {
         if(!stop&&Paused){status.Text="请先点顶部「继续下载」。";return;}
         working=true;UpdateHead();
         try{
-            var hashes=selected.Where(j=>!j.Local&&state.Jobs.GetValueOrDefault(j.Key)==j&&!state.ExternalJobs.ContainsKey(j.Hash))
+            await client.Connect();
+            tasks=(await client.List()).ToDictionary(t=>t.hash);
+            var hashes=selected.Where(j=>!j.Local&&state.Jobs.GetValueOrDefault(j.Key)==j&&tasks.TryGetValue(j.Hash,out var t)
+                &&Own(j,t)&&t.progress<1&&(stop?Active(t)||Stopped(t):Stopped(t)))
                 .Select(j=>j.Hash).Distinct().ToArray();
             if(hashes.Length==0){status.Text="所选项没有内置下载任务。";return;}
-            await client.Connect();
             await client.PauseSet(hashes,stop);
             prefs.Resume.ExceptWith(hashes);prefs.Save();
+            await RefreshControlsAfterChange(hashes,stop);
             status.Text=$"已{(stop?"暂停":"开始")} {hashes.Length} 项下载";
         }catch(Exception ex)when(CleanupError(ex)){status.Text="任务操作失败 · "+Sync.Explain(ex);}
         finally{working=false;UpdateHead();nextView=DateTime.MinValue;Render();}
@@ -168,7 +171,7 @@ partial class Desk {
             DirectPlanStore.Save();
         }
         foreach(var j in remove){
-            if(DirectStore.All.TryGetValue(IdOf(j.Key),out var sub)&&j.Episode>sub.Baseline)
+            if(j.Origin!=JobOrigin.Bilingual&&DirectStore.All.TryGetValue(IdOf(j.Key),out var sub)&&j.Episode>sub.Baseline)
                 sub.Dismissed.Add(j.Episode);
             state.Jobs.Remove(j.Key);prefs.Resume.Remove(j.Hash);jobPicked.Remove(j.Hash);
             state.AutomaticOrder.Remove(j.Hash);state.ExternalJobs.Remove(j.Hash);

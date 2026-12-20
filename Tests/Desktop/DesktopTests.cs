@@ -703,7 +703,7 @@ partial class Desk{
                 var downloads=Page("下载");
                 CheckPage(downloads);
                 var switches=downloads.Controls.OfType<SwitchBox>().Where(x=>x.Visible).ToArray();
-                DesktopTests.Check(switches.Length==4&&switches.All(x=>x.Parent==downloads),"download preferences are grouped");
+                DesktopTests.Check(switches.Length==5&&switches.All(x=>x.Parent==downloads),"download preferences are grouped");
                 foreach(var toggle in switches){
                     using var surface=new Bitmap(toggle.Width,toggle.Height);
                     using var g=Graphics.FromImage(surface);
@@ -1122,8 +1122,8 @@ partial class Desk{
         }finally{
             WindowState=FormWindowState.Normal;Application.DoEvents();ClientSize=start;WindowState=startState;Application.DoEvents();
         }
-        bool showMain=false,hideBall=false;
-        using var fw=new FloatWindow(()=>showMain=true,()=>hideBall=true);
+        bool showMain=false,hideBall=false,exitCalled=false;
+        using var fw=new FloatWindow(()=>showMain=true,()=>hideBall=true,exit:()=>exitCalled=true);
         fw.Show();Application.DoEvents();
         var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
         object? Field(string name)=>typeof(FloatWindow).GetField(name,flags)!.GetValue(fw);
@@ -1204,12 +1204,13 @@ partial class Desk{
             void OpenMenu()=>menu.GetType().GetMethod("OnOpening",flags)!.Invoke(menu,[new System.ComponentModel.CancelEventArgs()]);
             OpenMenu();
             var items=menu.Items.OfType<ToolStripMenuItem>().ToArray();
-            DesktopTests.Check(items.Length==4&&items[0].Text=="打开米库追番"&&items[1].Text=="缩为小球"&&items[2].Text=="收起详情"&&items[3].Text=="隐藏悬浮窗",
+            DesktopTests.Check(items.Length==5&&items[4].Text=="退出米库追番"&&items[0].Text=="打开米库追番"&&items[1].Text=="缩为小球"&&items[2].Text=="收起详情"&&items[3].Text=="隐藏悬浮窗",
                 "float context menu offers open, fold, details and hide");
             items[0].PerformClick();
             DesktopTests.Check(showMain,"float context menu opens the main window");
             items[3].PerformClick();
-            DesktopTests.Check(hideBall,"float context menu hides the ball");
+            DesktopTests.Check(hideBall&&!exitCalled,"float context menu hides the ball");
+            items[4].PerformClick();DesktopTests.Check(exitCalled,"floating exit invokes the main quit handler");
             Click(160,40);
             DesktopTests.Check((bool)Field("mini")!,"summary click folds again for menu text check");
             OpenMenu();items=menu.Items.OfType<ToolStripMenuItem>().ToArray();
