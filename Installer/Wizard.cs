@@ -11,7 +11,7 @@ internal sealed class Window:Form {
         teal=Color.FromArgb(0,116,125),pale=Color.FromArgb(242,246,249),mint=Color.FromArgb(215,245,239);
     readonly TextBox path=new TextBox();
     readonly TextBox animePath=new TextBox();
-    readonly CheckBox desktop=new CheckBox(),startup=new CheckBox(),thunder=new CheckBox(),comet=new CheckBox();
+    readonly CheckBox desktop=new CheckBox(),startup=new CheckBox(),player=new CheckBox(),vlc=new CheckBox(),thunder=new CheckBox(),comet=new CheckBox();
     readonly Label[] steps=new Label[3];
     readonly Panel[] pages=new Panel[3];
     readonly Label title,note,summary,place,library;
@@ -96,9 +96,10 @@ internal sealed class Window:Form {
         Existing(startup,Environment.SpecialFolder.Startup,"启动项");
         var components=pages[1];
         Choice(components,0,"米库追番","内置 qBittorrent",null,false);
-        Choice(components,67,"PotPlayer","本地视频播放",null,Has(Dependency.Player));
-        Choice(components,134,"迅雷","外部下载器",thunder,Has(Dependency.Thunder));
-        Choice(components,201,"比特彗星","外部 BT 下载器",comet,Has(Dependency.Comet));
+        Choice(components,67,"PotPlayer","播放器",player,Has(Dependency.Player));
+        Choice(components,134,"VLC media player","播放器",vlc,Has(Dependency.Vlc));
+        Choice(components,201,"迅雷","外部下载器 · 添加任务需确认",thunder,Has(Dependency.Thunder));
+        Choice(components,268,"比特彗星","外部 BT 下载器",comet,Has(Dependency.Comet));
         var review=pages[2];
         Say(review,"程序目录",0,0,420,25,10,teal,true);
         place=Say(review,"",0,27,446,50,10,ink);
@@ -152,6 +153,7 @@ internal sealed class Window:Form {
         else{uninstallAnime.Text=anime.Length>0?"番剧目录当前为空或不存在，无需清空":"未找到番剧下载目录";}
         var installedNames=new List<string>();
         if(Has(Dependency.Player))installedNames.Add("PotPlayer");
+        if(Has(Dependency.Vlc))installedNames.Add("VLC");
         if(Has(Dependency.Thunder))installedNames.Add("迅雷");
         if(Has(Dependency.Comet))installedNames.Add("比特彗星");
         uninstallComponents.Enabled=installedNames.Count>0;uninstallComponents.Checked=false;
@@ -203,10 +205,11 @@ internal sealed class Window:Form {
         title.Text=update?new[]{"更新米库追番","选择组件","确认更新"}[n]:new[]{"安装位置","选择组件","确认安装"}[n];
         note.ForeColor=muted;
         note.Text=n==0?(update?"请先退出米库追番。更新保留追番、设置和下载进度。":"仅为当前用户安装。"):
-                n==1?"已安装的组件将保留，选装组件需要联网。":"BT 下载时可能上传分片。";
+                n==1?"安装包已内置。保留已安装的组件。":"BT 下载时可能上传分片。";
         if(n==2){
             place.Text=Setup.Target;library.Text=Setup.AnimeTarget;
-            var items=new List<string>{"米库追番","内置 qBittorrent","PotPlayer"};
+            var items=new List<string>{"米库追番","内置 qBittorrent"};
+            if(player.Checked)items.Add("PotPlayer");if(vlc.Checked)items.Add("VLC");
             if(thunder.Checked)items.Add("迅雷");if(comet.Checked)items.Add("比特彗星");
             summary.Text=String.Join("  ·  ",items)+"\r\n\r\n"+(desktop.Enabled?(desktop.Checked?"创建桌面快捷方式":"不创建桌面快捷方式"):"保留桌面快捷方式")+
                 "\r\n"+(startup.Enabled?(startup.Checked?"登录后继续下载":"不随系统启动"):"保留原启动项");
@@ -244,13 +247,13 @@ internal sealed class Window:Form {
                     }
                 }
             }
-            bool desk=desktop.Checked,auto=startup.Checked,t=thunder.Checked,c=comet.Checked;
+            bool desk=desktop.Checked,auto=startup.Checked,pot=player.Checked,v=vlc.Checked,t=thunder.Checked,c=comet.Checked;
             busy=true;back.Enabled=next.Enabled=cancel.Enabled=false;progress.Visible=true;
-            title.Text=registered!=null?"正在更新":"正在安装";note.Text="校验文件并检查播放器…";
+            title.Text=registered!=null?"正在更新":"正在安装";note.Text="正在校验并安装主程序…";
             var p=new Progress<int>(delegate(int v){if(busy)progress.Value=v*8/10;});
             await Task.Run(delegate{Setup.Unpack(true,p,desk,auto);});
-            note.Text="正在检查选装组件…";
-            var warnings=await Task.Run(delegate{return Setup.Optional(t,c);});
+            note.Text="正在安装选装组件，请按各组件提示完成安装。";
+            var warnings=await Task.Run(delegate{return Setup.Optional(pot,v,t,c);});
             done=true;progress.Value=100;title.Text=registered!=null?"更新完成":"安装完成";back.Visible=false;
             note.ForeColor=Color.FromArgb(0,128,84);
             note.Text=warnings.Count==0?"可以开始追番了。":"未安装："+String.Join("、",warnings)+"。可稍后单独安装。";

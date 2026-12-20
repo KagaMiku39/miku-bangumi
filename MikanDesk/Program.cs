@@ -18,7 +18,7 @@ static class Program {
         if(!first){if(!silent)File.WriteAllText("show.flag","");return;}
         ApplicationConfiguration.Initialize();
         Application.ThreadException+=(_,e)=>{Sync.Note("界面操作失败 · "+Sync.Explain(e.Exception));MessageBox.Show("操作未完成，请查看同步记录。","米库追番");};
-        try{if(Host.FirstRun())Application.Run(new Desk(silent,login:login));}catch(Exception ex){MessageBox.Show("米库追番未能启动，请检查程序、下载目录与本机配置。\n"+ex.GetType().Name);}
+        try{if(Host.FirstRun()){if(!Downloader.Running())Host.BackgroundEngine();Application.Run(new Desk(silent,login:login));}}catch(Exception ex){MessageBox.Show("米库追番未能启动，请检查程序、下载目录与本机配置。\n"+ex.GetType().Name);}
     }
 }
 partial class Desk:Form{
@@ -158,11 +158,11 @@ partial class Desk:Form{
         Covers.MikanEnabled=testing||prefs.MikanEnabled;Feed.PreferMirror=prefs.MikanEnabled&&prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
         if(test)return;
         client.Listed+=RememberDirectData;
-        Shown+=(_,_)=>{
+        Shown+=async(_,_)=>{
             if(prefs.Floating)ShowBall(true);
-            _=ResumeAtLogin(login);
-            _=SyncDirect();
             if(!silent)EnsureCalendar();
+            await ResumeAtLogin(login);
+            if(!quit&&!IsDisposed)await SyncDirect();
         };
         FormClosed+=(_,_)=>ball?.Dispose();
         clock.Tick+=(_,_)=>{

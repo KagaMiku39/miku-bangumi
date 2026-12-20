@@ -26,6 +26,14 @@ partial class Desk{
     internal static bool LoginResume(bool login,bool enabled,bool paused)=>login&&enabled&&paused;
     async Task ResumeAtLogin(bool login){
         try{
+            // After a Windows restart qB may be closed even when the queue wasn't paused.
+            if(!Paused){
+                if(state.Jobs.Values.Any(j=>!j.Local&&!state.ExternalJobs.ContainsKey(j.Hash))&&!Downloader.Running()){
+                    await ConnectForQueue();
+                    nextView=DateTime.MinValue;
+                }
+                return;
+            }
             if(!LoginResume(login,login&&LoginShortcut.Enabled(),Paused))return;
             if(state.Jobs.Count==0){
                 state.DownloadsPaused=false;state.Save();UpdateHead();return;

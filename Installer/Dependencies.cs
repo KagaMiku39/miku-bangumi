@@ -2,28 +2,30 @@ using Microsoft.Win32;
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Net;
-using System.Net.Http;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Reflection;
 
 internal sealed class Dependency {
     internal readonly string Label;
-    private readonly string url,hash,certificate;
+    private readonly string resource,hash,certificate;
     private readonly string[] names,dirs;
-    private Dependency(string title,string address,string digest,string signer,string[] files,string[] folders){
-        Label=title;url=address;hash=digest;certificate=signer;names=files;dirs=folders;
+    private Dependency(string title,string embedded,string digest,string signer,string[] files,string[] folders){
+        Label=title;resource=embedded;hash=digest;certificate=signer;names=files;dirs=folders;
     }
     internal static readonly Dependency Player=new Dependency("PotPlayer",
-        "https://t1.kakaocdn.net/potplayer/PotPlayer/Version/Latest/PotPlayerSetup64.exe",
+        "PlayerSetup",
         "71374CE7F60136B8E8DD1618F736D37CCBEFCC5875FEB33650F9F8DE0BBA87E8","9E591EAA53E5BBAC32DCFE3915B2B9FA2406B112",
         new[]{"PotPlayerMini64.exe","PotPlayerMini.exe"},new[]{@"DAUM\PotPlayer","PotPlayer"});
+    internal static readonly Dependency Vlc=new Dependency("VLC","VlcSetup",
+        "D711E1E1FE52052748C39080C7DCE63F6B7E4C315EFEDF1774A3F1957B782FF3","CCF8C4F9272D8A25477AF13EC71F97A3027C7319",
+        new[]{"vlc.exe"},new[]{@"VideoLAN\VLC","VLC"});
     internal static readonly Dependency Thunder=new Dependency("迅雷",
-        "https://down.sandai.net/thunder11/XunLeiWebSetup25.1.60.1786dl.exe",
-        "36BD014216759A7D26535CDF1ECC484159D2621B24BC918A767B181875F827C2","105BEFE195DC4DAA4F76C2315EDA1496C62A6ED2",
+        "ThunderSetup",
+        "37F80340DF2D8F8B44E12A2C3509063174C9BA28FC655D9FE8C53E6D6AAA1313","105BEFE195DC4DAA4F76C2315EDA1496C62A6ED2",
         new[]{"Thunder.exe"},new[]{@"Thunder Network\Thunder\Program",@"Thunder\Program"});
     internal static readonly Dependency Comet=new Dependency("比特彗星",
-        "https://download.bitcomet.com/achive/BitComet_2.23_setup.exe",
+        "CometSetup",
         "21FFA859F9F60592C82E94E4738BCBB255704678387C7B58C08503B92FA2386A","213D7E025F66E8983AF3F733F9D06681F22E8451",
         new[]{"BitComet_x64.exe","BitComet.exe","BitComet_ARM64.exe"},new[]{"BitComet"});
 
@@ -34,7 +36,8 @@ internal sealed class Dependency {
     }
     internal bool Installed(){
         if(this==Player&&Has(@"D:\PotPlayer"))return true;
-        if(this!=Player){
+        if(this==Vlc&&(Has(@"D:\VLC")||Has(@"D:\VideoLAN\VLC")))return true;
+        if(this==Thunder||this==Comet){
             string hint=Path.Combine(Setup.Target,this==Thunder?"thunder.path":"bitcomet.path");
             if(File.Exists(hint)&&new FileInfo(hint).Length<4096&&Has(Path.GetDirectoryName(File.ReadAllText(hint).Trim())))return true;
         }
@@ -51,7 +54,7 @@ internal sealed class Dependency {
                     if(key!=null&&Has(Path.GetDirectoryName(Convert.ToString(key.GetValue("")).Trim('"'))))return true;
                 }
             string[] ids=this==Player?new[]{"PotPlayer-64","PotPlayer","PotPlayer64"}:
-                this==Thunder?new[]{"thunder_is1","Thunder"}:new[]{"BitComet"};
+                this==Vlc?new[]{"VLC media player","VLC"}:this==Thunder?new[]{"thunder_is1","Thunder"}:new[]{"BitComet"};
             foreach(string id in ids)
             using(var key=root.OpenSubKey(baseKey+@"Uninstall\"+id)){
                 if(key==null)continue;
@@ -63,26 +66,25 @@ internal sealed class Dependency {
         }
         return false;
     }
+    Stream Open(){
+        var file=Assembly.GetExecutingAssembly().GetManifestResourceStream(resource);
+        if(file==null)throw new InvalidDataException("安装包缺少 "+Label);
+        return file;
+    }
+    internal static void VerifyAll(){
+        foreach(var dep in new[]{Player,Vlc,Thunder,Comet}){
+            using(var file=dep.Open())
+            using(var sha=SHA256.Create())
+                if(BitConverter.ToString(sha.ComputeHash(file)).Replace("-","")!=dep.hash)
+                    throw new InvalidDataException(dep.Label+" 校验失败");
+        }
+    }
     private void Fetch(string file){
-        if(this==Player){
-            using(var bundled=Assembly.GetExecutingAssembly().GetManifestResourceStream("PlayerSetup")){
-                if(bundled==null)throw new IOException("安装器没有内置 PotPlayer 安装包，请重新获取向导。");
-                using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write))bundled.CopyTo(output);
-            }
-            return;
-        }
 #if SANDBOX
-        if(this!=Player)throw new IOException("Optional dependency unavailable in offline test.");
-        File.Copy(@"C:\Kit\PotPlayerSetup64.exe",file);
-#else
-        ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
-        using(var http=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false})){
-            http.Timeout=TimeSpan.FromMinutes(12);
-            http.MaxResponseContentBufferSize=150L<<20;
-            var bytes=http.GetByteArrayAsync(url).GetAwaiter().GetResult();
-            using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write))output.Write(bytes,0,bytes.Length);
-        }
+        if(File.Exists(@"C:\test-optional"))throw new IOException("Optional failure fixture");
 #endif
+        using(var bundled=Open())
+        using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write))bundled.CopyTo(output);
     }
     internal void Ensure(){
         if(Installed())return;
@@ -97,7 +99,7 @@ internal sealed class Dependency {
                     if(cert.Thumbprint!=certificate)throw new InvalidDataException(Label+" 签名证书不匹配。");
                 }
                 if(Installed())return;
-                var start=new ProcessStartInfo(file,this==Player?"/S":""){WorkingDirectory=folder.FullName,UseShellExecute=true};
+                var start=new ProcessStartInfo(file,(this==Player||this==Vlc)?"/S":""){WorkingDirectory=folder.FullName,UseShellExecute=true};
                 using(var p=Process.Start(start)){
                     if(p==null||!p.WaitForExit(900000)||p.ExitCode!=0)throw new IOException(Label+" 安装未完成。");
                 }

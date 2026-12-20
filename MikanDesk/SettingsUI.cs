@@ -60,7 +60,7 @@ partial class Desk {
         help.SetToolTip(autoSwitch,"仅限自动追番。连续 120 秒未收到数据时尝试换源，每集一次。");
 
         var stagedPaths=new Dictionary<ExternalKind,string>();
-        Command(extensions,"内置下载管理",24,6,194,()=>Downloader.Launch(Downloader.Exe));
+        Command(extensions,"内置下载管理",24,6,194,async()=>{try{await client.Connect();Downloader.Launch(Downloader.Exe);}catch(Exception ex){MessageBox.Show(f,Sync.Explain(ex));}});
         var clientInfo=new List<Control>();
         void ClientButton(ExternalKind kind,int x,int y){
             var name=Say(extensions,External.Name(kind),24,y,125,36,true);

@@ -76,7 +76,7 @@ partial class Desk{
         }
         if(eps.Count==0){
             status.Text=ids.Length==1&&DirectStore.All.TryGetValue(ids[0],out var waiting)
-                ?$"已追《{waiting.Title}》· 正在等待订阅后的新集，发布后会自动下载。"
+                ?$"已追《{waiting.Title}》· 等待更新"
                 :!play&&Episodes().Any(e=>ids.Contains(e.Id)&&e.Job?.Local==true)
                     ?"本地已下载的番剧不在选集下载中，点击封面即可播放。"
                     :"暂无可选剧集，请先追番并检查更新。";return;

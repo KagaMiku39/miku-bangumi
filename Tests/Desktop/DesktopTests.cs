@@ -496,7 +496,7 @@ partial class Desk{
         var old=System.Text.Json.JsonSerializer.Deserialize<State>("""{"Jobs":{"a":{"Key":"a"}}}""")!;
         DesktopTests.Check(old.AutomaticOrder.Count==0&&old.Jobs["a"].Origin==JobOrigin.Legacy,"legacy state defaults to system order");
         DesktopTests.Check(Enum.GetValues<JobOrigin>().All(o=>QueuePriority.Eligible(a with{Origin=o},t)==
-            (o is JobOrigin.ManualPlan or JobOrigin.ManualMagnet or JobOrigin.DirectSelection)),"prioritize plans, manual magnets and explicit episode downloads");
+            (o is JobOrigin.AutoFollow or JobOrigin.ManualPlan or JobOrigin.ManualMagnet or JobOrigin.DirectSelection)),"same queue controls for auto-follow and manual downloads");
         DesktopTests.Check(new[]{"checkingDL","checkingResumeData","pausedDL","stoppedDL","forcedDL"}.All(s=>
             !QueuePriority.Eligible(a,t with{state=s}))&&!QueuePriority.Eligible(a,t with{progress=1})&&
             !QueuePriority.Eligible(a,t with{priority=0}),"exclude paused checking completed forced and unordered");

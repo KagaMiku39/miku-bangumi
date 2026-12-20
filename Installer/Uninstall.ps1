@@ -77,6 +77,7 @@ function Clear-MikuAnimeDirectory([string]$dir){
 function Get-MikuComponents(){
     $defs=@(
         @{Name='PotPlayer';Ids=@('PotPlayer-64','PotPlayer','PotPlayer64')},
+        @{Name='VLC';Ids=@('VLC media player','VLC')},
         @{Name='迅雷';Ids=@('thunder_is1','Thunder')},
         @{Name='比特彗星';Ids=@('BitComet')}
     )

@@ -14,6 +14,8 @@ class DirectSubscription {
     public int Season {get;set;}
     public int Day {get;set;}
     public string Cover {get;set;}="";
+    // Explicit episode selection must not enqueue an extra episode behind the picker.
+    public bool IncludeCurrent {get;set;}=true;
     public int Baseline {get;set;}=-1;
     // Number of consecutive clean-but-empty index replies before accepting a
     // genuinely unreleased show as baseline 0. A transient empty response must
@@ -137,10 +139,11 @@ partial class Desk {
     }
     internal Func<DirectSubscription,int,bool,Task<SearchResult>> LookupEpisodes=
         (sub,after,backfill)=>FetchDirect(sub,CancellationToken.None,after,backfill);
-    async Task EstablishDirectBaseline(DirectSubscription sub){
+    async Task EstablishDirectBaseline(DirectSubscription sub,Action<SearchResult>? onFound=null){
         sub.LastAttemptUtc=DateTime.UtcNow;
         try{
-            var (rows,error)=await LookupEpisodes(sub,0,false);
+            var result=await LookupEpisodes(sub,0,false);
+            var (rows,error)=result;
             if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
             if(rows.Count==0&&error.Length>0){sub.LastError=error;DirectStore.Save();return;}
             var usable=rows.Where(r=>r.Episode>0).ToArray();
@@ -166,7 +169,8 @@ partial class Desk {
             sub.LastError="";
             YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);
             _=EnsureDirectCover(sub);
-            Sync.Note($"直接订阅基线 · {sub.Title} · 第 {sub.Baseline} 集（只自动追之后的新集）");
+            Sync.Note($"直接订阅 · {sub.Title} · 最新第 {sub.Baseline} 集");
+            if(sub.Baseline>0)onFound?.Invoke(result);
         }catch(Exception ex){sub.LastError=Sync.Explain(ex);}
         DirectStore.Save();
         if(!IsDisposed){Render();if(library)UpdateShelf();}
@@ -176,37 +180,52 @@ partial class Desk {
         using var cover=await Covers.Load(sub.Id,sub.Cover);
     }
     bool checkingSubscriptions;
+    bool initialFollowCheck=true;
     async Task SyncDirect(){
         if(switchRunning||directWorking||directPlanning||busy||working)return;
         if(DirectStore.All.Count==0)return;
         directWorking=true;
         try{
+            var now=DateTime.UtcNow;
             var due=DirectStore.NewestFirst().Where(s=>
-                (s.Baseline<0?DateTime.UtcNow-s.LastAttemptUtc>=TimeSpan.FromSeconds(20):DateTime.UtcNow-s.LastAttemptUtc>=TimeSpan.FromMinutes(15))).ToArray();
+                (initialFollowCheck&&s.Baseline>=0&&!Paused)||
+                now-s.LastAttemptUtc>=(s.Baseline<0?TimeSpan.FromSeconds(20):
+                    s.LastError.Length>0?TimeSpan.FromMinutes(2):TimeSpan.FromMinutes(15))).ToArray();
+            initialFollowCheck=false;
             if(due.Length==0)return;
             checkingSubscriptions=true;UpdateDownloadControls();
             var addedHeads=new List<string>();
             var upgrades=new List<(DirectSubscription,DirectRelease)>();
             foreach(var sub in due){
                 if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
-                if(sub.Baseline<0){await EstablishDirectBaseline(sub);continue;}
+                SearchResult? prepared=null;
+                if(sub.Baseline<0){await EstablishDirectBaseline(sub,r=>prepared=r);if(sub.Baseline<=0||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;}
                 sub.LastAttemptUtc=DateTime.UtcNow;
-                var (rows,error)=await LookupEpisodes(sub,sub.Baseline,false);
-                if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
-                if(rows.Count==0&&error.Length>0){sub.LastError=error;DirectStore.Save();continue;}
-                sub.LastError="";
-                var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
-                chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
-                bool added=false;
-                if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
-                    await ConnectForQueue();
-                    int before=state.Jobs.Count;
-                    await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow);
-                    if(state.Jobs.Count>before)addedHeads.Add(sub.Id+"-"+chosen.Max(r=>r.Episode));
-                    added=state.Jobs.Count>before;
+                try{
+                    var (rows,error)=prepared??await LookupEpisodes(sub,sub.Baseline,false);
+                    if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
+                    if(rows.Count==0&&error.Length>0){sub.LastError=error;Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");continue;}
+                    sub.LastError="";
+                    var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
+                    // Never walk backwards if the index is partial or the latest episode was removed.
+                    if(chosen.Count==0&&sub.IncludeCurrent&&sub.Baseline>0&&
+                        !state.Jobs.Values.Any(j=>IdOf(j.Key)==sub.Id&&j.Episode>=sub.Baseline))
+                        chosen=ManualChoices(sub,rows,BestDirectRelease,true,true,ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep));
+                    chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
+                    bool added=false;
+                    if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
+                        await ConnectForQueue();
+                        int before=state.Jobs.Count;
+                        await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow);
+                        if(state.Jobs.Count>before)addedHeads.Add(sub.Id+"-"+chosen.Max(r=>r.Episode));
+                        added=state.Jobs.Count>before;
+                    }
+                    else if(chosen.Count==0&&!DirectPlanStore.Data.Active)ConsiderBilingual(sub,rows,upgrades);
+                    if(added){state.Save();Render();}
+                }catch(Exception ex){
+                    sub.LastError=Sync.Explain(ex);
+                    Sync.Note($"追番检查 · {sub.Title} · {sub.LastError}，2 分钟后重试");
                 }
-                else if(chosen.Count==0&&!DirectPlanStore.Data.Active)ConsiderBilingual(sub,rows,upgrades);
-                if(added){state.Save();Render();}
             }
             DirectStore.Save();
             await PrioritizeSync(addedHeads);

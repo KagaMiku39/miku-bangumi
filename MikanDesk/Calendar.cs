@@ -139,7 +139,7 @@ partial class Desk {
             if(parts.Length>1&&int.TryParse(parts[1],out int value))season=value;
             return new DirectSubscription{Id=DirectId(a.Name),Title=a.Name,Query=DirectQuery(a.Name),Season=season,Day=a.Day,Cover=a.Cover,Baseline=-1};
         }
-        async Task ToggleDirect(Airing a){
+        async Task ToggleDirect(Airing a,bool automatic=true,bool choose=false){
             string key=TitleMatch.Key(a.Name);
             var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
             if(existing!=null){
@@ -150,14 +150,22 @@ partial class Desk {
             }
             var sub=MakeSubscription(a);string id=sub.Id;
             if(state.Blocked.Remove(id))state.Save();
-            sub.FollowedUtc=DateTime.UtcNow;
+            sub.FollowedUtc=DateTime.UtcNow;sub.IncludeCurrent=!choose;
             DirectStore.All[id]=sub;DirectStore.Save();grid.RefreshTiles();
             UpdateDownloadControls();status.Text="已追番 · 正在查询集数";
             summary=info.Text=a.Name;
-            await EstablishDirectBaseline(sub);
+            SearchResult? prepared=null;
+            await EstablishDirectBaseline(sub,r=>prepared=r);
             if(f.IsDisposed||!DirectStore.All.TryGetValue(id,out var current)||current!=sub)return;
             grid.RefreshTiles();
-            status.Text=sub.Baseline>=0?$"已追番 · 从第 {sub.Baseline+1} 集开始自动追新":"已追番 · 等待集数更新";
+            status.Text=sub.LastError.Length>0?"已追番 · 稍后自动重试":"已追番 · 等待更新";
+            if(!automatic||sub.Baseline<=0)return;
+            if(PausedQueue){status.Text="已追番 · 恢复后下载最新集";return;}
+            if(directWorking||directPlanning||busy||working||switchRunning){
+                sub.LastAttemptUtc=DateTime.MinValue;DirectStore.Save();
+                status.Text="已追番 · 正在排队";return;
+            }
+            await DownloadDirectAvailable([id],false,skipRemoved:true,prepared:prepared);
         }
         Airing[] rows=[];
         grid.ToggleFollow=row=>_=ToggleDirect(row);
@@ -166,7 +174,7 @@ partial class Desk {
             DirectSubscription? Existing()=>DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
             var sub=Existing();
             if(sub==null&&alsoFollow){
-                await ToggleDirect(a);
+                await ToggleDirect(a,false,choose);
                 sub=Existing();
                 if(sub==null||IsDisposed)return;
             }
@@ -175,7 +183,6 @@ partial class Desk {
             await DownloadDirectAvailable([(sub??single!).Id],all,choose:choose,single:single);
         }
         grid.DownloadLatest=row=>_=DownloadFromCalendar(row,false);
-        grid.FollowAndDownload=row=>_=DownloadFromCalendar(row,true);
         grid.ChooseDownload=row=>_=DownloadFromCalendar(row,true,true);
         grid.DownloadAll=row=>_=DownloadFromCalendar(row,false,all:true);
         grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)Details(row);};

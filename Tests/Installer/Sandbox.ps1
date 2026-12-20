@@ -42,10 +42,14 @@ try{
     Invoke-MikuSetup 9
     Remove-Item -LiteralPath C:\force-rollback
     Confirm-MikuTest (!(Test-Path $app) -and !(Test-Path $reg) -and ((Get-Content "$local\setup-error.log" -Raw) -match 'Test rollback')) 'rollback after app replacement'
+    Invoke-MikuSetup 0
+    Confirm-MikuTest (!(Test-Path $pot) -and !(Test-Path $alt) -and (Test-Path $app)) 'core only install requires no external player'
+    $null=New-Item -ItemType File -Path C:\test-player -Force
+    Invoke-MikuSetup 0
+    Remove-Item -LiteralPath C:\test-player
     if(!(Test-Path $pot)){$pot=$alt}
     Confirm-MikuTest (Test-Path $pot) 'official PotPlayer installed in sandbox'
     $before=(Get-Item $pot).LastWriteTimeUtc
-    Invoke-MikuSetup 0
     Confirm-MikuTest ((Get-FileHash $app).Hash -eq (Get-FileHash C:\Kit\clean\MikuBangumi.exe).Hash -and (Test-Path $reg)) 'app hash and registration'
     Confirm-MikuTest ((Get-FileHash $qb).Hash -eq (Get-FileHash C:\Kit\clean\qb\qbittorrent.exe).Hash) 'isolated engine'
     Confirm-MikuTest ((Test-Path $link) -and (Test-Path $auto)) 'desktop and startup'

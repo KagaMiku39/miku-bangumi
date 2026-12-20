@@ -6,11 +6,11 @@ partial class Desk{
         ShowInTaskbar=false;Opacity=0;Show();CalendarView();
         var row=new Airing("yuc-202610-1","星河快递","",1,"");
         calendarGrid.Bind([row]);
-        int last=3;
-        LookupEpisodes=(sub,after,backfill)=>Task.FromResult(new SearchResult(Enumerable.Range(1,last).Select(i=>{
+        int last=3,searches=0;
+        LookupEpisodes=(sub,after,backfill)=>{searches++;return Task.FromResult(new SearchResult(Enumerable.Range(1,last).Select(i=>{
             string hash=(500+i).ToString("x40");
             return new DirectRelease("测试","星河快递",hash,"","magnet:?xt=urn:btih:"+hash,i,350,400000000);
-        }).ToList(),""));
+        }).ToList(),""));};
         void Click(int index){
             var rect=calendarGrid.Card(0);
             typeof(CalendarGrid).GetMethod("OnMouseClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
@@ -25,16 +25,35 @@ partial class Desk{
         Render();
         DesktopTests.Check(!pause.Enabled&&Paused,"empty saved pause is inert and retained on opening");
         Click(0);
-        DesktopTests.Check(DirectStore.All.Values.Single().Baseline==3&&refresh.Enabled&&poll.Submitted.Count==0,"calendar follow only records baseline");
+        DesktopTests.Check(DirectStore.All.Values.Single().Baseline==3&&refresh.Enabled&&poll.Submitted.Count==1&&state.Jobs.Values.Single().Episode==3&&!Paused,"calendar follow immediately starts only current episode on empty queue");
+        DesktopTests.Check(searches==1,"immediate download reuses the first search result");
         var first=DirectStore.All.Values.Single();
         first.LastAttemptUtc=DateTime.MinValue;
         var check=SyncDirect();Pump();check.GetAwaiter().GetResult();
-        DesktopTests.Check(poll.Submitted.Count==0,"timer does not backfill first subscription");
+        DesktopTests.Check(poll.Submitted.Count==1,"timer does not duplicate or backfill first subscription");
+        state.Jobs.Clear();tasks.Clear();poll.Queue!.Clear();poll.Submitted.Clear();
+        first.LastAttemptUtc=DateTime.MinValue;
+        first.IncludeCurrent=false;
+        check=SyncDirect();Pump();check.GetAwaiter().GetResult();
+        DesktopTests.Check(poll.Submitted.Count==0,"explicit episode picker excludes initial episode");
+        first.IncludeCurrent=true;
+        initialFollowCheck=true;
+        check=SyncDirect();Pump();check.GetAwaiter().GetResult();
+        DesktopTests.Check(poll.Submitted.Count==1&&state.Jobs.Values.Single().Episode==3,"startup catches missing latest despite existing baseline");
+        int calls=searches;
+        first.LastError="timeout";first.LastAttemptUtc=DateTime.UtcNow.AddMinutes(-1);
+        check=SyncDirect();Pump();check.GetAwaiter().GetResult();
+        DesktopTests.Check(searches==calls,"failed check does not spin");
+        first.LastAttemptUtc=DateTime.UtcNow.AddMinutes(-3);
+        check=SyncDirect();Pump();check.GetAwaiter().GetResult();
+        DesktopTests.Check(searches==calls+1&&first.LastError==""&&poll.Submitted.Count==1,"failed check retries before normal interval and deduplicates");
+        state.Jobs.Clear();tasks.Clear();poll.Queue!.Clear();poll.Submitted.Clear();
+        state.DownloadsPaused=true;
         Click(0);
         DesktopTests.Check(DirectStore.All.Count==0,"calendar unfollow");
         Click(1);
         DesktopTests.Check(state.Jobs.Values.Single().Episode==3&&DirectStore.All.Count==0&&poll.Submitted.Count==1&&!Paused&&pause.Enabled,"one-off latest starts without subscription after empty pause");
-        last=4;Click(2);
+        last=4;Click(0);
         DesktopTests.Check(DirectStore.All.Count==1&&state.Jobs.Values.Any(j=>j.Episode==4)&&poll.Submitted.Count==2,"follow and latest downloads exactly once");
         refresh.PerformClick();Pump();
         DesktopTests.Check(poll.Submitted.Count==2,"sync never walks back through history");
@@ -47,7 +66,7 @@ partial class Desk{
             episodes.Single(b=>b.Text=="第 2 集").PerformClick();
             clicked=true;submit.PerformClick();
         }));
-        Click(3);
+        Click(2);
         DesktopTests.Check(clicked&&poll.Submitted.Count==3&&state.Jobs.Values.Any(j=>j.Episode==2),"calendar selection submits only requested episode");
         void Full(bool accept){
             BeginInvoke((Action)(()=>{
@@ -55,7 +74,7 @@ partial class Desk{
                 DesktopTests.Check(dialog.Controls.OfType<Label>().Any(l=>l.Text.Contains("可添加 1 集")),"full series skips existing");
                 dialog.Controls.OfType<SoftButton>().Single(b=>b.Text==(accept?"下载全集":"取消")).PerformClick();
             }));
-            Click(4);
+            Click(3);
         }
         Full(false);
         DesktopTests.Check(poll.Submitted.Count==3,"cancel full series is read only");

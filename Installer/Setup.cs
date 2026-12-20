@@ -79,8 +79,9 @@ internal static partial class Setup {
         if(args.Length==1&&args[0]=="--sandbox"){
             try{
                 Unpack(true,null,true,true);
+                if(File.Exists(@"C:\test-player"))Dependency.Player.Ensure();
                 if(File.Exists(@"C:\test-optional")){
-                    var skipped=Optional(true,true);
+                    var skipped=Optional(false,false,true,true);
                     if(skipped.Count!=2)return 12;
                 }
                 return 0;
@@ -91,7 +92,7 @@ internal static partial class Setup {
         // Verification exits before UI, application launch, shortcuts or installation.
         if (args.Length != 0) {
             if (args.Length != 1 || args[0] != "--verify") return 2;
-            try { Unpack(false, null); return 0; }
+            try { Unpack(false, null); Dependency.VerifyAll(); return 0; }
             catch { return 10; }
         }
         Application.EnableVisualStyles();
@@ -103,9 +104,9 @@ internal static partial class Setup {
         Application.Run(new Window());
         return 0;
     }
-    internal static List<string> Optional(bool thunder,bool comet){
+    internal static List<string> Optional(bool player,bool vlc,bool thunder,bool comet){
         var warnings=new List<string>();
-        foreach(var dep in new[]{thunder?Dependency.Thunder:null,comet?Dependency.Comet:null}){
+        foreach(var dep in new[]{player?Dependency.Player:null,vlc?Dependency.Vlc:null,thunder?Dependency.Thunder:null,comet?Dependency.Comet:null}){
             if(dep==null)continue;
             try{dep.Ensure();}catch{warnings.Add(dep.Label);}
         }
@@ -212,7 +213,6 @@ internal static partial class Setup {
                 if(File.Exists(Path.Combine(Target,AppFile))){
                     using(var check=new FileStream(Path.Combine(Target,AppFile),FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
                 }
-                Dependency.Player.Ensure();
                 Commit(root,desktop,startup);
                 if(!String.IsNullOrEmpty(AnimeTarget)){
                     string anime=CheckAnimePath(AnimeTarget);

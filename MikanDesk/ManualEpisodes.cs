@@ -13,10 +13,11 @@ partial class Desk {
         return f.ShowDialog(this)==DialogResult.OK;
     }
     async IAsyncEnumerable<(DirectSubscription Sub,SearchResult Result)> SearchManual(
-        string[] ids,DirectSubscription? single,bool backfill,bool sync){
+        string[] ids,DirectSubscription? single,bool backfill,bool sync,SearchResult? prepared){
         var requested=ids.Distinct().Select(id=>single??DirectStore.All.GetValueOrDefault(id))
             .OfType<DirectSubscription>().Where(s=>!sync||!state.Blocked.Contains(s.Id)).ToArray();
         async Task<SearchResult> Read(DirectSubscription s){
+            if(prepared!=null&&ids.Length==1&&!backfill)return prepared;
             try{return await LookupEpisodes(s,0,backfill);}
             catch(Exception ex){return new([],Sync.Explain(ex));}
         }
@@ -39,7 +40,7 @@ partial class Desk {
         return selected;
     }
     bool waitingForCheck;
-    async Task DownloadDirectAvailable(string[] ids,bool all,bool choose=false,bool skipRemoved=false,DirectSubscription? single=null){
+    async Task DownloadDirectAvailable(string[] ids,bool all,bool choose=false,bool skipRemoved=false,DirectSubscription? single=null,SearchResult? prepared=null){
         if(ids.Length==0){status.Text="请先选择已追番剧";return;}
         if(checkingSubscriptions){
             if(waitingForCheck){status.Text="已有下载请求在等待同步";return;}
@@ -58,7 +59,7 @@ partial class Desk {
         var upgrades=new List<(DirectSubscription,DirectRelease)>();
         string note="";
         try{
-            await foreach(var (sub,result) in SearchManual(ids,single,all||choose,skipRemoved)){
+            await foreach(var (sub,result) in SearchManual(ids,single,all||choose,skipRemoved,prepared)){
                 var id=sub.Id;
                 var (rows,error)=result;
                 if(IsDisposed||quit)return;

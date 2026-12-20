@@ -52,6 +52,9 @@ if (!(Test-Path -LiteralPath $playerSetup -PathType Leaf) -or ([IO.File]::GetAtt
 if ((Get-FileHash -LiteralPath $playerSetup).Hash -ne '71374CE7F60136B8E8DD1618F736D37CCBEFCC5875FEB33650F9F8DE0BBA87E8') {
     throw 'Unexpected bundled PotPlayer installer.'
 }
+$vlcSetup=Confirm-BundleFile 'vlc-win64.exe'
+$thunderSetup=Confirm-BundleFile 'ThunderSetup.exe'
+$cometSetup=Confirm-BundleFile 'BitCometSetup.exe'
 $pins=@{
     'qb/qbittorrent.exe'='0921F22667D3BE82164C4609CF17D9F098FCD86E510E23AB6C25D37272F767E8'
     'qb/qt.conf'='FDB8FA58A6FFC14771CA2B1EF6438061A6CBA638594D76D9021B91E755D030D3'
@@ -95,7 +98,7 @@ try {
     if($SandboxTest){$extras+='/define:SANDBOX'}
     Push-Location -LiteralPath $stage
     try {
-        & $csc /nologo /target:winexe ("/win32icon:" + (Join-Path $PSScriptRoot 'Wizard.ico')) /platform:x64 /optimize+ /codepage:65001 /out:Setup.exe /win32manifest:Setup.manifest /resource:payload.zip,Payload /resource:payload.sha256,Digests "/resource:$playerSetup,PlayerSetup" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:Microsoft.CSharp.dll /r:System.Net.Http.dll Setup.cs @extras
+        & $csc /nologo /target:winexe ("/win32icon:" + (Join-Path $PSScriptRoot 'Wizard.ico')) /platform:x64 /optimize+ /codepage:65001 /out:Setup.exe /win32manifest:Setup.manifest /resource:payload.zip,Payload /resource:payload.sha256,Digests "/resource:$playerSetup,PlayerSetup" "/resource:$vlcSetup,VlcSetup" "/resource:$thunderSetup,ThunderSetup" "/resource:$cometSetup,CometSetup" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:Microsoft.CSharp.dll /r:System.Net.Http.dll Setup.cs @extras
         if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed ($LASTEXITCODE)." }
     } finally { Pop-Location }
     $exe = Join-Path $stage 'Setup.exe'

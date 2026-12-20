@@ -46,6 +46,22 @@ static class Host {
         InitializeEngine();
         return true;
     }
+    // Only the embedded portable profile. qB must be closed before editing its INI.
+    internal static void BackgroundEngine(){
+        const string path=@"qb\profile\qBittorrent\config\qBittorrent.ini";
+        if(!File.Exists(path)||!File.Exists("qb.key"))return;
+        string text=File.ReadAllText(path,new UTF8Encoding(false,true));
+        string updated=System.Text.RegularExpressions.Regex.Replace(text,
+            @"(?m)^StartUpWindowState=(Minimized|Normal)(?=\r?$)","StartUpWindowState=Hidden");
+        // The legacy flag makes qB migrate the new enum back to Minimized.
+        updated=System.Text.RegularExpressions.Regex.Replace(updated,@"(?m)^General\\StartMinimized=(?:true|false)\r?\n","");
+        if(updated==text||!text.Contains("[GUI]"))return;
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            File.WriteAllText(temp,updated,new UTF8Encoding(false));
+            File.Replace(temp,path,null);
+        }finally{if(File.Exists(temp))File.Delete(temp);}
+    }
     internal static void InitializeEngine(){
         string path=@"qb\profile\qBittorrent\config\qBittorrent.ini";
         if(File.Exists(path)||File.Exists("qb.key"))throw new IOException();
@@ -62,10 +78,9 @@ static class Host {
         [LegalNotice]
         Accepted=true
         [GUI]
-        StartUpWindowState=Minimized
+        StartUpWindowState=Hidden
         [Preferences]
         General\Locale=zh_CN
-        General\StartMinimized=true
         [Network]
         PortForwardingEnabled=false
         [BitTorrent]
@@ -120,6 +135,9 @@ static class Host {
             if(File.Exists(exe)&&System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).ProductName?.Contains("PotPlayer",StringComparison.OrdinalIgnoreCase)==true){
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe){ArgumentList={file},UseShellExecute=false});return;
             }
+        }
+        if(player=="PotPlayer"&&FindVlc() is {} fallback){
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(fallback){ArgumentList={file},UseShellExecute=false});return;
         }
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file){UseShellExecute=true});
     }

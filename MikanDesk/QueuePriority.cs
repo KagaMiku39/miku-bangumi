@@ -1,6 +1,6 @@
 static class QueuePriority {
     internal static bool Eligible(Job j,Transfer t)=>!j.Local&&j.Hash==t.hash&&
-        j.Origin is JobOrigin.ManualMagnet or JobOrigin.ManualPlan or JobOrigin.DirectSelection&&
+        j.Origin is JobOrigin.AutoFollow or JobOrigin.ManualMagnet or JobOrigin.ManualPlan or JobOrigin.DirectSelection&&
         t.priority>0&&t.progress<1&&t.state is "queuedDL" or "downloading" or "stalledDL" or "metaDL";
 
     internal static string[] Snapshot(IEnumerable<Transfer> tasks){
