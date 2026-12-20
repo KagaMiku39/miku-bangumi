@@ -282,6 +282,8 @@ partial class Desk:Form{
             if(movable.Contains(j.Hash))msg=$"↕ {tasks[j.Hash].priority} · {msg}";
             string shownName=YucFeed.Name(IdOf(j.Key),j.Name);
             var item=new ListViewItem(new[]{shownName,j.Episode.ToString("00"),msg,j.Title}){Tag=j,Name=j.Hash,ToolTipText=movable.Contains(j.Hash)?"拖到另一条 ↕ 任务调整优先级 · "+j.Title:j.Title,ForeColor=Rank(j)==0?accent:ForeColor};
+            if(!j.Local&&tasks.TryGetValue(j.Hash,out var peer)&&peer.progress<1&&!Stopped(peer))
+                item.ToolTipText+=$"\n已连做种 {peer.num_seeds} · 下载节点 {peer.num_leechs}";
             if(speeds.Live(j.Hash) is double mean)
                 item.ToolTipText+=$"\n近 30 秒均速 {mean:0.00} MiB/s";
             wanted.Add(item);

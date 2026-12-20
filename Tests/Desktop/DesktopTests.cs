@@ -307,6 +307,7 @@ static partial class DesktopTests {
         options.SetFollow("1",5,true);options.SetFollow("2",5,false);options.Save();options=LibraryPrefs.Read();
         options.SetFollow("1",6,null);options.SetFollow("2",6,null);
         Check(options.Manual("1",6,true)&&!options.Manual("1",7,true)&&options.Manual("2",7,true),"mixed selection preserves follow mode");
+        CheckAdaptiveAndClients();
         var m=new ModeConfig();
         Check(m.Get(true)==new Profile(0,262144,12)&&m.Get(false)==new Profile(1048576,65536,2),"two speed profiles");
         Check(System.Text.Json.JsonSerializer.Deserialize<ModeConfig>("""{"Choice":2,"IdleMinutes":5,"QuietKiB":1024,"FastJobs":12}""")
@@ -367,6 +368,7 @@ static partial class DesktopTests {
         using var api=new HttpClient(manual){BaseAddress=new Uri("http://fake.invalid/")};
         using var empty=new Desk(new Downloader(api,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         empty.ExerciseCalendarDownloads(manual);
+        empty.ExerciseClients();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }
@@ -701,7 +703,7 @@ partial class Desk{
                 var downloads=Page("下载");
                 CheckPage(downloads);
                 var switches=downloads.Controls.OfType<SwitchBox>().Where(x=>x.Visible).ToArray();
-                DesktopTests.Check(switches.Length==3&&switches.All(x=>x.Parent==downloads),"download preferences are grouped");
+                DesktopTests.Check(switches.Length==4&&switches.All(x=>x.Parent==downloads),"download preferences are grouped");
                 foreach(var toggle in switches){
                     using var surface=new Bitmap(toggle.Width,toggle.Height);
                     using var g=Graphics.FromImage(surface);
@@ -718,6 +720,9 @@ partial class Desk{
                     parallel.Text="100";
                     downloads.Controls.OfType<SoftButton>().Single(b=>b.AccessibleName=="增加同时下载（集）").PerformClick();
                     DesktopTests.Check(parallel.Text=="12","parallelism upper bound");
+                    parallel.Text="0";
+                    downloads.Controls.OfType<SoftButton>().Single(b=>b.AccessibleName=="减少同时下载（集）").PerformClick();
+                    DesktopTests.Check(parallel.Text=="1","single download mode");
                     parallel.Text="3";
                 }
                 Go("扩展");

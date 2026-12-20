@@ -195,7 +195,7 @@ partial class Desk {
                 chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
                 bool added=false;
                 if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
-                    await client.Connect();
+                    await ConnectForQueue();
                     int before=state.Jobs.Count;
                     await AddDirectReleases(sub,chosen,JobOrigin.AutoFollow);
                     added=state.Jobs.Count>before;

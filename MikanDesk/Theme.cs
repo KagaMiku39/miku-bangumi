@@ -137,16 +137,19 @@ partial class Desk {
         appearance=Btn("",127,603,49,()=>SetTheme(!Night,true));
         appearance.Height=35;appearance.Quiet=true;
         art.Image=Image.FromFile("miku.jpg");Place(art,38,221,116,116);
-        var appIcon=testing?GetIcon(art.Image):System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath)??GetIcon(art.Image);
+        static Icon? Embedded(string resource,int px){
+            using var source=typeof(Desk).Assembly.GetManifestResourceStream(resource);
+            if(source==null)return null;
+            using var icon=new Icon(source,px,px);
+            return (Icon)icon.Clone();
+        }
+        var appIcon=Embedded("Miku.App.ico",96)??GetIcon(art.Image);
         Icon=tray.Icon=appIcon;
         var logo=new RoundedPicture{Image=LogoBitmap(appIcon)};
         Place(logo,18,16,38,38);
         logo.Disposed+=(_,_)=>logo.Image?.Dispose();
         if(!testing){
-            // The tray keeps its own happier face-with-leek expression instead
-            // of repeating the executable's surprised close-up icon.
-            try{using var iconStream=new MemoryStream(File.ReadAllBytes("miku-tray.ico"));tray.Icon=new Icon(iconStream);}
-            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){}
+            tray.Icon=Embedded("Miku.Notify.ico",32)??appIcon;
         }
         Caption(activityLabel,"",17,352,168,25,muted,9);
         Caption(speed,"—",17,377,168,42,accent,16,true);
@@ -173,10 +176,12 @@ partial class Desk {
     }
     void Change(ModeConfig changed){
         ResetSwitchWatch();
+        dynamicSlots.Reset();extraSlots=0;slowCredit.Clear();nextTune=0;starvedSince=-1;
         config=changed;config.Save();StyleModes();checkAgain=DateTime.MinValue;
         _=Adjust();
     }
     readonly Dictionary<string,SlowCredit> slowCredit=new();
+    readonly AdaptiveSlots dynamicSlots=new();
     int extraSlots;
     long nextTune,starvedSince=-1;
     readonly IdleUpload idleUpload=new();
@@ -186,8 +191,8 @@ partial class Desk {
     // the temporary 320 KiB/s ceiling after the helper exits.
     void RestoreUploadOnExit(){
         try{
-            if(applied?.Up==IdleUpload.Trial&&Downloader.Running()){
-                var restore=applied with{Up=IdleUpload.Base};
+            if(applied is {Down:0} profile&&(profile.Up==IdleUpload.Trial||config.Adaptive&&profile.Jobs!=config.FastJobs)&&Downloader.Running()){
+                var restore=profile with{Up=IdleUpload.Base,Jobs=config.Adaptive?config.FastJobs:profile.Jobs};
                 Task.Run(()=>client.SetProfile(restore)).Wait(TimeSpan.FromSeconds(4));
             }
         }catch{}finally{idleUpload.Reset();uploadCap=IdleUpload.Base;}
@@ -195,6 +200,11 @@ partial class Desk {
     void Tune(){
         newSample=true;
         long now=Environment.TickCount64;
+        if(config.Adaptive){
+            if(Paused||applied?.Down!=0)dynamicSlots.Reset();
+            else dynamicSlots.Observe(tasks.Values,config.FastJobs,now);
+            return;
+        }
         if(Paused||applied?.Down!=0||config.FastJobs!=12){
             starvedSince=-1;extraSlots=0;slowCredit.Clear();nextTune=0;return;
         }
@@ -207,6 +217,12 @@ partial class Desk {
         if(now<nextTune||wanted==extraSlots)return;
         extraSlots=wanted;nextTune=now+120000;
     }
+    // Apply the user's profile before the first foreground submission instead
+    // of letting a cold qB session start on its bootstrap limits until the timer.
+    async Task ConnectForQueue(){
+        await client.Connect();
+        if(!testing&&(applied==null||DateTime.UtcNow>=checkAgain))await Adjust();
+    }
     async Task Adjust(){
         if(applying)return;
         applying=true;
@@ -218,7 +234,10 @@ partial class Desk {
             var target=config.Get(fast);
             limitingDownload=target.Down!=0;
             if(limitingDownload)ResetSwitchWatch();
-            if(!Paused&&fast&&config.FastJobs==12)target=target with{Jobs=12+extraSlots};
+            if(config.Adaptive){
+                if(!fast||Paused)dynamicSlots.Reset();
+                else target=target with{Jobs=dynamicSlots.Limit(config.FastJobs)};
+            }else if(!Paused&&fast&&config.FastJobs==12)target=target with{Jobs=12+extraSlots};
             bool trial=config.IdleBoost&&fast&&!Paused&&!playback&&idle>=config.IdleMinutes*60
                 &&tasks.Values.Any(t=>t.state=="queuedDL");
             if(!trial){idleUpload.Reset();uploadCap=IdleUpload.Base;}
@@ -237,7 +256,7 @@ partial class Desk {
                 applied=target;checkAgain=DateTime.UtcNow.AddSeconds(45);
                 if(requested!=config){checkAgain=DateTime.MinValue;return;}
             }
-            modeName.Text=fast?$"不限速  ·  同时下 {target.Jobs} 集":$"{target.Down/1048576d:0.###} MiB/s  ·  同时下 {target.Jobs} 集";
+            modeName.Text=fast&&config.Adaptive?$"动态并发 · {target.Jobs} / {config.FastJobs} 集":fast?$"不限速  ·  同时下 {target.Jobs} 集":$"{target.Down/1048576d:0.###} MiB/s  ·  同时下 {target.Jobs} 集";
             modeHint.Text=target.Up==IdleUpload.Trial?"空闲提速 · 上传 320 KiB/s":
                 config.Choice==Choice.Auto?(playback?"播放保护":fast?"空闲中":$"空闲 {config.IdleMinutes} 分钟后加速"):"";
             tray.Text="米库追番 · "+title;

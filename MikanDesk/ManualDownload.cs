@@ -117,15 +117,23 @@ partial class Desk {
         var input=Put(f,new TextBox{BorderStyle=BorderStyle.FixedSingle,PlaceholderText="粘贴磁力链接  magnet:?xt=urn:btih:…"},24,24,572,36);
         var error=Say(f,"",24,70,572,27);error.ForeColor=pink;
         Command(f,"资源站…",24,126,116,()=>SourceBrowser(f));
+        Command(f,"外部下载…",152,126,135,()=>{
+            string raw=input.Text.Trim();
+            if(!raw.StartsWith("magnet:?",StringComparison.OrdinalIgnoreCase)||!TryMagnetHash(raw,out var key)){
+                error.Text="请先粘贴有效的磁链";input.Focus();return;
+            }
+            ClientDialog(f,[new ClientItem(MagnetName(raw,key),key)]);
+        });
         Command(f,"取消",392,126,88,f.Close);
         string magnet="",hash="";
-        Command(f,"添加",488,126,108,()=>{
+        Command(f,"内置下载",488,126,108,()=>{
             magnet=input.Text.Trim();
             if(!TryMagnetHash(magnet,out hash)){error.Text="请粘贴有效的磁力链接（magnet:?xt=urn:btih:…）";input.Focus();return;}
             f.DialogResult=DialogResult.OK;f.Close();
         },true);
         ScaleDialog(f);
         input.SelectAll();input.Focus();
+        if(testing)f.Opacity=0;
         if(f.ShowDialog(this)==DialogResult.OK)_=AddManualMagnet(magnet,hash);
     }
     async Task AddManualMagnet(string magnet,string hash){

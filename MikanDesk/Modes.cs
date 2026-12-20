@@ -3,11 +3,11 @@ using System.Text.Json;
 
 enum Choice { Auto, Quiet, Fast }
 record ModeConfig(Choice Choice=Choice.Fast, int IdleMinutes=5, int QuietKiB=1024, int FastJobs=12,
-    bool RecentFirst=true,bool IdleBoost=true) {
+    bool RecentFirst=true,bool IdleBoost=true,bool Adaptive=false) {
     public static ModeConfig Load(){
         try{
             var c=JsonSerializer.Deserialize<ModeConfig>(File.ReadAllBytes("modes.json"));
-            if(c!=null&&Enum.IsDefined(c.Choice)&&c.IdleMinutes is >=1 and <=60&&c.QuietKiB is >=128 and <=16384&&c.FastJobs is >=3 and <=12)return c;
+            if(c!=null&&Enum.IsDefined(c.Choice)&&c.IdleMinutes is >=1 and <=60&&c.QuietKiB is >=128 and <=16384&&c.FastJobs is >=1 and <=12)return c;
         }catch{}
         return new();
     }
@@ -17,7 +17,7 @@ record ModeConfig(Choice Choice=Choice.Fast, int IdleMinutes=5, int QuietKiB=102
     }
     public bool Fast(double seconds,bool playback)=>Choice==Choice.Fast ||
         Choice==Choice.Auto && seconds>=IdleMinutes*60 && !playback;
-    public Profile Get(bool fast)=>fast ? new(0,IdleUpload.Base,FastJobs) : new(QuietKiB*1024,64*1024,2);
+    public Profile Get(bool fast)=>fast ? new(0,IdleUpload.Base,FastJobs) : new(QuietKiB*1024,64*1024,Math.Min(2,FastJobs));
 }
 record Profile(int Down,int Up,int Jobs);
 

@@ -11,6 +11,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../MikanDesk/*.cs" />
+    <EmbeddedResource Include="../../MikanDesk/miku-active.ico" LogicalName="Miku.Active.ico" />
+    <EmbeddedResource Include="../../MikanDesk/miku-calendar.ico" LogicalName="Miku.Calendar.ico" />
+    <EmbeddedResource Include="../../MikanDesk/miku-notify.ico" LogicalName="Miku.Notify.ico" />
+    <EmbeddedResource Include="../../MikanDesk/miku.ico" LogicalName="Miku.App.ico" />
     <Content Include="../../MikanDesk/miku*.jpg" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../MikanDesk/miku-tray.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

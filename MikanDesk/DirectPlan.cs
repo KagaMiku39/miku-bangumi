@@ -196,7 +196,7 @@ partial class Desk {
             // Refresh live transfer state at the start of every scheduling pass.
             // The 1.5s clock may race the 3s UI poll; stale progress here would
             // delay a completed wave or make an already finished item look stuck.
-            await client.Connect();
+            await ConnectForQueue();
             tasks=(await client.List()).ToDictionary(t=>t.hash);
             // This pass owns the poll while directPlanning blocks UpdateJobs.
             if(!working&&DateTime.Now>=nextView)RefreshJobView(sampled:true,unrestricted:await CheckFullSpeed());

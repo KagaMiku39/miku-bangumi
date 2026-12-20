@@ -11,7 +11,7 @@ sealed partial class FloatWindow : Form {
     static readonly string positionPath=Path.Combine(AppContext.BaseDirectory,"float.position");
     readonly Action showMain,hideBall;
     readonly ToolTip hint=new(){ShowAlways=true};
-    readonly Image? portrait;
+    readonly Image? portrait,downloadingPortrait;
     readonly Font number=new("Segoe UI",16,FontStyle.Bold,GraphicsUnit.Pixel);
     readonly Font title=new("Microsoft YaHei UI",13,FontStyle.Bold,GraphicsUnit.Pixel);
     readonly Font small=new("Segoe UI",12,FontStyle.Regular,GraphicsUnit.Pixel);
@@ -67,6 +67,14 @@ sealed partial class FloatWindow : Form {
             using var img=Image.FromFile(Path.Combine(AppContext.BaseDirectory,fallback));
             portrait=new Bitmap(img,240,240);
         }catch(Exception ex) when(ex is IOException or ArgumentException or OutOfMemoryException or UnauthorizedAccessException){}
+        if(avatar==null)try{
+            using var input=typeof(FloatWindow).Assembly.GetManifestResourceStream("Miku.Active.ico");
+            if(input==null)throw new FileNotFoundException();
+            using var activeIcon=new Icon(input,256,256);
+            var face=new Bitmap(240,240,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using(var g=Graphics.FromImage(face))g.DrawIcon(activeIcon,new Rectangle(0,0,240,240));
+            downloadingPortrait=face;
+        }catch(Exception ex) when(ex is IOException or ArgumentException or UnauthorizedAccessException){}
         ResizeCard();
         var area=Screen.PrimaryScreen?.WorkingArea??SystemInformation.WorkingArea;
         var start=new Point(area.Right-Width-LogicalToDeviceUnits(20),area.Bottom-Height-LogicalToDeviceUnits(32));
@@ -234,11 +242,12 @@ sealed partial class FloatWindow : Form {
         if(Visible&&!dragging&&!morphing&&Location!=Constrain(Location))Arrange();
         if(this.done==done&&this.total==total&&rate==speed&&fraction==next&&active.SequenceEqual(list))return;
         bool resize=!mini&&expanded&&list.Length!=active.Length;
+        bool faceChanged=(active.Length==0)!=(list.Length==0);
         active=list;this.done=done;this.total=total;speed=rate;fraction=next;
         AccessibleName=$"下载 {active.Length} 集，{speed}，已完成 {done}/{total} 集，总进度 {Percent(fraction)}";
         if(morphing)return;
         if(resize&&!dragging)Arrange();
-        else if(!mini)Present();
+        else if(!mini||faceChanged)Present();
     }
     void Label(Graphics g,string value,Font font,Color color,float x,float center,float width,StringAlignment align=StringAlignment.Near){
         using var brush=new SolidBrush(color);
@@ -258,7 +267,7 @@ sealed partial class FloatWindow : Form {
         g.FillPath(fill,path);
     }
     void Avatar(Graphics g,float x,float y,float diameter){
-        var source=portrait;
+        var source=active.Length>0?downloadingPortrait??portrait:portrait;
         if(source!=null){
             using var texture=new TextureBrush(source,WrapMode.Clamp);
             using var transform=new Matrix(diameter/source.Width,0,0,diameter/source.Height,x,y);
@@ -341,7 +350,7 @@ sealed partial class FloatWindow : Form {
         if(details)DrawDetails(g);
     }
     protected override void Dispose(bool disposing){
-        if(disposing){StopMorph();morph.Dispose();fade.Dispose();surface?.Dispose();menu.Dispose();portrait?.Dispose();number.Dispose();title.Dispose();small.Dispose();caption.Dispose();ratio.Dispose();text.Dispose();hint.Dispose();}
+        if(disposing){StopMorph();morph.Dispose();fade.Dispose();surface?.Dispose();menu.Dispose();portrait?.Dispose();downloadingPortrait?.Dispose();number.Dispose();title.Dispose();small.Dispose();caption.Dispose();ratio.Dispose();text.Dispose();hint.Dispose();}
         base.Dispose(disposing);
     }
 }

@@ -76,7 +76,7 @@ partial class Desk {
                 }
                 if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){note="追番已取消";continue;}
                 status.Text="正在添加 · "+sub.Title;
-                try{await client.Connect();}
+                try{await ConnectForQueue();}
                 catch(Exception ex){status.Text="下载器连接失败 · "+Sync.Explain(ex);return;}
                 int before=state.Jobs.Count;
                 sub.LastError="";

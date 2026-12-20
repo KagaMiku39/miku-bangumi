@@ -207,7 +207,15 @@ sealed class CalendarGrid : ScrollableControl {
                 if(a.Openable){
                     if(!triedMark){
                         triedMark=true;
-                        try{using var art=Image.FromFile("miku-mini.jpg");mark=new Bitmap(art);}catch(Exception ex) when(ex is IOException or ArgumentException or OutOfMemoryException or UnauthorizedAccessException){}
+                        try{
+                            using var data=typeof(CalendarGrid).Assembly.GetManifestResourceStream("Miku.Calendar.ico");
+                            if(data!=null){
+                                using var icon=new Icon(data,64,64);
+                                mark=new Bitmap(64,64);
+                                using var canvas=Graphics.FromImage(mark);
+                                canvas.DrawIcon(icon,new Rectangle(0,0,64,64));
+                            }
+                        }catch(Exception ex) when(ex is IOException or ArgumentException or OutOfMemoryException){}
                     }
                     if(mark!=null){
                         g.SmoothingMode=SmoothingMode.AntiAlias;

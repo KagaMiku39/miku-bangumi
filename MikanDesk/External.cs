@@ -6,7 +6,7 @@ using Microsoft.Win32;
 enum ExternalKind { Thunder, BitComet }
 record ExternalResult(bool Launched, bool NeedsConfirmation, string Message);
 
-// External clients receive only a validated, local .torrent, never the feed URL or login data.
+// Managed transfers require validated metadata. ClientHandoff handles manual copies separately.
 static class External {
     public static string Name(ExternalKind kind)=>kind switch{
         ExternalKind.Thunder=>"迅雷",ExternalKind.BitComet=>"比特彗星",

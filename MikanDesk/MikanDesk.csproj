@@ -5,7 +5,7 @@
     <ApplicationIcon>miku.ico</ApplicationIcon>
     <AssemblyName>MikuBangumi</AssemblyName>
     <Product>MikuBangumi · 米库追番</Product>
-    <Version>0.4.2</Version>
+    <Version>0.4.3</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -14,6 +14,10 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="miku-active.ico" LogicalName="Miku.Active.ico" />
+    <EmbeddedResource Include="miku-calendar.ico" LogicalName="Miku.Calendar.ico" />
+    <EmbeddedResource Include="miku-notify.ico" LogicalName="Miku.Notify.ico" />
+    <EmbeddedResource Include="miku.ico" LogicalName="Miku.App.ico" />
     <Content Include="miku*.jpg;使用说明.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="miku-tray.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" ExcludeFromSingleFile="true" />
   </ItemGroup>

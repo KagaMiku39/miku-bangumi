@@ -8,7 +8,7 @@ partial class Desk{
                 await directSubmission.WaitAsync();
                 directSubmission.Release();
             }
-            await client.Connect();
+            await ConnectForQueue();
             tasks=(await client.List()).ToDictionary(t=>t.hash);
             await action();
         }catch(Exception ex){
@@ -150,6 +150,7 @@ partial class Desk{
                 else Open(Directory.Exists(path)?path:Host.Root);
             }catch{status.Text="无法打开或复制该路径。";}return;
         }
+        if(action=="external"){SendSelectedToClient(selected);return;}
         if(action=="change"){ChooseClient(selected);return;}
         await Work(async()=>{
             bool stop=action=="stop";

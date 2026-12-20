@@ -37,7 +37,7 @@ partial class Desk {
         Command(general,"选择…",526,191,100,()=>{if(PickDownloadFolder(f,out string chosen))download.Text=chosen;});
         Command(general,"管理下载器",482,54,144,()=>tabs.SelectedIndex=(int)SettingsPage.Extensions).Quiet=true;
 
-        var slots=Number(downloads,24,"同时下载（集）",3,12,1,config.FastJobs,help);
+        var slots=Number(downloads,24,"同时下载（集）",1,12,1,config.FastJobs,help);
         var limit=Number(downloads,229,"限速档（KiB/s）",128,16384,128,config.QuietKiB,help);
         var idle=Number(downloads,434,"空闲判定（分钟）",1,60,1,config.IdleMinutes,help);
         var recent=Put(downloads,new SwitchBox{Text="新集优先",Checked=config.RecentFirst},24,92,260,34);
@@ -50,7 +50,9 @@ partial class Desk {
         const string rule="单集近 30 秒均速达标时保留简中。低于阈值时，双语须快 50%，繁中须快一倍，且至少多 1 MiB/s。已有进度只提示备选。";
         help.SetToolTip(threshold,rule);
         foreach(Control button in floor.Controls)help.SetToolTip(button,rule);
-        var autoSwitch=Put(downloads,new SwitchBox{Text="无进度时自动换源（实验）",Checked=prefs.AutoSwitchWeakSource},24,198,410,34);
+        var autoSwitch=Put(downloads,new SwitchBox{Text="无进度时自动换源（实验）",Checked=prefs.AutoSwitchWeakSource},24,198,300,34);
+        var adaptive=Put(downloads,new SwitchBox{Text="动态并发（实验）",Checked=config.Adaptive},329,198,290,34);
+        help.SetToolTip(adaptive,"全速时从最多 4 集开始，根据每 20 秒的速度变化试调，不超过设定值。设为 1 可单集下载。");
         help.SetToolTip(autoSwitch,"仅限自动追番。连续 120 秒未收到数据时尝试换源，每集一次。");
 
         var stagedPaths=new Dictionary<ExternalKind,string>();
@@ -141,7 +143,7 @@ partial class Desk {
             prefs.AutoSwitchWeakSource=autoSwitch.Checked;
             try{prefs.Save();}catch{prefs.AutoSwitchWeakSource=previous;prefs.SimplifiedFloor=previousFloor;throw;}
             if(previous!=autoSwitch.Checked)ResetSwitchWatch();
-            var mode=new ModeConfig(config.Choice,idle(),limit(),slots(),recent.Checked,boost.Checked);
+            var mode=new ModeConfig(config.Choice,idle(),limit(),slots(),recent.Checked,boost.Checked,adaptive.Checked);
             if(mode!=config)Change(mode);
             if(url!=""){rss.Text=url;bind=true;}
             f.DialogResult=DialogResult.OK;

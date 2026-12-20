@@ -196,7 +196,7 @@ partial class Desk{
         Tip(downloadSettings,"并发、限速与自动换源");
         BindJobPicking();
         var menu=new TrayStrip();
-        foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
+        foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("外部下载…","external"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
             menu.Items.Add(title,null,(_,_)=>_=Act(action));
         BindPriority();
         jobs.ContextMenuStrip=menu;
