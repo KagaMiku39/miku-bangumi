@@ -1174,6 +1174,15 @@ partial class Desk{
             DesktopTests.Check(fw.Bounds==summaryRect,
                 "collapsing keeps the exact window rectangle; only content moves");
             SnapshotFrame("ball");
+            DesktopTests.Check(Field("portrait") is Bitmap && Field("downloadingPortrait") is Bitmap,
+                "both floating faces are embedded");
+            fw.UpdateStats(0,1,.5,1024,[new FloatEpisode("示例番剧",1,.5,1024)]);
+            SnapshotFrame("ball-active");
+            fw.UpdateStats(0,1,.5,0);
+            SnapshotFrame("ball-idle");
+            DesktopTests.Check(!File.ReadAllBytes("float-ball.png").SequenceEqual(File.ReadAllBytes("float-ball-active.png"))
+                && File.ReadAllBytes("float-ball.png").SequenceEqual(File.ReadAllBytes("float-ball-idle.png")),
+                "ball swaps on download and returns to the idle face without a resize");
             Click(276,44);
             DesktopTests.Check(!(bool)Field("mini")!&&!(bool)Field("expanded")!,"left click restores the previous summary state");
             DesktopTests.Check(fw.Bounds==summaryRect,"expanding back never resizes the floating window");

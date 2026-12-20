@@ -51,7 +51,7 @@ partial class Desk {
         help.SetToolTip(threshold,rule);
         foreach(Control button in floor.Controls)help.SetToolTip(button,rule);
         var autoSwitch=Put(downloads,new SwitchBox{Text="无进度时自动换源（实验）",Checked=prefs.AutoSwitchWeakSource},24,198,300,34);
-        var adaptive=Put(downloads,new SwitchBox{Text="动态并发（实验）",Checked=config.Adaptive},329,198,290,34);
+        var adaptive=Put(downloads,new SwitchBox{Text="动态并发",Checked=config.Adaptive},329,198,290,34);
         help.SetToolTip(adaptive,"全速时从最多 4 集开始，根据每 20 秒的速度变化试调，不超过设定值。设为 1 可单集下载。");
         help.SetToolTip(autoSwitch,"仅限自动追番。连续 120 秒未收到数据时尝试换源，每集一次。");
 

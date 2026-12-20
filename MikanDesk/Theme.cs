@@ -144,13 +144,11 @@ partial class Desk {
             return (Icon)icon.Clone();
         }
         var appIcon=Embedded("Miku.App.ico",96)??GetIcon(art.Image);
-        Icon=tray.Icon=appIcon;
+        Icon=appIcon;
+        tray.Icon=Embedded("Miku.App.ico",32)??appIcon;
         var logo=new RoundedPicture{Image=LogoBitmap(appIcon)};
         Place(logo,18,16,38,38);
         logo.Disposed+=(_,_)=>logo.Image?.Dispose();
-        if(!testing){
-            tray.Icon=Embedded("Miku.Notify.ico",32)??appIcon;
-        }
         Caption(activityLabel,"",17,352,168,25,muted,9);
         Caption(speed,"—",17,377,168,42,accent,16,true);
         Caption(counts,"",18,419,160,29,muted,9);

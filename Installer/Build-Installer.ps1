@@ -95,7 +95,7 @@ try {
     if($SandboxTest){$extras+='/define:SANDBOX'}
     Push-Location -LiteralPath $stage
     try {
-        & $csc /nologo /target:winexe ("/win32icon:" + $inputs['miku-tray.ico']) /platform:x64 /optimize+ /codepage:65001 /out:Setup.exe /win32manifest:Setup.manifest /resource:payload.zip,Payload /resource:payload.sha256,Digests "/resource:$playerSetup,PlayerSetup" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:Microsoft.CSharp.dll /r:System.Net.Http.dll Setup.cs @extras
+        & $csc /nologo /target:winexe ("/win32icon:" + (Join-Path $PSScriptRoot 'Wizard.ico')) /platform:x64 /optimize+ /codepage:65001 /out:Setup.exe /win32manifest:Setup.manifest /resource:payload.zip,Payload /resource:payload.sha256,Digests "/resource:$playerSetup,PlayerSetup" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:Microsoft.CSharp.dll /r:System.Net.Http.dll Setup.cs @extras
         if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed ($LASTEXITCODE)." }
     } finally { Pop-Location }
     $exe = Join-Path $stage 'Setup.exe'

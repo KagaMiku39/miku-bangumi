@@ -237,7 +237,7 @@ internal static partial class Setup {
                 shortcut.WorkingDirectory = Target;
                 shortcut.Description = Product;
                 shortcut.Arguments = startup ? "--tray" : "";
-                shortcut.IconLocation = app + ",0";
+                shortcut.IconLocation = (startup ? app : Path.Combine(Target,"miku-tray.ico")) + ",0";
                 shortcut.Save();
                 File.Move(temp,link);
                 return true;

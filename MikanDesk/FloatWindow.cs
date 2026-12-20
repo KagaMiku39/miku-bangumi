@@ -38,6 +38,14 @@ sealed partial class FloatWindow : Form {
     Point origin,anchor;
     float ScaleFactor=>DeviceDpi/96f;
 
+    static Bitmap? LoadFace(string resource){
+        using var input=typeof(FloatWindow).Assembly.GetManifestResourceStream(resource);
+        if(input==null)return null;
+        using var icon=new Icon(input,256,256);
+        var face=new Bitmap(240,240,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using(var g=Graphics.FromImage(face))g.DrawIcon(icon,new Rectangle(0,0,240,240));
+        return face;
+    }
     public FloatWindow(Action showMain,Action hideBall,Image? avatar=null){
         this.showMain=showMain;
         this.hideBall=hideBall;
@@ -62,19 +70,10 @@ sealed partial class FloatWindow : Form {
         hint.SetToolTip(this,tips);
         morph.Tick+=(_,_)=>MorphTick();
         if(avatar!=null)portrait=new Bitmap(avatar,240,240);
-        else try{
-            string fallback=new[]{"miku-mini.jpg","miku-ball.jpg"}.FirstOrDefault(name=>File.Exists(Path.Combine(AppContext.BaseDirectory,name)))??"miku.jpg";
-            using var img=Image.FromFile(Path.Combine(AppContext.BaseDirectory,fallback));
-            portrait=new Bitmap(img,240,240);
-        }catch(Exception ex) when(ex is IOException or ArgumentException or OutOfMemoryException or UnauthorizedAccessException){}
-        if(avatar==null)try{
-            using var input=typeof(FloatWindow).Assembly.GetManifestResourceStream("Miku.Active.ico");
-            if(input==null)throw new FileNotFoundException();
-            using var activeIcon=new Icon(input,256,256);
-            var face=new Bitmap(240,240,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-            using(var g=Graphics.FromImage(face))g.DrawIcon(activeIcon,new Rectangle(0,0,240,240));
-            downloadingPortrait=face;
-        }catch(Exception ex) when(ex is IOException or ArgumentException or UnauthorizedAccessException){}
+        else{
+            portrait=LoadFace("Miku.Idle.ico");
+            downloadingPortrait=LoadFace("Miku.Active.ico");
+        }
         ResizeCard();
         var area=Screen.PrimaryScreen?.WorkingArea??SystemInformation.WorkingArea;
         var start=new Point(area.Right-Width-LogicalToDeviceUnits(20),area.Bottom-Height-LogicalToDeviceUnits(32));

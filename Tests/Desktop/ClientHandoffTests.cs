@@ -6,7 +6,9 @@ static partial class DesktopTests {
         var engine=new AdaptiveSlots();
         var config=new ModeConfig(FastJobs:1,Adaptive:true);
         Check(config.Get(true).Jobs==1&&config.Get(false).Jobs==1&&engine.Limit(1)==1,"single slot in all modes");
-        Check(!new ModeConfig().Adaptive,"adaptive slots are opt-in");
+        var defaults=new ModeConfig();
+        Check(defaults.Adaptive&&defaults.Choice==Choice.Fast&&defaults.Get(true) is {Down:0,Jobs:12},
+            "fresh installs use full speed and an adaptive 12-slot ceiling");
         Transfer Row(int n,int active,long rate)=>new(n.ToString("x40"),"测试",n<=active?"downloading":"queuedDL",0,n<=active?rate:0,"","",100,priority:n);
         void Pass(int from,int to,int active,long rate,int cap=12){
             for(int n=from;n<=to;n+=3)engine.Observe(Enumerable.Range(1,15).Select(i=>Row(i,active,rate)),cap,n*1000L);
@@ -25,6 +27,17 @@ static partial class DesktopTests {
         Check(engine.Limit(12)==4,"queue drain resets probe");
         Pass(0,18,4,0);Pass(60,66,4,0);
         Check(engine.Limit(12)==4,"sample gap cannot trigger a probe");
+        engine.Reset();
+        for(int n=0;n<=21;n+=3)
+            engine.Observe(Enumerable.Range(1,12).Select(i=>i==4?Row(i,4,0) with{state="metaDL"}:Row(i,4,1<<20)),12,n*1000L);
+        Check(engine.Limit(12)==6,"magnet metadata occupies a slot and cannot block the queue probe");
+        Pass(24,24,5,1<<18);
+        Pass(27,42,6,1<<18);
+        Check(engine.Limit(12)==4,"brief promotion delay preserves the comparison baseline");
+        engine.Reset();
+        for(int n=0;n<=21;n+=3)
+            engine.Observe(Enumerable.Range(1,12).Select(i=>i<=4?Row(i,4,0):Row(i,4,0) with{state="stoppedDL"}),12,n*1000L);
+        Check(engine.Limit(12)==4,"stopped magnets never trigger a probe");
         var meta="d6:lengthi16384e4:name8:test.mkv12:piece lengthi16384e6:pieces20:12345678901234567890e";
         var hash=Convert.ToHexStringLower(SHA1.HashData(Encoding.ASCII.GetBytes(meta)));
         var torrent=Encoding.ASCII.GetBytes("d4:info"+meta+"e");

@@ -14,11 +14,16 @@ sealed class AdaptiveSlots {
         slots=Start;previousSlots=0;reference=0;nextProbe=0;ClearWindow(-1);
     }
     internal void Observe(IEnumerable<Transfer> tasks,int cap,long now){
-        var queue=tasks.Where(SlotPolicy.Backlog).ToArray();
+        // Fetching magnet metadata occupies a native queue slot even at 0 B/s.
+        // Count it only for tuning, never as a playable or transferring episode.
+        var queue=tasks.Where(t=>SlotPolicy.Backlog(t)||t.state=="metaDL"&&t.progress<1).ToArray();
         if(queue.Length<=Start||cap<=Start){Reset();return;}
-        var active=queue.Where(SlotPolicy.Active).ToArray();
+        var active=queue.Where(t=>t.state!="queuedDL").ToArray();
         if(active.Length==0||active.Length<Math.Min(slots,queue.Length)){
-            ClearWindow(-1);previousSlots=0;return;
+            // qB can spend a few seconds promoting or checking a new torrent.
+            // Ignore that partial sample, keeping the baseline until the gap timeout.
+            if(last>=0&&(now<last||now-last>10000)){ClearWindow(-1);previousSlots=0;}
+            return;
         }
         if(window<0||now-last>10000||now<last){
             ClearWindow(now);previousSlots=0;

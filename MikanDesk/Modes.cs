@@ -3,7 +3,7 @@ using System.Text.Json;
 
 enum Choice { Auto, Quiet, Fast }
 record ModeConfig(Choice Choice=Choice.Fast, int IdleMinutes=5, int QuietKiB=1024, int FastJobs=12,
-    bool RecentFirst=true,bool IdleBoost=true,bool Adaptive=false) {
+    bool RecentFirst=true,bool IdleBoost=true,bool Adaptive=true) {
     public static ModeConfig Load(){
         try{
             var c=JsonSerializer.Deserialize<ModeConfig>(File.ReadAllBytes("modes.json"));

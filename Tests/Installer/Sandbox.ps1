@@ -49,6 +49,8 @@ try{
     Confirm-MikuTest ((Get-FileHash $app).Hash -eq (Get-FileHash C:\Kit\clean\MikuBangumi.exe).Hash -and (Test-Path $reg)) 'app hash and registration'
     Confirm-MikuTest ((Get-FileHash $qb).Hash -eq (Get-FileHash C:\Kit\clean\qb\qbittorrent.exe).Hash) 'isolated engine'
     Confirm-MikuTest ((Test-Path $link) -and (Test-Path $auto)) 'desktop and startup'
+    $desktopShortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    Confirm-MikuTest ($desktopShortcut.TargetPath -eq $app -and ($desktopShortcut.IconLocation -replace ' *, *0$','') -eq "$target\miku-tray.ico") 'desktop uses the dedicated app icon'
     foreach($asset in $assets){Confirm-MikuTest (Test-Path -LiteralPath "$target\$asset") "installed resource $asset"}
     $qtime=(Get-Item $qb).LastWriteTimeUtc
     $fixture=@('state.json','library.json','modes.json','qb\profile\fixture','seeds\fixture','covers\fixture','calendar\fixture','personal.bin','qb.key','Anime\episode.mp4','unrelated.txt')
