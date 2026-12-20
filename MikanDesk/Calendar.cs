@@ -133,55 +133,49 @@ partial class Desk {
         }
         grid.Describe=name=>info.Text=name??summary;
         grid.IsFollowed=IsDirectSubscribed;
+        DirectSubscription MakeSubscription(Airing a){
+            int season=Season();
+            var parts=a.Id.Split('-');
+            if(parts.Length>1&&int.TryParse(parts[1],out int value))season=value;
+            return new DirectSubscription{Id=DirectId(a.Name),Title=a.Name,Query=DirectQuery(a.Name),Season=season,Day=a.Day,Cover=a.Cover,Baseline=-1};
+        }
         async Task ToggleDirect(Airing a){
             string key=TitleMatch.Key(a.Name);
             var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
             if(existing!=null){
                 ResetSwitchWatch();
                 DirectStore.All.Remove(existing.Id);DirectStore.Save();grid.RefreshTiles();
-                summary=info.Text=$"已取消追番 · {a.Name}";return;
+                status.Text="已取消追番";summary=info.Text=a.Name;
+                UpdateDownloadControls();if(library)UpdateShelf();return;
             }
-            int season=Season();try{season=int.Parse(a.Id.Split('-')[1]);}catch{}
-            string id=DirectId(a.Name);
-            var sub=new DirectSubscription{Id=id,Title=a.Name,Query=DirectQuery(a.Name),Season=season,Day=a.Day,Cover=a.Cover,Baseline=-1};
+            var sub=MakeSubscription(a);string id=sub.Id;
+            if(state.Blocked.Remove(id))state.Save();
             DirectStore.All[id]=sub;DirectStore.Save();grid.RefreshTiles();
-            summary=info.Text=$"已追《{a.Name}》· 正在查集数…";
+            UpdateDownloadControls();status.Text="已追番 · 正在查询集数";
+            summary=info.Text=a.Name;
             await EstablishDirectBaseline(sub);
             if(f.IsDisposed||!DirectStore.All.TryGetValue(id,out var current)||current!=sub)return;
             grid.RefreshTiles();
-            if(sub.Baseline>=0)summary=info.Text=$"已追《{a.Name}》· 从第 {sub.Baseline+1} 集起只自动追新集";
-            else summary=info.Text=$"已追《{a.Name}》· 来源暂时不可用，稍后自动重试";
+            status.Text=sub.Baseline>=0?$"已追番 · 从第 {sub.Baseline+1} 集开始自动追新":"已追番 · 等待集数更新";
         }
         Airing[] rows=[];
         grid.ToggleFollow=row=>_=ToggleDirect(row);
-        async Task DownloadFromCalendar(Airing a,bool alsoFollow){
-            if(Paused){summary=info.Text="请先继续下载。";return;}
-            string key=TitleMatch.Key(a.Name);
-            var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
-            if(existing==null&&alsoFollow){await ToggleDirect(a);existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);}
-            if(existing==null){
-                int season=Season();try{season=int.Parse(a.Id.Split('-')[1]);}catch{}
-                string id=DirectId(a.Name);
-                var one=new DirectSubscription{Id=id,Title=a.Name,Query=DirectQuery(a.Name),Season=season,Day=a.Day,Cover=a.Cover,Baseline=-1};
-                DirectStore.All[id]=one;DirectStore.Save();
-                try{await DownloadDirectAvailable([id],false);}
-                finally{DirectStore.All.Remove(id);DirectStore.Save();grid.RefreshTiles();}
-                summary=info.Text=$"已请求下载《{a.Name}》最新一集 · 不加入追番";
-                return;
+        async Task DownloadFromCalendar(Airing a,bool alsoFollow,bool choose=false){
+            var key=TitleMatch.Key(a.Name);
+            DirectSubscription? Existing()=>DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
+            var sub=Existing();
+            if(sub==null&&alsoFollow){
+                await ToggleDirect(a);
+                sub=Existing();
+                if(sub==null||IsDisposed)return;
             }
-            await DownloadDirectAvailable([existing.Id],false);
+            // One-off downloads must never appear in the persistent subscription list.
+            var single=sub==null?MakeSubscription(a):null;
+            await DownloadDirectAvailable([(sub??single!).Id],false,choose:choose,single:single);
         }
         grid.DownloadLatest=row=>_=DownloadFromCalendar(row,false);
         grid.FollowAndDownload=row=>_=DownloadFromCalendar(row,true);
-        grid.ChooseDownload=row=>_=ChooseFromCalendar(row);
-        async Task ChooseFromCalendar(Airing a){
-            if(Paused){summary=info.Text="请先继续下载。";return;}
-            string key=TitleMatch.Key(a.Name);
-            var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
-            if(existing==null){await ToggleDirect(a);existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);}
-            if(existing==null)return;
-            picked.Clear();picked.Add(existing.Id);UpdateShelf();Switch(true);OpenSelection(false);
-        }
+        grid.ChooseDownload=row=>_=DownloadFromCalendar(row,true,true);
         grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)Details(row);};
         var quarters=new List<SoftButton>();
         var days=new Dictionary<int,SoftButton>();

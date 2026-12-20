@@ -363,12 +363,17 @@ static partial class DesktopTests {
         using var cleanup=new Desk(new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         cleanup.ExerciseUnsubscribeFailure(poll);
         cleanup.ExerciseBrokenRows(poll);
+        var manual=new PlanPoll{Queue=[]};
+        using var api=new HttpClient(manual){BaseAddress=new Uri("http://fake.invalid/")};
+        using var empty=new Desk(new Downloader(api,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
+        empty.ExerciseCalendarDownloads(manual);
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }
 sealed class PlanPoll:HttpMessageHandler{
     internal TaskCompletionSource<Transfer> Reply=null!;
     internal List<Transfer>? Queue;
+    internal readonly List<string> Submitted=[];
     internal int Posts,FailAt;
     internal int Lists;
     internal bool FailList,TestRemoval;
@@ -390,6 +395,13 @@ sealed class PlanPoll:HttpMessageHandler{
             if(path=="/torrents/info")return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(Queue),Encoding.UTF8,"application/json")};
             if(request.Method!=HttpMethod.Post)throw new InvalidOperationException();
             string body=await request.Content!.ReadAsStringAsync(token);
+            if(path=="/torrents/add"){
+                var form=body.Split('&').Select(p=>p.Split('=',2)).ToDictionary(p=>p[0],p=>System.Net.WebUtility.UrlDecode(p[1]));
+                string hash=form["urls"].Split(':').Last();
+                Submitted.Add(hash);
+                Queue.Add(new Transfer(hash,"测试",form["stopped"]=="true"?"stoppedDL":"downloading",0,0,"",form["savepath"],300));
+                return new(){Content=new StringContent("Ok.")};
+            }
             int i=Queue.FindIndex(t=>"hashes="+t.hash==body);
             int j=i+(path switch{"/torrents/increasePrio"=>-1,"/torrents/decreasePrio"=>1,_=>throw new InvalidOperationException(path)});
             if(Queue[i].hash==903.ToString("x40"))throw new InvalidOperationException("fixed torrent");

@@ -287,7 +287,8 @@ partial class Desk {
         long rate=list.Sum(t=>t.dlspeed);
         speed.Text=rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";
         int done=list.Count(t=>t.progress>=1)+state.Jobs.Values.Count(j=>j.Local),active=list.Count(t=>t.state is "downloading" or "forcedDL" or "stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
-        activityLabel.Text=Paused?"已暂停":active>0?"下载中":"空闲";
+        UpdateDownloadControls();
+        activityLabel.Text=PausedQueue?"已暂停":active>0?"下载中":"空闲";
         counts.Text=$"下载 {active}  ·  排队 {queued}";
         if(ball?.Visible==true){
             var details=state.Jobs.Values.Where(j=>!state.ExternalJobs.ContainsKey(j.Hash)&&

@@ -133,11 +133,14 @@ partial class Desk {
         }
         return result;
     }
+    internal Func<DirectSubscription,int,bool,Task<SearchResult>> LookupEpisodes=
+        (sub,after,backfill)=>FetchDirect(sub,CancellationToken.None,after,backfill);
     async Task EstablishDirectBaseline(DirectSubscription sub){
         sub.LastAttemptUtc=DateTime.UtcNow;
         try{
-            var (rows,error)=await FetchDirect(sub,CancellationToken.None);
-            if(rows.Count==0&&error.Length>0){sub.LastError=error;return;}
+            var (rows,error)=await LookupEpisodes(sub,0,false);
+            if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
+            if(rows.Count==0&&error.Length>0){sub.LastError=error;DirectStore.Save();return;}
             var usable=rows.Where(r=>r.Episode>0).ToArray();
             if(usable.Length==0){
                 sub.LastError="";
@@ -170,8 +173,9 @@ partial class Desk {
         if(sub.Cover.Length==0)return;
         using var cover=await Covers.Load(sub.Id,sub.Cover);
     }
+    bool checkingSubscriptions;
     async Task SyncDirect(bool manual=false){
-        if(switchRunning||directWorking||busy||working)return;
+        if(switchRunning||directWorking||directPlanning||busy||working){if(manual)status.Text="正在处理其他任务，请稍后再试。";return;}
         if(DirectPlanStore.Data.Active){if(manual)status.Text="计划结束后会自动检查新集。";return;}
         if(DirectStore.All.Count==0){if(manual)status.Text="还没有直接追番。打开新番表，右键卡片即可追番。";return;}
         directWorking=true;
@@ -179,15 +183,20 @@ partial class Desk {
             var due=DirectStore.All.Values.Where(s=>manual||
                 (s.Baseline<0?DateTime.UtcNow-s.LastAttemptUtc>=TimeSpan.FromSeconds(20):DateTime.UtcNow-s.LastAttemptUtc>=TimeSpan.FromMinutes(15))).ToArray();
             if(due.Length==0)return;
+            checkingSubscriptions=true;UpdateDownloadControls();
+            int initial=state.Jobs.Count,waiting=0,pendingChecks=0;
             foreach(var sub in due){
-                if(sub.Baseline<0){await EstablishDirectBaseline(sub);continue;}
+                if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
+                if(sub.Baseline<0){await EstablishDirectBaseline(sub);if(sub.Baseline<0)pendingChecks++;continue;}
                 sub.LastAttemptUtc=DateTime.UtcNow;
                 if(manual)status.Text=$"正在查找新集 · {sub.Title}";
-                var (rows,error)=await FetchDirect(sub,CancellationToken.None,sub.Baseline);
+                var (rows,error)=await LookupEpisodes(sub,sub.Baseline,false);
+                if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
                 if(rows.Count==0&&error.Length>0){sub.LastError=error;DirectStore.Save();continue;}
                 sub.LastError="";
                 var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
                 chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
+                if(Paused&&!state.Blocked.Contains(sub.Id))waiting+=chosen.Count;
                 bool added=false;
                 if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
                     await client.Connect();
@@ -196,45 +205,36 @@ partial class Desk {
                     added=state.Jobs.Count>before;
                 }
                 state.Save();DirectStore.Save();
-                if(added){Render();if(library)UpdateShelf();}
+                if(added)Render();
             }
-            if(manual)status.Text=DirectStore.All.Values.Any(s=>s.LastError.Length>0)?"部分来源暂时不可用，稍后重试。":"追番表已刷新。";
+            if(manual){
+                int failures=DirectStore.All.Values.Count(s=>s.LastError.Length>0);
+                status.Text=SyncFeedback(state.Jobs.Count-initial,waiting,pendingChecks,failures);
+                Sync.Note("手动同步 · "+status.Text);
+            }
         }catch(Exception ex){if(manual)status.Text=Sync.Explain(ex);Sync.Note("直接订阅 · "+Sync.Explain(ex));}
-        finally{directWorking=false;nextView=DateTime.MinValue;}
+        finally{
+            directWorking=false;nextView=DateTime.MinValue;
+            if(checkingSubscriptions){checkingSubscriptions=false;UpdateDownloadControls();}
+        }
+    }
+    internal static string SyncFeedback(int added,int waiting,int pendingChecks,int failures){
+        if(added>0)return $"已添加 {added} 集"+(failures>0?$" · {failures} 部未完成":"");
+        if(waiting>0)return $"发现 {waiting} 集 · 已暂停，可点「补最新集」";
+        if(failures>0)return $"{failures} 部检索失败，请稍后重试";
+        if(pendingChecks>0)return $"{pendingChecks} 部暂未查到集数";
+        return "暂无新集 · 可点「补最新集」";
     }
     async Task RefreshAll(){
         if(Linked)await Run(false);
         await SyncDirect(true);
     }
-    // Manual download for a directly-followed show that has no jobs yet.
-    // all=false takes only the current newest episode; all=true backfills every
-    // currently available episode from the public sources.
-    async Task DownloadDirectAvailable(string[] ids,bool all){
-        if(switchRunning||directWorking||busy||working||Paused)return;
-        directWorking=true;int added=0;string note="";
-        try{
-            await client.Connect();
-            foreach(string id in ids){
-                if(!DirectStore.All.TryGetValue(id,out var sub))continue;
-                if(sub.Baseline<0){await EstablishDirectBaseline(sub);if(sub.Baseline<0){note=sub.LastError.Length>0?sub.LastError:"来源暂时不可用";continue;}}
-                status.Text=$"正在检索可下载集数 · {sub.Title}";
-                var (rows,error)=await FetchDirect(sub,CancellationToken.None,backfill:all);
-                if(rows.Count==0&&error.Length>0){note=error;sub.LastError=error;DirectStore.Save();continue;}
-                var episodes=ChooseEpisodes(rows,BestDirectRelease,latestOnly:!all);
-                if(episodes.Count==0){note="来源里暂未找到已播出集数";continue;}
-                int before=state.Jobs.Count;
-                await AddDirectReleases(sub,episodes,JobOrigin.DirectSelection);
-                added+=state.Jobs.Count-before;
-            }
-            state.Save();DirectStore.Save();Render();if(library)UpdateShelf();
-            status.Text=added>0?$"已把 {added} 集加入内置下载。":note.Length>0?"未能添加："+note:"这些集已在下载列表中。";
-        }catch(Exception ex){status.Text=Sync.Explain(ex);Sync.Note("直接手动下载 · "+Sync.Explain(ex));}
-        finally{directWorking=false;nextView=DateTime.MinValue;}
-    }
-    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin){
+    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
         var series=new Series(sub.Id,"direct",sub.Title);
-        bool Interrupted()=>Paused||working||DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
+        bool manual=origin==JobOrigin.DirectSelection;
+        bool pausedAtRequest=Paused;
+        bool Interrupted()=>working||Paused&&(!manual||!pausedAtRequest)||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
         async Task<SeedBatch.Result> ReadSeed(DirectRelease release){
             if(release.Source!="NYAA")return new(null,null);
             try{
@@ -252,13 +252,19 @@ partial class Desk {
                     // Add validates the hash and persists the metadata once, in submission order.
                     seed=(await read).Require();
                 }
-                if(Paused||working||!DirectStore.All.ContainsKey(sub.Id))return;
+                if(Interrupted())return;
                 await directSubmission.WaitAsync();
                 try{
-                    if(working||Paused||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
-                    if(state.Jobs.ContainsKey(key))continue;
-                    if(seed==null)await client.AddMagnet(r.Magnet,folder,r.Hash,false);
-                    else await client.Add(seed,folder,r.Hash);
+                    if(Interrupted())return;
+                    if(state.Jobs.ContainsKey(key)||state.Jobs.Values.Any(j=>j.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase)))continue;
+                    bool queuePaused=PausedQueue;
+                    if(seed==null)await client.AddMagnet(r.Magnet,folder,r.Hash,queuePaused);
+                    else await client.Add(seed,folder,r.Hash,stopped:queuePaused);
+                    if(manual&&Paused){
+                        if(queuePaused)prefs.Resume.Add(r.Hash);
+                        else{state.DownloadsPaused=false;prefs.Resume.Clear();}
+                        prefs.Save();
+                    }
                     state.Groups[sub.Id+"#direct"]=series;
                     state.Jobs[key]=new Job(key,sub.Title,r.Episode,r.Title,r.Hash,folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size,origin);
                     state.Save();

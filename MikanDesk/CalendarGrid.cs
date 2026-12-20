@@ -103,12 +103,13 @@ sealed class CalendarGrid : ScrollableControl {
         if(e.Button==MouseButtons.Left&&i>=0&&i==current)OpenTitle?.Invoke(Items[i].Id);
     }
     void ShowActions(Point point){
+        followDelay.Stop();followPending=null;
         var row=Items[current];
         actions.AccessibleName=row.Name;
         bool followed=IsFollowed?.Invoke(row)==true;
         while(actions.Items.Count>0)actions.Items[0].Dispose();
         actions.Items.Add(followed?"取消追番":"追番",null,(_,_)=>{
-            if(Items.Contains(row)&&(IsFollowed?.Invoke(row)==true)==followed)ToggleFollow?.Invoke(row);
+            if((IsFollowed?.Invoke(row)==true)==followed)ToggleFollow?.Invoke(row);
         });
         actions.Items.Add("仅下载最新集",null,(_,_)=>DownloadLatest?.Invoke(row));
         actions.Items.Add("追番并下最新集",null,(_,_)=>FollowAndDownload?.Invoke(row));

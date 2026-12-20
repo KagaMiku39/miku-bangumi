@@ -70,9 +70,8 @@ partial class Desk{
         var eps=Episodes().Where(e=>ids.Contains(e.Id)&&!state.Blocked.Contains(e.Id)&&(play||e.Job?.Local!=true)).OrderBy(e=>e.Name).ThenBy(e=>e.Number).ToList();
         var waitingDirect=ids.Where(id=>DirectStore.All.ContainsKey(id)&&!Episodes().Any(e=>e.Id==id)).ToArray();
         if(waitingDirect.Length>0&&waitingDirect.Length==ids.Length){
-            if(Paused){status.Text="下载已暂停，请先继续下载。";return;}
             status.Text=play?"正在获取当前最新集…":"正在检索当前可下载的集数…";
-            _=DownloadDirectAvailable(ids,!play&&whole);
+            _=DownloadDirectAvailable(ids,!play&&whole,choose:!play&&!whole);
             return;
         }
         if(eps.Count==0){

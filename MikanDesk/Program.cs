@@ -34,7 +34,7 @@ partial class Desk:Form{
     readonly QueueList jobs=new(){View=View.Details,FullRowSelect=true,MultiSelect=true,HideSelection=false,ShowItemToolTips=true};
     readonly NotifyIcon tray=new(){Icon=SystemIcons.Application,Text="米库追番",Visible=true};
     readonly System.Windows.Forms.Timer clock=new(){Interval=1500};
-    readonly SoftButton refresh,pause;
+    readonly SoftButton refresh,pause,latestButton;
     DateTime next=DateTime.Now,nextView=DateTime.Now;
     bool busy,updating,quit,viewChecked;
     bool Paused=>state.DownloadsPaused;
@@ -50,9 +50,23 @@ partial class Desk:Form{
     }
     static void Open(string file)=>Process.Start(new ProcessStartInfo(file){UseShellExecute=true});
     void Display(){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();EnsureCalendar();nextView=DateTime.MinValue;}
+    bool HasDownloadWork()=>DirectPlanStore.Data.Active||state.Jobs.Values.Any(j=>
+        !j.Local&&!state.ExternalJobs.ContainsKey(j.Hash)&&
+        (tasks.TryGetValue(j.Hash,out var t)?Own(j,t)&&t.progress<1&&t.state is not ("error" or "missingFiles"):
+        prefs.Resume.Contains(j.Hash)||!viewChecked));
+    bool PausedQueue=>Paused&&HasDownloadWork();
+    void UpdateDownloadControls(){
+        bool has=HasDownloadWork(),resume=has&&Paused;
+        pause.Text=resume?"继续下载":"暂停下载";
+        pause.Symbol=resume?"\uE768":"\uE769";
+        bool canPause=DirectPlanStore.Data.Active||state.Jobs.Values.Any(j=>!j.Local&&
+            tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&Active(t));
+        pause.Enabled=(resume||canPause)&&!working&&!busy;
+        refresh.Enabled=!working&&!busy&&!directWorking&&!directPlanning;
+        latestButton.Enabled=refresh.Enabled&&DirectStore.All.Count>0;
+    }
     void UpdateHead(){
-        pause.Text=Paused?"继续下载":"暂停下载";pause.Symbol=Paused?"\uE768":"\uE769"; pause.Enabled=!working&&!busy;
-        refresh.Enabled=!working&&!busy;
+        UpdateDownloadControls();
         rss.PlaceholderText=Linked?"已绑定，保留空白就不会更换链接":"粘贴蜜柑个人 RSS 链接";
     }
     void HideTransientTips(){
@@ -96,6 +110,8 @@ partial class Desk:Form{
         DoubleBuffered=true;Text="米库追番";FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;ClientSize=new(DesignWidth,DesignHeight);StartPosition=FormStartPosition.CenterScreen;
         Side();
         Caption(summary,"",801,570,195,27,muted,9);summary.TextAlign=ContentAlignment.MiddleRight;
+        latestButton=Btn("补最新集",435,18,107,()=>_=FillLatest(),false,"\uE896");
+        Tip(latestButton,"每部追番补最新一集，跳过已有或已删除的集数。在我的番剧中可先选番。");
         refresh=Btn("同步",638,18,83,()=>_=RefreshAll(),false,"\uE72C");
         pause=Btn("暂停下载",729,18,109,()=>_=ToggleDownloads(),false,"\uE769");
         var more=new TrayStrip();

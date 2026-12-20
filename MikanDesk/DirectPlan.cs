@@ -136,7 +136,7 @@ partial class Desk {
     }
 
     async Task StartDirectPlan(string[] ids,string strategy,bool newestFirst,List<string> order,Dictionary<string,string> directions){
-        if(switchRunning||directWorking||directPlanning||busy||working||Paused){status.Text="当前有操作进行中或下载已暂停，请稍后重试。";return;}
+        if(switchRunning||directWorking||directPlanning||busy||working||PausedQueue){status.Text="当前有操作进行中或下载已暂停，请稍后重试。";return;}
         ResetSwitchWatch();
         directWorking=true;
         try{
@@ -151,7 +151,7 @@ partial class Desk {
             async Task Search(string id){
                 if(!DirectStore.All.TryGetValue(id,out var sub))return;
                 if(sub.Baseline<0)await EstablishDirectBaseline(sub);
-                if(sub.Baseline<0||Paused)return;
+                if(sub.Baseline<0||PausedQueue)return;
                 var (rows,error)=await FetchDirect(sub,CancellationToken.None,backfill:true);
                 if(DirectStore.All.GetValueOrDefault(id)!=sub)return;
                 sub.LastError=error;
@@ -162,7 +162,7 @@ partial class Desk {
             status.Text=$"正在检索 {ordered.Length} 部番剧…";
             foreach(var pair in ordered.Chunk(2)){
                 await Task.WhenAll(pair.Select(Search));
-                if(Paused){status.Text="下载已暂停，未更改计划。";return;}
+                if(PausedQueue){status.Text="下载已暂停，未更改计划。";return;}
             }
             DirectStore.Save();
             if(available.Count==0){status.Text="来源暂时没有可计划的集数，请稍后重试。";return;}
@@ -173,7 +173,8 @@ partial class Desk {
                 return SkipExisting(job,job==null?null:tasks.GetValueOrDefault(job.Hash));
             }
             var queue=BuildQueue(ordered,available,strategy=="waves",newestFirst,directions,Skip);
-            if(Paused||queue.Count==0){status.Text=Paused?"下载已暂停，未更改计划。":"没有待下载的集数，已保留单独暂停的任务。";return;}
+            if(PausedQueue||queue.Count==0){status.Text=PausedQueue?"下载已暂停，未更改计划。":"没有待下载的集数，已保留单独暂停的任务。";return;}
+            if(Paused){state.DownloadsPaused=false;state.Save();prefs.Resume.Clear();prefs.Save();}
             cfg.Strategy=strategy;cfg.NewestFirst=newestFirst;cfg.ShowOrder=order;cfg.Directions=directions;
             cfg.Skipped=0;cfg.Queue=queue;cfg.Active=queue.Count>0;cfg.WaveStartedUtc=DateTime.UtcNow;cfg.LastBackfillUtc=DateTime.MinValue;DirectPlanStore.Save();
             status.Text=$"下载计划已开始 · {available.Count} 部 · {queue.Count} 集";

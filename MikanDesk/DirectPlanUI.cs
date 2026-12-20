@@ -170,7 +170,7 @@ partial class Desk {
                 list.Items.Add($" {list.Items.Count+1:00}    {label}  {(overrides.ContainsKey(id)?"*":" ")}  {DirectStore.All[id].Title}");
             }
             list.EndUpdate();list.SelectedIndex=keep==null?0:Math.Max(0,visible.IndexOf(keep));
-            hint.Text=Paused?"已暂停":"";
+            hint.Text=PausedQueue?"已暂停":"";
         }
         list.SelectedIndexChanged+=(_,_)=>Buttons();
         foreach(var c in new[]{scope,strategy,direction})c.SelectedIndexChanged+=(_,_)=>RefreshList();
@@ -191,11 +191,11 @@ partial class Desk {
         Command(f,"下载设置",cfg.Active?292:171,402,99,()=>Settings(SettingsPage.Downloads,f));
         Command(f,"关闭",397,402,85,f.Close);
         var start=Command(f,cfg.Active?"替换计划":"开始下载",492,402,140,()=>{
-            if(Paused||directWorking||directPlanning||busy||working){hint.Text=Paused?"请先继续下载。":"正在处理任务，请稍后重试。";return;}
+            if(PausedQueue||directWorking||directPlanning||busy||working){hint.Text=Paused?"请先继续下载。":"正在处理任务，请稍后重试。";return;}
             cfg.Backfill=backfill.Checked;DirectPlanStore.Save();f.Close();
             _=StartDirectPlan(visible.ToArray(),strategy.SelectedIndex==0?"waves":"sequential",direction.SelectedIndex==0,order,overrides);
         },true);
-        if(Paused){start.Enabled=false;hint.Text="已暂停";}
+        if(PausedQueue){start.Enabled=false;hint.Text="已暂停";}
         ScaleDialog(f);if(testing)f.Opacity=0;f.ShowDialog(this);
     }
 }

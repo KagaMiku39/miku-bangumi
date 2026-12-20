@@ -63,7 +63,7 @@ sealed class Poster:Control{
             preview.SetResolution(DeviceDpi,DeviceDpi);
             using var g=Graphics.FromImage(preview);
             g.Clear(Parent!.BackColor);
-            Draw(g,this,ClientRectangle,Text,Info,Cover,Picked,Focused);
+            Draw(g,this,ClientRectangle,Text,Info,Cover,Picked,Focused,grayText:true);
             stamp=key;
         }
         e.Graphics.DrawImageUnscaled(preview,0,0);
@@ -297,6 +297,7 @@ partial class Desk{
                 menu.Items.Add(latest);
                 menu.Items.Add(new ToolStripSeparator());
                 var planItem=new ToolStripMenuItem("下载计划…");
+                if(DirectStore.All.ContainsKey(id))menu.Items.Add("选集下载…",null,(_,_)=>_=DownloadDirectAvailable([id],false,choose:true));
                 menu.Items.Add(planItem);
                 menu.Opening+=(_,_)=>{latest.Checked=prefs.LatestOnly.Contains(id);latest.Enabled=!busy&&!working;planItem.Enabled=DirectStore.All.ContainsKey(id)&&!busy&&!working&&!directPlanning;};
                 latest.Click+=(_,_)=>SetLatest(id,!prefs.LatestOnly.Contains(id));
@@ -385,7 +386,9 @@ partial class Desk{
             selectJobs.Enabled=visibleJobCount>0;
             selectJobs.Text=count>0&&count==visibleJobCount?"取消全选":"全选";
             jobActions[0].Text=count>0?"删除所选":"清空列表";
-            jobActions[1].Enabled=jobActions[2].Enabled=count>0;
+            var pickedTasks=Selected().Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToArray();
+            jobActions[1].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(t=>t.progress<1&&Stopped(t));
+            jobActions[2].Enabled=!busy&&!working&&pickedTasks.Any(Active);
         }
         hints.Text=picked.Count==0?"":"已选 "+picked.Count+" 部";
         planButton.BackColor=aqua;planButton.ForeColor=Color.White;
