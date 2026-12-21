@@ -200,6 +200,7 @@ partial class Desk{
         var menu=new TrayStrip();
         foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("外部下载…","external"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
             menu.Items.Add(title,null,(_,_)=>_=Act(action));
+        menu.Items.Add("独立 qB…",null,(_,_)=>ShowIndependentQueue());
         BindPriority();
         jobs.ContextMenuStrip=menu;
         foreach(var b in jobActions)b.Visible=false;jobs.Visible=false;
@@ -209,26 +210,14 @@ partial class Desk{
     void CalendarView()=>SelectPage(Page.Calendar);
     void Switch(bool show)=>SelectPage(show?Page.Library:Page.Downloads);
     bool switchingPage;
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    static extern IntPtr SendMessageW(IntPtr window,int message,IntPtr value,IntPtr data);
+    // Each page buffers its own paint. Do not toggle WS_VISIBLE with
+    // WM_SETREDRAW or force every child to repaint on a tab change.
+    bool pageReady;
     void SelectPage(Page page){
-        if(switchingPage)return;
-        bool paint=IsHandleCreated&&Visible&&WindowState!=FormWindowState.Minimized;
-        switchingPage=true;
-        if(paint)SendMessageW(Handle,0x000B,0,0); // WM_SETREDRAW
-        SuspendLayout();
-        try{DisplayPage(page);}
-        finally{
-            ResumeLayout(false);
-            switchingPage=false;
-            if(paint&&!IsDisposed){
-                SendMessageW(Handle,0x000B,1,0);
-                // One paint for the finished page, with its child windows.
-                Invalidate(new Rectangle(LogicalToDeviceUnits(193),0,ClientSize.Width,ClientSize.Height),true);
-                foreach(var tab in navigation)tab.Invalidate();
-                // Let the message pump coalesce focus and page invalidations.
-            }
-        }
+        if(switchingPage||pageReady&&page==currentPage)return;
+        switchingPage=true;SuspendLayout();
+        try{DisplayPage(page);pageReady=true;}
+        finally{ResumeLayout(false);switchingPage=false;}
         if(home){EnsureCalendar();calendarGrid.Focus();}
         else if(library)shelf.Focus();else jobs.Focus();
     }
@@ -246,7 +235,7 @@ partial class Desk{
         (search.Parent as SearchField)?.Align();
         foreach(var b in shelfActions)b.Visible=library;
         foreach(var b in jobActions)b.Visible=downloads;
-        filter=0;search.Clear();UpdateHead();Render();ArrangeWindow();
+        filter=0;search.Clear();ArrangeWindow();UpdateHead();Render();
         if(home)calendarGrid.Invalidate();else if(downloads)FitColumns();
     }
     void ResizePosters(){
@@ -351,7 +340,7 @@ partial class Desk{
         foreach(var p in shelf.Controls.OfType<Poster>()){
             if(retryCover.TryGetValue(p.Id,out var retry)&&retry<=Environment.TickCount64&&p.Bounds.IntersectsWith(shelf.ClientRectangle))_=LoadCover(p.Id);
             var list=groups.TryGetValue(p.Id,out var existing)?existing.ToArray():Array.Empty<Episode>();
-            int done=list.Count(e=>e.Job?.Local==true||tasks.GetValueOrDefault(e.Hash) is {progress:>=1});
+            int done=list.Count(e=>e.Job?.Local==true||e.Job is {} owned&&tasks.TryGetValue(e.Hash,out var observed)&&Own(owned,observed)&&observed.progress>=1);
             string day=ScheduleOf(p.Id) is {} a?CalendarGrid.Week[a.Day]+" · ":"";
             string info=waitingIds.ContainsKey(p.Id)?day+"等待新集":$"{day}{done}/{list.Length} 集"+(list.Any(e=>state.Choices.ContainsKey(e.Key))?" · 待选":"");
             if(p.Info!=info||p.Picked!=picked.Contains(p.Id)){

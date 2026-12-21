@@ -81,6 +81,15 @@ partial class Desk {
         budget.CancelAfter(TimeSpan.FromSeconds(10));
         try{
             var index=await DirectAliases.Resolve(sub.Id,sub.Title,budget.Token,BangumiInfo.GetForAliases).ConfigureAwait(false);
+            if(sub.Season>0&&sub.Cover.Length>0){
+                try{
+                    var cache=new FileInfo(Path.Combine("calendar",$"yuc-{sub.Season}.html"));
+                    if(cache.Exists&&cache.Length<=3*1024*1024&&!cache.Attributes.HasFlag(FileAttributes.ReparsePoint)){
+                        string html=await File.ReadAllTextAsync(cache.FullName,budget.Token).ConfigureAwait(false);
+                        index=index.WithDetail(YucCalendar.DetailedName(html,sub.Cover));
+                    }
+                }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or System.Text.RegularExpressions.RegexMatchTimeoutException){}
+            }
             var extras=Extras.Get(index,sub.Query,budget.Token);
             var result=await Releases.Find(index,sub.Query,after,budget.Token,keepPartial:backfill,supplement:extras).ConfigureAwait(false);
             if(!backfill||!ReleaseCache.HasGaps(result,after)||budget.IsCancellationRequested)return result;

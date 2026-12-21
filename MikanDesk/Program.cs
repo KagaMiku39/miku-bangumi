@@ -119,6 +119,7 @@ partial class Desk:Form{
         more.Items.Add("添加磁链…",null,(_,_)=>AddDownloadDialog());
         more.Items.Add("合集选集…",null,(_,_)=>CollectionDialog());
         more.Items.Add("匹配中文字幕…",null,(_,_)=>MatchSubtitles());
+        more.Items.Add("独立 qB…",null,(_,_)=>ShowIndependentQueue());
         more.Items.Add("扩展管理…",null,(_,_)=>Settings(SettingsPage.Extensions));
         more.Items.Add(new ToolStripSeparator());
         more.Items.Add("资源站…",null,(_,_)=>SourceBrowser(this));
@@ -211,7 +212,7 @@ partial class Desk:Form{
             unrestricted=await CheckFullSpeed();
             tasks=(await client.List()).ToDictionary(x=>x.hash);sampled=true;
             if(!state.DirectSwitches.Values.Any(s=>s.Pending()))await PromoteRecent();
-        }else tasks.Clear();}catch{tasks.Clear();}
+        }else tasks.Clear();}catch{if(!Downloader.Running())tasks.Clear();}
         finally{
             updating=false;
             RefreshJobView(sampled,unrestricted);
@@ -279,13 +280,14 @@ partial class Desk:Form{
         var movable=Movable(tasks);
         bool offline=tasks.Count==0&&viewChecked&&state.Jobs.Count>0&&!Downloader.Running();
         foreach(var j in state.Jobs.Values.Where(Match).OrderBy(j=>movable.Contains(j.Hash)?-1:Rank(j))
-            .ThenBy(j=>movable.Contains(j.Hash)?tasks[j.Hash].priority:0).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
+            .ThenBy(j=>movable.Contains(j.Hash)?DisplayPriority(j.Hash):0).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
             string shownName=YucFeed.Name(IdOf(j.Key),j.Name);
             if(j.Origin==JobOrigin.Bilingual)shownName+=" · 双语升级";
             var snapshot=tasks.GetValueOrDefault(j.Hash);
+            bool mismatch=!j.Local&&snapshot!=null&&!Same(j.Folder,snapshot.save_path);
             var meanRate=speeds.Live(j.Hash);
-            var stamp=new PaintedJob(j,shownName,snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
-                snapshot?.dlspeed??0,snapshot?.progress??0,snapshot?.priority??0,snapshot?.num_seeds??0,snapshot?.num_leechs??0,
+            var stamp=new PaintedJob(j,shownName,mismatch?"different-folder":snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
+                snapshot?.dlspeed??0,snapshot?.progress??0,movable.Contains(j.Hash)?DisplayPriority(j.Hash):0,snapshot?.num_seeds??0,snapshot?.num_leechs??0,
                 movable.Contains(j.Hash),state.ExternalJobs.ContainsKey(j.Hash),Night,meanRate,ForeColor);
             bool sameIndex=wanted.Count<current.Count&&current[wanted.Count].Name==j.Hash;
             if(sameIndex&&paintedJobs.TryGetValue(j.Hash,out var previous)&&previous==stamp){
@@ -299,8 +301,9 @@ partial class Desk:Form{
                 "stoppedDL"=>"已暂停","queuedDL"=>"排队中","stalledDL"=>"等待节点","error"=>"错误","missingFiles"=>"文件缺失",
                     "checkingDL" or "checkingResumeData"=>"正在校验",_=>$"{t.progress:P1} · {rate}"};
             }else if(busy || !viewChecked)msg="获取状态中";
+            if(mismatch)msg="目录不符 · 未接管";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";
-            if(movable.Contains(j.Hash))msg=$"↕ {tasks[j.Hash].priority} · {msg}";
+            if(movable.Contains(j.Hash))msg=$"↕ {DisplayPriority(j.Hash)} · {msg}";
             var item=sameIndex?current[wanted.Count]:new ListViewItem(new[]{shownName,j.Episode.ToString("00"),msg,j.Title}){Tag=j,Name=j.Hash};
             if(sameIndex){
                 if(item.Text!=shownName)item.Text=shownName;
@@ -312,7 +315,7 @@ partial class Desk:Form{
             var color=Rank(j)==0?accent:ForeColor;
             if(item.ForeColor!=color)item.ForeColor=color;
             string tooltip=movable.Contains(j.Hash)?"拖到另一条 ↕ 任务调整优先级 · "+j.Title:j.Title;
-            if(!j.Local&&tasks.TryGetValue(j.Hash,out var peer)&&peer.progress<1&&!Stopped(peer))
+            if(!j.Local&&tasks.TryGetValue(j.Hash,out var peer)&&Own(j,peer)&&peer.progress<1&&!Stopped(peer))
                 tooltip+=$"\n已连做种 {peer.num_seeds} · 下载节点 {peer.num_leechs}";
             if(meanRate is double mean)
                 tooltip+=$"\n近 30 秒均速 {mean:0.00} MiB/s";

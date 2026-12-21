@@ -107,6 +107,8 @@ partial class Desk {
         .Select(j=>j.Hash).ToHashSet();
 
     string? dragging;
+    Dictionary<string,int>? priorityPreview;
+    int DisplayPriority(string hash)=>priorityPreview?.GetValueOrDefault(hash)??tasks[hash].priority;
     readonly Label priorityHint=new();
     void BindPriority(){
         Caption(priorityHint,"",554,75,110,35,muted,9);
@@ -155,11 +157,16 @@ partial class Desk {
             if(from!=null&&start.SequenceEqual(target))return;
             var saved=from==null?new List<string>():original.Union(start.Where(group.Contains)).ToList();
             status.Text="正在调整下载顺序…";
-            await QueuePriority.Apply(client,start,target,group,Movable,live=>{
-                state.AutomaticOrder=saved;
-                try{state.Save();}catch{state.AutomaticOrder=original;throw;}
-                tasks=live;
-            });
+            // Only the view previews the move. Work renders the verified order on exit.
+            priorityPreview=target.Select((hash,i)=>(hash,rank:i+1)).ToDictionary(x=>x.hash,x=>x.rank);
+            try{
+                Render();
+                await QueuePriority.Apply(client,start,target,group,Movable,live=>{
+                    state.AutomaticOrder=saved;
+                    try{state.Save();}catch{state.AutomaticOrder=original;throw;}
+                    tasks=live;
+                });
+            }finally{priorityPreview=null;}
             nextPromote=0;
             status.Text=from==null?"已恢复自动顺序":"优先级已手动调整";
         });

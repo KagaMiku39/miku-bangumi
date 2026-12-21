@@ -157,6 +157,22 @@ sealed class AliasIndex {
         extraKeys=optional.Distinct().Order(StringComparer.Ordinal).ToArray();
         Version=Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{subjectId,names,extraKeys})));
     }
+    AliasIndex(AliasIndex source,string detail){
+        Id=source.Id;ForeignSubject=source.ForeignSubject;season=source.season;
+        names=[..source.names,detail];keys=source.keys;extraKeys=[..source.extraKeys,Key(Normalize(detail))];
+        Version=source.Version+":"+Compact(detail);
+    }
+    internal AliasIndex WithDetail(string? name){
+        if(name==null||name.Length>150||name.Any(char.IsControl))return this;
+        string a=Compact(names[0]),b=Compact(name);
+        if(a.Length<7||b.Length<=a.Length||b.Length-a.Length>6||
+           !a.Take(3).SequenceEqual(b.Take(3))||a[^2..]!=b[^2..]||
+           SeasonOf(Normalize(name))!=SeasonOf(Normalize(names[0]))||Related.IsMatch(b)||Sequel.IsMatch(name))return this;
+        int pos=0;
+        while(pos<a.Length&&a[pos]==b[pos])pos++;
+        return a[pos..]==b[(pos+b.Length-a.Length)..]&&!b.AsSpan(pos,b.Length-a.Length).ContainsAnyInRange('0','9')
+            ?new AliasIndex(this,name):this;
+    }
     internal AliasIndex WithForeign(string[] aliases)=>new(Id,names[0],ForeignSubject,[..extraKeys,..aliases]);
     internal string? Alternate(string query)=>Alternates(query).FirstOrDefault();
     internal IEnumerable<string> Alternates(string query){

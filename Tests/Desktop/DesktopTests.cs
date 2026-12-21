@@ -430,6 +430,8 @@ sealed class PlanPoll:HttpMessageHandler{
     }
 }
 partial class Desk{
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessageW(IntPtr window,int message,IntPtr value,IntPtr data);
     internal Desk(Downloader testClient):this(false,true){client=testClient;}
     internal void ExerciseUnsubscribeFailure(PlanPoll poll){
         DirectStore.All.Clear();state.Jobs.Clear();

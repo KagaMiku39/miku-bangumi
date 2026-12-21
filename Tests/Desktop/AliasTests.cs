@@ -4,6 +4,15 @@ using System.Text.Json;
 
 static partial class DesktopTests {
     static async Task RunShortTitleCases(){
+        const string shortName="和没有信徒的女神一起攻略异世界",detail="和没有信徒的女神大人一起攻略异世界";
+        const string cover="https://i0.hdslb.com/bfs/new_dyn/same.jpg";
+        string Card(string value)=>$"<img data-src='{cover}'><p class='title_cn'>{value}</p>".Replace('\'','"');
+        var shortIndex=new AliasIndex("123",shortName);
+        Check(YucCalendar.DetailedName(Card(detail),cover)==detail&&
+            YucCalendar.DetailedName(Card(detail)+Card(shortName),cover)==null,"unique calendar detail only");
+        Check(shortIndex.WithDetail(detail).Alternate(shortName)!=null&&
+            shortIndex.WithDetail(detail.Replace("大人","2"))==shortIndex&&shortIndex.WithDetail(detail+" 第二季")==shortIndex,
+            "detail expansion rejects series changes and extra digits");
         const string nia="乱世千金 倪亚‧利斯顿",council="脑洞学生会";
         const string full="乱世千金倪亚‧利斯顿转生为娇弱千金的弑神武人华丽无双录";
         const string jp="凶乱令嬢ニア・リストン 病弱令嬢に転生した神殺しの武人の華麗なる無双録";

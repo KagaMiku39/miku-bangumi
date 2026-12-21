@@ -19,6 +19,25 @@ static class YucCalendar {
         var m=Regex.Match(block,$@"<(?:p|td)[^>]*class=[""']{cls}[""'][^>]*>(.*?)</(?:p|td)>",Opt,TimeSpan.FromMilliseconds(200));
         return m.Success?Clean(m.Groups[1].Value):"";
     }
+    // The schedule sometimes abbreviates the title. Match the detailed card
+    // by its unique cover; never borrow the next card's name.
+    internal static string? DetailedName(string html,string cover){
+        if(cover.Length<24||!cover.StartsWith("https://i0.hdslb.com/bfs/new_dyn/",StringComparison.Ordinal))return null;
+        string marker="data-src=\""+cover+"\"";
+        int pos=0;string? found=null;
+        while((pos=html.IndexOf(marker,pos,StringComparison.Ordinal))>=0){
+            pos+=marker.Length;
+            string block=html.Substring(pos,Math.Min(1300,html.Length-pos));
+            int end=block.IndexOf("data-src=",StringComparison.Ordinal);
+            if(end>=0)block=block[..end];
+            var m=Regex.Match(block,@"<p\b[^>]*class=[""']title_cn[\w-]*[""'][^>]*>(.{2,420}?)</p>",Opt,TimeSpan.FromMilliseconds(50));
+            if(!m.Success)continue;
+            string name=Clean(Regex.Replace(m.Groups[1].Value,@"<[^>]+>",""));
+            if(name.Length is <3 or >150||found!=null&&found!=name)return null;
+            found=name;
+        }
+        return found;
+    }
     internal static List<YucEntry> Parse(string html,int season=0){
         var result=new List<YucEntry>();
         var headings=Regex.Matches(html,@"<td[^>]*class=[""'][^""']*\bdate2\b[^""']*[""'][^>]*>(.*?)</td>",Opt,TimeSpan.FromSeconds(1));

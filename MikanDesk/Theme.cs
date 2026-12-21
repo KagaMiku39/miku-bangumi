@@ -284,7 +284,7 @@ partial class Desk {
             var fill=e.Item.Selected?mint:e.ItemIndex%2==0?paper:Night?Color.FromArgb(31,35,45):Color.White;
             using var brush=new SolidBrush(fill);
             e.Graphics.FillRectangle(brush,rc);
-            if(e.ColumnIndex==2 && e.Item.Tag is Job j && tasks.TryGetValue(j.Hash,out var info) && info.progress>0 && info.progress<1){
+            if(e.ColumnIndex==2 && e.Item.Tag is Job j && tasks.TryGetValue(j.Hash,out var info) && Own(j,info) && info.progress>0 && info.progress<1){
                 int pad=LogicalToDeviceUnits(9);
                 var track=new Rectangle(rc.X+pad,rc.Bottom-LogicalToDeviceUnits(7),Math.Max(1,rc.Width-2*pad),LogicalToDeviceUnits(3));
                 using var light=new SolidBrush(soft);using var bar=new SolidBrush(Color.FromArgb(26,186,177));
@@ -300,7 +300,7 @@ partial class Desk {
         TextRenderer.DrawText(g,label,f,r,fg,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis);
     }
     void Stats(){
-        var list=state.Jobs.Values.Select(j=>tasks.GetValueOrDefault(j.Hash)).OfType<Transfer>().ToList();
+        var list=state.Jobs.Values.Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToList();
         long rate=list.Sum(t=>t.dlspeed);
         speed.Text=rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";
         int done=list.Count(t=>t.progress>=1)+state.Jobs.Values.Count(j=>j.Local),active=list.Count(t=>t.state is "downloading" or "forcedDL" or "stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
@@ -308,11 +308,12 @@ partial class Desk {
         activityLabel.Text=active>0?"下载中":PausedQueue&&!HasRunningDownloads()?"已暂停":queued>0?"排队中":"空闲";
         counts.Text=$"下载 {active}  ·  排队 {queued}";
         if(ball?.Visible==true){
-            var details=state.Jobs.Values.Where(j=>!state.ExternalJobs.ContainsKey(j.Hash)&&
-                tasks.TryGetValue(j.Hash,out var t)&&t.progress<1&&t.state is "downloading" or "forcedDL" or "stalledDL")
+            var details=state.Jobs.Values.Where(j=>!j.Local&&
+                tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&t.progress<1&&t.state is "downloading" or "forcedDL" or "stalledDL")
                 .OrderBy(j=>tasks[j.Hash].state=="stalledDL").ThenBy(j=>j.Name).ThenBy(j=>j.Episode)
                 .Select(j=>new FloatEpisode(j.Name,j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed));
-            ball.UpdateStats(done,list.Count,list.Count==0?0:list.Average(x=>x.progress),rate,details);
+            int local=state.Jobs.Values.Count(j=>j.Local),total=list.Count+local;
+            ball.UpdateStats(done,total,total==0?0:(list.Sum(x=>x.progress)+local)/total,rate,details);
         }
         if(home)summary.Text=prefs.MikanEnabled&&prefs.CalendarSource=="mikan"?"蜜柑":"yuc.wiki";
         else if(library){
@@ -320,7 +321,7 @@ partial class Desk {
             var visible=shelf.Controls.OfType<Poster>().ToArray();
             var shown=visible.Select(p=>p.Id).ToHashSet();
             int ready=state.Jobs.Values.Where(j=>shown.Contains(IdOf(j.Key)))
-                .Count(j=>j.Local||tasks.GetValueOrDefault(j.Hash) is {progress:>=1});
+                .Count(j=>j.Local||tasks.TryGetValue(j.Hash,out var readyTask)&&Own(j,readyTask)&&readyTask.progress>=1);
             string full=$"{visible.Length} 部  ·  {ready} 集可播放";
             // At the minimum window width the header keeps the useful counts
             // and drops only the trailing word instead of showing an ellipsis.
@@ -335,8 +336,8 @@ partial class Desk {
         string q=search.Text.Trim();
         if(q.Length>0 && !(j.Name+j.Title).Contains(q,StringComparison.OrdinalIgnoreCase))return false;
         if(filter==0)return true;
-        if(filter==3)return j.Local||tasks.TryGetValue(j.Hash,out var done)&&done.progress>=1;
-        return tasks.TryGetValue(j.Hash,out var t) && filter switch{
+        if(filter==3)return j.Local||tasks.TryGetValue(j.Hash,out var done)&&Own(j,done)&&done.progress>=1;
+        return tasks.TryGetValue(j.Hash,out var t) && !j.Local && Own(j,t) && filter switch{
             1=>t.state is "downloading" or "forcedDL" or "stalledDL",
             2=>t.state=="queuedDL",_=>true};
     }
