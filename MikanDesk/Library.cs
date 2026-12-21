@@ -40,6 +40,8 @@ sealed class Poster:Control{
     public Image? Cover;
     public Action? OnFirstPaint;
     public bool Picked;
+    protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+    protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
     public string Info="";
     Bitmap? preview;
     (Size Size,int Dpi,bool Dark,bool Focused,bool Picked,string Info,Image? Cover) stamp;
@@ -70,6 +72,12 @@ sealed class Poster:Control{
         }
         e.Graphics.DrawImageUnscaled(preview,0,0);
     }
+    internal static Rectangle ArtBounds(Rectangle slot,Size image){
+        if(image.Width<1||image.Height<1)return slot;
+        double scale=Math.Min(slot.Width/(double)image.Width,slot.Height/(double)image.Height);
+        int w=Math.Max(1,(int)Math.Round(image.Width*scale)),h=Math.Max(1,(int)Math.Round(image.Height*scale));
+        return new(slot.Left+(slot.Width-w)/2,slot.Top+(slot.Height-h)/2,w,h);
+    }
     internal static void Draw(Graphics g,Control owner,Rectangle bounds,string Text,string Info,Image? Cover,bool Picked,bool Focused,bool grayText=false){
         int U(int n)=>owner.LogicalToDeviceUnits(n);
         int Width=bounds.Width,Height=bounds.Height;
@@ -80,20 +88,27 @@ sealed class Poster:Control{
         g.InterpolationMode=InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
         int pad=U(3),w=Width-pad*2,h=Height-U(49);
+        if(w<1||h<1){g.Restore(saved);return;}
+        var area=ArtBounds(new Rectangle(pad,pad,w,h),Cover?.Size??Size.Empty);
+        int radius=Math.Min(U(16),Math.Min(area.Width,area.Height)/2);
         using var path=new GraphicsPath();
-        path.AddRoundedRectangle(new Rectangle(pad,pad,w,h),new Size(U(21),U(21)));
+        if(radius>0)path.AddRoundedRectangle(area,new Size(radius,radius));else path.AddRectangle(area);
         using var fill=new SolidBrush(Cover==null?Desk.soft:owner.BackColor);g.FillPath(fill,path);
         if(Cover is {} art){
-            float scale=Math.Min(w/(float)art.Width,h/(float)art.Height);
-            float sw=art.Width*scale,sh=art.Height*scale;
             var state=g.Save();g.SetClip(path);
-            g.DrawImage(art,new RectangleF(pad+(w-sw)/2,pad+(h-sh)/2,sw,sh));
+            g.DrawImage(art,area);
             g.Restore(state);
+        }else if(owner is Poster folder&&Desk.IsFolderCard(folder.Id)){
+            Glass.Glyph(g,"\uE8B7",Width/2,pad+h/2,U(44),Desk.accent);
         }else TextRenderer.DrawText(g,Text,Font,new Rectangle(U(10),pad,w-U(17),h),Desk.muted,TextFormatFlags.PreserveGraphicsTranslateTransform|TextFormatFlags.NoPrefix|TextFormatFlags.WordBreak|TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
         if(Picked||Focused){
-            using var pen=new Pen(Desk.accent,U(3));g.DrawPath(pen,path);
-            if(Picked){using var b=new SolidBrush(Color.Teal);g.FillEllipse(b,Width-U(32),U(10),U(22),U(22));
-                TextRenderer.DrawText(g,"✓",Font,new Rectangle(Width-U(32),U(10),U(22),U(22)),Color.White,TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter);}
+            using var pen=new Pen(Picked?Desk.accent:Desk.muted,U(Picked?3:1));g.DrawPath(pen,path);
+            if(Picked){
+                int cx=area.Right-U(18),cy=area.Top+U(18);
+                using var b=new SolidBrush(Color.Teal);g.FillEllipse(b,cx-U(11),cy-U(11),2*U(11),2*U(11));
+                using var tick=new Pen(Color.White,U(2)){LineJoin=LineJoin.Round};
+                g.DrawLines(tick,new Point[]{new(cx-U(5),cy),new(cx-U(1),cy+U(4)),new(cx+U(5),cy-U(4))});
+            }
         }
         using var bold=new Font(Font.FontFamily,10,FontStyle.Bold);
         const TextFormatFlags align=TextFormatFlags.PreserveGraphicsTranslateTransform|TextFormatFlags.PreserveGraphicsClipping|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.VerticalCenter;
@@ -252,7 +267,7 @@ partial class Desk{
         shelf.Invalidate(true);
     }
     async Task LoadCover(string id){
-        if(testing||covers.ContainsKey(id)||retryCover.GetValueOrDefault(id)>Environment.TickCount64)return;
+        if(IsFolderCard(id)||testing||covers.ContainsKey(id)||retryCover.GetValueOrDefault(id)>Environment.TickCount64)return;
         covers[id]=null;
         try{
             var path=ScheduleOf(id)?.Cover;
@@ -284,7 +299,8 @@ partial class Desk{
                 shelf.Controls.Add(p);Tip(p,name);
                 void OpenPoster(){
                     picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
-                    if(Episodes().Any(ep=>ep.Id==id))OpenSelection(true);
+                    if(IsFolderCard(id))BrowseLocal(id,name);
+                    else if(Episodes().Any(ep=>ep.Id==id))OpenSelection(true);
                     else status.Text="等待新集 · 右键可选集下载";
                 }
                 p.MouseClick+=(_,e)=>{
@@ -293,30 +309,38 @@ partial class Desk{
                     else OpenPoster();
                 };
                 var menu=new TrayStrip();
-                var latest=new ToolStripMenuItem("只追最新集"){Tag=1};
-                menu.Items.Add(latest);
-                menu.Items.Add(new ToolStripSeparator());
-                var planItem=new ToolStripMenuItem("下载计划…");
-                var select=menu.Items.Add("选集下载…",null,(_,_)=>_=DownloadDirectAvailable([id],false,choose:true));
-                menu.Items.Add(planItem);
-                var separator=new ToolStripSeparator();menu.Items.Add(separator);
-                var cancel=menu.Items.Add("取消追番",null,(_,_)=>{
-                    if(!DirectStore.All.ContainsKey(id))return;
-                    picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
-                    if(picked.SetEquals([id]))Unsubscribe();
-                });
-                menu.Opening+=(_,_)=>{
-                    bool followed=DirectStore.All.ContainsKey(id);
-                    latest.Checked=prefs.LatestOnly.Contains(id);latest.Enabled=!busy&&!working;
-                    separator.Visible=cancel.Visible=select.Visible=followed;
-                    select.Enabled=planItem.Enabled=cancel.Enabled=followed&&!busy&&!working&&!directPlanning;
-                };
-                latest.Click+=(_,_)=>SetLatest(id,!prefs.LatestOnly.Contains(id));
-                planItem.Click+=(_,_)=>{picked.Clear();picked.Add(id);UpdateShelf();PlanDownloads();};
+                if(!IsFolderCard(id)){
+                    var latest=new ToolStripMenuItem("只追最新集"){Tag=1};
+                    menu.Items.Add(latest);
+                    menu.Items.Add(new ToolStripSeparator());
+                    var planItem=new ToolStripMenuItem("下载计划…");
+                    var select=menu.Items.Add("选集下载…",null,(_,_)=>_=DownloadDirectAvailable([id],false,choose:true));
+                    menu.Items.Add(planItem);
+                    var separator=new ToolStripSeparator();menu.Items.Add(separator);
+                    var cancel=menu.Items.Add("取消追番",null,(_,_)=>{
+                        if(!DirectStore.All.ContainsKey(id))return;
+                        picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
+                        if(picked.SetEquals([id]))Unsubscribe();
+                    });
+                    menu.Opening+=(_,_)=>{
+                        bool followed=DirectStore.All.ContainsKey(id);
+                        latest.Checked=prefs.LatestOnly.Contains(id);latest.Enabled=!busy&&!working;
+                        separator.Visible=cancel.Visible=select.Visible=followed;
+                        select.Enabled=planItem.Enabled=cancel.Enabled=followed&&!busy&&!working&&!directPlanning;
+                    };
+                    latest.Click+=(_,_)=>SetLatest(id,!prefs.LatestOnly.Contains(id));
+                    planItem.Click+=(_,_)=>{picked.Clear();picked.Add(id);UpdateShelf();PlanDownloads();};
+                }else{
+                    menu.Items.Add("浏览文件夹",null,(_,_)=>OpenPoster());
+                    menu.Items.Add("打开目录",null,(_,_)=>{
+                        var folder=state.Jobs.Values.FirstOrDefault(j=>j.Local&&IdOf(j.Key)==id)?.Folder;
+                        if(Directory.Exists(folder))OpenDownloadFolder(folder);
+                    });
+                }
                 p.ContextMenuStrip=menu;
                 p.Disposed+=(_,_)=>menu.Dispose();
                 p.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Space){e.SuppressKeyPress=true;OpenPoster();}};
-                if(p.Cover==null)
+                if(p.Cover==null&&!IsFolderCard(id))
                 {
                     p.OnFirstPaint=()=>_=LoadCover(id);
                     // Start decoding while the layout is still settling instead of
@@ -342,7 +366,7 @@ partial class Desk{
             var list=groups.TryGetValue(p.Id,out var existing)?existing.ToArray():Array.Empty<Episode>();
             int done=list.Count(e=>e.Job?.Local==true||e.Job is {} owned&&tasks.TryGetValue(e.Hash,out var observed)&&Own(owned,observed)&&observed.progress>=1);
             string day=ScheduleOf(p.Id) is {} a?CalendarGrid.Week[a.Day]+" · ":"";
-            string info=waitingIds.ContainsKey(p.Id)?day+"等待新集":$"{day}{done}/{list.Length} 集"+(list.Any(e=>state.Choices.ContainsKey(e.Key))?" · 待选":"");
+            string info=IsFolderCard(p.Id)?$"本地文件夹 · {list.Length} 个视频":waitingIds.ContainsKey(p.Id)?day+"等待新集":$"{day}{done}/{list.Length} 集"+(list.Any(e=>state.Choices.ContainsKey(e.Key))?" · 待选":"");
             if(p.Info!=info||p.Picked!=picked.Contains(p.Id)){
                 p.Info=info;p.Picked=picked.Contains(p.Id);p.Invalidate();
             }

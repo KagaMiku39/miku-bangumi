@@ -129,6 +129,15 @@ partial class Desk {
                 g.FillPath(fill,hot);
             }
             if(item.Tag is not (Choice or int)){
+                if(item.Text=="下载全集…"){
+                    int cx=U(22),cy=item.Height/2;
+                    using var stroke=new Pen(item.Enabled?Desk.accent:Desk.muted,Math.Max(1f,U(1))){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+                    g.DrawLine(stroke,cx,cy-U(7),cx,cy+U(1));
+                    g.DrawLines(stroke,new Point[]{new(cx-U(4),cy-U(2)),new(cx,cy+U(2)),new(cx+U(4),cy-U(2))});
+                    g.DrawLine(stroke,cx-U(7),cy+U(5),cx+U(7),cy+U(5));
+                    g.DrawLine(stroke,cx-U(5),cy+U(8),cx+U(5),cy+U(8));
+                    return;
+                }
                 string glyph=item.Text switch{
                     "退出米库追番" or "退出"=>"\uE7E8",
                     "打开米库追番" or "打开窗口"=>"\uE80F",
@@ -142,7 +151,7 @@ partial class Desk {
                     "追番并下最新集"=>"\uE735",
                     "仅下载最新集"=>"\uE896",
                     "追番并选集…"=>"\uE734",
-                    "下载全集…"=>"\uE8FD",
+                    "浏览文件夹"=>"\uE8B7",
                     "扫描已有番剧"=>"\uE8FE",
                     string t when t.Contains("追番")=>"\uE734",
                     string t when t.Contains("目录")=>"\uED25",
@@ -153,7 +162,10 @@ partial class Desk {
                     string t when t.Contains("下载")=>"\uE896",
                     string t when t.Contains("添加")=>"\uE710",
                     _=>"\uE8A7"};
-                Glass.Glyph(g,glyph,U(22),item.Height/2,U(15),item.Enabled?Desk.accent:Desk.muted);
+                var tint=item.Text is "追番并下最新集" or "追番并选集…"
+                    ?night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10)
+                    :Desk.accent;
+                Glass.Glyph(g,glyph,U(22),item.Height/2,U(15),item.Enabled?tint:Desk.muted);
                 return;
             }
             float x=U(23),y=item.Height/2f,scale=strip.DeviceDpi/96f;

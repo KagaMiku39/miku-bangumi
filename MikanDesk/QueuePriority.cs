@@ -144,6 +144,19 @@ partial class Desk {
         }
         var original=state.AutomaticOrder;
         if(from==null&&original.Count==0)return;
+        // Show a provisional drop immediately. Work reads a fresh queue and
+        // redraws on all exits, including connection failure or a stale target.
+        if(!busy&&!working&&from!=null&&to!=null){
+            var current=Movable(tasks);
+            if(current.Contains(from)&&current.Contains(to)){
+                try{
+                    var draft=QueuePriority.Arrange(QueuePriority.Snapshot(tasks.Values),current,original,from,to);
+                    priorityPreview=draft.Select((hash,i)=>(hash,rank:i+1)).ToDictionary(x=>x.hash,x=>x.rank);
+                    Render();
+                }catch(InvalidDataException){ /* changing queue, wait for the server snapshot */ }
+                finally{priorityPreview=null;}
+            }
+        }
         await Work(async()=>{
             var group=Movable(tasks);
             var start=QueuePriority.Snapshot(tasks.Values);

@@ -59,7 +59,8 @@ partial class Desk {
         menu.Closed+=(_,_)=>BeginInvoke((Action)menu.Dispose);
         menu.Show(Cursor.Position);
     }
-    bool scanning;
+    internal static bool IsFolderCard(string id)=>id.Length==12&&id.StartsWith("1",StringComparison.Ordinal);
+    volatile bool scanning;
     internal static List<(string Folder,string Name,string Relative,int Episode)> LocalVideos(string root){
         var results=new List<(string,string,string,int)>();
         var options=new EnumerationOptions{IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint|FileAttributes.Hidden|FileAttributes.System};
@@ -89,59 +90,80 @@ partial class Desk {
         try{
             status.Text="正在扫描下载目录…";
             string root=Host.Root;
-            var found=await Task.Run(()=>LocalVideos(root));
-            if(IsDisposed||root!=Host.Root)return;
-            var skip=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var unknown=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var registered=state.Jobs.Values.Concat(state.EditionBackups.Values).ToArray();
-            foreach(var j in registered){
-                if(j.Local){skip.Add(Path.GetFullPath(Path.Combine(j.Folder,j.FileName)));continue;}
-                try{
-                    var cached=Downloader.Cache(j.Hash);
-                    string[] files=File.Exists(cached)&&new FileInfo(cached).Length<=6<<20
-                        ?TorrentGuard.Inspect(await File.ReadAllBytesAsync(cached),j.Hash).Files
-                        :tasks.ContainsKey(j.Hash)&&Downloader.Running()?await client.Files(j.Hash):[];
-                    if(files.Length==0)unknown.Add(HostPath(j.Folder));
-                    foreach(var file in files)skip.Add(Path.GetFullPath(Path.Combine(j.Folder,file)));
-                }catch(Exception ex)when(ex is not OutOfMemoryException){unknown.Add(HostPath(j.Folder));}
-            }
-            static string HostPath(string p)=>Path.TrimEndingDirectorySeparator(Path.GetFullPath(p))+Path.DirectorySeparatorChar;
-            if(IsDisposed||root!=Host.Root||!registered.Take(state.Jobs.Count).SequenceEqual(state.Jobs.Values)){
-                status.Text="任务有变化，请重新扫描";return;
-            }
-            var before=state.Jobs;
-            var updated=new Dictionary<string,Job>(before);
-            var usedIds=before.Keys.Select(IdOf).ToHashSet();
-            long nextId=100000000000;
-            foreach(var folder in found.GroupBy(v=>v.Folder,StringComparer.OrdinalIgnoreCase)){
-                var existing=before.Values.FirstOrDefault(j=>Same(j.Folder,folder.Key));
-                var resolved=YucFeed.ResolveLocalFolder(folder.First().Name);
-                string id;
-                if(existing!=null)id=IdOf(existing.Key);
-                else if(resolved is {} hit&&!usedIds.Contains(hit.Id))id=hit.Id;
-                else{
-                    while(usedIds.Contains(nextId.ToString(CultureInfo.InvariantCulture)))nextId++;
-                    id=nextId.ToString(CultureInfo.InvariantCulture);
+            var snapshot=state.Jobs.Values.ToArray();
+            var registered=snapshot.Concat(state.EditionBackups.Values).ToArray();
+            var known=tasks.Keys.ToHashSet();
+            var result=await Task.Run(async ()=>{
+                bool online=known.Count>0&&Downloader.Running();
+                var found=LocalVideos(root);
+                var skip=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var unknown=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach(var j in registered){
+                    if(j.Local){skip.Add(Path.GetFullPath(Path.Combine(j.Folder,j.FileName)));continue;}
+                    try{
+                        var cached=Downloader.Cache(j.Hash);
+                        string[] files=File.Exists(cached)&&new FileInfo(cached).Length<=6<<20
+                            ?TorrentGuard.Inspect(await File.ReadAllBytesAsync(cached),j.Hash).Files
+                            :online&&known.Contains(j.Hash)?await client.Files(j.Hash):[];
+                        if(files.Length==0)unknown.Add(HostPath(j.Folder));
+                        foreach(var file in files)skip.Add(Path.GetFullPath(Path.Combine(j.Folder,file)));
+                    }catch(Exception ex)when(ex is not OutOfMemoryException){unknown.Add(HostPath(j.Folder));}
                 }
-                usedIds.Add(id);
-                string shown=existing?.Name??resolved?.Name??folder.First().Name;
-                foreach(var v in folder){
-                    string full=Path.GetFullPath(Path.Combine(v.Folder,v.Relative));
-                    if(!skip.Add(full)||unknown.Any(p=>full.StartsWith(p,StringComparison.OrdinalIgnoreCase)))continue;
-                    string hash=Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(full)));
-                    string key=id+"-"+v.Episode;
-                    for(int i=2;updated.ContainsKey(key);i++)key=id+"-"+v.Episode+"-"+i;
-                    updated.Add(key,new Job(key,shown,v.Episode,v.Relative,hash,v.Folder,Local:true,FileName:v.Relative));
+                static string HostPath(string p)=>Path.TrimEndingDirectorySeparator(Path.GetFullPath(p))+Path.DirectorySeparatorChar;
+                var before=snapshot.ToDictionary(j=>j.Key);
+                var updated=new Dictionary<string,Job>(before);
+                var usedIds=before.Keys.Select(IdOf).ToHashSet();
+                var mapped=before.Values.Where(j=>j.Local&&IsFolderCard(IdOf(j.Key))).GroupBy(j=>HostPath(j.Folder),StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
+                long nextId=100000000000;
+                foreach(var folder in found.GroupBy(v=>v.Folder,StringComparer.OrdinalIgnoreCase)){
+                    // Files from another client belong to their directory, never to a same-named subscription.
+                    var existing=mapped.GetValueOrDefault(HostPath(folder.Key));
+                    string id;
+                    if(existing!=null)id=IdOf(existing.Key);
+                    else{
+                        while(usedIds.Contains(nextId.ToString(CultureInfo.InvariantCulture)))nextId++;
+                        id=nextId.ToString(CultureInfo.InvariantCulture);
+                    }
+                    usedIds.Add(id);
+                    string shown=existing?.Name??folder.First().Name;
+                    foreach(var v in folder){
+                        string full=Path.GetFullPath(Path.Combine(v.Folder,v.Relative));
+                        if(!skip.Add(full)||unknown.Any(p=>full.StartsWith(p,StringComparison.OrdinalIgnoreCase)))continue;
+                        string hash=Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(full)));
+                        string key=id+"-"+v.Episode;
+                        for(int i=2;updated.ContainsKey(key);i++)key=id+"-"+v.Episode+"-"+i;
+                        updated.Add(key,new Job(key,shown,v.Episode,v.Relative,hash,v.Folder,Local:true,FileName:v.Relative));
+                    }
                 }
-            }
-            int added=updated.Count-before.Count;
-            if(added>0){
-                state.Jobs=updated;
-                try{state.Save();}catch{state.Jobs=before;throw;}
-                Render();Stats();if(library)UpdateShelf();
-            }
-            status.Text=added>0?$"已导入 {added} 集":"没有新视频";
-        }catch(Exception ex)when(ex is not OutOfMemoryException){status.Text="扫描中断，已有记录保留";Sync.Note("扫描 · "+ex.GetType().Name);}
+                return updated;
+            }).ConfigureAwait(false);
+            if(IsDisposed||Disposing)return;
+            await InvokeAsync(()=>{
+                if(root!=Host.Root||!snapshot.SequenceEqual(state.Jobs.Values)||!registered.Skip(snapshot.Length).SequenceEqual(state.EditionBackups.Values)){
+                    status.Text="任务有变化，请重新扫描";return;
+                }
+                var before=state.Jobs;
+                int added=result.Count-before.Count;
+                if(added>0){
+                    state.Jobs=result;
+                    try{state.Save();}catch{state.Jobs=before;throw;}
+                    if(library){
+                        shelfDay=-1;MarkDay();
+                        if(shelfSeason!=0)SelectSeason(0);
+                        search.Clear();
+                    }
+                }
+                // A second scan can also restore a stale/filtered card view.
+                Render();
+                status.Text=added>0?$"已导入 {added} 集":"没有新视频";
+            });
+        }catch(Exception ex)when(ex is not OutOfMemoryException){
+            if(IsDisposed||Disposing)return;
+            if(testing)throw;
+            Sync.Note("扫描 · "+ex.GetType().Name+" · "+ex.TargetSite?.Name);
+            try{await InvokeAsync(()=>{status.Text="扫描中断，已有记录保留";});}catch(InvalidOperationException)when(IsDisposed||Disposing){}
+        }
         finally{scanning=false;}
     }
 }

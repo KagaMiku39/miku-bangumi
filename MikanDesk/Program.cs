@@ -207,7 +207,10 @@ partial class Desk:Form{
         try{if(state.Jobs.Count>0 && Downloader.Running()){
             unrestricted=await CheckFullSpeed();
             tasks=(await client.List()).ToDictionary(x=>x.hash);sampled=true;
-            if(!state.DirectSwitches.Values.Any(s=>s.Pending()))await PromoteRecent();
+            if(!state.DirectSwitches.Values.Any(s=>s.Pending())){
+                await PromoteRecent();
+                await RecoverBlockedQueue();
+            }else recovery.Clear();
         }else tasks.Clear();}catch{if(!Downloader.Running())tasks.Clear();}
         finally{
             updating=false;

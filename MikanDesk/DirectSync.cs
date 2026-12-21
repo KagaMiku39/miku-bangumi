@@ -288,7 +288,7 @@ partial class Desk {
                     if(Interrupted())return;
                     if(state.Jobs.ContainsKey(key)||state.Jobs.Values.Any(j=>j.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase)))continue;
                     bool queuePaused=PausedQueue;
-                    if(seed==null)await client.AddMagnet(r.Magnet,folder,r.Hash,queuePaused);
+                    if(seed==null)await client.AddMagnet(CatalogMagnet(r),folder,r.Hash,queuePaused);
                     else await client.Add(seed,folder,r.Hash,stopped:queuePaused);
                     if(manual&&Paused){
                         if(queuePaused)prefs.Resume.Add(r.Hash);

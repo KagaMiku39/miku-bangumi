@@ -231,7 +231,7 @@ partial class Desk {
         list.SelectedIndexChanged+=(_,_)=>Buttons();
         scope.SelectedIndexChanged+=(_,_)=>RefreshList();
         direction.SelectedIndexChanged+=(_,_)=>list.Invalidate();
-        scope.Primary(strong);
+        scope.Primary(strong,["\uE73A","\uE8A9"]);
         RefreshList();
         var backfill=Put(f,new SwitchBox{Text="空闲补位（最多 8 项）",Checked=cfg.Backfill},24,396,345,30);
         void BackfillMode()=>backfill.Enabled=strategy.SelectedIndex==0;
@@ -245,7 +245,7 @@ partial class Desk {
             if(directPlanning||directWorking){hint.Text="正在添加任务，请稍后重试。";return;}
             cfg.Active=false;cfg.Queue.Clear();DirectPlanStore.Save();status.Text="计划已结束，已添加的任务保留。";f.Close();
         });
-        QueueOptions(f,cfg.Active?146:24,402);
+        QueueOptions(f,cfg.Active?146:24,442);
         Command(f,"下载设置",cfg.Active?292:171,442,99,()=>Settings(SettingsPage.Downloads,f));
         Command(f,"关闭",397,442,85,f.Close);
         var start=Command(f,cfg.Active?"替换计划":"开始下载",492,442,140,()=>{

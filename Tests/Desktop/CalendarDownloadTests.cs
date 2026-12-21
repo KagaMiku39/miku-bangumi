@@ -15,6 +15,20 @@ partial class Desk{
             var rect=calendarGrid.Card(0);
             typeof(CalendarGrid).GetMethod("OnMouseClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
                 .Invoke(calendarGrid,[new MouseEventArgs(MouseButtons.Right,1,rect.Left+6,rect.Top+6,0)]);
+            var menu=calendarGrid.actions;
+            if(searches==0&&menu.Items[0].Text=="追番并下最新集"){
+                using var frame=new Bitmap(menu.Width,menu.Height);
+                menu.DrawToBitmap(frame,menu.ClientRectangle);
+                frame.Save("calendar-actions.png",System.Drawing.Imaging.ImageFormat.Png);
+                var symbols=new HashSet<string>();
+                foreach(var item in menu.Items.Cast<ToolStripItem>().Take(4)){
+                    var area=item.Bounds;area.Width=menu.LogicalToDeviceUnits(38);
+                    using var icon=frame.Clone(area,frame.PixelFormat);
+                    using var bytes=new MemoryStream();icon.Save(bytes,System.Drawing.Imaging.ImageFormat.Png);
+                    symbols.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes.ToArray())));
+                }
+                DesktopTests.Check(symbols.Count==4,"four calendar actions draw different icons");
+            }
             calendarGrid.actions.Items[index].PerformClick();calendarGrid.actions.Close();
             Pump();
         }

@@ -373,6 +373,8 @@ static partial class DesktopTests {
         using var empty=new Desk(new Downloader(api,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         empty.ExerciseCalendarDownloads(manual);
         empty.ExerciseClients();
+        empty.ExerciseLocalFolders();
+        CheckRecovery();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }
@@ -561,10 +563,30 @@ partial class Desk{
                 list.Items.Count==1&&list.Items[0]!.ToString()!.Contains("8000"),"mixed plan shows actual count and only the eligible title");
             scope.SelectedIndex=1;
             DesktopTests.Check(list.Items.Count==2,"expanding a mixed plan requires choosing all direct subscriptions");
+            var restore=dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="恢复自动顺序");
+            DesktopTests.Check(!dialog.Controls.Cast<Control>().Any(c=>c!=restore&&c.Visible&&c.Bounds.IntersectsWith(restore.Bounds)),
+                "restore order does not cover backfill or adjacent controls");
             void Click(string name)=>dialog.Controls.OfType<SoftButton>().Single(b=>b.Text==name).PerformClick();
             Click("切换集序");
             DesktopTests.Check(list.Items[0]!.ToString()!.Contains("最早优先")&&list.Items[1]!.ToString()!.Contains("最新优先"),"order labels match the selector");
-            Click("下移");Click("上移");
+            int hides=0,creates=0;list.VisibleChanged+=(_,_)=>{if(!list.Visible)hides++;};list.HandleCreated+=(_,_)=>creates++;
+            var costs=new List<double>();
+            byte[] DrawOrder(){
+                using var frame=new Bitmap(list.Width,list.Height);
+                list.DrawToBitmap(frame,list.ClientRectangle);
+                using var stream=new MemoryStream();frame.Save(stream,ImageFormat.Png);
+                return System.Security.Cryptography.SHA256.HashData(stream.ToArray());
+            }
+            var before=DrawOrder();byte[]? after=null;
+            for(int trial=0;trial<30;trial++){
+                foreach(string action in new[]{"下移","上移"}){
+                    var sw=System.Diagnostics.Stopwatch.StartNew();Click(action);list.Update();costs.Add(sw.Elapsed.TotalMilliseconds);
+                    if(after==null)after=DrawOrder();
+                }
+            }
+            costs.Sort();
+            DesktopTests.Check(creates==0&&hides==0&&list.SelectedIndex==0&&before.SequenceEqual(DrawOrder())&&!before.SequenceEqual(after!),
+                $"60 moves without hiding, recreating or residual pixels, median={costs[30]:F2}ms p95={costs[56]:F2}ms");
             void Raise(string method,EventArgs args)=>typeof(ListBox).GetMethod(method,
                 System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(list,[args]);
             Raise("OnMouseDown",new MouseEventArgs(MouseButtons.Left,1,5,5,0));
