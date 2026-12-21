@@ -51,7 +51,12 @@ sealed class DirectSpeeds {
         // Subtitle compatibility precedes speed. Cross-cut timing can only
         // be confirmed after download, so reserve those for a missing edition.
         var all=rows.ToArray();
-        if(all.Any(r=>!r.CrossVersion))all=all.Where(r=>!r.CrossVersion).ToArray();
+        if(all.Any(r=>!r.CrossVersion&&(r.Source!="NYAA"||r.Seeders>0)))
+            all=all.Where(r=>!r.CrossVersion).ToArray();
+        // A verified active alternative beats a known empty swarm, even if
+        // the empty swarm has a historical speed or a preferred language.
+        if(all.Any(r=>r.Source=="NYAA"&&r.Seeders>0&&r.TorrentUrl.Length>0&&r.Episode==all[0].Episode))
+            all=all.Where(r=>r.Source!="NYAA"||r.Seeders>0).ToArray();
         var embedded=all.Where(r=>!r.Sidecar).ToArray();
         if(embedded.Length==0||embedded.Length==all.Length)return PickLanguage(all,floor);
         var best=PickLanguage(embedded,floor);
@@ -82,14 +87,23 @@ sealed class DirectSpeeds {
             // with simplified subtitles over an unmeasured magnet for this episode.
             if(simple.Source!="NYAA"&&simple.TorrentUrl.Length==0&&simple.Magnet.Length>0){
                 var seeded=ranked.FirstOrDefault(r=>r.Source=="NYAA"&&r.Episode==simple.Episode&&
-                    r.Seeders>=5&&r.TorrentUrl.Length>0&&(r.Score>=300||r.Score>=200&&Desk.SimplifiedDual(r.Title)));
+                    r.Seeders>=1&&r.TorrentUrl.Length>0&&(r.Score>=300||r.Score>=200&&Desk.SimplifiedDual(r.Title)));
                 if(seeded!=null)return seeded;
+                var active=ranked.FirstOrDefault(r=>r.Source=="NYAA"&&r.Episode==simple.Episode&&
+                    r.Seeders>=10&&r.TorrentUrl.Length>0&&r.Score>=100);
+                if(active!=null)return active;
+            }
+            if(simple.Source=="NYAA"&&simple.Seeders is >0 and <=2){
+                var alternative=ranked.FirstOrDefault(r=>r.Episode==simple.Episode&&r.Source=="NYAA"&&
+                    r.Seeders>=20&&r.TorrentUrl.Length>0&&r.Score>=200&&Desk.SimplifiedDual(r.Title));
+                if(alternative!=null)return alternative;
             }
             return simple.Source=="NYAA"&&simple.Seeders==0?ranked.First():simple;
         }
         if(speed>=floor)return simple;
         return ranked.Where(r=>r.Score<300).Select(r=>(row:r,rate:Estimate(r)))
-            .Where(x=>Beats(speed,x.rate,x.row.Score/100,floor)).OrderBy(x=>EstimatedSeconds(x.row)).ThenByDescending(x=>x.rate)
+            .Where(x=>Beats(speed,x.rate,x.row.Score/100,floor)&&
+                (simple.Size<=0||x.row.Size<=0||EstimatedSeconds(x.row)<EstimatedSeconds(simple))).OrderBy(x=>EstimatedSeconds(x.row)).ThenByDescending(x=>x.rate)
             .Select(x=>x.row).FirstOrDefault()??simple;
     }
     // Per-transfer robust rate: median of three full-speed observations.

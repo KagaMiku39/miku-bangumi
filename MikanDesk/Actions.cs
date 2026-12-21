@@ -92,7 +92,7 @@ partial class Desk{
         return Task.FromResult<string?>(kind.ToString());
     }
     internal Action<string>? PreviewPlayback=null;
-    async Task<bool> Play(string hash){
+    async Task<bool> Play(string hash,Job? clip=null){
         void Launch(string path){
             if(testing){PreviewPlayback?.Invoke(path);return;}
             Host.Play(path,prefs.Player);
@@ -103,6 +103,8 @@ partial class Desk{
                 if(!File.Exists(file)){status.Text="本地视频文件已不存在，请重新扫描下载目录。";return false;}
                 Launch(file);return true;
             }
+            var main=clip?.Hash==hash&&clip.MainVideo!=null?clip:state.Jobs.Values.FirstOrDefault(j=>j.Hash==hash&&j.MainVideo!=null);
+            if(main!=null&&MainReady(main)){Launch(Path.GetFullPath(Path.Combine(main.Folder,main.MainVideo!)));return true;}
             if(!tasks.TryGetValue(hash,out var t)||t.progress<1){status.Text="该集尚未完成，下载后即可播放。";return false;}
             await client.Play(t,Launch);return true;
         }catch{status.Text="没有找到已完成的视频，请打开下载目录检查。";return false;}
@@ -171,7 +173,8 @@ partial class Desk{
         if(action=="play"){if(selected.Length==1)await Play(first.Hash);else OpenSelection(true);return;}
         if(action=="folder"||action=="copy"){
             try{
-                bool switchedSeries=state.DirectSwitches.Values.Any(s=>s.Phase==DirectSwitchPhase.Switched&&IdOf(s.OldJob.Key)==IdOf(first.Key));
+                bool switchedSeries=state.DirectSwitches.Values.Concat(state.PastTrials).Any(s=>s.Phase==DirectSwitchPhase.Switched&&IdOf(s.OldJob.Key)==IdOf(first.Key))||
+                    state.Jobs.Values.Any(j=>j.ExtraLabel!=null&&IdOf(j.Key)==IdOf(first.Key));
                 string path=first.Local||switchedSeries?first.Folder:state.FolderFor(new(IdOf(first.Key),"",first.Name));
                 if(action=="copy"){Clipboard.SetText(path);status.Text="已复制本地目录。";}
                 else Open(Directory.Exists(path)?path:Host.Root);

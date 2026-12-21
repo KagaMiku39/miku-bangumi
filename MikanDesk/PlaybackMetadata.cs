@@ -6,7 +6,7 @@ partial class Desk {
         string filename=Path.GetFileName(ep.Job?.FileName??"");
         string info=title+" "+downloadedName+" "+filename;
         bool Has(string pattern)=>Regex.IsMatch(info,pattern,RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
-        var tags=new List<string>{$"第 {ep.Number:00} 集"};
+        var tags=new List<string>{ep.Job?.ExtraLabel??$"第 {ep.Number:00} 集"};
         var resolution=Regex.Match(info,@"(?i)(?<!\d)(4320|2160|1440|1080|720|480)([pi]|\b)");
         if(resolution.Success)tags.Add(resolution.Groups[1].Value+(resolution.Groups[2].Value.Equals("i",StringComparison.OrdinalIgnoreCase)?"i":"p"));
         else if(Has(@"\b4K\b"))tags.Add("4K");

@@ -1,14 +1,30 @@
 partial class Desk {
-    bool ConfirmSeries(DirectSubscription sub,List<DirectRelease> choices){
+    internal static string EpisodeSpan(IEnumerable<int> episodes){
+        var parts=new List<string>();
+        int start=0,last=0;
+        void Append(){if(start>0)parts.Add(start==last?start.ToString():$"{start}–{last}");}
+        foreach(int n in episodes.Where(n=>n>0).Distinct().Order()){
+            if(start==0||n!=last+1){Append();start=n;}
+            last=n;
+        }
+        Append();
+        return parts.Count<=4?string.Join("、",parts):string.Join("、",parts.Take(3))+"…";
+    }
+    internal static int[] SeriesGaps(IEnumerable<int> found,int knownLatest,Func<int,bool> exists){
+        var ids=found.ToHashSet();
+        int end=Math.Clamp(Math.Max(knownLatest,ids.DefaultIfEmpty().Max()),0,1899);
+        return Enumerable.Range(1,end).Where(n=>!ids.Contains(n)&&!exists(n)).ToArray();
+    }
+    bool ConfirmSeries(DirectSubscription sub,List<DirectRelease> choices,int[] gaps){
         using var f=Dialog("下载全集",464,223);
         Say(f,sub.Title,24,10,416,36,true);
         long bytes=choices.Sum(r=>Math.Max(0,r.Size));
         var size=choices.All(r=>r.Size>0)?$"  ·  {bytes/1073741824d:0.##} GiB":"";
         Say(f,$"可添加 {choices.Count} 集{size}  ·  1080p",24,54,416,30);
-        Say(f,"仅下载已找到的集数，跳过已有任务。",24,87,416,27);
-        Say(f,PausedQueue?"全局暂停中，继续后开始下载。":Host.Root,24,115,416,28);
+        Say(f,gaps.Length>0?$"未找到 {gaps.Length} 集 · {EpisodeSpan(gaps)}":$"待添加 · 第 {EpisodeSpan(choices.Select(r=>r.Episode))} 集",24,87,416,27);
+        Say(f,PausedQueue?"继续下载后，最新集完成再补特典。":"最新集完成后补片头、片尾、特典和 OVA。",24,115,416,28);
         Command(f,"取消",168,163,112,f.Close);
-        Command(f,PausedQueue?"加入队列":"下载全集",292,163,148,()=>f.DialogResult=DialogResult.OK,true);
+        Command(f,PausedQueue?"加入队列":gaps.Length>0?"下载已找到的":"下载全集",292,163,148,()=>f.DialogResult=DialogResult.OK,true);
         ScaleDialog(f);if(testing)f.Opacity=0;
         return f.ShowDialog(this)==DialogResult.OK;
     }
@@ -57,7 +73,7 @@ partial class Desk {
         int added=0,failed=0,skipped=0,unavailable=0;
         var newHeads=new List<string>();
         var upgrades=new List<(DirectSubscription,DirectRelease)>();
-        string note="";
+        string note="",gapNote="";
         try{
             await foreach(var (sub,result) in SearchManual(ids,single,all||choose,skipRemoved,prepared)){
                 var id=sub.Id;
@@ -72,8 +88,19 @@ partial class Desk {
                 var choices=ManualChoices(sub,rows,BestDirectRelease,!all&&!choose,skipRemoved,Exists);
                 if(skipRemoved&&rows.Max(r=>r.Episode)<sub.Baseline){unavailable++;note="暂未找到最新集";continue;}
                 if(skipRemoved&&choices.Count==0)ConsiderBilingual(sub,rows,upgrades);
-                if(choices.Count==0){skipped++;note=skipRemoved?"没有需要补的最新集":"所选剧集已在列表中";continue;}
-                if(all&&!ConfirmSeries(sub,choices)){status.Text="已取消下载";return;}
+                int[] gaps=[];
+                if(all){
+                    int known=state.Jobs.Values.Where(j=>IdOf(j.Key)==id).Select(j=>j.Episode).DefaultIfEmpty().Max();
+                    gaps=SeriesGaps(rows.Select(r=>r.Episode),Math.Max(known,sub.Baseline),Exists);
+                    if(gaps.Length>0)gapNote=$"未找到 {gaps.Length} 集 · {EpisodeSpan(gaps)}";
+                }
+                if(all&&choices.Count==0&&gaps.Length==0&&rows.Count>0){
+                    if(!ConfirmExtras(sub)){status.Text="已取消";return;}
+                    ScheduleExtras(id,Math.Max(sub.Baseline,rows.Max(r=>r.Episode)));state.Save();
+                    status.Text="最新集完成后检查特典";return;
+                }
+                if(choices.Count==0){skipped++;note=gapNote.Length>0?gapNote:skipRemoved?"没有需要补的最新集":"所选剧集已在列表中";continue;}
+                if(all&&!ConfirmSeries(sub,choices,gaps)){status.Text="已取消下载";return;}
                 if(choose){
                     choices=PickDirectEpisodes(sub,choices);
                     if(choices.Count==0){status.Text="已取消选集";return;}
@@ -84,7 +111,10 @@ partial class Desk {
                 catch(Exception ex){status.Text="下载器连接失败 · "+Sync.Explain(ex);return;}
                 int before=state.Jobs.Count;
                 sub.LastError="";
-                await AddDirectReleases(sub,choices,skipRemoved?JobOrigin.AutoFollow:JobOrigin.DirectSelection,detached:single!=null,userInitiated:true);
+                await AddDirectReleases(sub,choices,skipRemoved?JobOrigin.AutoFollow:JobOrigin.DirectSelection,detached:single!=null,userInitiated:true,alternatives:rows);
+                if(all||state.Jobs.Count>before){
+                    ScheduleExtras(id,Math.Max(sub.Baseline,rows.Max(x=>x.Episode)));state.Save();
+                }
                 added+=state.Jobs.Count-before;
                 if(skipRemoved&&state.Jobs.Count>before)newHeads.Add(id+"-"+choices.Max(r=>r.Episode));
                 if(sub.LastError.Length>0){note=sub.LastError;failed++;}
@@ -93,6 +123,7 @@ partial class Desk {
             if(single==null)DirectStore.Save();
             if(added>0){
                 status.Text=$"已添加 {added} 集"+(Paused?" · 等待继续下载":"")+(failed>0?$" · {failed} 部失败":"")+(unavailable>0?$" · {unavailable} 部暂无资源":"");
+                if(gapNote.Length>0)status.Text+=" · "+gapNote;
                 try{tasks=(await client.List()).ToDictionary(t=>t.hash);}catch(Exception ex){Sync.Note("等待下载器更新 · "+Sync.Explain(ex));}
             }else status.Text=failed>0?$"{failed} 部未添加 · "+(ids.Length==1?note:"请稍后重试"):unavailable>0?$"{unavailable} 部暂无可下载的剧集":skipped==ids.Length&&skipRemoved?"追番已是最新":note.Length>0?note:"没有可添加的剧集";
             if(skipRemoved){

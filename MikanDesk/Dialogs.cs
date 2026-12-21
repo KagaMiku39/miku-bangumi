@@ -187,10 +187,19 @@ partial class Desk{
     }
     void Playback(List<Episode> eps){
         var first=eps[0];using var f=Dialog("选集播放",745,479);
+        var items=eps.ToList();
+        foreach(var ep in eps){
+            if(ep.Job is not {ExtraFiles:{} files} owner||tasks.GetValueOrDefault(ep.Hash)?.progress<1)continue;
+            foreach(string file in files){
+                var clip=owner with{MainVideo=file,ExtraLabel="OP/ED "+ep.Number};
+                if(MainReady(clip))items.Add(ep with{Job=clip,Title=Path.GetFileName(file)});
+            }
+        }
+        eps=items.OrderBy(e=>ExtraOrder(e.Job?.ExtraLabel)).ThenBy(e=>e.Number).ThenBy(e=>e.Job?.ExtraLabel).ToList();
         Put(f,new PictureBox{Image=covers.GetValueOrDefault(first.Id),SizeMode=PictureBoxSizeMode.Zoom,BackColor=soft},22,24,177,249);
         Say(f,first.Name,22,280,181,80,true);
-        int done=eps.Count(e=>e.Job?.Local==true||tasks.GetValueOrDefault(e.Hash)?.progress>=1);
-        Say(f,$"共 {eps.Count} 集  ·  {done} 集可播放",222,20,365,35,true);
+        int done=eps.Count(e=>e.Job?.Local==true||MainReady(e.Job)||tasks.GetValueOrDefault(e.Hash)?.progress>=1);
+        Say(f,$"共 {eps.Count} 项  ·  {done} 项可播放",222,20,365,35,true);
         
         var latest=Put(f,new SwitchBox{Text="只追最新集",Checked=prefs.LatestOnly.Contains(first.Id),Enabled=!busy},22,369,195,32);
         Tip(latest,"开启后自动追更新集，保留已有下载。修改立即保存。");
@@ -208,8 +217,8 @@ partial class Desk{
         }
         Describe(eps.LastOrDefault(e=>e.Job?.Local==true||tasks.GetValueOrDefault(e.Hash)?.progress>=1)??first);
         foreach(var ep in eps){
-            bool ready=ep.Job?.Local==true||tasks.GetValueOrDefault(ep.Hash) is {progress:>=1};
-            var btn=new SoftButton{Text=$"第 {ep.Number:00} 集",Tag=ep,Size=new(86,40),Margin=new Padding(4),Enabled=ready,BackColor=mint,ForeColor=accent};
+            bool ready=ep.Job?.Local==true||MainReady(ep.Job)||tasks.GetValueOrDefault(ep.Hash) is {progress:>=1};
+            var btn=new SoftButton{Text=ep.Job?.ExtraLabel??$"第 {ep.Number:00} 集",Tag=ep,Size=new(86,40),Margin=new Padding(4),Enabled=ready,BackColor=mint,ForeColor=accent};
             releaseTip.SetToolTip(btn,ep.Title);
             btn.MouseEnter+=(_,_)=>Describe(ep);
             btn.Enter+=(_,_)=>Describe(ep);
@@ -218,7 +227,7 @@ partial class Desk{
                 Describe(ep);
                 btn.Enabled=false;
                 try{
-                    if(await Play(ep.Hash)&&!f.IsDisposed){
+                    if(await Play(ep.Hash,ep.Job)&&!f.IsDisposed){
                         if(f.Tag is SoftButton previous){previous.BackColor=mint;previous.ForeColor=accent;}
                         f.Tag=btn;btn.BackColor=aqua;btn.ForeColor=Color.White;
                     }

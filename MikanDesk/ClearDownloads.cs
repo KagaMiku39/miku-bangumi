@@ -173,6 +173,7 @@ partial class Desk {
         foreach(var j in remove){
             if(j.Origin!=JobOrigin.Bilingual&&DirectStore.All.TryGetValue(IdOf(j.Key),out var sub)&&j.Episode>sub.Baseline)
                 sub.Dismissed.Add(j.Episode);
+            state.ExtrasAfter.Remove(IdOf(j.Key));
             state.Jobs.Remove(j.Key);prefs.Resume.Remove(j.Hash);jobPicked.Remove(j.Hash);
             state.AutomaticOrder.Remove(j.Hash);state.ExternalJobs.Remove(j.Hash);
         }

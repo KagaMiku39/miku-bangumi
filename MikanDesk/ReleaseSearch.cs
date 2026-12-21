@@ -59,7 +59,7 @@ sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func
         }
         if(supplement!=null){
             // Don't hold up a successful regular update for slower fallback sites.
-                if(supplement.IsCompleted||keepPartial||!result.Rows.Any(r=>r.Episode>after)){
+            if(supplement.IsCompleted||keepPartial||!result.Rows.Any(r=>r.Episode>after)){
                 try{
                     var more=await supplement.WaitAsync(token).ConfigureAwait(false);
                     if(more.Rows.Count>0)result=new(Desk.MergeReleases(result.Rows.Concat(more.Rows)),result.Error);
@@ -108,9 +108,20 @@ partial class Desk {
                     }
                 }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or System.Text.RegularExpressions.RegexMatchTimeoutException){}
             }
+            var focused=backfill||index.Alternate(sub.Query)!=null?SeasonCatalog(index,sub.Query,backfill):null;
             var subtitles=index.ForeignSubject==null?null:SubtitleFeeds.Get(index,sub.Query,CancellationToken.None);
             var extras=Extras.Get(index,sub.Query,budget.Token);
-            var result=await Releases.Find(index,sub.Query,after,budget.Token,keepPartial:backfill,supplement:extras).ConfigureAwait(false);
+            SearchResult result;
+            try{result=await Releases.Find(index,sub.Query,after,budget.Token,keepPartial:backfill,supplement:extras).ConfigureAwait(false);}
+            catch(OperationCanceledException)when(!token.IsCancellationRequested&&focused?.IsCompletedSuccessfully==true&&focused.Result.Rows.Count>0){
+                return focused.Result with{Error="部分来源超时"};
+            }
+            if(focused!=null){
+                try{
+                    var seeded=await focused.WaitAsync(TimeSpan.FromMilliseconds(backfill||result.Rows.Count==0?2800:650),budget.Token).ConfigureAwait(false);
+                    if(seeded.Rows.Count>0)result=new(MergeReleases(result.Rows.Concat(seeded.Rows)),result.Error);
+                }catch(Exception e)when(e is TimeoutException or OperationCanceledException&&!token.IsCancellationRequested){}
+            }
             result=await MergeSubtitles(result,subtitles,budget.Token).ConfigureAwait(false);
             if(!backfill||!ReleaseCache.HasGaps(result,after)||budget.IsCancellationRequested)return result;
             return await ForeignSearch.Supplement(index,sub.Query,result,budget.Token).ConfigureAwait(false);

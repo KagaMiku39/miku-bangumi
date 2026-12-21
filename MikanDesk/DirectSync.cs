@@ -60,7 +60,7 @@ static class DirectStore {
     }
 }
 record DirectRelease(string Source,string Title,string Hash,string TorrentUrl,string Magnet,int Episode,int Score,long Size,int Seeders=0,
-    bool Sidecar=false,bool CrossVersion=false);
+    bool Sidecar=false,bool CrossVersion=false,string? ExtraLabel=null);
 
 partial class Desk {
     static readonly HttpClient DirectHttp=CreateDirectHttp();
@@ -94,17 +94,20 @@ partial class Desk {
         double mul=m.Groups[2].Value.ToUpperInvariant() switch{"K"=>1024d,"M"=>1048576d,"G"=>1073741824d,"T"=>1099511627776d,_=>1d};
         return (long)(v*mul);
     }
-    static async Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token){
+    static Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token)=>NyaaReleases(index,query,token,false);
+    static async Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token,bool extrasOnly){
         string url="https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(query)+"&c=1_0&f=0";
         byte[] data=await DirectHttp.GetByteArrayAsync(url,token).ConfigureAwait(false);
-        return ParseNyaa(index,data);
+        return ParseNyaa(index,data,extrasOnly:extrasOnly);
     }
-    internal static List<DirectRelease> ParseNyaa(AliasIndex index,byte[] data,string[]? foreignNames=null){
+    internal static List<DirectRelease> ParseNyaa(AliasIndex index,byte[] data,string[]? foreignNames=null,bool extrasOnly=false){
         using var stream=new MemoryStream(data);using var reader=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=4*1024*1024});
         var doc=XDocument.Load(reader);var result=new List<DirectRelease>();
         foreach(var item in doc.Descendants("item")){
             string title=item.Element("title")?.Value??"";
-            var a=index.Analyze(title);
+            var extra=ExtraTag(index,title);
+            if(extrasOnly!=(extra!=null))continue;
+            var a=extra!=null?(episode:1,score:extra.Value.Score):index.Analyze(EpisodeTitle(title));
             if(foreignNames!=null){
                 if(a.episode>0)continue;
                 a=(ForeignEpisode(title,foreignNames),0);
@@ -116,7 +119,7 @@ partial class Desk {
             if(!Uri.TryCreate(link,UriKind.Absolute,out var u)||u.Scheme!="https"||!u.IsDefaultPort||u.Host!="nyaa.si"||!u.AbsolutePath.StartsWith("/download/",StringComparison.Ordinal))continue;
             long size=ParseSize(item.Elements().FirstOrDefault(e=>e.Name.LocalName=="size")?.Value??"");
             int.TryParse(item.Elements().FirstOrDefault(e=>e.Name.LocalName=="seeders")?.Value,out int seeders);
-            result.Add(new("NYAA",title,hash,u.ToString(),"",a.episode,a.score,size,seeders));
+            result.Add(new("NYAA",title,hash,u.ToString(),"",extrasOnly?0:a.episode,a.score,size,seeders,ExtraLabel:extra?.Label));
         }
         return result;
     }
@@ -202,35 +205,46 @@ partial class Desk {
             checkingSubscriptions=true;UpdateDownloadControls();
             var addedHeads=new List<string>();
             var upgrades=new List<(DirectSubscription,DirectRelease)>();
-            foreach(var sub in due){
-                if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
-                SearchResult? prepared=null;
-                if(sub.Baseline<0){await EstablishDirectBaseline(sub,r=>prepared=r);if(sub.Baseline<=0||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;}
-                sub.LastAttemptUtc=DateTime.UtcNow;
-                try{
-                    var (rows,error)=prepared??await LookupEpisodes(sub,sub.Baseline,false);
+            // Overlap at most three independent reads, commit in follow order.
+            // Baseline initialization and all queue mutations stay serialized.
+            async Task<SearchResult> ReadDue(DirectSubscription entry){
+                try{return await LookupEpisodes(entry,entry.Baseline,false);}
+                catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
+            }
+            foreach(var batch in due.Chunk(3)){
+                var lookups=batch.Where(x=>x.Baseline>=0).ToDictionary(x=>x,ReadDue);
+                foreach(var sub in batch){
+                    if(IsDisposed||quit)return;
                     if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
-                    if(rows.Count==0&&error.Length>0){sub.LastError=error;Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");continue;}
-                    sub.LastError="";
-                    var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
-                    // Never walk backwards if the index is partial or the latest episode was removed.
-                    if(chosen.Count==0&&sub.IncludeCurrent&&sub.Baseline>0&&
-                        !state.Jobs.Values.Any(j=>IdOf(j.Key)==sub.Id&&j.Episode>=sub.Baseline))
-                        chosen=ManualChoices(sub,rows,BestDirectRelease,true,true,ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep));
-                    chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
-                    bool added=false;
-                    if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
-                        await ConnectForQueue();
-                        int before=state.Jobs.Count;
-                        await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow);
-                        if(state.Jobs.Count>before)addedHeads.Add(sub.Id+"-"+chosen.Max(r=>r.Episode));
-                        added=state.Jobs.Count>before;
+                    SearchResult? prepared=null;
+                    if(sub.Baseline<0){await EstablishDirectBaseline(sub,r=>prepared=r);if(sub.Baseline<=0||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;}
+                    sub.LastAttemptUtc=DateTime.UtcNow;
+                    try{
+                        var (rows,error)=prepared??await (lookups.GetValueOrDefault(sub)??ReadDue(sub));
+                        if(IsDisposed||quit)return;
+                        if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
+                        if(rows.Count==0&&error.Length>0){sub.LastError=error;Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");continue;}
+                        sub.LastError="";
+                        var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
+                        // Never walk backwards if the index is partial or the latest episode was removed.
+                        if(chosen.Count==0&&sub.IncludeCurrent&&sub.Baseline>0&&
+                            !state.Jobs.Values.Any(j=>IdOf(j.Key)==sub.Id&&j.Episode>=sub.Baseline))
+                            chosen=ManualChoices(sub,rows,BestDirectRelease,true,true,ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep));
+                        chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
+                        bool added=false;
+                        if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
+                            await ConnectForQueue();
+                            int before=state.Jobs.Count;
+                            await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow,alternatives:rows);
+                            if(state.Jobs.Count>before)addedHeads.Add(sub.Id+"-"+chosen.Max(r=>r.Episode));
+                            added=state.Jobs.Count>before;
+                        }
+                        else if(chosen.Count==0&&!DirectPlanStore.Data.Active)ConsiderBilingual(sub,rows,upgrades);
+                        if(added){ScheduleExtras(sub.Id,rows.Max(r=>r.Episode));state.Save();Render();}
+                    }catch(Exception ex){
+                        sub.LastError=Sync.Explain(ex);
+                        Sync.Note($"追番检查 · {sub.Title} · {sub.LastError}，2 分钟后重试");
                     }
-                    else if(chosen.Count==0&&!DirectPlanStore.Data.Active)ConsiderBilingual(sub,rows,upgrades);
-                    if(added){state.Save();Render();}
-                }catch(Exception ex){
-                    sub.LastError=Sync.Explain(ex);
-                    Sync.Note($"追番检查 · {sub.Title} · {sub.LastError}，2 分钟后重试");
                 }
             }
             DirectStore.Save();
@@ -259,7 +273,7 @@ partial class Desk {
         }
         await DownloadDirectAvailable(DirectStore.NewestFirst().Select(s=>s.Id).ToArray(),false,skipRemoved:true);
     }
-    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false,bool userInitiated=false){
+    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false,bool userInitiated=false,List<DirectRelease>? alternatives=null){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
         var series=new Series(sub.Id,"direct",sub.Title);
         bool manual=userInitiated||origin==JobOrigin.DirectSelection;
@@ -268,19 +282,36 @@ partial class Desk {
         async Task<SeedBatch.Result> ReadSeed(DirectRelease release){
             if(release.Source!="NYAA")return new(null,null);
             try{
-                return new(await DirectHttp.GetByteArrayAsync(release.TorrentUrl,CancellationToken.None).ConfigureAwait(false),null);
+                using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(9));
+                byte[] metadata=await DirectHttp.GetByteArrayAsync(release.TorrentUrl,timeout.Token).ConfigureAwait(false);
+                var details=TorrentGuard.Inspect(metadata,release.Hash);
+                if(HasCredits(release.Title))EpisodeFiles(release,details.Files);
+                return new(metadata,null);
             }catch(Exception error){return new(null,error);}
         }
         var missing=chosen.Where(r=>!state.Jobs.ContainsKey(sub.Id+"-"+r.Episode)).ToArray();
-        foreach(var (r,read) in SeedBatch.Prefetch(missing,ReadSeed,Interrupted)){
+        foreach(var (chosenRow,read) in SeedBatch.Prefetch(missing,ReadSeed,Interrupted)){
+            var r=chosenRow;
             if(Interrupted())return;
             string key=sub.Id+"-"+r.Episode;if(state.Jobs.ContainsKey(key))continue;
             try{
                 Directory.CreateDirectory(folder);
                 byte[]? seed=null;
                 if(r.Source=="NYAA"){
-                    // Add validates the hash and persists the metadata once, in submission order.
-                    seed=(await read).Require();
+                    // Only retry before qB has seen a mutation. An ambiguous Add
+                    // must never cause a second hash for a single episode.
+                    var attempt=await read;
+                    if(attempt.Error!=null&&alternatives!=null&&!Interrupted()){
+                        var fallback=SeedFallback(r,alternatives,h=>DirectSwitchPolicy.Used(state,tasks.Values,h));
+                        if(fallback!=null){
+                            var other=await ReadSeed(fallback);
+                            if(other.Data!=null){
+                                Sync.Note($"种子读取失败 · {sub.Title} 第 {r.Episode} 集 · 改用已核验的同集种子");
+                                attempt=other;r=fallback;
+                            }
+                        }
+                    }
+                    seed=attempt.Require();
                 }
                 if(Interrupted())return;
                 await directSubmission.WaitAsync();
@@ -289,7 +320,11 @@ partial class Desk {
                     if(state.Jobs.ContainsKey(key)||state.Jobs.Values.Any(j=>j.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase)))continue;
                     bool queuePaused=PausedQueue;
                     if(seed==null)await client.AddMagnet(CatalogMagnet(r),folder,r.Hash,queuePaused);
-                    else await client.Add(seed,folder,r.Hash,stopped:queuePaused);
+                    else if(HasCredits(r.Title)){
+                        var selected=EpisodeFiles(r,TorrentGuard.Inspect(seed,r.Hash).Files)!;
+                        await client.AddSelection(seed,folder,r.Hash,selected);
+                        if(!queuePaused&&!PausedQueue)await client.Start(r.Hash);
+                    }else await client.Add(seed,folder,r.Hash,stopped:queuePaused);
                     if(manual&&Paused){
                         if(queuePaused)prefs.Resume.Add(r.Hash);
                         else{state.DownloadsPaused=false;prefs.Resume.Clear();}

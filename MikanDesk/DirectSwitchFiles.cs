@@ -38,7 +38,10 @@ sealed class DirectSwitchFiles(string journal){
         file.Write(System.Text.Encoding.UTF8.GetBytes(value));
         file.Flush(true);
     }
-    internal bool Attempted(Job job)=>Exists(Token(Episode(job)+".once"));
+    static string Marker(Job job,int attempt)=>attempt switch{
+        1=>Episode(job)+".once",2 or 3=>Episode(job)+"."+attempt+".once",_=>throw new InvalidDataException()
+    };
+    internal bool Attempted(Job job,int attempt=1)=>Exists(Token(Marker(job,attempt)));
     internal bool Used(string hash)=>Exists(Token(Hash(hash)+".candidate"))||Exists(Token(Hash(hash)+".original"));
     readonly HashSet<string> positive=new(StringComparer.OrdinalIgnoreCase);
     internal bool HadData(string hash)=>positive.Contains(hash)||Exists(Token(Hash(hash)+".data"));
@@ -50,14 +53,16 @@ sealed class DirectSwitchFiles(string journal){
     internal void Reserve(DirectSwitch change){
         Job old=change.OldJob,next=change.NewJob;
         string key=Episode(old);
-        Create(key+".once",Hash(old.Hash)+" "+Hash(next.Hash));
+        Create(Marker(old,change.Attempt),Hash(old.Hash)+" "+Hash(next.Hash));
         Create(Hash(next.Hash)+".candidate",key);
         if(!Exists(Token(Hash(old.Hash)+".original")))Create(Hash(old.Hash)+".original",key);
     }
     internal bool Matches(DirectSwitch change){
-        CheckTree(journal);
-        var old=change.OldJob;
-        return File.ReadAllText(Token(Episode(old)+".once"))==Hash(old.Hash)+" "+Hash(change.NewJob.Hash);
+        try{
+            CheckTree(journal);
+            var old=change.OldJob;
+            return File.ReadAllText(Token(Marker(old,change.Attempt)))==Hash(old.Hash)+" "+Hash(change.NewJob.Hash);
+        }catch(Exception e)when(e is IOException or UnauthorizedAccessException){return false;}
     }
     internal static string Folder(string root,Job old,string hash){
         CheckTree(root);CheckTree(old.Folder);

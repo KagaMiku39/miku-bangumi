@@ -169,7 +169,8 @@ partial class Desk:Form{
             if(!switchRunning&&!busy && !working && Linked && DateTime.Now>=next)_=Run(false);
             if(!switchRunning&&!busy&&!working&&!directWorking)_=SyncDirect();
             if(!busy&&!working&&!directWorking&&!directPlanning&&!Paused)_=AdvanceDirectPlan();
-            if((DirectPlanStore.Data.Active||Visible||prefs.Floating||(!Paused&&applied?.Down==0))&&!working&&!directPlanning&&!updating&&DateTime.Now>=nextView)_=UpdateJobs();
+            if(!working&&!directPlanning&&!updating&&DateTime.Now>=nextView&&
+                (DirectPlanStore.Data.Active||Visible||prefs.Floating||!Paused&&state.Jobs.Count>0))_=UpdateJobs();
         };clock.Start();
     }
     async Task Run(bool change){
@@ -198,7 +199,7 @@ partial class Desk:Form{
         finally{busy=false;pending.Clear();elapsed.Text="";rss.Enabled=true;UpdateHead();next=DateTime.Now.AddMinutes(retry||status.Text.Contains("失败")?5:20);nextView=DateTime.MinValue;Render();}
     }
     async Task<bool> CheckFullSpeed(){
-        if(Paused||applied?.Down!=0||DirectStore.All.Count==0)return false;
+        if(Paused||applied?.Down!=0||DirectStore.All.Count==0&&!state.Jobs.Values.Any(SourceTrial.Supported))return false;
         try{return await client.UnrestrictedDownload();}
         catch(Exception){ResetSwitchWatch();return false;}
     }
@@ -216,15 +217,15 @@ partial class Desk:Form{
             updating=false;
             RefreshJobView(sampled,unrestricted);
         }
-        if(sampled&&!busy&&!working){_=MatchFinished();_=CommitBilingual();}
+        if(sampled&&!busy&&!working){_=MatchFinished();_=CommitBilingual();_=FillExtras();}
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
-    void RefreshJobView(bool sampled,bool unrestricted=false){
+    void RefreshJobView(bool sampled,bool unrestricted=false,bool deferSwitch=false){
         // A single failed poll must not erase slow-task history or revoke slots.
         if(sampled){
             Tune();
             if(!Paused&&applied?.Down==0&&unrestricted){
-                var directJobs=state.Jobs.Values.Where(j=>DirectStore.All.ContainsKey(IdOf(j.Key))).ToArray();
+                var directJobs=state.Jobs.Values.Where(j=>SourceTrial.Supported(j)||DirectStore.All.ContainsKey(IdOf(j.Key))).ToArray();
                 speeds.Observe(directJobs,tasks);
                 shadow.Observe(directJobs,tasks);
                 var weak=shadow.WeakForReview(DateTime.UtcNow,h=>speeds.SlowSimplified(h,prefs.SimplifiedFloor)).FirstOrDefault();
@@ -233,7 +234,7 @@ partial class Desk:Form{
         }
         else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
         if(!sampled)speeds.Interrupt();
-        ObserveSwitches(sampled,unrestricted);
+        if(!deferSwitch)ObserveSwitches(sampled,unrestricted);
         viewChecked=true;Render();nextView=DateTime.Now.AddSeconds(Paused&&Visible?1.5:3);
     }
     async Task AdviseWeakSource(string hash){
@@ -282,6 +283,8 @@ partial class Desk:Form{
             .ThenBy(j=>movable.Contains(j.Hash)?DisplayPriority(j.Hash):0).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
             string shownName=YucFeed.Name(IdOf(j.Key),j.Name);
             if(j.Origin==JobOrigin.Bilingual)shownName+=" · 双语升级";
+            if(state.DirectSwitches.GetValueOrDefault(j.Key) is {} trial&&trial.Pending())
+                shownName+=" · 比速中";
             var snapshot=tasks.GetValueOrDefault(j.Hash);
             bool mismatch=!j.Local&&snapshot!=null&&!Same(j.Folder,snapshot.save_path);
             var meanRate=speeds.Live(j.Hash);
@@ -304,10 +307,12 @@ partial class Desk:Form{
             if(mismatch)msg="目录不符 · 未接管";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";
             if(movable.Contains(j.Hash))msg=$"↕ {DisplayPriority(j.Hash)} · {msg}";
-            var item=sameIndex?current[wanted.Count]:new ListViewItem(new[]{shownName,j.Episode.ToString("00"),msg,j.Title}){Tag=j,Name=j.Hash};
+            string number=j.ExtraLabel??j.Episode.ToString("00");
+            if(j.MainVideo!=null&&snapshot?.progress<1)msg="补充 · "+msg;
+            var item=sameIndex?current[wanted.Count]:new ListViewItem(new[]{shownName,number,msg,j.Title}){Tag=j,Name=j.Hash};
             if(sameIndex){
                 if(item.Text!=shownName)item.Text=shownName;
-                if(item.SubItems[1].Text!=j.Episode.ToString("00"))item.SubItems[1].Text=j.Episode.ToString("00");
+                if(item.SubItems[1].Text!=number)item.SubItems[1].Text=number;
                 if(item.SubItems[2].Text!=msg)item.SubItems[2].Text=msg;
                 if(item.SubItems[3].Text!=j.Title)item.SubItems[3].Text=j.Title;
                 item.Tag=j;

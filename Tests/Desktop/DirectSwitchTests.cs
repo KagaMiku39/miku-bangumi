@@ -45,7 +45,52 @@ static partial class DesktopTests {
             const string title="月光旅人 第二季";
             var index=new AliasIndex("8001",title);
             var candidate=new DirectRelease("NYAA","[New] 月光旅人 S02E03 [简][1080p]",hash,"","",3,300,400L<<20,5);
-            foreach(string scenario in new[]{"success","save","commit","stop","timeout","failure","pause","quit","unsubscribe",
+            const long Mi=1048576;
+            foreach(int floor in new[]{2,3,5}){
+                Check(!SourceTrial.Faster(floor*Mi,0,10*Mi,90*Mi,20*Mi,0,floor),"trial floor protected "+floor);
+                Check(SourceTrial.Faster(Mi,Mi,2*Mi,90*Mi,90*Mi,2,floor),"trial bilingual +1 "+floor);
+                Check(!SourceTrial.Faster(Mi,Mi,2*Mi-1,90*Mi,90*Mi,1,floor),"trial traditional absolute "+floor);
+            }
+            Check(!SourceTrial.Faster(Mi,Mi,3*Mi,10*Mi,300*Mi,0,3),"trial won't lose late progress");
+            Check(!SourceTrial.Faster(Mi,Mi,2*Mi,100*Mi,180*Mi,0,3),"trial has ETA safety margin");
+            Check(!SourceTrial.Faster(Mi,Mi,4*Mi,0,20*Mi,0,3),"completed never restarts");
+            Check(!SourceTrial.Faster(0,0,0,1000,1000,0,3),"dead alternative rejected");
+            var slow=new Transfer("old","old","stalledDL",.001,0,"","C:\\tmp",900000,downloaded:1000);
+            Check(SourceTrial.Weak(slow,0,3)&&!SourceTrial.Weak(slow,null,3),"partial needs rolling measurement");
+            foreach(string phase in new[]{"stoppedDL","queuedDL","checkingDL","error","missingFiles","pausedDL"})
+                Check(!SourceTrial.Weak(slow with{state=phase},0,3),"no trial while "+phase);
+            var run=new WeakRun();
+            for(int n=0;n<60;n++)run.Observe("o",slow,true,n*3000);
+            Check(!run.Ready("o",177000)&&run.Observe("o",slow,true,180000),"partial waits uninterrupted 180s");
+            Check(!run.Observe("o",slow,true,191000),"partial polling gap resets");
+            Check(Desk.SeriesGaps([23,46],46,n=>n>=22).SequenceEqual(Enumerable.Range(1,21))&&Desk.EpisodeSpan([1,2,3,5,6,9])=="1–3、5–6、9","season gap summary");
+            var history=new DirectSpeeds("seed-guard.json");
+            var alternate=candidate with{Title="[G] 月光旅人 S02E03 [1080p][CHS/CHT&JPN]",Score=200,Hash=new('c',40),Seeders=30,TorrentUrl="https://nyaa.si/download/1.torrent"};
+            Check(Desk.SimplifiedDual(alternate.Title)&&history.Pick([candidate with{Seeders=0},alternate],3)==alternate&&
+                history.Pick([candidate with{Seeders=1},alternate],3)==alternate,"active simplified Japanese beats zero/sparse swarm");
+            Check(Desk.SeedFallback(candidate,[candidate,alternate with{Episode=2},alternate with{Seeders=0}],_=>false)==null&&
+                Desk.SeedFallback(candidate,[alternate],_=>true)==null&&Desk.SeedFallback(candidate,[alternate],_=>false)==alternate,
+                "metadata retry only on same episode new seeded hash");
+            var bonusIndex=new AliasIndex("8002","月光旅人");
+            foreach(string tag in new[]{"OVA","SP02","OAD","特典","18.5","NCOP","ED"}){
+                var bonusTitle=$"[G][月光旅人][1080p][{tag}][CHS]";
+                Check(Desk.ExtraTag(bonusIndex,bonusTitle)!=null&&Desk.ExtraTag(bonusIndex,bonusTitle.Replace("月光旅人","月光旅人 第二季"))==null,"same season bonus "+tag);
+            }
+            Check(Desk.ExtraOrder(null)<Desk.ExtraOrder("OVA")&&Desk.ExtraOrder("特典")<Desk.ExtraOrder("NCOP")&&Desk.ExtraOrder("OP")<Desk.ExtraOrder("ED"),"bonus playback order");
+            var schedule=new State();
+            schedule.Jobs["1-46"]=new("1-46","月光旅人",46,"","old",slow.save_path);
+            var latest=new Dictionary<string,Transfer>{{"old",slow with{progress=1,state="stoppedUP"}}};
+            Check(Desk.LatestComplete("1",46,schedule,latest)&&!Desk.LatestComplete("1",47,schedule,latest),"latest first without episodes 1-45");
+            latest["old"]=slow;
+            Check(!Desk.LatestComplete("1",46,schedule,latest),"extras wait for latest");
+            foreach(var tag in new[]{"[11][CHS/CHT]+[NCOP_ED_01]","[11/NCOPED_02][CHS/CHT&JPN]"}){
+                string original="[G][月光旅人][1080p]"+tag;
+                var episode=candidate with{Title=original,Episode=11};
+                string[] paths=["show[11][1080p].mkv","show[11][1080p].chs.ass","show[NCOP_ED_01].mp4"];
+                Check(bonusIndex.Analyze(Desk.EpisodeTitle(original)).episode==11&&Desk.EpisodeFiles(episode,paths)!.SequenceEqual(paths.Take(2)),"split credits "+tag);
+                try{Desk.EpisodeFiles(episode,[..paths,"other[12][1080p].mp4"]);Check(false,"wrong episode");}catch(InvalidDataException){Check(true,"other episode rejected");}
+            }
+            foreach(string scenario in new[]{"success","episode","plan","backfill","partial","almostDone","oldPaused","save","commit","stop","timeout","failure","pause","quit","unsubscribe",
                 "manual","blocked","override","limit","progress","bytes","duplicate","existing","folder","late","wrong","content",
                 "pausedNew","noBytes","Prepared","Submitted","Verified","missing","changed","interrupted","shared","weak","limitedNew"}){
                 Directory.SetCurrentDirectory(Directory.CreateDirectory(Path.Combine(root,scenario)).FullName);
@@ -54,7 +99,7 @@ static partial class DesktopTests {
                 string sentinel=Path.Combine(folder,"keep.mkv");
                 File.WriteAllText(sentinel,"keep");
                 var old=new Job("8001-3",title,3,"[Old] 月光旅人 S02E03 [简][1080p]",new('a',40),folder,
-                    Size:400L<<20,Origin:scenario=="manual"?JobOrigin.ManualPlan:JobOrigin.AutoFollow);
+                    Size:400L<<20,Origin:scenario switch{"manual"=>JobOrigin.ManualMagnet,"plan"=>JobOrigin.ManualPlan,"backfill"=>JobOrigin.Backfill,"episode" or "partial" or "almostDone"=>JobOrigin.DirectSelection,_=>JobOrigin.AutoFollow});
                 var zero=new Transfer(old.Hash,"old","stalledDL",0,0,sentinel,folder,100);
                 var state=new State();state.Jobs[old.Key]=old;state.Save();
                 var shadow=new DirectShadow();
@@ -74,7 +119,8 @@ static partial class DesktopTests {
                         scenario=="commit"&&record.Phase==DirectSwitchPhase.Switched)throw new IOException();
                     state.Save();
                 }
-                DirectSwitchEngine Engine()=>new(state,shadow,files,client,Save,warnings.Add);
+                long tick=0;
+                DirectSwitchEngine Engine()=>new(state,shadow,files,client,Save,warnings.Add,()=>tick);
                 var engine=Engine();
                 DirectRelease? Pick(Transfer t,params DirectRelease[] rows)=>DirectSwitchPolicy.Choose(old,t,index,rows,
                     _=>0,h=>engine.Used(qb.Tasks,h));
@@ -101,7 +147,7 @@ static partial class DesktopTests {
                         !DirectSwitchPolicy.ActiveZero(zero with{completed=1})&&!DirectSwitchPolicy.ActiveZero(zero with{downloaded_session=1}),
                         "B0 rejects per-task cap, invalid and nonzero counters");
                 }
-                if(scenario=="manual")Check(!engine.Owned(old),"manual plan excluded");
+                if(scenario=="manual")Check(!engine.Owned(old),"manual magnet excluded");
                 if(scenario=="blocked")state.Blocked.Add("8001");
                 if(scenario=="override")state.AutomaticOrder.Add(old.Hash);
                 if(scenario=="limit")qb.Limit=2048;
@@ -128,7 +174,11 @@ static partial class DesktopTests {
                     qb.Tasks.Add(zero with{hash=hash,save_path=next.Folder,content_path=Path.Combine(next.Folder,"a.mkv"),
                         downloaded=20,progress=.2,state="downloading"});
                 };
-                Task Submit()=>engine.Submit(library,old,candidate,seed,()=>allowed,t=>Pick(t,candidate)!=null);
+                bool partial=scenario is "partial" or "almostDone";
+                if(scenario=="partial")state.AutomaticOrder.Add(old.Hash);
+                if(partial)qb.Tasks[0]=zero with{progress=scenario=="partial"?.4:.99,downloaded=4000000,completed=4000000,
+                    amount_left=scenario=="partial"?300000000:1000,dlspeed=100000};
+                Task Submit()=>engine.Submit(library,old,candidate,seed,()=>allowed,t=>Pick(t,candidate)!=null,partial?100000:null);
                 await Submit();
                 Check(qb.Unexpected==0&&qb.Stops==0&&state.Jobs[old.Key]==old,"B0 retains old until verified "+scenario);
                 if(scenario is "pause" or "quit" or "unsubscribe" or "manual" or "blocked" or "override" or "limit" or
@@ -144,7 +194,7 @@ static partial class DesktopTests {
                     Check(qb.Adds==0&&files.Attempted(old)&&warnings.Count>0,"B0 fail closed "+scenario);continue;
                 }
                 Check(durable&&qb.Adds==1,"B0 snapshot and exclusive path before POST "+scenario);
-                if(scenario is "timeout" or "failure" or "interrupted"){
+                if(scenario is "timeout" or "failure"){
                     await Submit();
                     Check(qb.Adds==1&&warnings.Count==1&&State.Read().DirectSwitches[old.Key].Phase==DirectSwitchPhase.Uncertain,
                         "B0 uncertain never retries "+scenario);continue;
@@ -156,7 +206,8 @@ static partial class DesktopTests {
                     state.DirectSwitches[old.Key]=change with{Phase=phase};state.Save();
                     state=State.Read();engine=Engine();
                 }
-                if(scenario=="late")qb.Tasks[0]=zero with{downloaded=1};
+                if(scenario=="late")qb.Tasks[0]=zero with{downloaded=1,dlspeed=4000000};
+                if(scenario=="oldPaused")qb.Tasks[0]=zero with{state="stoppedDL"};
                 if(scenario=="wrong")qb.Tasks[1]=qb.Tasks[1] with{save_path=folder};
                 if(scenario=="content")qb.Tasks[1]=qb.Tasks[1] with{content_path=sentinel};
                 if(scenario=="pausedNew")qb.Tasks[1]=qb.Tasks[1] with{state="stoppedDL"};
@@ -166,17 +217,53 @@ static partial class DesktopTests {
                 if(scenario=="missing")qb.Tasks.RemoveAt(1);
                 if(scenario=="noBytes")qb.Tasks[1]=qb.Tasks[1] with{downloaded=0};
                 async Task Verify()=>await engine.Reconcile(library,state.DirectSwitches[old.Key],await client.List(),()=>allowed);
-                await Verify();await Verify();
+                await Verify();
+                if(scenario=="almostDone")state.DirectSwitches[old.Key]=change with{AttemptUtc=DateTime.UtcNow.AddMinutes(-4)};
+                for(int i=1;i<=10;i++){
+                    tick+=3000;
+                    if(qb.Tasks.Count>1&&scenario!="noBytes")
+                        qb.Tasks[1]=qb.Tasks[1] with{downloaded=20+3000000L*i,amount_left=100000000,dlspeed=1000000};
+                    await Verify();
+                    if(i<10&&scenario is "episode" or "partial" or "plan" or "backfill")
+                        Check(state.Jobs[old.Key]==old&&qb.Stops==0,"sample before cutover "+scenario);
+                }
                 var result=State.Read();var record=result.DirectSwitches[old.Key];
                 Check(File.ReadAllText(sentinel)=="keep"&&qb.Adds==1&&qb.Unexpected==0&&record.OldJob==old,
                     "B0 old archive and file intact, no Start/delete/replay "+scenario);
                 if(scenario=="noBytes"){
                     Check(qb.Stops==0&&record.Phase==DirectSwitchPhase.Submitted,"B0 progress alone insufficient");continue;
                 }
-                if(restart||scenario is "success" or "stop"){
+                if(scenario is "changed" or "interrupted" or "late" or "oldPaused" or "almostDone" or "pausedNew"){
+                    Check(record.Phase==DirectSwitchPhase.KeptOriginal&&result.Jobs[old.Key]==old&&
+                        (scenario=="pausedNew"?qb.Stops==0:qb.Stops==1&&qb.StopBody=="hashes="+hash),
+                        "retain old and stop only our trial "+scenario);
+                    continue;
+                }
+                if(restart||scenario is "success" or "stop" or "episode" or "plan" or "backfill" or "partial"){
                     Check(result.Jobs[old.Key]==record.NewJob&&record.Phase==DirectSwitchPhase.Switched&&qb.Stops==(restart?0:1)&&
                         (restart||qb.StopBody=="hashes="+old.Hash)&&
                         (record.LastError.Length>0)==(restart||scenario=="stop"),"B0 atomic cutover and Stop policy "+scenario);
+                    if(scenario=="partial")Check(result.AutomaticOrder.SequenceEqual([hash]),"measured trial preserves manual queue identity");
+                    if(scenario=="success"){
+                        var now=DateTime.UtcNow;
+                        var next=record.NewJob;
+                        Check(engine.NextAttempt(next,now)==0&&engine.NextAttempt(next,now.AddMinutes(6))==2&&
+                            engine.NextAttempt(old,now.AddMinutes(6))==0,"cooldown, then recheck only current mapping");
+                        foreach(var uncertain in new[]{DirectSwitchPhase.Uncertain,DirectSwitchPhase.Submitted,DirectSwitchPhase.Prepared}){
+                            state.DirectSwitches[old.Key]=record with{Phase=uncertain};
+                            Check(engine.NextAttempt(next,now.AddHours(1))==0,"do not retry "+uncertain);
+                        }
+                        state.DirectSwitches[old.Key]=record;
+                        var second=new DirectSwitch(next,next with{Hash=new string('c',40)},DirectSwitchPhase.KeptOriginal,now){Attempt=2};
+                        files.Reserve(second);
+                        Check(engine.NextAttempt(next,now.AddHours(1))==0,"incomplete second reservation blocks rollback");
+                        state.PastTrials.Add(record);state.DirectSwitches[old.Key]=second;state.Save();
+                        Check(State.Read().PastTrials.Count==1&&engine.NextAttempt(next,now.AddHours(1))==3&&
+                            engine.Used([],old.Hash)&&engine.Used([],second.NewJob.Hash),"rejected trial does not block a distinct third source");
+                        var third=second with{Attempt=3,NewJob=next with{Hash=new string('d',40)}};
+                        files.Reserve(third);state.DirectSwitches[old.Key]=third;
+                        Check(engine.NextAttempt(next,now.AddHours(3))==0,"trial cap survives cooldown");
+                    }
                     var restored=new DirectShadow();
                     Check(restored.Outcomes[old.Hash].Result=="superseded"&&
                         restored.Outcomes[hash] is {Result:"active",Samples:0,Bytes:0,ActiveSeconds:0,AdviceCount:0,FirstByteMs:-1},

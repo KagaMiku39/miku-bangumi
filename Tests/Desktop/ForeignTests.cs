@@ -17,6 +17,9 @@ static partial class DesktopTests {
         Check(history.Pick([native,ready with{CrossVersion=true}],3)==native,"prefer ready Chinese video over uncertain cut");
         Check(history.Pick([native,ready with{Episode=2}],3)==native,"never compare different episodes");
         var risk=ready with{CrossVersion=true,Seeders=500};
+        var seeded=ready with{TorrentUrl="https://nyaa.si/download/1.torrent"};
+        Check(history.Pick([native with{Seeders=0},seeded],3)==seeded,"live exact sidecar beats zero seed native");
+        Check(history.Pick([native,seeded with{CrossVersion=true}],3)==native,"uncertain subtitle must not replace viable native");
         Check(history.Pick([risk,ready with{Seeders=8}],3).CrossVersion==false&&
             history.Pick([risk],3)==risk,"cross-cut fallback only without a ready edition");
         const string cn="某暗部的少女共栖",jp="とある暗部の少女共棲",en="Toaru Anbu no Item";
@@ -32,6 +35,12 @@ static partial class DesktopTests {
         Check(ForeignReleaseSearch.Keyword("Kyouran Reijou Nia Liston: Extra")=="Kyouran Reijou Nia Liston","foreign query preserves whole words");
         var index=new AliasIndex("82",cn,show);
         var expanded=index.WithForeign(names);
+        var j=new Job("82-3",cn,3,"[G] Toaru Anbu no Item - 03 (1080p).mkv",new('a',40),"folder",Origin:JobOrigin.AutoFollow,MatchChinese:true);
+        var t=new Transfer(j.Hash,"old","stalledDL",0,0,"","folder",1);
+        var fallback=native with{Hash=new('b',40),Title=$"[G] {cn} - 03 [简][1080p]",Episode=3};
+        DirectRelease? Recover(Job old)=>DirectSwitchPolicy.Choose(old,t,expanded,[fallback],_=>0,_=>false,measuredTrial:true);
+        Check(Recover(j)==fallback&&Recover(j with{Title=j.Title.Replace("03","02")})==null&&
+            Recover(j with{Title=j.Title.Replace("Item","Itex")})==null,"verified sidecar can recover to same native episode only");
         Check(index.ForeignSubject==show&&index.Version!=expanded.Version&&expanded.MatchesStem(en)&&!index.MatchesStem(en)&&
             !expanded.MatchesStem("Toaru Anbu no Itex")&&!expanded.MatchesStem("Toaru Anbu no Item Season 2"),"exact-only aliases isolated");
         Check(expanded.Analyze($"[A] {en} - 03 [1080p][简中]").episode==3&&

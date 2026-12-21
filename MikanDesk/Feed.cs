@@ -10,23 +10,33 @@ using System.Text.Json;
 
 record Entry(string Title,string Hash,string Url,int Number,int Score,long Size,string SeriesKey);
 record Series(string Id,string Group,string Name);
-enum JobOrigin { Legacy, AutoFollow, ManualPlan, ManualMagnet, Backfill, DirectSelection, Bilingual }
+enum JobOrigin { Legacy, AutoFollow, ManualPlan, ManualMagnet, Backfill, DirectSelection, Bilingual, Supplement }
 record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null,bool Local=false,string FileName="",long Size=0,JobOrigin Origin=JobOrigin.Legacy,bool MatchChinese=false){
+    public string? ExtraLabel {get;init;}
+    public string? MainVideo {get;init;}
+    public string[]? ExtraFiles {get;init;}
     public string? SubtitleGroup {get;init;}
     public string? SubtitleLanguage {get;init;}
 }
 record PendingEntry(Series Series,Entry Entry);
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<DirectSwitchPhase>))]
-enum DirectSwitchPhase { Prepared, Submitted, Verified, Switched, Uncertain }
+enum DirectSwitchPhase { Prepared, Submitted, Verified, Switched, Uncertain, KeptOriginal }
 record DirectSwitch(Job OldJob,Job NewJob,DirectSwitchPhase Phase,DateTime AttemptUtc,string LastError=""){
+    public int Attempt {get;init;}=1;
+    public long OriginalRate {get;init;}
+    public int LowerTier {get;init;}
+    public int Floor {get;init;}=3;
+    public bool Partial {get;init;}
     public bool Pending()=>Phase is DirectSwitchPhase.Prepared or DirectSwitchPhase.Submitted or DirectSwitchPhase.Verified;
 }
 class FolderConflictException : IOException;
 class State {
+    public Dictionary<string,int> ExtrasAfter {get;set;}=new();
     public Dictionary<string,Series> Groups {get;set;}=new();
     public HashSet<string> Covered {get;set;}=new();
     public Dictionary<string,Job> Jobs {get;set;}=new();
     // Archive old jobs here, never in Replaced (which authorizes file cleanup).
+    public List<DirectSwitch> PastTrials {get;set;}=new();
     public Dictionary<string,DirectSwitch> DirectSwitches {get;set;}=new();
     public Dictionary<string,DateTime> Wait {get;set;}=new();
     public Dictionary<string,PendingEntry> Pending {get;set;}=new();
@@ -46,9 +56,11 @@ class State {
         if(data.RootElement.ValueKind!=JsonValueKind.Object || !data.RootElement.TryGetProperty("Jobs",out _))
             throw new InvalidDataException();
         var state=data.Deserialize<State>()??throw new InvalidDataException();
+        state.ExtrasAfter??=new();state.PastTrials??=new();
         state.AutomaticOrder??=new();state.EditionBackups??=new();
-        if(state.DirectSwitches==null||state.DirectSwitches.Any(p=>!Regex.IsMatch(p.Key,@"\A[0-9]{1,12}-[1-9][0-9]*\z")||
-            p.Value?.OldJob?.Key!=p.Key||p.Value.AttemptUtc==default||
+        if(state.PastTrials.Any(t=>t?.OldJob==null||t.NewJob==null||t.Attempt is <1 or >3||t.Pending())||
+            state.DirectSwitches==null||state.DirectSwitches.Any(p=>!Regex.IsMatch(p.Key,@"\A[0-9]{1,12}-[1-9][0-9]*\z")||
+            p.Value?.OldJob?.Key!=p.Key||p.Value.AttemptUtc==default||p.Value.Attempt is <1 or >3||
             p.Value.NewJob?.Key!=p.Key||!Enum.IsDefined(p.Value.Phase)||
             !Regex.IsMatch(p.Value.OldJob.Hash??"",@"\A[a-fA-F0-9]{40}\z")||
             !Regex.IsMatch(p.Value.NewJob.Hash??"",@"\A[a-fA-F0-9]{40}\z"))||

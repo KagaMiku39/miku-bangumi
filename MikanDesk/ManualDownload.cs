@@ -91,7 +91,10 @@ partial class Desk {
             status.Text="正在扫描下载目录…";
             string root=Host.Root;
             var snapshot=state.Jobs.Values.ToArray();
-            var registered=snapshot.Concat(state.EditionBackups.Values).ToArray();
+            IEnumerable<Job> Backups()=>state.EditionBackups.Values.Concat(state.DirectSwitches.Values.Concat(state.PastTrials)
+                .SelectMany(x=>new[]{x.OldJob,x.NewJob}));
+            var backups=Backups().ToArray();
+            var registered=snapshot.Concat(backups).DistinctBy(j=>j.Hash,StringComparer.OrdinalIgnoreCase).ToArray();
             var known=tasks.Keys.ToHashSet();
             var result=await Task.Run(async ()=>{
                 bool online=known.Count>0&&Downloader.Running();
@@ -140,7 +143,7 @@ partial class Desk {
             }).ConfigureAwait(false);
             if(IsDisposed||Disposing)return;
             await InvokeAsync(()=>{
-                if(root!=Host.Root||!snapshot.SequenceEqual(state.Jobs.Values)||!registered.Skip(snapshot.Length).SequenceEqual(state.EditionBackups.Values)){
+                if(root!=Host.Root||!snapshot.SequenceEqual(state.Jobs.Values)||!backups.SequenceEqual(Backups())){
                     status.Text="任务有变化，请重新扫描";return;
                 }
                 var before=state.Jobs;

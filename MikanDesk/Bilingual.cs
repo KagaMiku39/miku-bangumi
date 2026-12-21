@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 // the new single video and the persisted job mapping have both been verified.
 partial class Desk {
     internal static bool SimplifiedDual(string title)=>
-        Regex.IsMatch(title,@"(?i)(?:[简簡](?:繁)?(?:体|體|中)?(?:日|双语|雙語)|(?:简体|簡體|简中|簡中).{0,6}(?:日文|日语|日語)|(?:chs|gb|sc)[_+. &/-]*(?:jpn?|ja)|\bjpsc\b|中日双语.{0,6}简)");
+        Regex.IsMatch(title,@"(?i)(?:[简簡](?:繁)?(?:体|體|中)?(?:日|双语|雙語)|(?:简体|簡體|简中|簡中).{0,6}(?:日文|日语|日語)|(?:chs|gb|sc)(?:[_+. &/-]*(?:cht|big5|tc))?[_+. &/-]*(?:jpn?|ja)|\bjpsc\b|中日双语.{0,6}简)");
     static string EditionKey(string key)=>key+"-dual";
     void ConsiderBilingual(DirectSubscription sub,List<DirectRelease> rows,List<(DirectSubscription,DirectRelease)> pending){
         if(!prefs.UpgradeBilingual||Paused||rows.Count==0||sub.Baseline<0||state.Blocked.Contains(sub.Id))return;
@@ -13,9 +13,9 @@ partial class Desk {
         if(ep<sub.Baseline||sub.Dismissed.Contains(ep)||!state.Jobs.TryGetValue(key,out var old)||
             state.Jobs.Values.Any(j=>IdOf(j.Key)==sub.Id&&j.Episode>ep)||
             state.Jobs.ContainsKey(EditionKey(key))||old.Local||old.Origin==JobOrigin.ManualMagnet||
-            SimplifiedDual(old.Title)||state.ExternalJobs.ContainsKey(old.Hash)||state.DirectSwitches.ContainsKey(key))return;
+            SimplifiedDual(old.Title)||state.ExternalJobs.ContainsKey(old.Hash)||state.DirectSwitches.GetValueOrDefault(key) is {Phase:not (DirectSwitchPhase.KeptOriginal or DirectSwitchPhase.Switched)})return;
         var candidates=rows.Where(r=>r.Episode==ep&&r.Source=="NYAA"&&r.Seeders>0&&r.Hash!=old.Hash&&
-            r.Score is >=200 and <300&&SimplifiedDual(r.Title)&&Feed.Analyze(r.Title).episode==ep).ToArray();
+            r.Score is >=200 and <300&&SimplifiedDual(r.Title)&&!HasCredits(r.Title)&&Feed.Analyze(r.Title).episode==ep).ToArray();
         if(candidates.Length>0)pending.Add((sub,BestDirectRelease(candidates)));
     }
     async Task<int> StageBilingual(List<(DirectSubscription Sub,DirectRelease Release)> pending){

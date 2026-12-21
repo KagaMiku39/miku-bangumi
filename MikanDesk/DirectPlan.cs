@@ -127,10 +127,11 @@ partial class Desk {
     // Queued/checking/paused time never counts; only 180s with an active
     // download state and no progress advancement defers the episode.
     internal static void ObservePlanProgress(PlanEpisode item,Transfer? task,DateTime now){
-        if(item.Failed||item.Deferred||task==null||task.progress>=1||Stopped(task))return;
+        if(item.Failed||item.Deferred)return;
+        if(task==null||task.progress>=1||Stopped(task)){item.LastProgressUtc=default;return;}
         if(task.state is "error" or "missingFiles"){item.Deferred=true;return;}
-        if(task.state is not ("downloading" or "forcedDL" or "stalledDL" or "metaDL"))return;
-        if(item.LastProgressUtc==default||task.progress>item.LastProgress+0.0001){
+        if(task.state is not ("downloading" or "forcedDL" or "stalledDL" or "metaDL")){item.LastProgressUtc=default;return;}
+        if(item.LastProgressUtc==default||task.progress!=item.LastProgress){
             item.LastProgress=task.progress;item.LastProgressUtc=now;return;
         }
         if(now-item.LastProgressUtc>=TimeSpan.FromSeconds(180))item.Deferred=true;
@@ -187,8 +188,9 @@ partial class Desk {
     static PlanEpisode FromRelease(string id,DirectRelease r,int wave)=>new(){SubscriptionId=id,Episode=r.Episode,Wave=wave,Title=r.Title,Hash=r.Hash,
         Source=r.Source,TorrentUrl=r.TorrentUrl,Magnet=r.Magnet,Score=r.Score,Size=r.Size,Seeders=r.Seeders,Sidecar=r.Sidecar};
     async Task AdvanceDirectPlan(){
-        if(directPlanning||directWorking||busy||working||updating||Paused)return;
+        if(switchRunning||directPlanning||directWorking||busy||working||updating||Paused)return;
         var cfg=DirectPlanStore.Data;if(!cfg.Active||cfg.Queue.Count==0)return;
+        bool? speedSample=null;
         directPlanning=true;
         try{
             int wave=cfg.Strategy=="waves"?cfg.Queue.Min(x=>x.Wave):0;
@@ -200,7 +202,10 @@ partial class Desk {
             await ConnectForQueue();
             tasks=(await client.List()).ToDictionary(t=>t.hash);
             // This pass owns the poll while directPlanning blocks UpdateJobs.
-            if(!working&&DateTime.Now>=nextView)RefreshJobView(sampled:true,unrestricted:await CheckFullSpeed());
+            if(!working&&DateTime.Now>=nextView){
+                speedSample=await CheckFullSpeed();
+                RefreshJobView(true,speedSample.Value,deferSwitch:true);
+            }
             foreach(var item in current){
                 if(Paused||working||busy)return;
                 if(item.Failed||state.Jobs.ContainsKey(Key(item)))continue;
@@ -209,6 +214,10 @@ partial class Desk {
                 }
                 if(Paused||working||busy)return;
                 await AddDirectReleases(sub,[PlanRelease(item)],JobOrigin.ManualPlan);
+                if(state.Jobs.ContainsKey(Key(item))&&item.Episode>=sub.Baseline&&
+                    !cfg.Queue.Any(q=>q.SubscriptionId==item.SubscriptionId&&q.Episode>item.Episode)){
+                    ScheduleExtras(sub.Id,item.Episode);state.Save();
+                }
                 // The pre-submission snapshot cannot show the new transfer.
                 nextView=DateTime.MinValue;
                 if(!state.Jobs.ContainsKey(Key(item))){
@@ -257,6 +266,9 @@ partial class Desk {
                     $"按番下载 · {DirectStore.All.GetValueOrDefault(current[0].SubscriptionId)?.Title} 第 {current[0].Episode} 集";
             }
         }catch(Exception ex){Sync.Note("直接计划调度 · "+Sync.Explain(ex));}
-        finally{directPlanning=false;}
+        finally{
+            directPlanning=false;
+            if(speedSample is bool full)ObserveSwitches(true,full);
+        }
     }
 }

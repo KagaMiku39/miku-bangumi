@@ -72,7 +72,11 @@ partial class Desk {
     static async Task<SearchResult> MergeSubtitles(SearchResult primary,Task<SearchResult>? lookup,CancellationToken token){
         if(lookup==null)return primary;
         try{
-            var extra=await lookup.WaitAsync(TimeSpan.FromMilliseconds(primary.Rows.Count==0?3000:450),token).ConfigureAwait(false);
+            // If the latest only has bare magnets or an empty swarm, allow
+            // time for an exact subtitle match before committing a weak source.
+            int latest=primary.Rows.Select(r=>r.Episode).DefaultIfEmpty().Max();
+            bool ready=primary.Rows.Any(r=>r.Episode==latest&&r.Source=="NYAA"&&r.Seeders>=5);
+            var extra=await lookup.WaitAsync(TimeSpan.FromMilliseconds(ready?450:3000),token).ConfigureAwait(false);
             if(extra.Rows.Count>0)return new(MergeReleases(primary.Rows.Concat(extra.Rows)),primary.Error);
         }catch(Exception e)when(e is TimeoutException or OperationCanceledException){}
         return primary;

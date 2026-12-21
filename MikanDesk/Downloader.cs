@@ -272,6 +272,23 @@ class Downloader {
             throw;
         }
     }
+    internal async Task EnableExtras(string hash,string[] paths){
+        var names=paths.Select(x=>x.Replace('\\','/').Normalize()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        async Task<JsonElement[]> ReadExtras(){
+            var files=await Read<JsonElement[]>("torrents/files?hash="+Hashes([hash]))??[];
+            var rows=files.Where(x=>names.Contains(x.GetProperty("name").GetString()!.Replace('\\','/').Normalize())).ToArray();
+            if(rows.Length!=names.Count||rows.Length==0)throw new InvalidDataException("附加文件不匹配");
+            return rows;
+        }
+        var skipped=(await ReadExtras()).Where(x=>x.GetProperty("priority").GetInt32()==0).ToArray();
+        if(skipped.Length>0)await Post("torrents/filePrio",new(){["hash"]=hash,
+            ["id"]=string.Join('|',skipped.Select(x=>x.GetProperty("index").GetInt32())),["priority"]="1"});
+        for(int i=0;i<12;i++){
+            if((await ReadExtras()).All(x=>x.GetProperty("priority").GetInt32()>0))return;
+            await Task.Delay(160);
+        }
+        throw new IOException("附加文件尚未启用");
+    }
     public async Task Play(Transfer t,Action<string>? launch=null){
         if(t.progress<1)throw new InvalidOperationException();
         var files=await Read<JsonElement[]>("torrents/files?hash="+t.hash);

@@ -1,5 +1,6 @@
 partial class Desk {
     readonly DirectSwitchFiles switchFiles=new(Path.GetFullPath("direct-switch.v1"));
+    readonly WeakRun weakRun=new();
     readonly DirectSwitchWatch switchWatch=new();
     readonly Dictionary<string,long> nextSwitchCheck=new();
     DirectSwitchEngine? switchEngine;
@@ -11,21 +12,28 @@ partial class Desk {
         if(!quit&&!IsDisposed)status.Text=message;
     }
     void ResetSwitchWatch(){
-        switchEpoch++;switchWatch.Reset();
+        switchEpoch++;switchWatch.Reset();weakRun.Reset();
     }
-    bool SwitchAllowed()=>prefs.AutoSwitchWeakSource&&!quit&&!Disposing&&!IsDisposed&&!Paused&&
-        !working&&!busy&&!directWorking&&!directPlanning&&!upgrading&&!DirectPlanStore.Data.Active&&
+    bool SwitchAllowed(bool runningPlan=false)=>prefs.AutoSwitchWeakSource&&!quit&&!Disposing&&!IsDisposed&&!Paused&&
+        !working&&!busy&&!directWorking&&!directPlanning&&!upgrading&&(runningPlan||!DirectPlanStore.Data.Active)&&
         applied?.Down==0&&!limitingDownload&&config.Choice!=Choice.Quiet&&checkAgain!=DateTime.MinValue;
     bool Subscribed(Job job,DirectSubscription? sub)=>sub!=null&&job.Name==sub.Title&&
         job.Key==sub.Id+"-"+job.Episode&&DirectStore.All.GetValueOrDefault(sub.Id)==sub&&
         !prefs.Unsubscribed.ContainsKey(sub.Id)&&!prefs.Requested.Contains(job.Key);
+
+    bool Attached(Job job,DirectSubscription? sub){
+        if(job.Origin==JobOrigin.AutoFollow)return Subscribed(job,sub);
+        if(!SourceTrial.Supported(job)||job.Name.Length==0||job.Key!=IdOf(job.Key)+"-"+job.Episode)return false;
+        var current=DirectStore.All.GetValueOrDefault(IdOf(job.Key));
+        return current==sub&&(current==null?DirectId(job.Name)==IdOf(job.Key):current.Title==job.Name);
+    }
 
     // Manual, paused, plan and limited-mode reads can also see the first bytes.
     // They can disqualify a task, but never advance its 120-second clock.
     void RememberDirectData(Transfer[] rows){
         try{
             var observed=rows.Where(DirectSwitchEngine.HasData).Select(t=>t.hash).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach(var job in state.Jobs.Values.Where(j=>!j.Local&&j.Origin==JobOrigin.AutoFollow)){
+            foreach(var job in state.Jobs.Values.Where(SourceTrial.Supported)){
                 if(observed.Contains(job.Hash)||shadow.Outcomes.TryGetValue(job.Hash,out var o)&&(o.Bytes>0||o.FirstByteMs>=0))
                     switchFiles.RememberData(job.Hash);
             }
@@ -37,27 +45,28 @@ partial class Desk {
 
     void ObserveSwitches(bool sampled,bool unrestricted){
         try{
-            bool valid=sampled&&unrestricted&&SwitchAllowed();
-            if(!valid)ResetSwitchWatch();
+            bool valid=sampled&&unrestricted&&SwitchAllowed(true);
+            if(!valid&&!busy&&!directWorking)ResetSwitchWatch();
             long now=Environment.TickCount64;
             Job? ready=null;
             foreach(var job in state.Jobs.Values){
                 if(!valid)break;
-                if(job.Local||job.Origin!=JobOrigin.AutoFollow)continue;
+                if(!SourceTrial.Supported(job))continue;
                 var task=tasks.GetValueOrDefault(job.Hash);
                 bool zero=SwitchEngine.Zero(job,task);
                 var sub=DirectStore.All.GetValueOrDefault(IdOf(job.Key));
-                bool eligible=zero&&Subscribed(job,sub)&&SwitchEngine.Owned(job)&&
-                    !state.DirectSwitches.ContainsKey(job.Key)&&!switchFiles.Attempted(job);
-                switchWatch.Observe(job.Hash,eligible,now);
-                if(eligible&&ready==null&&switchWatch.Ready(job.Hash,now)&&nextSwitchCheck.GetValueOrDefault(job.Key)<=now&&
-                    DirectSwitchPolicy.CanSwitch(true,job,task,shadow.Outcomes.GetValueOrDefault(job.Hash),Paused,working,
-                        DirectPlanStore.Data.Active,0,false))ready=job;
+                bool eligible=SourceTrial.Running(task)&&Attached(job,sub)&&SwitchEngine.Owned(job)&&
+                    SwitchEngine.NextAttempt(job,DateTime.UtcNow)>0;
+                switchWatch.Observe(job.Hash,eligible&&zero&&SourceTrial.Running(task),now);
+                bool slow=weakRun.Observe(job.Hash,task,eligible&&SourceTrial.Weak(task,speeds.Live(job.Hash),prefs.SimplifiedFloor),now);
+                if(eligible&&ready==null&&nextSwitchCheck.GetValueOrDefault(job.Key)<=now&&
+                    (slow||switchWatch.Ready(job.Hash,now)&&DirectSwitchPolicy.CanSwitch(true,job,task,
+                        shadow.Outcomes.GetValueOrDefault(job.Hash),Paused,working,false,0,false)))ready=job;
             }
             if(switchRunning||quit)return;
             var pending=state.DirectSwitches.Values.FirstOrDefault(s=>s.Pending());
             if(!sampled){
-                if(pending!=null&&Downloader.Running())SwitchEngine.Uncertain(pending,"下载器列表读取失败");
+                if(pending!=null)SwitchEngine.InterruptSample();
                 return;
             }
             // The profile and startup sync may still be loading on the first poll.
@@ -75,8 +84,9 @@ partial class Desk {
         var sub=DirectStore.All.GetValueOrDefault(IdOf(job.Key));
         var root=Host.Root;
         int epoch=switchEpoch;
-        bool Allowed()=>valid&&epoch==switchEpoch&&root==Host.Root&&SwitchAllowed()&&Subscribed(job,sub);
-        bool Ready()=>Allowed()&&switchWatch.Ready(job.Hash,Environment.TickCount64)&&SwitchEngine.Owned(job);
+        bool Allowed()=>valid&&epoch==switchEpoch&&root==Host.Root&&SwitchAllowed(true)&&Attached(job,sub);
+        bool partial=weakRun.Ready(job.Hash,Environment.TickCount64);
+        bool Ready()=>Allowed()&&(partial?weakRun.Ready(job.Hash,Environment.TickCount64):switchWatch.Ready(job.Hash,Environment.TickCount64))&&SwitchEngine.Owned(job);
         try{
             if(pending!=null){
                 // Never wait for another writer while holding a stale list.
@@ -89,23 +99,49 @@ partial class Desk {
             if(!Ready())return;
             nextSwitchCheck[job.Key]=Environment.TickCount64+300000;
             using var budget=new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var index=await DirectAliases.Resolve(sub!.Id,sub.Title,budget.Token,BangumiInfo.GetForAliases);
+            var index=await DirectAliases.Resolve(IdOf(job.Key),job.Name,budget.Token,BangumiInfo.GetForAliases);
             if(!Ready())return;
-            var result=await Releases.Find(index,sub.Query,job.Episode-1,budget.Token);
+            if(job.MatchChinese&&index.ForeignSubject is {} subject){
+                var details=await ForeignSearch.Detail(subject.Id,budget.Token);
+                index=index.WithForeign(ForeignReleaseSearch.ReadNames(subject,details));
+            }
+            var result=await RecoveryCandidates(index,sub?.Query??DirectQuery(job.Name),job,budget.Token);
             if(!Ready()||!tasks.TryGetValue(job.Hash,out var old))return;
+            HashSet<string> rejected=new(StringComparer.OrdinalIgnoreCase);
             DirectRelease? Choose(Transfer t)=>DirectSwitchPolicy.Choose(job,t,index,result.Rows,speeds.Bonus,
-                h=>SwitchEngine.Used(tasks.Values,h),
-                r=>speeds.Live(job.Hash) is double current&&DirectSpeeds.Beats(current,speeds.Estimate(r),r.Score/100,prefs.SimplifiedFloor));
+                h=>rejected.Contains(h)||SwitchEngine.Used(tasks.Values,h),
+                measuredTrial:true);
             var candidate=Choose(old);
-            if(candidate==null)return;
-            var seed=await DirectHttp.GetByteArrayAsync(candidate.TorrentUrl,CancellationToken.None);
+            if(candidate==null){
+                Sync.Note($"换源 · {job.Name} 第 {job.Episode} 集 · 无可用同集备选，5 分钟后复查");
+                return;
+            }
+            byte[] seed;
+            while(true){
+                try{
+                    seed=await DirectHttp.GetByteArrayAsync(candidate.TorrentUrl,budget.Token);
+                    var meta=TorrentGuard.Inspect(seed,candidate.Hash);
+                    EpisodeFiles(candidate,meta.Files);
+                    break;
+                }catch(Exception e)when(e is System.Net.Http.HttpRequestException or IOException or InvalidDataException){
+                    rejected.Add(candidate.Hash);
+                    if(!Ready()||rejected.Count>=3||Choose(old) is not {} another)throw;
+                    candidate=another;
+                }
+            }
             if(!Ready())return;
             await directSubmission.WaitAsync();
             try{
                 if(!Ready())return;
                 // Once reserved, the next UI poll deliberately retires the
                 // stopwatch. Continue checking cancellation through Add.
-                await SwitchEngine.Submit(root,job,candidate,seed,Allowed,t=>Ready()&&Choose(t)==candidate);
+                var rate=speeds.Live(job.Hash);
+                if(partial&&rate==null)return;
+                await SwitchEngine.Submit(root,job,candidate,seed,Allowed,
+                    t=>Ready()&&(partial?SourceTrial.Weak(t,rate,prefs.SimplifiedFloor):DirectSwitchPolicy.ActiveZero(t))&&Choose(t)==candidate,
+                    (long)((rate??0)*1048576),prefs.SimplifiedFloor);
+                if(state.DirectSwitches.GetValueOrDefault(job.Key)?.Pending()==true)
+                    Sync.Note($"换源试下 · {job.Name} 第 {job.Episode} 集 · {candidate.Title}");
             }finally{directSubmission.Release();}
         }catch(Exception ex){
             SwitchWarning($"换源检查未完成 · {job.Name} 第 {job.Episode} 集 · "+ex.GetType().Name);

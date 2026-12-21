@@ -51,15 +51,15 @@ partial class Desk {
         int[] floors=[2,3,5];
         var threshold=Say(downloads,"换源阈值",24,143,145,36,true);
         var floor=Put(downloads,new ChoiceBar("换源阈值",Array.IndexOf(floors,prefs.SimplifiedFloor),"2 MiB/s","3 MiB/s","5 MiB/s"),177,143,449,36);
-        const string rule="单集近 30 秒均速达标时保留简中。低于阈值时，双语须快 50%，繁中须快一倍，且至少多 1 MiB/s。已有进度只提示备选。";
+        const string rule="近 30 秒均速达标时不换源。简中换双语须快 50%，换繁中须快一倍，且至少多 1 MiB/s。";
         help.SetToolTip(threshold,rule);
         foreach(Control button in floor.Controls)help.SetToolTip(button,rule);
-        var autoSwitch=Put(downloads,new SwitchBox{Text="无进度换源",Checked=prefs.AutoSwitchWeakSource},24,198,183,34);
+        var autoSwitch=Put(downloads,new SwitchBox{Text="自动换源",Checked=prefs.AutoSwitchWeakSource},24,198,183,34);
         var adaptive=Put(downloads,new SwitchBox{Text="动态并发",Checked=config.Adaptive},229,198,177,34);
         var bilingual=Put(downloads,new SwitchBox{Text="升级简日双语",Checked=prefs.UpgradeBilingual},418,198,208,34);
         help.SetToolTip(bilingual,"同步时检查已完成的最新集，双语版下载完成后再切换。原视频保留在原目录。");
         help.SetToolTip(adaptive,"全速时从最多 4 集开始，根据每 20 秒的速度变化试调，不超过设定值。设为 1 可单集下载。");
-        help.SetToolTip(autoSwitch,"追番任务连续 120 秒未收到数据时尝试换源，含读取磁链。每集一次，保留原任务。");
+        help.SetToolTip(autoSwitch,"全速下，2 分钟无数据或持续低速 3 分钟后试下。预计更早完成才切换，每集最多试 3 个不同来源。");
 
         var stagedPaths=new Dictionary<ExternalKind,string>();
         var clientInfo=new List<Control>();
@@ -115,7 +115,7 @@ partial class Desk {
             bool extension=enable.Checked;
             string url=extension?source.Text.Trim():"";
             if(autoSwitch.Checked&&!prefs.AutoSwitchWeakSource&&MessageBox.Show(f,
-                "自动追番连续 120 秒未收到数据时，每集最多换源一次。\n保留原任务和文件，新旧任务可能同时下载并占用额外空间。\n\n开启自动换源？",
+                "追番、选集、全集和计划下载持续卡顿时，每集最多试 3 个不同来源，间隔至少 5 分钟。\n保留原任务和文件，新旧任务可能同时下载并占用额外空间。\n\n开启自动换源？",
                 "自动换源（实验）",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){
                 tabs.SelectedIndex=(int)SettingsPage.Downloads;autoSwitch.Checked=false;return;
             }
