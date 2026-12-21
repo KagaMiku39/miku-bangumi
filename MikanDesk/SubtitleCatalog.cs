@@ -164,15 +164,16 @@ sealed class SubtitleCatalog {
         var matches=tracks.Select(t=>Timing.Compare(input,t)).OfType<Timing.Match>()
             .OrderByDescending(m=>m.Reliable).ThenByDescending(m=>m.Coverage).ToArray();
         var fit=matches.FirstOrDefault();
-        if(fit is not {Reliable:true,Scale:1}||matches.Any(m=>m.Reliable&&Math.Abs(m.ShiftMs-fit.ShiftMs)>500))
+        if(fit is not {Reliable:true,Scale:1}||matches.Any(m=>m.Reliable&&(m.Scale!=1||Math.Abs(m.ShiftMs-fit.ShiftMs)>250)))
             return new(entry,data,fit,false);
         try{
             if(Math.Abs(fit.ShiftMs)>=50)data=Timing.Shift(data,(int)Math.Round(fit.ShiftMs/10d)*10);
             return new(entry with{Size=data.Length},data,fit,true);
         }catch(InvalidDataException){return new(entry,data,fit,false);}
     }
+    internal static Task<byte[]> Fetch(SubtitleEntry entry,CancellationToken token)=>http.GetByteArrayAsync(entry.Url,token);
     internal static async Task<Prepared> Prepare(string video,SubtitleEntry entry,CancellationToken token){
-        var data=await http.GetByteArrayAsync(entry.Url,token).ConfigureAwait(false);
+        var data=await Fetch(entry,token).ConfigureAwait(false);
         return await Task.Run(()=>Align(video,entry,data,token),token).ConfigureAwait(false);
     }
 }

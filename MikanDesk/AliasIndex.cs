@@ -213,6 +213,9 @@ sealed class AliasIndex {
             if(end<0||end==s.Length-1)break;
             s=s[(end+1)..].TrimStart();
         }
+        // A seasonal badge can sit between the group and the bracketed title.
+        // Only strip a complete month badge, never a season number or a title.
+        s=Regex.Replace(s,@"^★\s*(?:0?[1-9]|1[0-2])月新番\s*★\s*","");
         bool sequel=Sequel.IsMatch(s)||Sequel.IsMatch(Season.Replace(full,""));
         bool Matches(string part){
             if(sequel&&!Sequel.IsMatch(part))return false;

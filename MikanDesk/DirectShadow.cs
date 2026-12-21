@@ -56,7 +56,7 @@ sealed class DirectShadow {
                 continue;
             }
             bool terminal=t.progress>=1||t.state is "error" or "missingFiles" or "stoppedDL" or "pausedDL";
-            bool downloading=t.state is "downloading" or "forcedDL" or "stalledDL";
+            bool downloading=t.state is "downloading" or "forcedDL" or "stalledDL" or "metaDL";
             if(terminal){
                 if(active&&Consume(a!,t,now))changed=true;
                 if(active){Finalize(a!,t.progress>=1?"complete":t.state,now);changed=true;}

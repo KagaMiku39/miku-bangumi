@@ -113,7 +113,7 @@ partial class Desk {
         status.Text=added>0?$"已扫描并导入 {added} 集本地番剧，可在番剧库播放。":found.Count>0?"下载目录中的本地番剧都已导入。":"下载目录里没有找到可导入的视频。";
     }
     void AddDownloadDialog(){
-        using var f=Dialog("添加下载",620,222);
+        using var f=Dialog("添加磁链",620,222);
         var input=Put(f,new TextBox{BorderStyle=BorderStyle.FixedSingle,PlaceholderText="粘贴磁力链接  magnet:?xt=urn:btih:…"},24,24,572,36);
         var error=Say(f,"",24,70,572,27);error.ForeColor=pink;
         var chinese=Put(f,new SwitchBox{Text="完成后匹配中文字幕",Checked=true},24,99,375,32);

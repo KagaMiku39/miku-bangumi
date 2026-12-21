@@ -47,7 +47,7 @@ partial class Desk {
                     }
                 }else if(c==jobs||c==shelf||c==calendarPanel){w+=dx;h+=dy;}
                 else if(c is SearchField){w=U(210);}
-                else if(r.Y<60&&r.X>=630)x+=dx;
+                else if((r.Y<60&&r.X>=622)||(r.Y==75&&r.X>=776&&c is SoftButton button&&jobActions.Contains(button)))x+=dx;
                 else if(r.Y>=555){
                     y+=dy;
                     if(c==calendarInfo)w+=dx/2+U(98);

@@ -11,7 +11,7 @@ static class DirectSwitchPolicy {
     }
     internal static bool ActiveZero(Transfer? t)=>t is {
         progress:0,downloaded:0,completed:0,downloaded_session:0,dlspeed:0,dl_limit:0 or -1,
-        state:"downloading" or "forcedDL" or "stalledDL"};
+        state:"downloading" or "forcedDL" or "stalledDL" or "metaDL"};
 
     internal static bool Used(State state,IEnumerable<Transfer> tasks,string hash){
         bool Match(string other)=>hash.Equals(other,StringComparison.OrdinalIgnoreCase);
@@ -33,7 +33,8 @@ static class DirectSwitchPolicy {
         double Utility(DirectRelease r)=>Desk.DirectUtility(r)+bonus(r.Title);
         double baseline=Utility(new("NYAA",job.Title,job.Hash,"","",job.Episode,prior.score,job.Size,swarm));
         return rows.Where(r=>r.Source=="NYAA"&&r.Episode==job.Episode&&r.Seeders>=5&&
-            (r.Score/100>=prior.score/100||prior.score>=300&&fasterTranslation?.Invoke(r)==true)&&
+            (r.Score/100>=prior.score/100||prior.score>=300&&fasterTranslation?.Invoke(r)==true||
+                old.state=="metaDL"&&ActiveZero(old)&&r.Score/100==2&&Desk.SimplifiedDual(r.Title))&&
             !Original(r)&&r.Hash.Length==40&&r.Hash.All(char.IsAsciiHexDigit)&&
             index.Analyze(r.Title)==(r.Episode,r.Score)&&Utility(r)>=baseline+MinimumGain&&!used(r.Hash))
             .OrderByDescending(Utility).ThenByDescending(r=>r.Seeders).FirstOrDefault();

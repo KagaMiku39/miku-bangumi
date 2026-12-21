@@ -4,6 +4,21 @@ using System.Net.Http;
 static partial class DesktopTests {
     static async Task ForeignCases(){
         await SubtitleCases();
+        const string raw="[SubsPlease] Sousou no Frieren - 01 (1080p) [ABC].mkv";
+        string[] frieren=["Sousou no Frieren"];
+        Check(Desk.ForeignEpisode(raw,frieren)==1,"allow exact verified foreign title");
+        foreach(var bad in new[]{"S02E01","01-12","01 OVA","01 [2160p]","01 [简中]","01 [Batch]"})
+            Check(Desk.ForeignEpisode(raw.Replace("01",bad),frieren)==0,"foreign episode blocked "+bad);
+        Check(Desk.ForeignEpisode(raw,["Another Show"])==0,"unrelated foreign title");
+        var native=new DirectRelease("NYAA","[Group] 芙莉莲 01","a","","",1,300,400000000,8);
+        var ready=native with{Sidecar=true,Title=raw,Hash="b",Seeders=300};
+        var history=new DirectSpeeds();
+        Check(history.Pick([native,ready],3)==ready,"verified exact subtitle can beat a sparse release");
+        Check(history.Pick([native,ready with{CrossVersion=true}],3)==native,"prefer ready Chinese video over uncertain cut");
+        Check(history.Pick([native,ready with{Episode=2}],3)==native,"never compare different episodes");
+        var risk=ready with{CrossVersion=true,Seeders=500};
+        Check(history.Pick([risk,ready with{Seeders=8}],3).CrossVersion==false&&
+            history.Pick([risk],3)==risk,"cross-cut fallback only without a ready edition");
         const string cn="某暗部的少女共栖",jp="とある暗部の少女共棲",en="Toaru Anbu no Item";
         var show=new BangumiSubject{Id=537738,Name=jp,NameCn=cn,VerifiedAnime=true};
         var obj=new{id=show.Id,type=2,name=jp,name_cn=cn,platform="TV",

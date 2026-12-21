@@ -11,7 +11,7 @@ class LibraryPrefs {
     int simplifiedFloor=3;
     public int SimplifiedFloor {get=>simplifiedFloor;set=>simplifiedFloor=value is 2 or 3 or 5?value:3;}
     public bool UpgradeBilingual {get;set;}=true;
-    public bool AutoSwitchWeakSource {get;set;}
+    public bool AutoSwitchWeakSource {get;set;}=true;
     public string CalendarSource {get;set;}="yuc";
     public string Player {get;set;}="PotPlayer";
     public string Engine {get;set;}="Default";
@@ -195,6 +195,8 @@ partial class Desk{
         jobActions.Add(Btn("下载选项",558,602,112,PlanDownloads,true,"\uE896"));
         var downloadSettings=Btn("下载设置",678,602,112,ConfigureMode,icon:"\uE713");
         jobActions.Add(downloadSettings);
+        jobActions.Add(Btn("合集选集",776,75,106,CollectionDialog,icon:"\uE8FD"));
+        jobActions.Add(Btn("添加磁链",890,75,106,AddDownloadDialog,icon:"\uE710"));
         Tip(downloadSettings,"并发、限速与自动换源");
         BindJobPicking();
         var menu=new TrayStrip();

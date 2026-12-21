@@ -57,10 +57,10 @@ partial class Desk {
         var bilingual=Put(downloads,new SwitchBox{Text="升级简日双语",Checked=prefs.UpgradeBilingual},418,198,208,34);
         help.SetToolTip(bilingual,"同步时检查已完成的最新集，双语版下载完成后再切换。原视频保留在原目录。");
         help.SetToolTip(adaptive,"全速时从最多 4 集开始，根据每 20 秒的速度变化试调，不超过设定值。设为 1 可单集下载。");
-        help.SetToolTip(autoSwitch,"仅限自动追番。连续 120 秒未收到数据时尝试换源，每集一次。");
+        help.SetToolTip(autoSwitch,"追番任务连续 120 秒未收到数据时尝试换源，含读取磁链。每集一次，保留原任务。");
 
         var stagedPaths=new Dictionary<ExternalKind,string>();
-        Command(extensions,"内置下载管理",24,6,194,async()=>{try{await client.Connect();Downloader.Launch(Downloader.Exe);}catch(Exception ex){MessageBox.Show(f,Sync.Explain(ex));}});
+        Command(extensions,"独立 qB…",24,6,194,ShowIndependentQueue);
         var clientInfo=new List<Control>();
         void ClientButton(ExternalKind kind,int x,int y){
             var name=Say(extensions,External.Name(kind),24,y,125,36,true);

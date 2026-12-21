@@ -48,16 +48,48 @@ sealed class DirectSpeeds {
         return rates.Length<3?null:(rates[mid]+rates[(rates.Length-1)/2])/2;
     }
     internal DirectRelease Pick(IEnumerable<DirectRelease> rows,int floor){
+        // Subtitle compatibility precedes speed. Cross-cut timing can only
+        // be confirmed after download, so reserve those for a missing edition.
+        var all=rows.ToArray();
+        if(all.Any(r=>!r.CrossVersion))all=all.Where(r=>!r.CrossVersion).ToArray();
+        var embedded=all.Where(r=>!r.Sidecar).ToArray();
+        if(embedded.Length==0||embedded.Length==all.Length)return PickLanguage(all,floor);
+        var best=PickLanguage(embedded,floor);
+        var speed=Estimate(best);
+        if(speed>=floor)return best;
+        double Rank(DirectRelease r)=>Desk.InitialUtility(r)+Bonus(r.Title);
+        foreach(var alt in all.Where(r=>r.Sidecar&&r.Episode==best.Episode&&r.Seeders>=5)
+            .OrderBy(EstimatedSeconds).ThenByDescending(Rank)){
+            var estimate=Estimate(alt);
+            if(speed is double rate){
+                if(estimate is double rival&&rival>=rate+1&&rival>=rate*1.5&&
+                    (best.Size<=0||alt.Size/rival<best.Size/Math.Max(rate,.01)))return alt;
+            }else if(estimate is not <=0&&Rank(alt)>=Rank(best)+6)return alt;
+        }
+        return best;
+    }
+    double EstimatedSeconds(DirectRelease row)=>row.Size>0&&Estimate(row) is >0 and double rate
+        ?row.Size/(rate*1048576d):double.PositiveInfinity;
+    DirectRelease PickLanguage(IEnumerable<DirectRelease> rows,int floor){
         var ranked=rows.OrderByDescending(r=>Desk.InitialUtility(r)+Bonus(r.Title))
             .ThenByDescending(r=>r.Score).ThenByDescending(r=>r.Size).ToArray();
-        var simple=ranked.Where(r=>r.Score>=300).OrderByDescending(Estimate).FirstOrDefault();
+        var simple=ranked.Where(r=>r.Score>=300)
+            .OrderBy(r=>Estimate(r) is <=0).ThenBy(EstimatedSeconds).ThenByDescending(Estimate).FirstOrDefault();
         if(simple==null)return ranked.First();
         // Without a baseline don't infer a numeric advantage from a tracker count.
-        if(Estimate(simple) is not double speed)
+        if(Estimate(simple) is not double speed){
+            // A bare hash still has to find metadata. Prefer an available .torrent
+            // with simplified subtitles over an unmeasured magnet for this episode.
+            if(simple.Source!="NYAA"&&simple.TorrentUrl.Length==0&&simple.Magnet.Length>0){
+                var seeded=ranked.FirstOrDefault(r=>r.Source=="NYAA"&&r.Episode==simple.Episode&&
+                    r.Seeders>=5&&r.TorrentUrl.Length>0&&(r.Score>=300||r.Score>=200&&Desk.SimplifiedDual(r.Title)));
+                if(seeded!=null)return seeded;
+            }
             return simple.Source=="NYAA"&&simple.Seeders==0?ranked.First():simple;
+        }
         if(speed>=floor)return simple;
         return ranked.Where(r=>r.Score<300).Select(r=>(row:r,rate:Estimate(r)))
-            .Where(x=>Beats(speed,x.rate,x.row.Score/100,floor)).OrderByDescending(x=>x.rate)
+            .Where(x=>Beats(speed,x.rate,x.row.Score/100,floor)).OrderBy(x=>EstimatedSeconds(x.row)).ThenByDescending(x=>x.rate)
             .Select(x=>x.row).FirstOrDefault()??simple;
     }
     // Per-transfer robust rate: median of three full-speed observations.
@@ -96,7 +128,7 @@ sealed class DirectSpeeds {
         foreach(var j in jobs){
             if(j.Local||!tasks.TryGetValue(j.Hash,out var t)||t.state is not ("downloading" or "forcedDL" or "stalledDL")||
                 t.dl_limit>0||t.progress>=1||t.downloaded<0||!active.Add(j.Hash))continue;
-            if(!rolling.TryGetValue(j.Hash,out var r))rolling[j.Hash]=r=new(Feed.Analyze(j.Title).score/100);
+            if(!rolling.TryGetValue(j.Hash,out var r))rolling[j.Hash]=r=new(j.MatchChinese?2:Feed.Analyze(j.Title).score/100);
             r.Add(time,t.downloaded);
             if(r.Rate is double avg&&time-r.Saved>=30000){
                 var now=DateTime.UtcNow;

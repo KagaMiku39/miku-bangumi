@@ -113,25 +113,16 @@ partial class Desk:Form{
         DoubleBuffered=true;Text="米库追番";FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;ClientSize=new(DesignWidth,DesignHeight);StartPosition=FormStartPosition.CenterScreen;
         Side();
         Caption(summary,"",801,570,195,27,muted,9);summary.TextAlign=ContentAlignment.MiddleRight;
-        refresh=Btn("同步",638,18,83,()=>_=RefreshAll(),false,"\uE72C");
-        pause=Btn("暂停下载",729,18,109,()=>_=ToggleDownloads(requestStop:!showResume),false,"\uE769");
-        var more=new TrayStrip();
-        more.Items.Add("添加磁链…",null,(_,_)=>AddDownloadDialog());
-        more.Items.Add("合集选集…",null,(_,_)=>CollectionDialog());
-        more.Items.Add("匹配中文字幕…",null,(_,_)=>MatchSubtitles());
-        more.Items.Add("独立 qB…",null,(_,_)=>ShowIndependentQueue());
-        more.Items.Add("扩展管理…",null,(_,_)=>Settings(SettingsPage.Extensions));
-        more.Items.Add(new ToolStripSeparator());
-        more.Items.Add("资源站…",null,(_,_)=>SourceBrowser(this));
-        var garden=Btn("更多",846,18,71,()=>more.Show(Cursor.Position),false,"\uE8A7");
+        refresh=Btn("同步",622,18,83,()=>_=RefreshAll(),false,"\uE72C");
+        pause=Btn("暂停下载",713,18,109,()=>_=ToggleDownloads(requestStop:!showResume),false,"\uE769");
+        var garden=Btn("资源站",830,18,87,()=>SourceBrowser(this),icon:"\uE774");
         var settings=Btn("设置",924,18,72,Settings,false,"\uE713");
-        garden.AccessibleName="更多";settings.AccessibleName="设置";
+        garden.AccessibleName="资源站";settings.AccessibleName="设置";
         pause.BackColor=aqua;pause.ForeColor=Color.White;
         Tip(refresh,"补齐所有追番的最新集并开始下载（F5），保留单独暂停");
         Tip(pause,"全局暂停或继续内置下载（番剧库和下载列表都可用），保留单独暂停的集数");
         Tip(settings,"常规、下载和扩展");
-        Tip(garden,"添加磁链、匹配字幕、扩展管理与资源站");
-        FormClosed+=(_,_)=>more.Dispose();
+        Tip(garden,"查看资源站");
         Place(status,213,570,486,27);status.Font=small;
         Place(elapsed,710,570,80,27);elapsed.Font=small;
         status.Text=Linked?"正在同步…":"";
@@ -298,6 +289,7 @@ partial class Desk:Form{
             if(!j.Local&&tasks.TryGetValue(j.Hash,out var t)){
                 var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MiB/s":$"{t.dlspeed/1024d:0.#} KiB/s";
                 msg=t.progress>=1?"已完成":t.state switch{
+                "metaDL" or "forcedMetaDL"=>"读取磁链 · "+t.num_seeds+" 做种",
                 "stoppedDL"=>"已暂停","queuedDL"=>"排队中","stalledDL"=>"等待节点","error"=>"错误","missingFiles"=>"文件缺失",
                     "checkingDL" or "checkingResumeData"=>"正在校验",_=>$"{t.progress:P1} · {rate}"};
             }else if(busy || !viewChecked)msg="获取状态中";

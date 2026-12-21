@@ -42,6 +42,14 @@ static partial class DesktopTests {
         Check(Timing.Compare([1,2,3],[4,5,6])==null,"short timeline cannot be verified");
         var onset=Enumerable.Range(0,140).Select(i=>i*3000+(i*i*67%2600)).ToArray();
         Check(Timing.Compare(onset,onset.Select(t=>t+910).ToArray()) is {Reliable:true,ShiftMs:910,Scale:1},"consistent offset");
+        bool Accept(Func<int,int,int> transform)=>Timing.Compare(onset,onset.Select(transform).Order().ToArray()) is {Reliable:true,Scale:1};
+        Check(Accept((t,i)=>t-1410+i%5*30),"small timestamp jitter");
+        Check(!Accept((t,i)=>t+(i>=126?2220:0)),"reject out-of-sync final tenth");
+        Check(!Accept((t,i)=>t+(i<14?1220:0)),"reject different introduction");
+        Check(!Accept((t,i)=>t+(i>=60&&i<74?1800:0)),"reject inserted scene");
+        Check(!Accept((t,i)=>t+i*5),"reject gradual drift");
+        Check(!Accept((t,i)=>t+t/1000),"reject framerate change");
+        Check(!Accept((t,i)=>t+(i<35?0:i*123)),"opening alone cannot authorize a match");
         Check(Encoding.UTF8.GetString(Timing.Shift(data,910)).Contains("0:00:00.92,0:00:01.41"),"shift ASS start and end");
         try{Timing.Shift(data,-900);Check(false,"negative timestamp");}catch(InvalidDataException){Check(true,"no negative timestamp");}
         string rss="<rss><channel><item><title>Sample (Season 1) [1080p]</title><infoHash>"+new string('b',40)+"</infoHash><size>2.9 GiB</size><seeders>21</seeders><link>https://nyaa.si/download/123.torrent</link></item></channel></rss>";
@@ -60,6 +68,11 @@ static partial class DesktopTests {
             var verified=SubtitleCatalog.Align(media,entry with{Size=raw.Length,Cross=true},raw,default);
             Check(!SubtitleCatalog.HasSidecar(media)&&verified.Verified&&verified.Fit?.ShiftMs==910&&
                 Encoding.UTF8.GetString(verified.Data)==File.ReadAllText(englishRef),"existing English reference verifies Chinese alignment");
+            string otherRef=Path.ChangeExtension(media,"ja.ass");
+            File.WriteAllText(otherRef,Sample(1210));
+            try{Check(!SubtitleCatalog.Align(media,entry with{Size=raw.Length,Cross=true},raw,default).Verified,
+                "conflicting reference tracks block automatic write");}
+            finally{File.Delete(otherRef);}
             File.Delete(englishRef);
             Check(!SubtitleCatalog.Align(media,entry with{Size=raw.Length,Cross=true},raw,default).Verified,"no reference no automatic cross-version write");
             async Task Reject(byte[] bytes,CancellationToken token=default){

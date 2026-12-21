@@ -38,7 +38,7 @@ static partial class DesktopTests {
             watch.Observe("test",true,131000);
             Check(!watch.Ready("test",131000),"B0 gap resets");
             watch.Observe("test",false,132000);watch.Observe("test",true,135000);
-            Check(!watch.Ready("test",135000)&&!new LibraryPrefs().AutoSwitchWeakSource,"B0 interruption and opt-in default");
+            Check(!watch.Ready("test",135000)&&new LibraryPrefs().AutoSwitchWeakSource,"B0 interruption and enabled default");
             const string info="d6:lengthi100e4:name5:a.mkv12:piece lengthi100e6:pieces20:12345678901234567890e";
             byte[] seed=Encoding.ASCII.GetBytes("d4:info"+info+"e");
             string hash=Convert.ToHexStringLower(SHA1.HashData(Encoding.ASCII.GetBytes(info)));
@@ -90,7 +90,12 @@ static partial class DesktopTests {
                         Check(Pick(zero,r)==null,"B0 rejects source, seeds, episode, hash, season or language");
                     Check(Pick(zero with{num_seeds=4},candidate)==null&&
                         Pick(zero,candidate,candidate with{Hash=old.Hash,Seeders=7})==null,"B0 requires utility margin against both sources");
-                    foreach(string mode in new[]{"pausedDL","stoppedDL","queuedDL","checkingDL","error","missingFiles","metaDL"})
+                    var meta=zero with{state="metaDL"};
+                    var bilingual=candidate with{Title=candidate.Title.Replace("简","简日双语"),Score=200,Seeders=100};
+                    Check(DirectSwitchPolicy.ActiveZero(meta)&&Pick(meta,bilingual)==bilingual&&Pick(meta,traditional)==null&&
+                        Pick(zero,bilingual)==null&&!DirectSwitchPolicy.ActiveZero(meta with{downloaded=1}),
+                        "metadata timeout accepts seeded simplified bilingual only before data arrives");
+                    foreach(string mode in new[]{"pausedDL","stoppedDL","queuedDL","checkingDL","error","missingFiles","forcedMetaDL"})
                         Check(!DirectSwitchPolicy.ActiveZero(zero with{state=mode}),"B0 excludes "+mode);
                     Check(!DirectSwitchPolicy.ActiveZero(zero with{dl_limit=50})&&!DirectSwitchPolicy.ActiveZero(zero with{progress=double.NaN})&&
                         !DirectSwitchPolicy.ActiveZero(zero with{completed=1})&&!DirectSwitchPolicy.ActiveZero(zero with{downloaded_session=1}),
@@ -193,7 +198,7 @@ partial class Desk {
     internal void ExerciseSwitchGates(){
         void Gate(bool expected,string label)=>DesktopTests.Check(SwitchAllowed()==expected,"B0 desktop gate "+label);
         applied=config.Get(true);checkAgain=DateTime.UtcNow.AddSeconds(30);
-        Gate(false,"off");
+        prefs.AutoSwitchWeakSource=false;Gate(false,"off");
         prefs.AutoSwitchWeakSource=true;Gate(true,"full speed idle");
         working=true;Gate(false,"working");working=false;
         busy=true;Gate(false,"sync");busy=false;

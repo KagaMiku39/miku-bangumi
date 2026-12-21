@@ -91,7 +91,7 @@ partial class Desk {
             inspected++;Button("关闭").PerformClick();
         }
         BeginInvoke((Action)(()=>{
-            var add=OwnedForms.Single(f=>f.Text=="添加下载");
+            var add=OwnedForms.Single(f=>f.Text=="添加磁链");
             add.Controls.OfType<TextBox>().Single().Text="magnet:?xt=urn:btih:"+new string('a',40)+"&dn=sample&tr=https://invalid.invalid/";
             add.BeginInvoke((Action)(()=>Inspect(add,1)));
             add.Controls.OfType<SoftButton>().Single(b=>b.Text=="外部下载…").PerformClick();

@@ -12,6 +12,7 @@ class PlanEpisode {
     public int Score {get;set;}
     public long Size {get;set;}
     public int Seeders {get;set;}
+    public bool Sidecar {get;set;}
     public bool Failed {get;set;}
     public bool Deferred {get;set;}
     public double LastProgress {get;set;}
@@ -90,7 +91,7 @@ partial class Desk {
         return swarm+language+quality-sizeCost;
     }
     DirectRelease BestDirectRelease(IEnumerable<DirectRelease> rows)=>speeds.Pick(rows,prefs.SimplifiedFloor);
-    static DirectRelease PlanRelease(PlanEpisode p)=>new(p.Source,p.Title,p.Hash,p.TorrentUrl,p.Magnet,p.Episode,p.Score,p.Size,p.Seeders);
+    static DirectRelease PlanRelease(PlanEpisode p)=>new(p.Source,p.Title,p.Hash,p.TorrentUrl,p.Magnet,p.Episode,p.Score,p.Size,p.Seeders,p.Sidecar);
     // Only automatic follow uses the subscription baseline. Explicit requests
     // see every eligible episode, including those released after subscribing.
     internal static List<DirectRelease> ChooseEpisodes(IEnumerable<DirectRelease> rows,
@@ -128,7 +129,7 @@ partial class Desk {
     internal static void ObservePlanProgress(PlanEpisode item,Transfer? task,DateTime now){
         if(item.Failed||item.Deferred||task==null||task.progress>=1||Stopped(task))return;
         if(task.state is "error" or "missingFiles"){item.Deferred=true;return;}
-        if(task.state is not ("downloading" or "forcedDL" or "stalledDL"))return;
+        if(task.state is not ("downloading" or "forcedDL" or "stalledDL" or "metaDL"))return;
         if(item.LastProgressUtc==default||task.progress>item.LastProgress+0.0001){
             item.LastProgress=task.progress;item.LastProgressUtc=now;return;
         }
@@ -184,7 +185,7 @@ partial class Desk {
         await AdvanceDirectPlan();
     }
     static PlanEpisode FromRelease(string id,DirectRelease r,int wave)=>new(){SubscriptionId=id,Episode=r.Episode,Wave=wave,Title=r.Title,Hash=r.Hash,
-        Source=r.Source,TorrentUrl=r.TorrentUrl,Magnet=r.Magnet,Score=r.Score,Size=r.Size,Seeders=r.Seeders};
+        Source=r.Source,TorrentUrl=r.TorrentUrl,Magnet=r.Magnet,Score=r.Score,Size=r.Size,Seeders=r.Seeders,Sidecar=r.Sidecar};
     async Task AdvanceDirectPlan(){
         if(directPlanning||directWorking||busy||working||updating||Paused)return;
         var cfg=DirectPlanStore.Data;if(!cfg.Active||cfg.Queue.Count==0)return;

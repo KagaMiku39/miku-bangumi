@@ -59,7 +59,8 @@ static class DirectStore {
         finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
 }
-record DirectRelease(string Source,string Title,string Hash,string TorrentUrl,string Magnet,int Episode,int Score,long Size,int Seeders=0);
+record DirectRelease(string Source,string Title,string Hash,string TorrentUrl,string Magnet,int Episode,int Score,long Size,int Seeders=0,
+    bool Sidecar=false,bool CrossVersion=false);
 
 partial class Desk {
     static readonly HttpClient DirectHttp=CreateDirectHttp();
@@ -98,12 +99,17 @@ partial class Desk {
         byte[] data=await DirectHttp.GetByteArrayAsync(url,token).ConfigureAwait(false);
         return ParseNyaa(index,data);
     }
-    internal static List<DirectRelease> ParseNyaa(AliasIndex index,byte[] data){
+    internal static List<DirectRelease> ParseNyaa(AliasIndex index,byte[] data,string[]? foreignNames=null){
         using var stream=new MemoryStream(data);using var reader=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=4*1024*1024});
         var doc=XDocument.Load(reader);var result=new List<DirectRelease>();
         foreach(var item in doc.Descendants("item")){
             string title=item.Element("title")?.Value??"";
-            var a=index.Analyze(title);if(a.episode<=0)continue;
+            var a=index.Analyze(title);
+            if(foreignNames!=null){
+                if(a.episode>0)continue;
+                a=(ForeignEpisode(title,foreignNames),0);
+            }
+            if(a.episode<=0)continue;
             string hash=item.Elements().FirstOrDefault(e=>e.Name.LocalName=="infoHash")?.Value.Trim().ToLowerInvariant()??"";
             if(!Regex.IsMatch(hash,@"\A[0-9a-f]{40}\z"))continue;
             string link=item.Element("link")?.Value??"";
@@ -253,10 +259,10 @@ partial class Desk {
         }
         await DownloadDirectAvailable(DirectStore.NewestFirst().Select(s=>s.Id).ToArray(),false,skipRemoved:true);
     }
-    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false){
+    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false,bool userInitiated=false){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
         var series=new Series(sub.Id,"direct",sub.Title);
-        bool manual=origin==JobOrigin.DirectSelection;
+        bool manual=userInitiated||origin==JobOrigin.DirectSelection;
         bool pausedAtRequest=Paused;
         bool Interrupted()=>working||Paused&&(!manual||!pausedAtRequest)||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
         async Task<SeedBatch.Result> ReadSeed(DirectRelease release){
@@ -290,7 +296,7 @@ partial class Desk {
                         prefs.Save();
                     }
                     state.Groups[sub.Id+"#direct"]=series;
-                    state.Jobs[key]=new Job(key,sub.Title,r.Episode,r.Title,r.Hash,folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size,origin);
+                    state.Jobs[key]=new Job(key,sub.Title,r.Episode,r.Title,r.Hash,folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size,origin,MatchChinese:r.Sidecar);
                     state.Save();
                 }finally{directSubmission.Release();}
                 YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);_=EnsureDirectCover(sub);

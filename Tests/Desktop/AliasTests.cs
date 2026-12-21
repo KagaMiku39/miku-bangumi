@@ -70,14 +70,27 @@ static partial class DesktopTests {
                 return Task.FromResult(new SearchResult([new("NYAA",release,episode.ToString("x40"),"","",episode,300,1)],""));
             },()=>0);
             var filled=await feeds.Find(hit,title,0,default);
-            Check(filled.Rows.Count==3&&calls.SequenceEqual([title,..queries]),"Japanese then Chinese queries fill gaps "+title);
+            bool verifiedAlias=title==council;
+            Check(filled.Rows.Count==3&&calls.SequenceEqual(verifiedAlias?[title,queries[1],queries[0]]:[title,..queries]),"verified Chinese alias runs alongside primary "+title);
             calls.Clear();
             var empty=new ReleaseCache((_,query)=>{
                 calls.Add(query);
                 return Task.FromResult(query==title?new SearchResult([],""):filled);
             },()=>0);
             var recovered=await empty.Find(hit,title,0,default);
-            Check(recovered.Rows.Count==3&&calls.SequenceEqual([title,queries[0]]),"empty primary stops after complete Japanese result "+title);
+            Check(recovered.Rows.Count==3&&calls.SequenceEqual([title,queries[verifiedAlias?1:0]]),"empty primary stops after complete verified result "+title);
+            if(verifiedAlias){
+                const string tagged="【喵萌奶茶屋】★10月新番★[学生会也有洞 / Seitokai ni mo Ana wa Aru!][11][1080p][简日双语]";
+                Check(index.Analyze(tagged)==(11,200)&&index.Analyze(tagged.Replace("10月新番","第二季")).episode==0&&
+                    index.Analyze(tagged.Replace("1080p","2160p")).episode==0,"seasonal badge is not part of title; season and resolution stay strict");
+                var bare=new DirectRelease("AnimeGarden",release,new string('a',40),"","magnet:?xt=urn:btih:test",11,300,400L<<20);
+                var dual=new DirectRelease("NYAA",tagged,new string('b',40),"https://nyaa.si/download/1.torrent","",11,200,390L<<20,332);
+                var both=new ReleaseCache((_,q)=>Task.FromResult(new SearchResult([q==title?bare:dual],"")),()=>0);
+                var all=await both.Find(index,title,10,default);
+                var rates=new DirectSpeeds("cold-alias.json");
+                Check(all.Rows.Count==2&&rates.Pick(all.Rows,3)==dual&&rates.Pick([bare,dual with{Seeders=0}],3)==bare,
+                    "complete magnet-only index still finds seeded simplified bilingual torrent");
+            }
         }
     }
     static async Task RunAliasCases(){

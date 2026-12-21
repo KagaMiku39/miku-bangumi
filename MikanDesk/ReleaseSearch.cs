@@ -39,23 +39,41 @@ sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func
     }
     internal async Task<SearchResult> Find(AliasIndex index,string query,int after,CancellationToken token,bool keepPartial=false,
         Task<SearchResult>? supplement=null){
-        var result=await Get(index,query,token).ConfigureAwait(false);
+        // A schedule alias may only find bare magnets. Ask for the verified
+        // Chinese title concurrently, even if the primary covers every episode.
+        var primary=Get(index,query,token);
+        string? chinese=index.ForeignSubject is {MatchedAlias:not null,NameCn:{Length:>0}} subject
+            ?index.Alternates(query).FirstOrDefault(n=>n==Desk.DirectQuery(subject.NameCn)):null;
+        var official=chinese==null?null:Get(index,chinese,token);
+        SearchResult result;
+        try{result=await primary.ConfigureAwait(false);}
+        catch(OperationCanceledException)when(official?.IsCompletedSuccessfully==true&&official.Result.Rows.Count>0){
+            return official.Result;
+        }
+        if(official!=null){
+            try{
+                var more=await official.ConfigureAwait(false);
+                result=new(Desk.MergeReleases(result.Rows.Concat(more.Rows)),
+                    string.Join("，",new[]{result.Error,more.Error}.Where(s=>s.Length>0).Distinct()));
+            }catch(OperationCanceledException)when(result.Rows.Count>0){return result;}
+        }
         if(supplement!=null){
             // Don't hold up a successful regular update for slower fallback sites.
-            if(supplement.IsCompleted||keepPartial||!result.Rows.Any(r=>r.Episode>after)){
+                if(supplement.IsCompleted||keepPartial||!result.Rows.Any(r=>r.Episode>after)){
                 try{
                     var more=await supplement.WaitAsync(token).ConfigureAwait(false);
                     if(more.Rows.Count>0)result=new(Desk.MergeReleases(result.Rows.Concat(more.Rows)),result.Error);
-                }catch(OperationCanceledException)when(keepPartial&&result.Rows.Count>0){return result;}
+                }catch(OperationCanceledException)when(result.Rows.Count>0){return result;}
             }
         }
         // Explicit plans start at 1. Automatic follow only needs episodes above
         // the saved baseline. An old prefix alone cannot satisfy that request.
         foreach(string other in index.Alternates(query)){
+            if(other==chinese)continue;
             if(!HasGaps(result,after))break;
             SearchResult extra;
             try{extra=await Get(index,other,token).ConfigureAwait(false);}
-            catch(OperationCanceledException)when(keepPartial&&result.Rows.Count>0&&token.IsCancellationRequested){
+            catch(OperationCanceledException)when(result.Rows.Count>0&&token.IsCancellationRequested){
                 return result with{Error=string.Join("，",new[]{result.Error,"补搜超时"}.Where(e=>e.Length>0))};
             }
             string error=string.Join("，",new[]{result.Error,extra.Error}.Where(e=>e.Length>0).Distinct());
@@ -90,8 +108,10 @@ partial class Desk {
                     }
                 }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or System.Text.RegularExpressions.RegexMatchTimeoutException){}
             }
+            var subtitles=index.ForeignSubject==null?null:SubtitleFeeds.Get(index,sub.Query,CancellationToken.None);
             var extras=Extras.Get(index,sub.Query,budget.Token);
             var result=await Releases.Find(index,sub.Query,after,budget.Token,keepPartial:backfill,supplement:extras).ConfigureAwait(false);
+            result=await MergeSubtitles(result,subtitles,budget.Token).ConfigureAwait(false);
             if(!backfill||!ReleaseCache.HasGaps(result,after)||budget.IsCancellationRequested)return result;
             return await ForeignSearch.Supplement(index,sub.Query,result,budget.Token).ConfigureAwait(false);
         }catch(OperationCanceledException)when(!token.IsCancellationRequested){

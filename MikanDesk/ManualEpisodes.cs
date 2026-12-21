@@ -84,7 +84,7 @@ partial class Desk {
                 catch(Exception ex){status.Text="下载器连接失败 · "+Sync.Explain(ex);return;}
                 int before=state.Jobs.Count;
                 sub.LastError="";
-                await AddDirectReleases(sub,choices,JobOrigin.DirectSelection,detached:single!=null);
+                await AddDirectReleases(sub,choices,skipRemoved?JobOrigin.AutoFollow:JobOrigin.DirectSelection,detached:single!=null,userInitiated:true);
                 added+=state.Jobs.Count-before;
                 if(skipRemoved&&state.Jobs.Count>before)newHeads.Add(id+"-"+choices.Max(r=>r.Episode));
                 if(sub.LastError.Length>0){note=sub.LastError;failed++;}

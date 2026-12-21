@@ -38,7 +38,7 @@ sealed class ForeignReleaseSearch(Func<int,CancellationToken,Task<byte[]>> metad
         var words=Regex.Matches(name.Split(':')[0],@"[a-zA-Z0-9]+").Select(m=>m.Value).Take(6);
         return string.Join(' ',words);
     }
-    async Task<byte[]> Detail(int id,CancellationToken token){
+    internal async Task<byte[]> Detail(int id,CancellationToken token){
         lock(details)if(details.TryGetValue(id,out var item)&&item.Until>Environment.TickCount64)return item.Json;
         var bytes=await metadata(id,token).ConfigureAwait(false);
         if(bytes.Length>256*1024)throw new InvalidDataException();

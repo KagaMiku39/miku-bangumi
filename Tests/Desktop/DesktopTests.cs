@@ -145,6 +145,10 @@ static partial class DesktopTests {
         var replay=new DirectSpeeds("live-speed.json");
         Check(replay.Pick(languageOptions,2)==languageOptions[0]&&replay.Pick(languageOptions,3)==languageOptions[2]&&
             replay.Pick(languageOptions.Take(2),5)==languageOptions[1],"saved 30-second rates override instantaneous observations");
+        var small=languageOptions[0] with{Size=180L<<20};
+        var big=languageOptions[1] with{Size=720L<<20,Score=300};
+        Check(replay.Pick([small,big],3)==small,"same language shorter measured ETA beats peak rate");
+        Check(replay.Pick([small,big with{Sidecar=true,Score=200}],3)==small,"larger sidecar must finish faster");
         SampleAt(44000);
         Check(live.Live("s0",44000)==null,"poll gap discards sample");
         for(int ms=48000;ms<=76000;ms+=4000)SampleAt(ms);
@@ -955,7 +959,29 @@ partial class Desk{
         search.Clear();pause.Focus();SearchTest("cleared");Snapshot("night");SetTheme(false);
         DesktopTests.Check(BackColor==paper&&search.ForeColor==ink&&shelf.Controls.Count==8,"theme roundtrip");
         Switch(false);_=jobs.Handle;Render();
-        var bar=jobActions.OrderBy(b=>b.Left).ToArray();
+        var bar=jobActions.Where(b=>b.Top>=jobs.Bottom).OrderBy(b=>b.Left).ToArray();
+        var add=jobActions.Where(b=>b.Bottom<=jobs.Top).OrderBy(b=>b.Left).ToArray();
+        var sites=Controls.OfType<SoftButton>().Single(b=>b.Text=="资源站");
+        DesktopTests.Check(bar.Length+add.Length==jobActions.Count&&add.Select(b=>b.Text).SequenceEqual(["合集选集","添加磁链"])
+            &&add.All(b=>b.Visible)&&sites.Visible,"direct download actions and resource sites");
+        var normalWindowSize=Size;
+        Size=MinimumSize;
+        DesktopTests.Check(add[0].Left>priorityHint.Right&&add[0].Right<add[1].Left&&add[1].Right<=jobs.Right+2
+            &&search.Parent!.Right<refresh.Left&&pause.Right<sites.Left,"small window toolbar fits");
+        Size=normalWindowSize;
+        foreach(var button in add.Append(sites)){
+            string? title=null;
+            BeginInvoke((Action)(()=>{
+                var modal=OwnedForms.Single(w=>w.Visible&&w.Modal);
+                title=modal.Text;
+                modal.Close();
+            }));
+            button.PerformClick();
+            DesktopTests.Check(title==button.Text,"opens "+button.Text);
+        }
+        Switch(true);
+        DesktopTests.Check(add.All(b=>!b.Visible)&&sites.Visible,"hide add actions outside downloads");
+        Switch(false);
         DesktopTests.Check(bar.All(b=>b.Visible)&&bar.Zip(bar.Skip(1)).All(pair=>pair.First.Right<pair.Second.Left)
             &&bar[^1].Text=="打开目录","queue actions fit with directory last");
         bool downloadsVisible=false;
