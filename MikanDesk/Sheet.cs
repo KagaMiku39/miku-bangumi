@@ -73,6 +73,14 @@ partial class Desk {
                 SelectedIndexChanged?.Invoke(this,EventArgs.Empty);
             }
         }
+        internal void Primary(Font strong){
+            string[] icons=["\uE713","\uE896","\uE74C"];
+            for(int i=0;i<buttons.Count;i++){
+                buttons[i].Font=strong;
+                buttons[i].Symbol=icons[i];
+                buttons[i].Navigation=true;
+            }
+        }
         internal ChoiceBar(string name,int selected,params string[] options){
             AccessibleName=name;DoubleBuffered=true;
             foreach(var option in options){

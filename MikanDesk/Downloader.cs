@@ -87,6 +87,45 @@ class Downloader {
         if(text.Contains("Fails",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
         if(text.TrimStart().StartsWith('{')&&JsonSerializer.Deserialize<JsonElement>(text).TryGetProperty("failure_count",out var fail)&&fail.GetInt32()>0)throw new InvalidDataException();
     }
+    // Ask qB to stop at metadata. A preview never starts the payload. Only
+    // remove the record if both the hash and our random preview directory match.
+    internal async Task<byte[]> PreviewMagnet(string hash,string root,CancellationToken token){
+        if(Hashes([hash])!=hash.ToLowerInvariant())throw new InvalidDataException();
+        var file=Cache(hash);
+        if(File.Exists(file)&&new FileInfo(file).Length<6<<20&&!File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint)){
+            var cached=await File.ReadAllBytesAsync(file,token);
+            TorrentGuard.Validate(cached,hash);
+            return cached;
+        }
+        await Connect();
+        async Task<Transfer?> Current()=> (await List()).SingleOrDefault(t=>t.hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
+        if(await Current()!=null)throw new InvalidOperationException("该任务已在下载列表中");
+        string folder=Path.Combine(root,".miku-preview-"+Guid.NewGuid().ToString("N"));
+        bool Mine(Transfer t)=>Path.TrimEndingDirectorySeparator(Path.GetFullPath(t.save_path)).Equals(folder,StringComparison.OrdinalIgnoreCase);
+        token.ThrowIfCancellationRequested();
+        try{
+            var text=await Post("torrents/add",new(){["urls"]="magnet:?xt=urn:btih:"+hash,["autoTMM"]="false",
+                ["savepath"]=folder,["stopCondition"]="MetadataReceived",["stopped"]="false",["tags"]="MikuPreview"});
+            if(text.Contains("Fails",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
+            for(int i=0;i<90;i++){
+                await Task.Delay(400,token);
+                if(await Current() is not {} t)continue;
+                if(!Mine(t))throw new InvalidOperationException("该任务已存在");
+                if(t.state is not ("stoppedDL" or "pausedDL"))continue;
+                var bytes=await api.GetByteArrayAsync("torrents/export?hash="+hash,token);
+                TorrentGuard.Validate(bytes,hash);
+                return bytes;
+            }
+            throw new InvalidOperationException("读取磁链超时，请重试或打开种子");
+        }finally{
+            if(await Current() is {} owned&&Mine(owned)){
+                await RemoveLinks([hash]);
+                for(int i=0;i<10&&await Current()!=null;i++)await Task.Delay(120);
+            }
+            try{if(Directory.Exists(folder)&&!File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))Directory.Delete(folder,false);}
+            catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
+        }
+    }
     public Task Stop(string hash)=>PauseSet([hash],true);
     internal Task StepPriority(string hash,bool up)=>Post(up?"torrents/increasePrio":"torrents/decreasePrio",new(){["hashes"]=Hashes([hash])});
     public Task Prioritize(string hash)=>Post("torrents/topPrio",new(){["hashes"]=Hashes([hash])});

@@ -195,12 +195,27 @@ partial class Desk{
         var latest=Put(f,new SwitchBox{Text="只追最新集",Checked=prefs.LatestOnly.Contains(first.Id),Enabled=!busy},22,369,195,32);
         Tip(latest,"开启后自动追更新集，保留已有下载。修改立即保存。");
         latest.CheckedChanged+=(_,_)=>SetLatest(first.Id,latest.Checked);
-        var grid=Put(f,new ShelfPanel(),222,70,500,321);
+        var grid=Put(f,new ShelfPanel(),222,70,500,251);
+        var spec=Say(f,"",222,329,500,32,true);
+        var detail=Say(f,"",222,363,500,30);
+        spec.AutoEllipsis=detail.AutoEllipsis=true;
+        using var releaseTip=new ToolTip{ShowAlways=true,AutoPopDelay=18000};
+        void Describe(Episode ep){
+            var source=tasks.GetValueOrDefault(ep.Hash)?.name;
+            var labels=PlaybackInfo(ep,source);
+            spec.Text=labels.Main;detail.Text=labels.Detail;
+            releaseTip.SetToolTip(detail,labels.Detail+"\n"+ep.Title);
+        }
+        Describe(eps.LastOrDefault(e=>e.Job?.Local==true||tasks.GetValueOrDefault(e.Hash)?.progress>=1)??first);
         foreach(var ep in eps){
             bool ready=ep.Job?.Local==true||tasks.GetValueOrDefault(ep.Hash) is {progress:>=1};
             var btn=new SoftButton{Text=$"第 {ep.Number:00} 集",Tag=ep,Size=new(86,40),Margin=new Padding(4),Enabled=ready,BackColor=mint,ForeColor=accent};
+            releaseTip.SetToolTip(btn,ep.Title);
+            btn.MouseEnter+=(_,_)=>Describe(ep);
+            btn.Enter+=(_,_)=>Describe(ep);
             btn.Click+=async (_,_)=>{
                 if(!btn.Enabled)return;
+                Describe(ep);
                 btn.Enabled=false;
                 try{
                     if(await Play(ep.Hash)&&!f.IsDisposed){

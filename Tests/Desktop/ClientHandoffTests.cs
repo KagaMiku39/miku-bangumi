@@ -3,6 +3,14 @@ using System.Text;
 
 static partial class DesktopTests {
     static void CheckAdaptiveAndClients(){
+        var ep=new Episode("k","id","示例",4,"【示例字幕组】示例 - 04 [WEB-DL 1080p HEVC 10bit][简日双语 内封 ASS]","",null,null);
+        var playbackMeta=Desk.PlaybackInfo(ep);
+        Check(new[]{"04","1080p","WEB-DL","HEVC","10 bit"}.All(playbackMeta.Main.Contains)&&new[]{"示例字幕组","简日双语","内封","ASS"}.All(playbackMeta.Detail.Contains),"episode release and subtitle tags");
+        var side=new Job("k","示例",4,"","", "",Local:true,FileName:"[ASW] Example 04 BDRip 720p.mkv"){SubtitleGroup="字幕团队",SubtitleLanguage="简日"};
+        playbackMeta=Desk.PlaybackInfo(ep with{Title="示例",Job=side});
+        Check(playbackMeta.Detail.Contains("发布 ASW")&&playbackMeta.Detail.Contains("外挂 简日 · 字幕团队")&&playbackMeta.Main.Contains("蓝光")&&playbackMeta.Main.Contains("720p"),"distinguish encode group from subtitle group");
+        Check(Desk.PlaybackInfo(ep with{Title="平凡的简单生活 04"}).Detail=="发布信息未标注","unknown subtitle metadata stays unknown");
+        Check(Desk.SafeDownloadName("示例 01")&&!new[]{"..","a\\b","nul.mkv","C:","x.","a/b",""}.Any(Desk.SafeDownloadName),"manual target must be a safe folder name");
         var engine=new AdaptiveSlots();
         var config=new ModeConfig(FastJobs:1,Adaptive:true);
         Check(config.Get(true).Jobs==1&&config.Get(false).Jobs==1&&engine.Limit(1)==1,"single slot in all modes");
@@ -92,7 +100,7 @@ partial class Desk {
         }
         BeginInvoke((Action)(()=>{
             var add=OwnedForms.Single(f=>f.Text=="添加磁链");
-            add.Controls.OfType<TextBox>().Single().Text="magnet:?xt=urn:btih:"+new string('a',40)+"&dn=sample&tr=https://invalid.invalid/";
+            add.Controls.OfType<TextBox>().Single(b=>b.AccessibleName=="磁链或番名").Text="magnet:?xt=urn:btih:"+new string('a',40)+"&dn=sample&tr=https://invalid.invalid/";
             add.BeginInvoke((Action)(()=>Inspect(add,1)));
             add.Controls.OfType<SoftButton>().Single(b=>b.Text=="外部下载…").PerformClick();
             add.Close();

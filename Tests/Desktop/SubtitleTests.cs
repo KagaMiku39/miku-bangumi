@@ -7,6 +7,25 @@ static partial class DesktopTests {
         var data=Encoding.UTF8.GetBytes("[Script Info]\nTitle: Test\n[Events]\nDialogue: 0,0:00:00.01,0:00:00.50,Default,,0,0,0,,字幕");
         var node=new{path="S/"+stem+".chs.ass",mode="100644",type="blob",size=data.Length};
         byte[] Tree(bool truncated,params object[] rows)=>JsonSerializer.SerializeToUtf8Bytes(new{sha=new string('a',40),truncated,tree=rows});
+        {
+            var voiceFrames=new float[12000];
+            var events=new StringBuilder("[Script Info]\nTitle: Example\n[Events]\n");
+            var rng=new Random(410);
+            string At(int frame)=>TimeSpan.FromMilliseconds(frame*32+2300).ToString(@"h\:mm\:ss\.ff",System.Globalization.CultureInfo.InvariantCulture);
+            for(int i=140;i<11900;){
+                int end=i+rng.Next(16,78);
+                Array.Fill(voiceFrames,.93f,i+5,end-i);
+                events.AppendLine($"Dialogue: 0,{At(i)},{At(end)},Default,,0,0,0,,Sample");
+                i=end+rng.Next(15,70);
+            }
+            var assData=Encoding.UTF8.GetBytes(events.ToString());
+            var match=Timing.VoiceFit(voiceFrames,assData,default);
+            Check(match is {Reliable:true,Segments:6}&&Math.Abs(match.ShiftMs+2140)<40,"voice alignment locates delayed subtitles across all sections");
+            var candidate=new SubtitleCatalog.Prepared(new("Test","","chs",assData.Length,Cross:true),assData,null,false);
+            Check(SubtitleCatalog.ConfirmSpeech(candidate,match).Verified,"consistent speech can validate an external subtitle");
+            Check(!SubtitleCatalog.ConfirmSpeech(candidate,match! with{Spread=500,Reliable=false}).Verified,"inconsistent voice offsets do not retime subtitles");
+            Check(Timing.VoiceFit(new float[voiceFrames.Length],assData,default) is not {Reliable:true},"silence cannot validate a subtitle");
+        }
         var source=SubtitleCatalog.Sweet;
         Check(SubtitleCatalog.Provider(stem)==source&&SubtitleCatalog.Provider("[KitaujiSub] A")==SubtitleCatalog.Kitauji&&
             SubtitleCatalog.Provider("[Other] SweetSub")==null,"subtitle provider only from explicit group");

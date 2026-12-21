@@ -1,4 +1,26 @@
 partial class Desk {
+    // Native list selection draws the old and new rows synchronously. Keep
+    // native hit testing/keyboard/scrolling but present a single buffered frame.
+    sealed class OrderList:ListBox {
+        public OrderList(){
+            SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
+        }
+        protected override void OnDrawItem(DrawItemEventArgs e){} // skip unbuffered native callbacks
+        protected override void OnPaint(PaintEventArgs e){
+            e.Graphics.Clear(BackColor);
+            for(int i=Math.Max(0,TopIndex);i<Items.Count;i++){
+                var r=GetItemRectangle(i);
+                if(r.Top>=Height)break;
+                if(!r.IntersectsWith(e.ClipRectangle))continue;
+                base.OnDrawItem(new DrawItemEventArgs(e.Graphics,Font,r,i,i==SelectedIndex?DrawItemState.Selected:DrawItemState.None,ForeColor,BackColor));
+            }
+        }
+        protected override void OnSelectedIndexChanged(EventArgs e){base.OnSelectedIndexChanged(e);Invalidate();}
+        protected override void WndProc(ref Message m){
+            base.WndProc(ref m);
+            if(m.Msg is 0x115 or 0x20A or 0x197)Invalidate();
+        }
+    }
     sealed class PlanLabel(Func<string> caption){
         public override string ToString()=>caption();
     }
@@ -35,19 +57,20 @@ partial class Desk {
             return;
         }
         var overrides=new Dictionary<string,string>(cfg.Directions);
-        using var f=Dialog("下载计划",656,462);
+        using var f=Dialog("下载计划",656,498);
         Say(f,"下载范围",24,18,90,30,true);
         string[] choices=scopeIds.Count==0?[$"全部 {order.Count} 部"]:
             selected.Count==order.Count?[$"已选 {selected.Count} 部"]:[$"已选 {selected.Count} 部",$"全部 {order.Count} 部"];
         var scope=Put(f,new ChoiceBar("下载范围",0,choices),122,16,292,35);
         Say(f,scopeIds.Count>selected.Count?$"另有 {scopeIds.Count-selected.Count} 部未追番":"",422,18,210,30);
         Say(f,"下载方式",24,62,90,30,true);
-        var strategy=Put(f,new ChoiceBar("下载方式",cfg.Strategy=="sequential"?1:0,"并行","逐部"),122,60,226,35);
+        var strategy=Put(f,new ChoiceBar("下载方式",cfg.Strategy=="sequential"?1:0,"并行","逐部"),122,60,292,35);
         const string newest="最新优先",earliest="最早优先";
-        var direction=Put(f,new ChoiceBar("默认集序",cfg.NewestFirst?0:1,newest,earliest),364,60,268,35);
-        var hint=Say(f,"",133,108,499,30);
-        Say(f,"番剧顺序",24,108,104,30,true);
-        var list=Put(f,new ListBox{AccessibleName="番剧顺序",IntegralHeight=false,BackColor=paper,ForeColor=ink,BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed},24,145,468,202);
+        Say(f,"默认集序",24,106,90,30,true);
+        var direction=Put(f,new ChoiceBar("默认集序",cfg.NewestFirst?0:1,newest,earliest),122,104,292,35);
+        var hint=Say(f,"",133,149,499,30);
+        Say(f,"番剧顺序",24,149,104,30,true);
+        var list=Put(f,new OrderList{AccessibleName="番剧顺序",IntegralHeight=false,BackColor=paper,ForeColor=ink,BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed},24,185,468,202);
         var visible=new List<string>();
         int source=-1,destination=-1;
         int U(int n)=>list.LogicalToDeviceUnits(n);
@@ -174,7 +197,8 @@ partial class Desk {
         void Preview(object? sender,DragEventArgs e){
             int target=Target(e);
             e.Effect=target<0?DragDropEffects.None:DragDropEffects.Move;
-            if(destination!=target){destination=target;list.Invalidate();}
+            if(destination==target)return;
+            destination=target;list.Invalidate();
             if(target<0)return;
             list.SelectedIndex=target;
             int page=Math.Max(1,list.ClientSize.Height/list.ItemHeight);
@@ -187,10 +211,10 @@ partial class Desk {
             int from=source,to=Target(e);source=destination=-1;
             MoveRow(from,to);list.Invalidate();
         };
-        up=Command(f,"上移",508,145,124,()=>MoveBy(-1));
-        down=Command(f,"下移",508,190,124,()=>MoveBy(1));
-        Command(f,"切换集序",508,243,124,()=>{if(Current() is string id){EditDirection(id,Desc(id)?"asc":"desc");}});
-        reset=Command(f,"跟随默认",508,288,124,()=>{if(Current() is string id){EditDirection(id,null);}});
+        up=Command(f,"上移",508,185,124,()=>MoveBy(-1));
+        down=Command(f,"下移",508,230,124,()=>MoveBy(1));
+        Command(f,"切换集序",508,283,124,()=>{if(Current() is string id){EditDirection(id,Desc(id)?"asc":"desc");}});
+        reset=Command(f,"跟随默认",508,328,124,()=>{if(Current() is string id){EditDirection(id,null);}});
         up.Symbol="\uE74A";down.Symbol="\uE74B";reset.Symbol="\uE72C";
         void Buttons(){
             up.Enabled=list.SelectedIndex>0;down.Enabled=list.SelectedIndex>=0&&list.SelectedIndex+1<visible.Count;
@@ -205,24 +229,26 @@ partial class Desk {
             hint.Text=PausedQueue?"已暂停":"";
         }
         list.SelectedIndexChanged+=(_,_)=>Buttons();
-        foreach(var c in new[]{scope,strategy,direction})c.SelectedIndexChanged+=(_,_)=>RefreshList();
+        scope.SelectedIndexChanged+=(_,_)=>RefreshList();
+        direction.SelectedIndexChanged+=(_,_)=>list.Invalidate();
+        scope.Primary(strong);
         RefreshList();
-        var backfill=Put(f,new SwitchBox{Text="空闲补位（最多 8 项）",Checked=cfg.Backfill},24,356,345,30);
+        var backfill=Put(f,new SwitchBox{Text="空闲补位（最多 8 项）",Checked=cfg.Backfill},24,396,345,30);
         void BackfillMode()=>backfill.Enabled=strategy.SelectedIndex==0;
         strategy.SelectedIndexChanged+=(_,_)=>BackfillMode();BackfillMode();
         using var planTip=new ToolTip();
         planTip.SetToolTip(backfill,"不限速时，每轮开始 30 秒后若总速度低于 17 MiB/s，每 10 秒最多补一集。");
         planTip.SetToolTip(list,"拖动排序，点集序切换优先级。");
         foreach(Control button in strategy.Controls)planTip.SetToolTip(button,button.Text=="并行"?"每轮每部下载一集":"按顺序逐部下载");
-        if(cfg.Active)Say(f,$"剩余 {cfg.Queue.Count} 集",508,356,124,30);
-        if(cfg.Active)Command(f,"结束计划",24,402,112,()=>{
+        if(cfg.Active)Say(f,$"剩余 {cfg.Queue.Count} 集",508,396,124,30);
+        if(cfg.Active)Command(f,"结束计划",24,442,112,()=>{
             if(directPlanning||directWorking){hint.Text="正在添加任务，请稍后重试。";return;}
             cfg.Active=false;cfg.Queue.Clear();DirectPlanStore.Save();status.Text="计划已结束，已添加的任务保留。";f.Close();
         });
         QueueOptions(f,cfg.Active?146:24,402);
-        Command(f,"下载设置",cfg.Active?292:171,402,99,()=>Settings(SettingsPage.Downloads,f));
-        Command(f,"关闭",397,402,85,f.Close);
-        var start=Command(f,cfg.Active?"替换计划":"开始下载",492,402,140,()=>{
+        Command(f,"下载设置",cfg.Active?292:171,442,99,()=>Settings(SettingsPage.Downloads,f));
+        Command(f,"关闭",397,442,85,f.Close);
+        var start=Command(f,cfg.Active?"替换计划":"开始下载",492,442,140,()=>{
             if(PausedQueue||directWorking||directPlanning||busy||working){hint.Text=Paused?"请先继续下载。":"正在处理任务，请稍后重试。";return;}
             FlushOrder();
             cfg.Backfill=backfill.Checked;DirectPlanStore.Save();f.Close();

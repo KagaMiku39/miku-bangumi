@@ -11,7 +11,10 @@ using System.Text.Json;
 record Entry(string Title,string Hash,string Url,int Number,int Score,long Size,string SeriesKey);
 record Series(string Id,string Group,string Name);
 enum JobOrigin { Legacy, AutoFollow, ManualPlan, ManualMagnet, Backfill, DirectSelection, Bilingual }
-record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null,bool Local=false,string FileName="",long Size=0,JobOrigin Origin=JobOrigin.Legacy,bool MatchChinese=false);
+record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null,bool Local=false,string FileName="",long Size=0,JobOrigin Origin=JobOrigin.Legacy,bool MatchChinese=false){
+    public string? SubtitleGroup {get;init;}
+    public string? SubtitleLanguage {get;init;}
+}
 record PendingEntry(Series Series,Entry Entry);
 [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<DirectSwitchPhase>))]
 enum DirectSwitchPhase { Prepared, Submitted, Verified, Switched, Uncertain }

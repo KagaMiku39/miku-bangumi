@@ -17,13 +17,15 @@ class BangumiSubject {
     public List<string> Tags {get;set;}=new();
 }
 // Shared public metadata. Only exact identities may reach calendar details.
-static class BangumiInfo {
+static partial class BangumiInfo {
     const string FileName="bangumi-info.json";
     static readonly HttpClient web=new(new SocketsHttpHandler{UseProxy=true,UseCookies=false,AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(4)}){Timeout=TimeSpan.FromSeconds(10),MaxResponseContentBufferSize=1<<20};
     static readonly Dictionary<string,BangumiSubject?> cache=Load();
     static readonly Dictionary<string,BangumiSubject> recentAliases=new();
     static readonly Dictionary<string,Task<BangumiSubject?>> pending=new();
-    static BangumiInfo()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
+    static BangumiInfo(){
+        foreach(var c in new[]{web,directInfo})c.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.9");
+    }
     static Dictionary<string,BangumiSubject?> Load(){
         try{if(File.Exists(FileName))return JsonSerializer.Deserialize<Dictionary<string,BangumiSubject?>>(File.ReadAllBytes(FileName))??new();}
         catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}
@@ -54,8 +56,7 @@ static class BangumiInfo {
     }
     static async Task<BangumiSubject?> Fetch(string title,string key){
         try{
-            using var body=new StringContent(JsonSerializer.Serialize(new{keyword=title,filter=new{type=new[]{2}}}),Encoding.UTF8,"application/json");
-            using var response=await web.PostAsync("https://api.bgm.tv/v0/search/subjects?limit=10&offset=0",body).ConfigureAwait(false);
+            using var response=await SearchApi(title,10,default).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             using var json=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false));
             if(!json.RootElement.TryGetProperty("data",out var data)||data.ValueKind!=JsonValueKind.Array)return null;

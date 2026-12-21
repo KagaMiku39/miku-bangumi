@@ -195,14 +195,12 @@ partial class Desk{
         jobActions.Add(Btn("下载选项",558,602,112,PlanDownloads,true,"\uE896"));
         var downloadSettings=Btn("下载设置",678,602,112,ConfigureMode,icon:"\uE713");
         jobActions.Add(downloadSettings);
-        jobActions.Add(Btn("合集选集",776,75,106,CollectionDialog,icon:"\uE8FD"));
         jobActions.Add(Btn("添加磁链",890,75,106,AddDownloadDialog,icon:"\uE710"));
         Tip(downloadSettings,"并发、限速与自动换源");
         BindJobPicking();
         var menu=new TrayStrip();
         foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("外部下载…","external"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
             menu.Items.Add(title,null,(_,_)=>_=Act(action));
-        menu.Items.Add("独立 qB…",null,(_,_)=>ShowIndependentQueue());
         BindPriority();
         jobs.ContextMenuStrip=menu;
         foreach(var b in jobActions)b.Visible=false;jobs.Visible=false;

@@ -9,6 +9,8 @@ partial class Desk {
         using var f=Dialog("设置",650,370);
         using var help=new ToolTip{ShowAlways=true,AutoPopDelay=15000};
         var tabs=Put(f,new ChoiceBar("设置分类",(int)start,"常规","下载","扩展"),24,16,602,37);
+        tabs.Primary(strong);
+        Put(f,new Panel{BackColor=Glass.Mix(soft,muted,.24f)},24,59,602,1);
         Panel PageBody(string name)=>Put(f,new Panel{BackColor=paper,ForeColor=ink,AccessibleName=name},0,65,650,244);
         var general=PageBody("常规");
         var downloads=PageBody("下载");
@@ -42,8 +44,8 @@ partial class Desk {
         var slots=Number(downloads,24,"同时下载（集）",1,12,1,config.FastJobs,help);
         var limit=Number(downloads,229,"限速档（KiB/s）",128,16384,128,config.QuietKiB,help);
         var idle=Number(downloads,434,"空闲判定（分钟）",1,60,1,config.IdleMinutes,help);
-        var recent=Put(downloads,new SwitchBox{Text="新集优先",Checked=config.RecentFirst},24,92,260,34);
-        var boost=Put(downloads,new SwitchBox{Text="空闲提速",Checked=config.IdleBoost},329,92,290,34);
+        var recent=Put(downloads,new SwitchBox{Text="新集优先",Checked=config.RecentFirst},24,92,184,34);
+        var boost=Put(downloads,new SwitchBox{Text="空闲提速",Checked=config.IdleBoost},229,92,180,34);
         help.SetToolTip(recent,"新集优先，同批先下最近追的番。其他任务继续排队。");
         help.SetToolTip(boost,"空闲时试升上传上限至 320 KiB/s。操作电脑或播放时停止提速。");
         int[] floors=[2,3,5];
@@ -60,7 +62,6 @@ partial class Desk {
         help.SetToolTip(autoSwitch,"追番任务连续 120 秒未收到数据时尝试换源，含读取磁链。每集一次，保留原任务。");
 
         var stagedPaths=new Dictionary<ExternalKind,string>();
-        Command(extensions,"独立 qB…",24,6,194,ShowIndependentQueue);
         var clientInfo=new List<Control>();
         void ClientButton(ExternalKind kind,int x,int y){
             var name=Say(extensions,External.Name(kind),24,y,125,36,true);
@@ -71,7 +72,7 @@ partial class Desk {
             };
             string title=External.Name(kind)+"路径";
             SoftButton pick=null!;
-            pick=Command(extensions,title+"…",x,6,194,()=>{
+            pick=Command(extensions,title+"…",x,6,294,()=>{
                 using var dlg=new OpenFileDialog{Title="选择"+External.Name(kind),Filter="程序 (*.exe)|*.exe"};
                 if(dlg.ShowDialog(f)!=DialogResult.OK)return;
                 if(!External.Client(kind,dlg.FileName)){MessageBox.Show(f,"请选择已安装的"+External.Name(kind)+"程序。");return;}
@@ -80,14 +81,14 @@ partial class Desk {
                 help.SetToolTip(pick,dlg.FileName);
             });
         }
-        ClientButton(ExternalKind.Thunder,227,112);
-        ClientButton(ExternalKind.BitComet,430,169);
+        ClientButton(ExternalKind.Thunder,24,112);
+        ClientButton(ExternalKind.BitComet,332,169);
 
         var originalSource=(prefs.MikanEnabled,prefs.CalendarSource,prefs.Mirror);
         bool bind=false,unbound=false;
         var enable=Put(extensions,new SwitchBox{Text="启用蜜柑扩展",Checked=prefs.MikanEnabled},24,58,272,34);
         help.SetToolTip(enable,"启用个人 RSS 和蜜柑排期。关闭后保留绑定和已有任务。");
-        var manual=Put(extensions,new SwitchBox{Text="新番先选集",Checked=prefs.ManualNew},329,58,290,34);
+        var manual=Put(downloads,new SwitchBox{Text="蜜柑先选集",Checked=prefs.ManualNew},418,92,208,34);
         var sourceLabel=Say(extensions,"新番表来源",24,103,150,36,true);
         var calendar=Put(extensions,new ChoiceBar("新番表来源",prefs.CalendarSource=="mikan"?1:0,"yuc.wiki","蜜柑"),177,103,449,36);
         var binding=Say(extensions,"个人 RSS 订阅",24,154,143,36,true);
@@ -159,7 +160,8 @@ partial class Desk {
         },true);
         void ExtensionChanged(){
             bool on=enable.Checked;
-            foreach(var c in new Control[]{manual,sourceLabel,calendar,binding,openMikan,frame,mirror})c.Visible=on;
+            manual.Visible=on;
+            foreach(var c in new Control[]{sourceLabel,calendar,binding,openMikan,frame,mirror})c.Visible=on;
             restore.Visible=on&&prefs.MikanEnabled;
             unbind.Visible=on&&File.Exists(SecretFile);
             foreach(var label in clientInfo)label.Visible=!on;

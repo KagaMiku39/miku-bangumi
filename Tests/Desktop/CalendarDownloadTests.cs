@@ -129,7 +129,7 @@ partial class Desk{
         var local=state.Jobs["810000004-10"];
         Directory.CreateDirectory(local.Folder);
         File.WriteAllBytes(Path.Combine(local.Folder,"fixture.mkv"),[]);
-        state.Jobs[local.Key]=local with{Local=true,FileName="fixture.mkv"};
+        state.Jobs[local.Key]=local with{Local=true,FileName="fixture.mkv",Title="[示例发布组] 测试 - 10 [WEBRip 1080p HEVC-10bit AAC][简繁日内封字幕]"};
         Render();
         int opened=0;
         PreviewPlayback=file=>{if(file.EndsWith("fixture.mkv"))opened++;};
@@ -139,6 +139,9 @@ partial class Desk{
             var episode=dialog.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().Single();
             episode.PerformClick();
             DesktopTests.Check(opened==1&&dialog.Visible&&dialog.Tag==episode,"single click plays without exiting the episode window");
+            var tags=dialog.Controls.Cast<Control>().Select(c=>c.Text).ToArray();
+            DesktopTests.Check(tags.Any(t=>t.Contains("第 10 集")&&t.Contains("1080p")&&t.Contains("WEBRip")&&t.Contains("HEVC"))
+                &&tags.Any(t=>t.Contains("示例发布组")&&t.Contains("简繁日")&&t.Contains("内封")),"playing episode shows quality, source, group and subtitle details");
             dialog.Close();
         }));
         typeof(Poster).GetMethod("OnMouseClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!

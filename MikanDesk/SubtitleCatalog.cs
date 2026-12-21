@@ -172,8 +172,40 @@ sealed class SubtitleCatalog {
         }catch(InvalidDataException){return new(entry,data,fit,false);}
     }
     internal static Task<byte[]> Fetch(SubtitleEntry entry,CancellationToken token)=>http.GetByteArrayAsync(entry.Url,token);
+    internal static Prepared AlignWithSpeech(string video,SubtitleEntry entry,byte[] data,CancellationToken token){
+        var track=Align(video,entry,data,token);
+        if(!entry.Cross)return track;
+        try{
+            var speech=Timing.Speech(video,token);
+            var voice=Timing.VoiceFit(speech,data,token);
+            token.ThrowIfCancellationRequested();
+            var prepared=ConfirmSpeech(track,voice);
+            Sync.Note($"人声对轴 · {(prepared.Verified?"通过":"待确认")} · 声音 {voice?.ShiftMs} ms · 参考 {track.Fit?.ShiftMs} ms · {voice?.Segments}/6 段");
+            return prepared;
+        }catch(Exception ex)when(ex is not OperationCanceledException and not OutOfMemoryException){
+            Sync.Note("人声检测不可用 · "+ex.GetType().Name);
+            return track;
+        }
+    }
+    internal static Prepared ConfirmSpeech(Prepared track,Timing.SpeechFit? voice){
+        if(voice==null)return track;
+        // Dialogue often leads the voice by a fraction of a second. Never
+        // retime a good track only because of that lead or VAD latency.
+        if(voice.Score>=.30&&voice.Segments>=5&&voice.Spread>256)return track with{Verified=false};
+        if(!voice.Reliable)return track;
+        int offset=voice.ShiftMs-160;
+        if(track.Verified)return track with{Verified=Math.Abs(track.Fit!.ShiftMs-offset)<=300};
+        // Reject conflicting reliable tracks and non-unit frame rates. A poor
+        // cross-language split can still be rescued by independent voice evidence.
+        if(track.Fit is {Reliable:true}||track.Fit is {Coverage:>=.55} fit&&
+            (fit.Scale!=1||Math.Abs(fit.ShiftMs-offset)>300))return track;
+        try{
+            var bytes=Math.Abs(offset)<150?track.Data:Timing.Shift(track.Data,(int)Math.Round(offset/10d)*10);
+            return new(track.Entry with{Size=bytes.Length},bytes,track.Fit,true);
+        }catch(InvalidDataException){return track;}
+    }
     internal static async Task<Prepared> Prepare(string video,SubtitleEntry entry,CancellationToken token){
         var data=await Fetch(entry,token).ConfigureAwait(false);
-        return await Task.Run(()=>Align(video,entry,data,token),token).ConfigureAwait(false);
+        return await Task.Run(()=>AlignWithSpeech(video,entry,data,token),token).ConfigureAwait(false);
     }
 }

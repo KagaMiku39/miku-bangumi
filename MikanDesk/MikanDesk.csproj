@@ -5,7 +5,7 @@
     <ApplicationIcon>miku.ico</ApplicationIcon>
     <AssemblyName>MikuBangumi</AssemblyName>
     <Product>MikuBangumi · 米库追番</Product>
-    <Version>0.4.8</Version>
+    <Version>0.4.9</Version>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -21,4 +21,5 @@
     <Content Include="miku*.jpg;使用说明.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="miku-tray.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <Import Project="Speech.props" />
 </Project>

@@ -112,7 +112,9 @@ partial class Desk {
         var f=calendarPanel;
         Place(f,207,74,795,518);
         bool mikan=prefs.MikanEnabled;
-        string searchSite=mikan?"蜜柑":"动漫花园";
+        CancellationTokenSource? historySearch=null;
+        Airing[]? history=null;
+        f.Disposed+=(_,_)=>historySearch?.Cancel();
         int year=initial.Year,q=(initial.Month-1)/3,day=-1;
         int Season()=>year*100+1+q*3;
         var years=Say(f,"",72,16,90,36,true);years.TextAlign=ContentAlignment.MiddleCenter;
@@ -185,7 +187,7 @@ partial class Desk {
         grid.DownloadLatest=row=>_=DownloadFromCalendar(row,false);
         grid.ChooseDownload=row=>_=DownloadFromCalendar(row,true,true);
         grid.DownloadAll=row=>_=DownloadFromCalendar(row,false,all:true);
-        grid.OpenTitle=id=>{var row=rows.FirstOrDefault(a=>a.Id==id);if(row!=null)Details(row);};
+        grid.OpenTitle=id=>{var row=grid.Items.FirstOrDefault(a=>a.Id==id);if(row!=null)Details(row);};
         var quarters=new List<SoftButton>();
         var days=new Dictionary<int,SoftButton>();
         CancellationTokenSource fetch=new();
@@ -193,23 +195,49 @@ partial class Desk {
         void SelectTab(SoftButton b,bool on){b.Quiet=true;b.BackColor=on?aqua:soft;b.ForeColor=on?Color.White:ink;}
         void Filter(bool reset=true){
             foreach(var (n,button) in days)SelectTab(button,n==day);
-            if(rows.Length==0)return;
             string key=query.Text.Trim();
+            if(history!=null){
+                grid.Bind(day<0?history:history.Where(a=>a.Day==day).ToArray());
+                summary=info.Text=$"历季番剧 · {grid.Items.Count} 部";
+                return;
+            }
+            if(rows.Length==0)return;
             if(reset)grid.Bind(day<0&&key.Length==0?rows:rows.Where(a=>(day<0||a.Day==day)&&
                 a.Name.Contains(key,StringComparison.OrdinalIgnoreCase)).ToArray());
             int count=grid.Items.Count;
-            info.Text=summary=count==0?(key.Length==0?"暂无番剧":$"未匹配，按 Enter 在{searchSite}搜索"):
-                $"共 {count} 部"+(cached?"  ·  离线缓存":"")+(key.Length>0?$"  ·  Enter 在{searchSite}搜索":"");
+            info.Text=summary=(count==0?"暂无匹配":$"共 {count} 部")+(cached?" · 离线缓存":"")+(key.Length>0?" · Enter 搜历季":"");
         }
-        query.TextChanged+=(_,_)=>Filter();
+        void ClearHistory(){historySearch?.Cancel();historySearch=null;history=null;}
+        query.TextChanged+=(_,_)=>{ClearHistory();Filter();};
+        async Task AllSeasons(string value){
+            ClearHistory();
+            using var cts=historySearch=new();
+            try{
+                day=-1;
+                info.Text=summary="正在搜索历季番剧…";
+                var remote=testing?Task.FromResult(new List<Airing>()):BangumiInfo.History(value,cts.Token);
+                var local=await Task.Run(()=>BangumiInfo.CachedSeasons(value,cts.Token));
+                if(cts.IsCancellationRequested)return;
+                var current=rows.Where(x=>x.Name.Contains(value,StringComparison.OrdinalIgnoreCase));
+                history=current.Concat(local).DistinctBy(x=>x.Name,StringComparer.OrdinalIgnoreCase).ToArray();
+                Filter();
+                var extra=await remote;
+                if(cts.IsCancellationRequested)return;
+                history=history.Concat(extra).DistinctBy(x=>x.Name,StringComparer.OrdinalIgnoreCase).ToArray();
+                Filter();
+            }catch(Exception ex)when(ex is not OutOfMemoryException){
+                if(!cts.IsCancellationRequested)info.Text=summary=$"仅本地历季 · {grid.Items.Count} 部";
+            }finally{if(historySearch==cts)historySearch=null;}
+        }
         query.KeyDown+=(_,e)=>{
-            if(e.KeyData==Keys.Enter&&query.Focused){
+            if(e.KeyData==Keys.Enter){
                 e.SuppressKeyPress=true;
                 var value=query.Text.Trim();
-                if(value.Length>0)OpenCalendarLink((mikan?site+"/Home/Search?searchstr=":Dmhy+"topics/list?keyword=")+Uri.EscapeDataString(value));
-            }
+                if(value.Length>0)_=AllSeasons(value);
+            }else if(e.KeyData==Keys.Escape){e.SuppressKeyPress=true;query.Clear();}
         };
         async Task Load(){
+            if(history!=null||historySearch!=null){ClearHistory();query.Clear();}
             fetch.Cancel();fetch.Dispose();fetch=new();
             var token=fetch.Token;
             years.Text=$"{year}";rows=[];grid.Bind([],seasonChanged:true);
@@ -253,12 +281,12 @@ partial class Desk {
         var siteButton=Command(f,"",0,0,130,()=>OpenCalendarLink(site));
         void UpdateSource(){
             mikan=prefs.MikanEnabled;
-            searchSite=mikan?"蜜柑":"动漫花园";
+
             siteButton.Visible=mikan;
             siteButton.Text=mikan?"打开蜜柑":"";
             Reflow();
-            hint.SetToolTip(field,$"输入筛选本季，按 Enter 在{searchSite}搜索");
-            hint.SetToolTip(query,$"按 Enter 在{searchSite}搜索");
+            hint.SetToolTip(field,$"输入筛选本季，按 Enter 搜历季");
+            hint.SetToolTip(query,$"按 Enter 搜历季，Esc 返回");
         }
         UpdateSource();
         reloadCalendar=date=>{

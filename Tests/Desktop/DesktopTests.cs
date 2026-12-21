@@ -709,7 +709,8 @@ partial class Desk{
                 var downloads=Page("下载");
                 CheckPage(downloads);
                 var switches=downloads.Controls.OfType<SwitchBox>().Where(x=>x.Visible).ToArray();
-                DesktopTests.Check(switches.Length==5&&switches.All(x=>x.Parent==downloads),"download preferences are grouped");
+                DesktopTests.Check(switches.Length==(prefs.MikanEnabled?6:5)&&switches.All(x=>x.Parent==downloads)
+                    &&switches.Any(x=>x.Text=="蜜柑先选集")==prefs.MikanEnabled,"download preferences are grouped");
                 foreach(var toggle in switches){
                     using var surface=new Bitmap(toggle.Width,toggle.Height);
                     using var g=Graphics.FromImage(surface);
@@ -833,6 +834,11 @@ partial class Desk{
         ExerciseWindowAndFloat();
         Switch(true);ExerciseEpisodePlan();
         PickSeason();
+        PickSeason();
+        DesktopTests.Check(seasonPopup==null,"second quarter click closes");
+        PickDay();PickDay();
+        DesktopTests.Check(dayPopup==null,"second weekday click closes");
+        PickSeason();
         var dropdown=seasonPopup!;
         var panelControl=((ToolStripControlHost)dropdown.Items[0]).Control;
         var listButtons=panelControl.Controls.OfType<SoftButton>().ToArray();
@@ -888,7 +894,8 @@ partial class Desk{
                 box.Focus();
                 typeof(TextBox).GetMethod("OnKeyDown",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!
                     .Invoke(box,[new KeyEventArgs(Keys.Enter)]);
-                DesktopTests.Check(destination==site+"/Home/Search?searchstr=A%26B%20%2B%20%E4%B8%AD%E6%96%87","Enter opens encoded Mikan search");
+                for(int spin=0;spin<100&&!calendarInfo.Text.StartsWith("历季");spin++){Application.DoEvents();Thread.Sleep(5);}
+                DesktopTests.Check(destination==null&&calendarInfo.Text.Contains("历季"),"Enter searches historical seasons in app");
                 box.Clear();
                 var keyFlags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
                 void Press(Keys key)=>typeof(CalendarGrid).GetMethod("OnKeyDown",keyFlags)!.Invoke(panel,[new KeyEventArgs(key)]);
@@ -962,11 +969,11 @@ partial class Desk{
         var bar=jobActions.Where(b=>b.Top>=jobs.Bottom).OrderBy(b=>b.Left).ToArray();
         var add=jobActions.Where(b=>b.Bottom<=jobs.Top).OrderBy(b=>b.Left).ToArray();
         var sites=Controls.OfType<SoftButton>().Single(b=>b.Text=="资源站");
-        DesktopTests.Check(bar.Length+add.Length==jobActions.Count&&add.Select(b=>b.Text).SequenceEqual(["合集选集","添加磁链"])
+        DesktopTests.Check(bar.Length+add.Length==jobActions.Count&&add.Select(b=>b.Text).SequenceEqual(["添加磁链"])
             &&add.All(b=>b.Visible)&&sites.Visible,"direct download actions and resource sites");
         var normalWindowSize=Size;
         Size=MinimumSize;
-        DesktopTests.Check(add[0].Left>priorityHint.Right&&add[0].Right<add[1].Left&&add[1].Right<=jobs.Right+2
+        DesktopTests.Check(add[0].Left>priorityHint.Right&&add[0].Right<=jobs.Right+2
             &&search.Parent!.Right<refresh.Left&&pause.Right<sites.Left,"small window toolbar fits");
         Size=normalWindowSize;
         foreach(var button in add.Append(sites)){
@@ -1153,6 +1160,16 @@ partial class Desk{
         bool showMain=false,hideBall=false,exitCalled=false;
         using var fw=new FloatWindow(()=>showMain=true,()=>hideBall=true,exit:()=>exitCalled=true);
         fw.Show();Application.DoEvents();
+        using(var modal=new Form{Opacity=0,ShowInTaskbar=false}){
+            bool ballEnabled=false,parentDisabled=false;
+            modal.Shown+=(_,_)=>modal.BeginInvoke((Action)(()=>{
+                ballEnabled=FloatWindow.IsWindowEnabled(fw.Handle);
+                parentDisabled=!FloatWindow.IsWindowEnabled(Handle);
+                modal.Close();
+            }));
+            modal.ShowDialog(this);
+            DesktopTests.Check(ballEnabled&&parentDisabled,"floating window remains interactive with a modal sheet");
+        }
         var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
         object? Field(string name)=>typeof(FloatWindow).GetField(name,flags)!.GetValue(fw);
         int Prop(string name)=>(int)typeof(FloatWindow).GetProperty(name,flags)!.GetValue(fw)!;

@@ -64,9 +64,12 @@ static class Covers {
     }
     internal static bool ValidCover(string path)=>Regex.IsMatch(path,@"\A/images/Bangumi/[0-9]{6}/[a-zA-Z0-9_-]{1,96}\.(?:jpe?g|png)\z");
     static readonly Dictionary<string,TaskCompletionSource> loading=new();
+    internal static bool BgmCover(string url)=>Regex.IsMatch(url,@"\Ahttps://lain\.bgm\.tv/(?:r/(?:200|400|800)/)?pic/cover/[cml]/[a-f0-9]{2}/[a-f0-9]{2}/[0-9]+(?:_[a-zA-Z0-9]+)?\.jpg\z");
     public static async Task<Image?> Load(string id,string? poster=null,CancellationToken token=default){
+        if(id!=null&&Regex.IsMatch(id,@"\Abgm-[0-9]{6}-[0-9]{1,10}\z")&&poster!=null&&BgmCover(poster))
+            return await SharedLoad(id,poster,token).ConfigureAwait(false);
         if(id==null||!Regex.IsMatch(id,@"\A[1-9][0-9]{0,8}\z"))return null;
-        if(poster!=null&&!ValidCover(poster)&&!YucUrl(poster))return null;
+        if(poster!=null&&!ValidCover(poster)&&!YucUrl(poster)&&!BgmCover(poster))return null;
         return await SharedLoad(id,poster,token).ConfigureAwait(false);
     }
     static async Task<Image?> SharedLoad(string id,string? poster,CancellationToken token){
@@ -138,6 +141,7 @@ static class Covers {
         var routes=sources.Where(s=>s.Host=="i0.hdslb.com").Select(s=>(web:direct,host:s.Host,alt:(string?)s.Path))
             .Concat(PublicRoutes().Select(s=>(web:s.Client,host:s.Host,alt:(string?)null)))
             .Concat(sources.Where(s=>s.Host!="i0.hdslb.com").Select(s=>(web:direct,host:s.Host,alt:(string?)s.Path)));
+        if(poster!=null&&BgmCover(poster))routes=new[]{direct,system}.Select(client=>(web:client,host:"lain.bgm.tv",alt:(string?)poster["https://lain.bgm.tv".Length..]));
         if(yuc)routes=new[]{system,direct}.Select(client=>(web:client,host:"i0.hdslb.com",alt:(string?)poster!["https://i0.hdslb.com".Length..]));
         foreach(var (web,host,alt) in routes){
             token.ThrowIfCancellationRequested();

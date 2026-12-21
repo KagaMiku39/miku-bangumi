@@ -18,4 +18,5 @@
     <Content Include="../../MikanDesk/miku*.jpg" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../MikanDesk/miku-tray.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Import Project="../../MikanDesk/Speech.props" />
 </Project>

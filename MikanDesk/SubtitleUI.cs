@@ -12,7 +12,8 @@ partial class Desk {
             using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(4));
             var token=timeout.Token;
             int saved=0,skipped=0;
-            foreach(string name in await client.CompletedVideos(job.Hash)){
+            var videos=await client.CompletedVideos(job.Hash);
+            foreach(string name in videos){
                 if(IsDisposed||state.Jobs.GetValueOrDefault(job.Key)!=job)return;
                 var video=Path.GetFullPath(Path.Combine(job.Folder,name));
                 bool Safe(){
@@ -31,7 +32,7 @@ partial class Desk {
                 SubtitleCatalog.Prepared data;
                 if(cached.Until>Environment.TickCount64&&job.Origin!=JobOrigin.ManualMagnet&&
                     VideoStem(job.Title).Equals(Path.GetFileNameWithoutExtension(video),StringComparison.OrdinalIgnoreCase)){
-                    data=await Task.Run(()=>SubtitleCatalog.Align(video,cached.Entry,cached.Data,token),token);
+                    data=await Task.Run(()=>SubtitleCatalog.AlignWithSpeech(video,cached.Entry,cached.Data,token),token);
                 }else{
                     var entry=await AutoCatalog.Find(Path.GetFileNameWithoutExtension(video),token);
                     if(entry==null){skipped++;continue;}
@@ -40,6 +41,10 @@ partial class Desk {
                 if(!data.Verified){skipped++;continue;}
                 if(IsDisposed||state.Jobs.GetValueOrDefault(job.Key)!=job||!Safe())return;
                 await SubtitleCatalog.Save(video,data.Entry,data.Data,token);
+                if(videos.Length==1&&!IsDisposed&&state.Jobs.GetValueOrDefault(job.Key)==job){
+                    state.Jobs[job.Key]=job with{SubtitleGroup=data.Entry.Source,SubtitleLanguage=data.Entry.Language};
+                    state.Save();
+                }
                 saved++;
             }
             if(skipped==0)subtitleRetry[job.Hash]=long.MaxValue;

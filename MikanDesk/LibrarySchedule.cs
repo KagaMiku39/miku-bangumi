@@ -26,9 +26,29 @@ partial class Desk {
         seasonBox.Text=key==0?"全部季度  ▾":$"{key/100} 年 {"冬春夏秋"[key%100/3]}季  ▾";
         _=ReadSchedule();
     }
-    ToolStripDropDown? seasonPopup;
+    ToolStripDropDown? seasonPopup,dayPopup;
+    Control? dismissedBy;
+    bool TogglePicker(Control button,ToolStripDropDown? current){
+        if(dismissedBy==button){dismissedBy=null;return false;}
+        if(current?.Visible==true){current.Close();return false;}
+        seasonPopup?.Close();dayPopup?.Close();
+        return true;
+    }
+    void PickerClosed(ToolStripDropDown menu,Control owner,ToolStripDropDownClosedEventArgs e){
+        if(e.CloseReason==ToolStripDropDownCloseReason.AppClicked&&owner.Visible&&
+           owner.ClientRectangle.Contains(owner.PointToClient(Cursor.Position))){
+            dismissedBy=owner;
+            // A press outside the menu closes it before the button's Click.
+            void Clear(object? sender,MouseEventArgs args){
+                owner.MouseUp-=Clear;
+                if(dismissedBy==owner)dismissedBy=null;
+            }
+            owner.MouseUp+=Clear;
+        }
+        if(IsHandleCreated)BeginInvoke(menu.Dispose);
+    }
     void PickSeason(){
-        if(seasonPopup!=null)return;
+        if(!TogglePicker(seasonBox,seasonPopup))return;
         int year=shelfSeason==0?DateTime.Today.Year:shelfSeason/100;
         int U(int value)=>LogicalToDeviceUnits(value);
         var panel=new Panel{Size=new Size(U(242),U(181)),BackColor=paper,Font=Font};
@@ -59,7 +79,7 @@ partial class Desk {
         previous.Click+=(_,_)=>{year--;UpdateYear();};
         nextYear.Click+=(_,_)=>{year++;UpdateYear();};
         UpdateYear();
-        menu.Closed+=(_,_)=>{seasonPopup=null;if(IsHandleCreated)BeginInvoke(menu.Dispose);};
+        menu.Closed+=(_,e)=>{seasonPopup=null;PickerClosed(menu,seasonBox,e);};
         menu.Show(seasonBox,new Point(0,seasonBox.Height));
     }
     static string DayText(int day)=>day<0?"全部星期":
@@ -71,13 +91,14 @@ partial class Desk {
     }
     void SelectDay(int day){shelfDay=day;MarkDay();Render();}
     void PickDay(){
-        var menu=new TrayStrip();
+        if(!TogglePicker(dayBox,dayPopup))return;
+        var menu=new TrayStrip();dayPopup=menu;
         foreach(int day in new[]{-1,1,2,3,4,5,6,7,0}){
             var item=new ToolStripMenuItem(DayText(day)){Checked=shelfDay==day,Tag=day};
             item.Click+=(_,_)=>SelectDay(day);
             menu.Items.Add(item);
         }
-        menu.Closed+=(_,_)=>{if(IsHandleCreated)BeginInvoke(menu.Dispose);};
+        menu.Closed+=(_,e)=>{dayPopup=null;PickerClosed(menu,dayBox,e);};
         menu.Show(dayBox,new Point(0,dayBox.Height));
     }
     void IndexSeason(int season,List<Airing> list){

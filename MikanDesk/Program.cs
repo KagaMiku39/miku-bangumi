@@ -49,7 +49,11 @@ partial class Desk:Form{
         b.Click+=(_,_)=>action();Place(b,x,y,w,35);return b;
     }
     static void Open(string file)=>Process.Start(new ProcessStartInfo(file){UseShellExecute=true});
-    void Display(){Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();EnsureCalendar();nextView=DateTime.MinValue;}
+    void Display(){
+        if(Application.OpenForms.Cast<Form>().LastOrDefault(f=>f.Modal&&f.Visible) is {} dialog){
+            dialog.Activate();return;
+        }
+        Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();EnsureCalendar();nextView=DateTime.MinValue;}
     bool HasDownloadWork()=>DirectPlanStore.Data.Active||state.Jobs.Values.Any(j=>
         !j.Local&&!state.ExternalJobs.ContainsKey(j.Hash)&&
         (tasks.TryGetValue(j.Hash,out var t)?Own(j,t)&&t.progress<1&&t.state is not ("error" or "missingFiles"):
@@ -98,6 +102,7 @@ partial class Desk:Form{
         var c0=new ModeConfig(Choice.Auto);
         if(c0.Fast(299,false)||!c0.Fast(300,false)||c0.Fast(310,true)||(c0 with{Choice=Choice.Quiet}).Fast(900,false)||!(c0 with{Choice=Choice.Fast}).Fast(0,true))
             throw new InvalidOperationException("auto mode test");
+        using(var vad=Timing.OpenModel())report.Add($"Speech model loaded: {vad.InputMetadata.Count} inputs");
         report.Add($"Mode checks passed, idle {activity.IdleSeconds}, playback {activity.Playback()}");
         foreach(var c in Controls.OfType<SoftButton>()){
             var required=TextRenderer.MeasureText(c.Text,c.Font);

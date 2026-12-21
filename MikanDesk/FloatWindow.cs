@@ -91,7 +91,21 @@ sealed partial class FloatWindow : Form {
     protected override CreateParams CreateParams{
         get{var cp=base.CreateParams;cp.ExStyle|=0x08000000|0x80|0x80000;return cp;} // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool EnableWindow(IntPtr handle,bool enabled);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    internal static extern bool IsWindowEnabled(IntPtr handle);
     protected override void WndProc(ref Message m){
+        // ShowDialog disables every top-level window on this thread. Restore only
+        // this unowned overlay after the modal loop starts, never its owner.
+        if(m.Msg==0x000A&&m.WParam==0&&Visible&&Enabled&&!Disposing){
+            var hwnd=m.HWnd;
+            BeginInvoke((Action)(()=>{
+                if(!IsDisposed&&IsHandleCreated&&Handle==hwnd&&Visible&&Enabled&&
+                    Application.OpenForms.Cast<Form>().Any(f=>f.Modal&&f.Visible))
+                    EnableWindow(hwnd,true);
+            }));
+        }
         if(m.Msg==0x0084&&mini&&!morphing){
             long lp=m.LParam.ToInt64();
             var p=PointToClient(new Point((short)(lp&0xffff),(short)((lp>>16)&0xffff)));

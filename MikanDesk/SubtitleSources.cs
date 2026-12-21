@@ -53,7 +53,7 @@ partial class Desk {
                         if(meta.Files.Length!=1||!IsVideo(meta.Files[0])||meta.Size>2147483648)continue;
                         var file=Path.GetFileName(meta.Files[0]);
                         if(ForeignEpisode(file,names)!=row.Episode||
-                            !VideoStem(file).Equals(stem,StringComparison.OrdinalIgnoreCase)||
+                            SubtitleCatalog.Key(VideoStem(file))!=SubtitleCatalog.Key(stem)||
                             match.Cross&&!file.EndsWith(".mkv",StringComparison.OrdinalIgnoreCase))continue;
                         var data=await SubtitleCatalog.Fetch(match,token).ConfigureAwait(false);
                         if(!ValidAss(data,match))continue;
@@ -61,7 +61,7 @@ partial class Desk {
                             if(subtitleCache.Count>=12)subtitleCache.Remove(subtitleCache.MinBy(x=>x.Value.Until).Key);
                             subtitleCache[row.Hash]=(Environment.TickCount64+3600000,match,data);
                         }
-                        found.Add(row with{Sidecar=true,CrossVersion=match.Cross,Size=meta.Size,Score=match.Bilingual?200:300});
+                        found.Add(row with{Title=file,Sidecar=true,CrossVersion=match.Cross,Size=meta.Size,Score=match.Bilingual?200:300});
                         if(found.Count>=2)break;
                     }catch(Exception e)when(e is HttpRequestException or InvalidDataException or IOException or ArgumentException or FormatException){}
                 }
