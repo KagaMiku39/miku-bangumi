@@ -1,5 +1,6 @@
 // Serialized by directSubmission. Never delete either copy. Only an acknowledged
-// trial in this process may stop a transfer after validating both paths.
+// trial in this process may stop the original. A lost reply can only retire
+// the trial, after a fresh list confirms its hash, exclusive path and journal.
 sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFiles files,Downloader client,
     Action save,Action<string> warn,Func<long>? clock=null){
     readonly SourceTrial comparison=new();
@@ -50,7 +51,7 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
         catch(Exception ex){message+="，状态保存失败 "+ex.GetType().Name;}
         warn($"换源 · {change.OldJob.Name} 第 {change.OldJob.Episode} 集 · {message}，请手动检查内置下载器");
     }
-    internal void Uncertain(DirectSwitch change,string message)=>Report(change with{Phase=DirectSwitchPhase.Uncertain},message);
+    internal void Uncertain(DirectSwitch change,string message)=>Report(change with{Phase=DirectSwitchPhase.Uncertain,AwaitingReceipt=false},message);
 
     internal async Task Submit(string root,Job old,DirectRelease release,byte[] seed,Func<bool> allowed,
         Func<Transfer,bool> stillBetter,long? baseline=null,int floor=3){
@@ -79,6 +80,7 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
             LowerTier=newTier<oldTier?newTier:0
         };
         comparison.Reset();promoted=false;
+        bool sent=false;
         try{
             files.Reserve(change);
             if(state.DirectSwitches.TryGetValue(old.Key,out var prior))state.PastTrials.Add(prior);
@@ -86,6 +88,7 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
             DirectSwitchFiles.CreateExclusive(folder);
             if(!allowed()||!Owned(old)||!DirectSwitchFiles.Same(DirectSwitchFiles.Folder(root,old,next.Hash),folder))
                 throw new OperationCanceledException();
+            sent=true;
             if(wanted==null)await client.Add(seed,folder,next.Hash);
             else{
                 await client.AddSelection(seed,folder,next.Hash,wanted);
@@ -94,18 +97,30 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
             }
             live.Add(old.Key);
             Record(change with{Phase=DirectSwitchPhase.Submitted});
-        }catch(Exception ex){Uncertain(change,"提交未确认 "+ex.GetType().Name);}
+        }catch(Exception ex){
+            // Never resend a possibly successful Add. A late receipt does not block other episodes.
+            Report(change with{Phase=DirectSwitchPhase.Uncertain,AwaitingReceipt=sent},"提交未确认 "+ex.GetType().Name);
+        }
     }
 
     // Reconcile exclusively from a fresh complete list. Never replay an
     // interrupted mutation. Verified on disk is not evidence on its own.
     internal async Task Reconcile(string root,DirectSwitch change,IReadOnlyCollection<Transfer> list,Func<bool> allowed){
         var old=change.OldJob;var next=change.NewJob;
-        if(!change.Pending()||state.DirectSwitches.GetValueOrDefault(old.Key)!=change)return;
+        if((!change.Pending()&&!change.AwaitingReceipt)||state.DirectSwitches.GetValueOrDefault(old.Key)!=change)return;
         bool local=live.Contains(old.Key);
         try{
             var previous=list.SingleOrDefault(t=>Equal(t.hash,old.Hash));
             var current=list.SingleOrDefault(t=>Equal(t.hash,next.Hash));
+            // qB can acknowledge a POST or accept connections before its full
+            // torrent list is visible. Wait passively without taking the trial slot.
+            if(previous==null||current==null){
+                if(change.AwaitingReceipt)return;
+                if(change.Phase==DirectSwitchPhase.Submitted){
+                    Report(change with{Phase=DirectSwitchPhase.Uncertain,AwaitingReceipt=true},"等待下载器列出原任务与备选");
+                    return;
+                }
+            }
             if(previous==null||!DirectSwitchFiles.Same(old.Folder,previous.save_path)||next.Origin!=old.Origin||next.Local||
                 old.Episode!=next.Episode||!files.Matches(change)||current==null||
                 !DirectSwitchFiles.Same(DirectSwitchFiles.Folder(root,old,next.Hash),next.Folder)||
@@ -115,13 +130,22 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
                 Uncertain(change,"任务、路径或运行条件已变化");return;
             }
             async Task Keep(string reason){
-                if(local&&current.progress<1&&current.state is "downloading" or "stalledDL" or "queuedDL" or "checkingDL" or "metaDL")
-                    await client.Stop(next.Hash);
-                if(!local){Uncertain(change,reason);return;}
+                if(!local&&(state.Jobs.GetValueOrDefault(old.Key)!=old||state.ExternalJobs.ContainsKey(old.Hash)||
+                    !SourceTrial.Supported(old)||change.Phase==DirectSwitchPhase.Prepared)){
+                    Uncertain(change,reason);return;
+                }
+                if(current.progress<1){
+                    if(current.state is "downloading" or "stalledDL" or "queuedDL" or "checkingDL" or "metaDL" or "checkingResumeData")
+                        await client.Stop(next.Hash);
+                    else if(current.state is not ("pausedDL" or "stoppedDL")){
+                        Uncertain(change,reason);return;
+                    }
+                }
                 live.Remove(old.Key);
-                Record(change with{Phase=DirectSwitchPhase.KeptOriginal,LastError=reason});
+                Record(change with{Phase=DirectSwitchPhase.KeptOriginal,LastError=reason,AwaitingReceipt=false});
                 warn($"换源 · {old.Name} 第 {old.Episode} 集 · {reason}，保留原版");
             }
+            if(change.AwaitingReceipt){await Keep("已核实延迟提交的备选");return;}
             if(!allowed()||!Owned(old)||previous.progress>=1||previous.dl_limit>0||
                 previous.state is not ("downloading" or "stalledDL" or "metaDL" or "queuedDL")||
                 !change.Partial&&HasData(previous)&&previous.dlspeed>=change.Floor*1048576L){
@@ -130,10 +154,22 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
             if(current.progress<1&&current.state is not ("downloading" or "stalledDL" or "queuedDL" or "checkingDL" or "checkingResumeData")){
                 await Keep("备选任务不可用");return;
             }
-            if(current.state=="queuedDL"&&!promoted&&local&&current.priority>0&&state.AutomaticOrder.Count==0){
-                promoted=true;
-                await client.Prioritize(next.Hash);
-                return;
+            if(current.state=="queuedDL"&&!promoted&&local&&current.priority>0&&
+                DateTime.UtcNow-change.AttemptUtc<TimeSpan.FromMinutes(3)){
+                if(state.AutomaticOrder.Count==0){
+                    promoted=true;
+                    await client.Prioritize(next.Hash);
+                    return;
+                }
+                // A manual order gives the trial at most the original's slot.
+                // Move only this hash, then re-read the queue on the next poll.
+                if(previous.priority>0&&previous.state!="queuedDL"&&current.priority>previous.priority){
+                    int steps=Math.Min(6,current.priority-previous.priority);
+                    for(int i=0;i<steps&&allowed()&&Owned(old);i++)
+                        await client.StepPriority(next.Hash,true);
+                    promoted=steps==current.priority-previous.priority;
+                    return;
+                }
             }
             if(!comparison.Wins(change,previous,current,clock?.Invoke()??Environment.TickCount64)){
                 if(DateTime.UtcNow-change.AttemptUtc>=TimeSpan.FromMinutes(3))await Keep("备选没有明显提速或无法更早完成");

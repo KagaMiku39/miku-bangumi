@@ -6,7 +6,7 @@ using System.Text;
 static partial class DesktopTests {
     sealed class SwitchQb:HttpMessageHandler {
         internal List<Transfer> Tasks=[];
-        internal int Adds,Stops,Unexpected;
+        internal int Adds,Stops,Unexpected,Steps;
         internal string StopBody="";
         internal long Limit;
         internal Action<string>? OnRequest;
@@ -17,6 +17,9 @@ static partial class DesktopTests {
                 case "/transfer/info":response.Content=JsonContent.Create(new{dl_rate_limit=Limit});break;
                 case "/torrents/info":response.Content=JsonContent.Create(Tasks.ToArray());break;
                 case "/torrents/add":Adds++;response.Content=new StringContent("Ok.");break;
+                case "/torrents/increasePrio":
+                    if(request.Content!.ReadAsStringAsync(token).GetAwaiter().GetResult()!="hashes="+Tasks[1].hash)Unexpected++;
+                    Steps++;break;
                 case "/torrents/stop":Stops++;StopBody=request.Content!.ReadAsStringAsync(token).GetAwaiter().GetResult();break;
                 default:Unexpected++;throw new InvalidDataException(path);
             }
@@ -90,7 +93,7 @@ static partial class DesktopTests {
                 Check(bonusIndex.Analyze(Desk.EpisodeTitle(original)).episode==11&&Desk.EpisodeFiles(episode,paths)!.SequenceEqual(paths.Take(2)),"split credits "+tag);
                 try{Desk.EpisodeFiles(episode,[..paths,"other[12][1080p].mp4"]);Check(false,"wrong episode");}catch(InvalidDataException){Check(true,"other episode rejected");}
             }
-            foreach(string scenario in new[]{"success","episode","plan","backfill","partial","almostDone","oldPaused","save","commit","stop","timeout","failure","pause","quit","unsubscribe",
+            foreach(string scenario in new[]{"lostReceipt","badReceipt","restartPaused","restartStall","manualQueue","success","episode","plan","backfill","partial","almostDone","oldPaused","save","commit","stop","timeout","failure","pause","quit","unsubscribe",
                 "manual","blocked","override","limit","progress","bytes","duplicate","existing","folder","late","wrong","content",
                 "pausedNew","noBytes","Prepared","Submitted","Verified","missing","changed","interrupted","shared","weak","limitedNew"}){
                 Directory.SetCurrentDirectory(Directory.CreateDirectory(Path.Combine(root,scenario)).FullName);
@@ -173,11 +176,12 @@ static partial class DesktopTests {
                     if(scenario=="interrupted")allowed=false;
                     qb.Tasks.Add(zero with{hash=hash,save_path=next.Folder,content_path=Path.Combine(next.Folder,"a.mkv"),
                         downloaded=20,progress=.2,state="downloading"});
+                    if(scenario is "lostReceipt" or "badReceipt")throw new TaskCanceledException();
                 };
-                bool partial=scenario is "partial" or "almostDone";
-                if(scenario=="partial")state.AutomaticOrder.Add(old.Hash);
-                if(partial)qb.Tasks[0]=zero with{progress=scenario=="partial"?.4:.99,downloaded=4000000,completed=4000000,
-                    amount_left=scenario=="partial"?300000000:1000,dlspeed=100000};
+                bool partial=scenario is "partial" or "almostDone" or "manualQueue";
+                if(scenario is "partial" or "manualQueue")state.AutomaticOrder.Add(old.Hash);
+                if(partial)qb.Tasks[0]=zero with{progress=scenario=="almostDone"?.99:.4,downloaded=4000000,completed=4000000,
+                    amount_left=scenario=="almostDone"?1000:300000000,dlspeed=100000};
                 Task Submit()=>engine.Submit(library,old,candidate,seed,()=>allowed,t=>Pick(t,candidate)!=null,partial?100000:null);
                 await Submit();
                 Check(qb.Unexpected==0&&qb.Stops==0&&state.Jobs[old.Key]==old,"B0 retains old until verified "+scenario);
@@ -200,6 +204,37 @@ static partial class DesktopTests {
                         "B0 uncertain never retries "+scenario);continue;
                 }
                 var change=State.Read().DirectSwitches[old.Key];
+                if(scenario is "lostReceipt" or "badReceipt" or "restartPaused" or "restartStall" or "manualQueue"){
+                    if(scenario=="manualQueue"){
+                        qb.Tasks[0]=qb.Tasks[0] with{priority=3};qb.Tasks[1]=qb.Tasks[1] with{priority=11,state="queuedDL"};
+                        await engine.Reconcile(library,change,await client.List(),()=>true);
+                        Check(qb.Steps==6&&qb.Stops==0,"manual trial bounds priority requests per poll");
+                        qb.Tasks[1]=qb.Tasks[1] with{priority=5};
+                        await engine.Reconcile(library,change,await client.List(),()=>true);
+                        Check(qb.Steps==8&&qb.Unexpected==0&&state.AutomaticOrder.SequenceEqual([old.Hash]),"trial never jumps above original position");
+                        qb.Tasks[1]=qb.Tasks[1] with{priority=3,state="downloading"};
+                        qb.Tasks[0]=qb.Tasks[0] with{priority=4,state="queuedDL"};
+                    }else{
+                        state=State.Read();engine=Engine();
+                        if(scenario is "lostReceipt" or "badReceipt"){
+                            await engine.Reconcile(library,change,[qb.Tasks[0]],()=>true);
+                            Check(change.AwaitingReceipt&&!change.Pending()&&qb.Stops==0&&engine.NextAttempt(old,DateTime.UtcNow.AddHours(1))==0,"lost reply never replays or blocks other episodes");
+                            if(scenario=="badReceipt")qb.Tasks[1]=qb.Tasks[1] with{save_path=folder};
+                        }
+                        if(scenario=="restartPaused")state.DownloadsPaused=true;
+                        if(scenario=="restartStall"){
+                            qb.Tasks[1]=qb.Tasks[1] with{state="stalledDL"};
+                            state.DirectSwitches[old.Key]=change=change with{AttemptUtc=DateTime.UtcNow.AddMinutes(-4)};
+                        }
+                        await engine.Reconcile(library,change,await client.List(),()=>!state.DownloadsPaused);
+                        var closed=State.Read().DirectSwitches[old.Key];
+                        Check(qb.Adds==1&&qb.Unexpected==0&&state.Jobs[old.Key]==old&&!closed.AwaitingReceipt&&File.ReadAllText(sentinel)=="keep","late receipt preserves original "+scenario);
+                        Check(scenario=="badReceipt"?qb.Stops==0&&closed.Phase==DirectSwitchPhase.Uncertain:
+                            qb.Stops==1&&qb.StopBody=="hashes="+hash&&closed.Phase==DirectSwitchPhase.KeptOriginal&&engine.NextAttempt(old,DateTime.UtcNow.AddMinutes(6))==2,
+                            "retire only verified trial after restart "+scenario);
+                        continue;
+                    }
+                }
                 Check(change.Phase==DirectSwitchPhase.Submitted,"B0 submitted "+scenario);
                 bool restart=Enum.TryParse<DirectSwitchPhase>(scenario,out var phase);
                 if(restart){
@@ -230,6 +265,13 @@ static partial class DesktopTests {
                 var result=State.Read();var record=result.DirectSwitches[old.Key];
                 Check(File.ReadAllText(sentinel)=="keep"&&qb.Adds==1&&qb.Unexpected==0&&record.OldJob==old,
                     "B0 old archive and file intact, no Start/delete/replay "+scenario);
+                if(scenario=="missing"){
+                    Check(record.AwaitingReceipt&&!record.Pending()&&qb.Stops==0,"missing reply releases trial slot without replay");
+                    qb.Tasks.Add(zero with{hash=hash,save_path=record.NewJob.Folder,content_path=Path.Combine(record.NewJob.Folder,"a.mkv")});
+                    await Verify();
+                    Check(qb.Stops==1&&qb.StopBody=="hashes="+hash&&qb.Adds==1&&State.Read().DirectSwitches[old.Key].Phase==DirectSwitchPhase.KeptOriginal,
+                        "late qB list confirms candidate after acknowledged add");continue;
+                }
                 if(scenario=="noBytes"){
                     Check(qb.Stops==0&&record.Phase==DirectSwitchPhase.Submitted,"B0 progress alone insufficient");continue;
                 }
@@ -239,11 +281,11 @@ static partial class DesktopTests {
                         "retain old and stop only our trial "+scenario);
                     continue;
                 }
-                if(restart||scenario is "success" or "stop" or "episode" or "plan" or "backfill" or "partial"){
+                if(restart||scenario is "manualQueue" or "success" or "stop" or "episode" or "plan" or "backfill" or "partial"){
                     Check(result.Jobs[old.Key]==record.NewJob&&record.Phase==DirectSwitchPhase.Switched&&qb.Stops==(restart?0:1)&&
                         (restart||qb.StopBody=="hashes="+old.Hash)&&
                         (record.LastError.Length>0)==(restart||scenario=="stop"),"B0 atomic cutover and Stop policy "+scenario);
-                    if(scenario=="partial")Check(result.AutomaticOrder.SequenceEqual([hash]),"measured trial preserves manual queue identity");
+                    if(scenario is "partial" or "manualQueue")Check(result.AutomaticOrder.SequenceEqual([hash]),"measured trial preserves manual queue identity");
                     if(scenario=="success"){
                         var now=DateTime.UtcNow;
                         var next=record.NewJob;

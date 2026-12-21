@@ -27,6 +27,7 @@ record DirectSwitch(Job OldJob,Job NewJob,DirectSwitchPhase Phase,DateTime Attem
     public int LowerTier {get;init;}
     public int Floor {get;init;}=3;
     public bool Partial {get;init;}
+    public bool AwaitingReceipt {get;init;}
     public bool Pending()=>Phase is DirectSwitchPhase.Prepared or DirectSwitchPhase.Submitted or DirectSwitchPhase.Verified;
 }
 class FolderConflictException : IOException;

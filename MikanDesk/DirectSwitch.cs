@@ -64,7 +64,8 @@ partial class Desk {
                         shadow.Outcomes.GetValueOrDefault(job.Hash),Paused,working,false,0,false)))ready=job;
             }
             if(switchRunning||quit)return;
-            var pending=state.DirectSwitches.Values.FirstOrDefault(s=>s.Pending());
+            var pending=state.DirectSwitches.Values.FirstOrDefault(s=>s.AwaitingReceipt&&tasks.ContainsKey(s.NewJob.Hash)&&tasks.ContainsKey(s.OldJob.Hash))
+                ??state.DirectSwitches.Values.FirstOrDefault(s=>s.Pending());
             if(!sampled){
                 if(pending!=null)SwitchEngine.InterruptSample();
                 return;
