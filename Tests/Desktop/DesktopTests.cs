@@ -407,6 +407,7 @@ static partial class DesktopTests {
         using var seedDesk=new Desk(new Downloader(seedHttp,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         seedDesk.ExerciseSeedBackedRecovery(seedPoll);
         CheckRecovery();
+        desk.ExerciseUnsubscribeDirectIntentCleanup();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }
