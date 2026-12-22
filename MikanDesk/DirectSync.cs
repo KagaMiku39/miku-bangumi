@@ -64,6 +64,10 @@ record DirectRelease(string Source,string Title,string Hash,string TorrentUrl,st
 
 partial class Desk {
     static readonly HttpClient DirectHttp=CreateDirectHttp();
+    static readonly PublicRssCache PublicFeeds=new(async url=>{
+        using var budget=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        return await DirectHttp.GetByteArrayAsync(url,budget.Token).ConfigureAwait(false);
+    },()=>Environment.TickCount64);
 
     bool directWorking;
     readonly SemaphoreSlim directSubmission=new(1,1);
@@ -97,7 +101,7 @@ partial class Desk {
     static Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token)=>NyaaReleases(index,query,token,false);
     static async Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token,bool extrasOnly){
         string url="https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(query)+"&c=1_0&f=0";
-        byte[] data=await DirectHttp.GetByteArrayAsync(url,token).ConfigureAwait(false);
+        byte[] data=await PublicFeeds.Get(url,token).ConfigureAwait(false);
         return ParseNyaa(index,data,extrasOnly:extrasOnly);
     }
     internal static List<DirectRelease> ParseNyaa(AliasIndex index,byte[] data,string[]? foreignNames=null,bool extrasOnly=false){
@@ -208,7 +212,11 @@ partial class Desk {
             // Overlap at most three independent reads, commit in follow order.
             // Baseline initialization and all queue mutations stay serialized.
             async Task<SearchResult> ReadDue(DirectSubscription entry){
-                try{return await LookupEpisodes(entry,entry.Baseline,false);}
+                // Refresh aliases beyond the newest known release, without moving
+                // the original follow boundary past any missed episodes.
+                int known=state.Jobs.Values.Where(j=>IdOf(j.Key)==entry.Id&&j.Episode>entry.Baseline)
+                    .Select(j=>j.Episode).DefaultIfEmpty(entry.Baseline).Max();
+                try{return await LookupEpisodes(entry,known,false);}
                 catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
             }
             foreach(var batch in due.Chunk(3)){

@@ -123,7 +123,7 @@ partial class Desk {
                 }else if(row==null&&file==null){
                     if(query.Length>110){note.Text="请检查番名或磁链";return;}
                     list.Items.Clear();
-                    var rss=await DirectHttp.GetByteArrayAsync("https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(query)+"&c=1_0&f=0",timeout.Token);
+                    var rss=await PublicFeeds.Get("https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(query)+"&c=1_0&f=0",timeout.Token);
                     var rows=await Task.Run(()=>Collections(rss),timeout.Token);
                     token.ThrowIfCancellationRequested();
                     list.Items.AddRange(rows);

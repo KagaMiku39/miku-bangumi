@@ -63,20 +63,30 @@ partial class Desk{
         DesktopTests.Check(searches==calls+1&&first.LastError==""&&poll.Submitted.Count==1,"failed check retries before normal interval and deduplicates");
         var normalLookup=LookupEpisodes;
         last=4;
-        LookupEpisodes=(_,_,_)=>throw new System.Net.Http.HttpRequestException("offline");
+        var waiting=new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        LookupEpisodes=(_,_,_)=>waiting.Task;
         first.LastAttemptUtc=DateTime.UtcNow.AddMinutes(-16);
-        check=SyncDirect();Pump();check.GetAwaiter().GetResult();
+        check=SyncDirect();
+        Switch(false);Application.DoEvents();
+        DesktopTests.Check(!check.IsCompleted&&currentPage==Page.Downloads,"download tab available while public feed waits");
+        CalendarView();Application.DoEvents();
+        waiting.SetException(new System.Net.Http.HttpRequestException("offline"));
+        for(int n=0;n<100&&!check.IsCompleted;n++){Application.DoEvents();Thread.Sleep(5);}
+        DesktopTests.Check(check.IsCompleted,"failed feed releases sync");check.GetAwaiter().GetResult();
         DesktopTests.Check(first.LastError.Length>0&&poll.Submitted.Count==1,"network outage preserves queue and schedules retry");
-        LookupEpisodes=normalLookup;
+        int cursor=-1;
+        LookupEpisodes=(sub,after,backfill)=>{cursor=after;return normalLookup(sub,after,backfill);};
         for(int i=4;i<=15;i++){
             last=i;
             first.LastAttemptUtc=DateTime.UtcNow.AddMinutes(i==4?-3:-16);
             check=SyncDirect();Pump();check.GetAwaiter().GetResult();
+            DesktopTests.Check(cursor==i-1&&first.Baseline==3,"alias search beyond latest job preserves follow boundary "+i);
             var requests=searches;
             for(int tick=0;tick<30;tick++)SyncDirect().GetAwaiter().GetResult();
             DesktopTests.Check(poll.Submitted.Count==i-2&&poll.Submitted.Distinct().Count()==i-2&&
                 searches==requests&&State.Read().Jobs.ContainsKey(first.Id+"-"+i),"automatic release persists once with 30 idle ticks "+i);
         }
+        LookupEpisodes=normalLookup;
         last=3;
         state.Jobs.Clear();tasks.Clear();poll.Queue!.Clear();poll.Submitted.Clear();
         state.DownloadsPaused=true;
