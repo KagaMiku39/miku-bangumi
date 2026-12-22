@@ -45,39 +45,39 @@ sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func
         string? chinese=index.ForeignSubject is {MatchedAlias:not null,NameCn:{Length:>0}} subject
             ?index.Alternates(query).FirstOrDefault(n=>n==Desk.DirectQuery(subject.NameCn)):null;
         var official=chinese==null?null:Get(index,chinese,token);
-        SearchResult result;
-        try{result=await primary.ConfigureAwait(false);}
-        catch(OperationCanceledException)when(official?.IsCompletedSuccessfully==true&&official.Result.Rows.Count>0){
-            return official.Result;
+        var waiting=new List<Task<SearchResult>>{primary};
+        if(official!=null)waiting.Add(official);
+        var aliases=new Queue<string>(index.Alternates(query).Where(q=>q!=chinese&&q!=query).Distinct());
+        SearchResult result=new([],"");
+        void Merge(SearchResult next){
+            result=new(next.Rows.Count==0?result.Rows:result.Rows.Count==0?next.Rows:Desk.MergeReleases(result.Rows.Concat(next.Rows)),
+                string.Join("，",new[]{result.Error,next.Error}.Where(e=>e.Length>0).Distinct()));
         }
-        if(official!=null){
+        // One pending alias at a time. A stalled index must not consume the
+        // entire title budget before a verified alternate even gets a chance.
+        Task<SearchResult>? alternate=null;
+        bool regularAnswered=false;
+        if(supplement!=null){supplement=supplement.WaitAsync(token);waiting.Add(supplement);}
+        while(waiting.Count>0){
+            var completed=await Task.WhenAny(waiting).ConfigureAwait(false);
+            waiting.Remove(completed);
+            if(completed==alternate)alternate=null;
             try{
-                var more=await official.ConfigureAwait(false);
-                result=new(Desk.MergeReleases(result.Rows.Concat(more.Rows)),
-                    string.Join("，",new[]{result.Error,more.Error}.Where(s=>s.Length>0).Distinct()));
-            }catch(OperationCanceledException)when(result.Rows.Count>0){return result;}
-        }
-        if(supplement!=null){
-            // Don't hold up a successful regular update for slower fallback sites.
-            if(supplement.IsCompleted||keepPartial||!result.Rows.Any(r=>r.Episode>after)){
-                try{
-                    var more=await supplement.WaitAsync(token).ConfigureAwait(false);
-                    if(more.Rows.Count>0)result=new(Desk.MergeReleases(result.Rows.Concat(more.Rows)),result.Error);
-                }catch(OperationCanceledException)when(result.Rows.Count>0){return result;}
+                var next=await completed.ConfigureAwait(false);
+                if(completed!=supplement)regularAnswered=true;
+                Merge(next);
+            }catch(OperationCanceledException){
+                foreach(var ready in waiting.Where(t=>t.IsCompletedSuccessfully))Merge(ready.Result);
+                if(result.Rows.Count==0)throw;
+                Merge(new([],"补搜超时"));return result;
             }
-        }
-        // Explicit plans start at 1. Automatic follow only needs episodes above
-        // the saved baseline. An old prefix alone cannot satisfy that request.
-        foreach(string other in index.Alternates(query)){
-            if(other==chinese)continue;
-            if(!HasGaps(result,after))break;
-            SearchResult extra;
-            try{extra=await Get(index,other,token).ConfigureAwait(false);}
-            catch(OperationCanceledException)when(result.Rows.Count>0&&token.IsCancellationRequested){
-                return result with{Error=string.Join("，",new[]{result.Error,"补搜超时"}.Where(e=>e.Length>0))};
+            if(!keepPartial&&supplement!=null&&!supplement.IsCompleted&&result.Rows.Any(r=>r.Episode>after))
+                waiting.Remove(supplement);
+            if(regularAnswered&&alternate==null&&aliases.Count>0&&!waiting.Any(t=>t.IsCompletedSuccessfully)
+                &&HasGaps(result,after)&&!token.IsCancellationRequested){
+                alternate=Get(index,aliases.Dequeue(),token);
+                waiting.Add(alternate);
             }
-            string error=string.Join("，",new[]{result.Error,extra.Error}.Where(e=>e.Length>0).Distinct());
-            result=new(Desk.MergeReleases(result.Rows.Concat(extra.Rows)),error);
         }
         return result;
     }

@@ -232,7 +232,7 @@ partial class Desk {
                         if(IsDisposed||quit)return;
                         if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
                         if(rows.Count==0&&error.Length>0){sub.LastError=error;Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");continue;}
-                        sub.LastError="";
+                        sub.LastError=error.Contains("超时",StringComparison.Ordinal)?error:"";
                         var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
                         // Never walk backwards if the index is partial or the latest episode was removed.
                         if(chosen.Count==0&&sub.IncludeCurrent&&sub.Baseline>0&&

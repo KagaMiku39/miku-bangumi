@@ -177,6 +177,14 @@ static partial class DesktopTests {
         },()=>now);
         var filled=await cache.Find(index,cn,0,default);
         Check(filled.Rows.Count==3&&filled.Rows.Any(r=>r.Episode==2)&&calls.SequenceEqual([cn,jp]),"one alternate fills gap and merges duplicate hashes");
+        var pendingSource=new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var latest=new ReleaseCache((_,q)=>Task.FromResult(new SearchResult([Episode(q==cn?12:13)],"")),()=>0);
+        using(var deadline=new CancellationTokenSource(500)){
+            var fresh=await latest.Find(index,cn,12,deadline.Token,supplement:pendingSource.Task);
+            Check(fresh.Rows.Any(x=>x.Episode==13)&&fresh.Error==""&&!deadline.IsCancellationRequested,
+                "stale primary and pending supplement do not starve verified alternate");
+        }
+        pendingSource.SetResult(new([],""));
         now=59999;await cache.Find(index,cn,0,default);
         Check(calls.Count==2,"positive cache hit through 59999ms");
         now++;await cache.Find(index,cn,2,default);
