@@ -185,6 +185,24 @@ static partial class DesktopTests {
                 "stale primary and pending supplement do not starve verified alternate");
         }
         pendingSource.SetResult(new([],""));
+        const string raceCn="我的青春恋爱物语果然有问题",raceJp="やはり俺の青春ラブコメはまちがっている";
+        var raceSubject=new BangumiSubject{VerifiedAnime=true,Id=84,Name=raceJp,NameCn=raceCn,MatchedAlias=raceJp};
+        var raceIndex=new AliasIndex("84",raceJp,raceSubject);
+        var officialQuery=Desk.DirectQuery(raceCn);
+        var primaryGate=new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var raceCalls=new List<string>();
+        var raceCache=new ReleaseCache((_,q)=>{
+            raceCalls.Add(q);
+            return q==raceJp?primaryGate.Task:Task.FromResult(new SearchResult([Episode(13)],""));
+        },()=>0);
+        var pendingFind=raceCache.Find(raceIndex,raceJp,12,default);
+        await Task.Delay(25);
+        Check(!pendingFind.IsCompleted&&raceCalls.Contains(raceJp)&&raceCalls.Contains(officialQuery),
+            "pending primary lets the verified official Chinese query start concurrently");
+        primaryGate.SetResult(new SearchResult([Episode(12)],""));
+        var raceResult=await pendingFind.WaitAsync(TimeSpan.FromSeconds(2));
+        Check(raceResult.Rows.Select(r=>r.Episode).OrderBy(x=>x).SequenceEqual([12,13])&&raceResult.Error=="",
+            "late primary still merges with the earlier official result without hanging");
         now=59999;await cache.Find(index,cn,0,default);
         Check(calls.Count==2,"positive cache hit through 59999ms");
         now++;await cache.Find(index,cn,2,default);
