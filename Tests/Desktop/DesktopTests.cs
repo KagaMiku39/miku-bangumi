@@ -396,6 +396,7 @@ static partial class DesktopTests {
         empty.ExerciseCalendarDownloads(manual);
         empty.ExerciseClients();
         empty.ExerciseLocalFolders();
+        empty.ExerciseSourceBrowser();
         var addPoll=new DirectAddQb();
         using var addHttp=new HttpClient(addPoll){BaseAddress=new Uri("http://fake.invalid/")};
         using var addDesk=new Desk(new Downloader(addHttp,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
