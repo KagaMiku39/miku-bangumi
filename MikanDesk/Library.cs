@@ -265,6 +265,7 @@ partial class Desk{
     // WM_SETREDRAW or force every child to repaint on a tab change.
     bool pageReady;
     void SelectPage(Page page){
+        if(recordActive){recordActive=false;StyleRecord();}
         if(switchingPage||pageReady&&page==currentPage)return;
         switchingPage=true;SuspendLayout();
         try{DisplayPage(page);pageReady=true;}

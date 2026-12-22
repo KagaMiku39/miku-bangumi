@@ -454,6 +454,8 @@ static partial class DesktopTests {
         desk.ExerciseUnsubscribeDirectIntentCleanup();
         desk.ExerciseCalendarUnfollowDirectIntentCleanup();
         desk.ExerciseDayLabelRefresh();
+        desk.ExercisePickerFeedback();
+        desk.ExerciseRecordSelection();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }
@@ -1365,6 +1367,18 @@ partial class Desk{
             DesktopTests.Check(items[1].Text=="展开悬浮窗"&&items[2].Text=="展开详情","mini context menu offers restore and details");
             Click(276,44);
             DesktopTests.Check(!(bool)Field("mini")!&&(bool)Field("expanded")!,"clicking the mini ball returns to the previous expanded details state");
+            Click(160,40);
+            DesktopTests.Check((bool)Field("mini")!,"mini ball is ready for the context-menu details path");
+            OpenMenu();items=menu.Items.OfType<ToolStripMenuItem>().ToArray();
+            DesktopTests.Check(items[2].Text=="展开详情","mini context menu offers expanding details");
+            items[2].PerformClick();Application.DoEvents();
+            var settle=Environment.TickCount64+1500;
+            while((bool)Field("morphing")!&&Environment.TickCount64<settle){Application.DoEvents();Thread.Sleep(8);}
+            Application.DoEvents();
+            DesktopTests.Check(!(bool)Field("mini")!&&(bool)Field("expanded")!&&
+                fw.ClientSize.Height>summaryAgain.Height,
+                "展开详情 from the mini ball restores the card and shows the details drawer");
+            SnapshotFrame("mini-details");
         }finally{fw.Hide();}
     }
 }

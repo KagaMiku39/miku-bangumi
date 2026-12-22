@@ -28,23 +28,29 @@ partial class Desk {
     }
     ToolStripDropDown? seasonPopup,dayPopup;
     Control? dismissedBy;
+    long dismissedAt;
+    const int PickerDismissGuardMs=500;
     bool TogglePicker(Control button,ToolStripDropDown? current){
-        if(dismissedBy==button){dismissedBy=null;return false;}
+        if(dismissedBy==button){
+            bool recent=Environment.TickCount64-dismissedAt<PickerDismissGuardMs;
+            dismissedBy=null;
+            if(recent)return false;
+        }
         if(current?.Visible==true){current.Close();return false;}
         seasonPopup?.Close();dayPopup?.Close();
         return true;
     }
     void PickerClosed(ToolStripDropDown menu,Control owner,ToolStripDropDownClosedEventArgs e){
+        // A press outside the menu closes it before the owner's MouseUp and Click.
+        // Keep the guard until that Click has been observed; clearing it in MouseUp
+        // makes the same click reopen the picker (the flicker this class had before).
         if(e.CloseReason==ToolStripDropDownCloseReason.AppClicked&&owner.Visible&&
            owner.ClientRectangle.Contains(owner.PointToClient(Cursor.Position))){
             dismissedBy=owner;
-            // A press outside the menu closes it before the button's Click.
-            void Clear(object? sender,MouseEventArgs args){
-                owner.MouseUp-=Clear;
-                if(dismissedBy==owner)dismissedBy=null;
-            }
-            owner.MouseUp+=Clear;
+            dismissedAt=Environment.TickCount64;
         }
+        dayBox.ResetInteraction();seasonBox.ResetInteraction();
+        MarkDay();
         if(IsHandleCreated)BeginInvoke(menu.Dispose);
     }
     void PickSeason(){
@@ -90,8 +96,9 @@ partial class Desk {
     }
     void MarkDay(){
         dayBox.Text=DayText(shelfDay)+"  ▾";
-        dayBox.BackColor=shelfDay<0?soft:mint;
-        dayBox.ForeColor=shelfDay<0?ink:accent;
+        bool open=dayPopup?.Visible==true;
+        dayBox.BackColor=open?mint:soft;
+        dayBox.ForeColor=open||shelfDay>=0?accent:ink;
     }
     void SelectDay(int day){shelfDay=day;MarkDay();Render();}
     void PickDay(){
@@ -104,6 +111,7 @@ partial class Desk {
         }
         menu.Closed+=(_,e)=>{dayPopup=null;PickerClosed(menu,dayBox,e);};
         menu.Show(dayBox,new Point(0,dayBox.Height));
+        MarkDay();
     }
     void IndexSeason(int season,List<Airing> list){
         if(!testing)PosterSources.Prime(season,list);

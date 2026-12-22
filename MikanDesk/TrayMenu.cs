@@ -120,7 +120,10 @@ partial class Desk {
             int U(int v)=>strip.LogicalToDeviceUnits(v);
             var g=e.Graphics;
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            if(item.Enabled&&(item.Selected||item.Pressed)){
+            // A checked weekday is the current filter; keep its row tinted after
+            // the mouse moves away so the expanded menu still shows what is selected.
+            bool checkedChoice=item.Checked&&item.Tag is int;
+            if(item.Enabled&&(item.Selected||item.Pressed||checkedChoice)){
                 var r=new Rectangle(U(5),0,item.Width-U(10),item.Height);
                 var hotColor=Desk.mint;
                 var pressedColor=night?Color.FromArgb(79,85,94):Color.FromArgb(204,227,245);

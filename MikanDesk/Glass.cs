@@ -58,6 +58,7 @@ sealed class SoftButton:Control,IButtonControl {
     bool hot,pressed;
     internal bool Navigation,Quiet;
     internal int Season=-1;
+    internal void ResetInteraction(){hot=pressed=false;Invalidate();}
     [System.ComponentModel.DefaultValue("")]
     public string Symbol {get;set;}="";
     [System.ComponentModel.DefaultValue(DialogResult.None)]
