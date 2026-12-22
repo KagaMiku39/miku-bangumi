@@ -10,10 +10,10 @@ static class PosterSources {
     internal record Source(string Host,string Path);
     static readonly ConcurrentDictionary<string,Source> yuc=new(),bgm=new();
     static readonly ConcurrentDictionary<int,Lazy<Task>> sessions=new();
-    static readonly HttpClient web=new(new HttpClientHandler{
+    static readonly HttpClient web=new(new SiteGate(new HttpClientHandler{
         // Public poster/index metadata follows the system proxy; BT peers do not.
         UseCookies=false,AllowAutoRedirect=false,UseProxy=true,AutomaticDecompression=DecompressionMethods.All
-    }){Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=2<<20};
+    })){Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=2<<20};
     static PosterSources()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
     internal static string Key(string name){
         var s=name.Normalize(NormalizationForm.FormKC).ToLowerInvariant();

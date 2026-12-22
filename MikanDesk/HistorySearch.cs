@@ -3,8 +3,8 @@ using System.Text;
 using System.Text.Json;
 
 static partial class BangumiInfo {
-    static readonly HttpClient directInfo=new(new SocketsHttpHandler{UseProxy=false,UseCookies=false,AllowAutoRedirect=false,
-        AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(3)})
+    static readonly HttpClient directInfo=new(new SiteGate(new SocketsHttpHandler{UseProxy=false,UseCookies=false,AllowAutoRedirect=false,
+        AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(3)}))
         {Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=1<<20};
     static async Task<HttpResponseMessage> SearchApi(string query,int limit,CancellationToken token){
         using var body=new StringContent(JsonSerializer.Serialize(new{keyword=query,filter=new{type=new[]{2}}}),Encoding.UTF8,"application/json");

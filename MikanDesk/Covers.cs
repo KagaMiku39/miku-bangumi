@@ -32,9 +32,9 @@ static class Covers {
         return image;
     }
     static HttpClient PublicClient(bool proxy){
-        var client=new HttpClient(new HttpClientHandler {
+        var client=new HttpClient(new SiteGate(new HttpClientHandler {
             AllowAutoRedirect=false,UseCookies=false,UseProxy=proxy,AutomaticDecompression=DecompressionMethods.All
-        }){Timeout=TimeSpan.FromSeconds(16),MaxResponseContentBufferSize=MaxBytes};
+        },artwork:true)){Timeout=TimeSpan.FromSeconds(16),MaxResponseContentBufferSize=MaxBytes};
         client.DefaultRequestHeaders.UserAgent.ParseAdd("MikanDesk/1.1");
         return client;
     }

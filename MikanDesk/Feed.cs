@@ -156,7 +156,7 @@ static class Feed {
             }
             throw new HttpRequestException("Mikan endpoint is unreachable",last);
         };
-        var client=new HttpClient(handler){
+        var client=new HttpClient(new SiteGate(handler)){
             Timeout=TimeSpan.FromSeconds(28),MaxResponseContentBufferSize=6*1024*1024
         };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("MikanDesk/1.1");

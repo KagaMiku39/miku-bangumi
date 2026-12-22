@@ -19,7 +19,7 @@ class BangumiSubject {
 // Shared public metadata. Only exact identities may reach calendar details.
 static partial class BangumiInfo {
     const string FileName="bangumi-info.json";
-    static readonly HttpClient web=new(new SocketsHttpHandler{UseProxy=true,UseCookies=false,AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(4)}){Timeout=TimeSpan.FromSeconds(10),MaxResponseContentBufferSize=1<<20};
+    static readonly HttpClient web=new(new SiteGate(new SocketsHttpHandler{UseProxy=true,UseCookies=false,AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(4)})){Timeout=TimeSpan.FromSeconds(10),MaxResponseContentBufferSize=1<<20};
     static readonly Dictionary<string,BangumiSubject?> cache=Load();
     static readonly Dictionary<string,BangumiSubject> recentAliases=new();
     static readonly Dictionary<string,Task<BangumiSubject?>> pending=new();

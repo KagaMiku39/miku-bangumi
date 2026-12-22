@@ -8,6 +8,7 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../MikanDesk/SiteGate.cs" />
     <Compile Include="../../MikanDesk/Host.cs" /> <Compile Include="../../MikanDesk/Feed.cs" />
     <Compile Include="../../MikanDesk/Sync.cs" />
     <Compile Include="../../MikanDesk/TorrentGuard.cs" />

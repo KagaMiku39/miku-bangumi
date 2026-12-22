@@ -8,10 +8,10 @@ partial class Desk {
     // Secondary sites are queried once per title, not once per spelling.
     static readonly ReleaseCache Extras=new(ExtraSources,()=>Environment.TickCount64);
     static readonly SemaphoreSlim ExtraSlots=new(2,2);
-    static readonly HttpClient ExtraHttp=new(new SocketsHttpHandler{
+    static readonly HttpClient ExtraHttp=new(new SiteGate(new SocketsHttpHandler{
         UseCookies=false,AllowAutoRedirect=false,AutomaticDecompression=System.Net.DecompressionMethods.All,
         ConnectTimeout=TimeSpan.FromSeconds(3),PooledConnectionIdleTimeout=TimeSpan.FromMinutes(2)
-    }){MaxResponseContentBufferSize=2<<20,DefaultRequestHeaders={{"User-Agent","MikuBangumi/0.4.0"}}};
+    })){MaxResponseContentBufferSize=2<<20,DefaultRequestHeaders={{"User-Agent","MikuBangumi/0.4.0"}}};
     internal enum ExtraSite { AcgnX, KissSub, ComiCat, BangumiMoe }
     static string Endpoint(ExtraSite site,string keyword)=>site switch{
         ExtraSite.AcgnX=>"https://share.acgnx.se/rss.xml?keyword="+keyword,

@@ -59,11 +59,11 @@ static class YucFeed {
         lock(names)lock(days){names[id]=title;if(day>0)days[id]=day;}
         try{File.WriteAllBytes("yuc-names.json",System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(names));File.WriteAllBytes("yuc-days.json",System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(days));}catch(IOException){}
     }
-    static readonly HttpClient web=new(new HttpClientHandler{
+    static readonly HttpClient web=new(new SiteGate(new HttpClientHandler{
         // Calendar metadata only: follow the system proxy when available.
         // qBittorrent's peer/tracker traffic is a separate process and stays direct.
         AllowAutoRedirect=false,UseCookies=false,UseProxy=true,AutomaticDecompression=DecompressionMethods.All
-    }){Timeout=TimeSpan.FromSeconds(15),MaxResponseContentBufferSize=4<<20};
+    })){Timeout=TimeSpan.FromSeconds(15),MaxResponseContentBufferSize=4<<20};
     static YucFeed()=>web.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
     static string CacheFile(int season){
         var dir=Directory.CreateDirectory("calendar");
