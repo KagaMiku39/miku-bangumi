@@ -146,7 +146,7 @@ partial class Desk {
             var existing=DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
             if(existing!=null){
                 ResetSwitchWatch();
-                DirectStore.All.Remove(existing.Id);DirectStore.Save();grid.RefreshTiles();
+                DirectStore.All.Remove(existing.Id);DirectStore.Save();DropDirectAddIntents(new[]{existing.Id});grid.RefreshTiles();
                 status.Text="已取消追番";summary=info.Text=a.Name;
                 UpdateDownloadControls();if(library)UpdateShelf();return;
             }

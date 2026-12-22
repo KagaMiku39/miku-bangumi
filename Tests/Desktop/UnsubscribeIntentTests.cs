@@ -30,4 +30,28 @@ partial class Desk {
             "direct unsubscribe clears only its pending intents and persists the cleanup");
         Hide();
     }
+    internal void ExerciseCalendarUnfollowDirectIntentCleanup(){
+        DirectStore.All.Clear();state.Jobs.Clear();state.DirectAddIntents.Clear();
+        foreach(var (id,name) in new[]{("9201","日历清理目标"),("9202","日历保留目标")}){
+            DirectStore.All[id]=new(){Id=id,Title=name,Baseline=1};
+        }
+        string droppedHash=new('c',40),keptHash=new('d',40);
+        var droppedRelease=new DirectRelease("NYAA","日历清理目标 第2集",droppedHash,"","",2,300,100,5);
+        var keptRelease=new DirectRelease("NYAA","日历保留目标 第2集",keptHash,"","",2,300,100,5);
+        string droppedKey="9201-2",keptKey="9202-2";
+        state.DirectAddIntents[droppedKey]=new(droppedKey,"9201","日历清理目标",droppedRelease,
+            Path.Combine(Host.Root,Feed.FolderName("日历清理目标")),JobOrigin.AutoFollow,false,false,false,false,false);
+        state.DirectAddIntents[keptKey]=new(keptKey,"9202","日历保留目标",keptRelease,
+            Path.Combine(Host.Root,Feed.FolderName("日历保留目标")),JobOrigin.AutoFollow,false,false,false,false,false);
+        state.Save();DirectStore.Save();
+        ShowInTaskbar=false;Opacity=0;Show();
+        calendarGrid.ToggleFollow!(new Airing("calendar-test","日历清理目标","",1,""));
+        Application.DoEvents();
+        var persisted=State.Read();
+        DesktopTests.Check(!DirectStore.All.ContainsKey("9201")&&DirectStore.All.ContainsKey("9202")&&
+            !state.DirectAddIntents.ContainsKey(droppedKey)&&state.DirectAddIntents.ContainsKey(keptKey)&&
+            !persisted.DirectAddIntents.ContainsKey(droppedKey)&&persisted.DirectAddIntents.ContainsKey(keptKey),
+            "calendar unfollow clears only its pending intents and persists the cleanup");
+        Hide();
+    }
 }

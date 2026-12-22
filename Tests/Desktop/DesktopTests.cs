@@ -408,6 +408,7 @@ static partial class DesktopTests {
         seedDesk.ExerciseSeedBackedRecovery(seedPoll);
         CheckRecovery();
         desk.ExerciseUnsubscribeDirectIntentCleanup();
+        desk.ExerciseCalendarUnfollowDirectIntentCleanup();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }

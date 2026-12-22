@@ -1,4 +1,13 @@
 partial class Desk{
+    void DropDirectAddIntents(IEnumerable<string> subscriptionIds){
+        var ids=subscriptionIds.ToHashSet();
+        var stale=state.DirectAddIntents.Where(p=>ids.Contains(p.Value.SubscriptionId))
+            .Select(p=>(p.Key,Value:p.Value)).ToArray();
+        if(stale.Length==0)return;
+        foreach(var (key,_) in stale)state.DirectAddIntents.Remove(key);
+        try{state.Save();}
+        catch{foreach(var (key,value) in stale)state.DirectAddIntents[key]=value;throw;}
+    }
     async void Unsubscribe(){
         if(working||busy){status.Text="同步结束后可退订。";return;}
         if(picked.Count==0){status.Text="请先选择番剧";return;}
@@ -29,14 +38,7 @@ partial class Desk{
                 foreach(string sid in directIds)DirectStore.All.Remove(sid);
                 try{DirectStore.Save();saved=true;}
                 catch{foreach(var sub in direct)DirectStore.All[sub.Id]=sub;throw;}
-                var staleIntents=state.DirectAddIntents
-                    .Where(p=>directIds.Contains(p.Value.SubscriptionId))
-                    .Select(p=>(p.Key,Value:p.Value)).ToArray();
-                if(staleIntents.Length>0){
-                    foreach(var (key,_) in staleIntents)state.DirectAddIntents.Remove(key);
-                    try{state.Save();}
-                    catch{foreach(var (key,value) in staleIntents)state.DirectAddIntents[key]=value;throw;}
-                }
+                DropDirectAddIntents(directIds);
                 picked.Clear();calendarGrid.RefreshTiles();
                 var result=clear.Checked?(await RemoveDownloads(mine,true)).Summary():"已有任务和文件保留。";
                 status.Text=$"已取消 {directIds.Count} 部追番 · {result}";
