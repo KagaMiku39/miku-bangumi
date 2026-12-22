@@ -137,6 +137,7 @@ static partial class DesktopTests {
         ExerciseDownloaderAuthRefreshAdds().GetAwaiter().GetResult();
         ExerciseDownloaderMutationNoReplay().GetAwaiter().GetResult();
         ExerciseFeedNetworkFallbacks().GetAwaiter().GetResult();
+        ExerciseDownloaderReadRetryBoundaries().GetAwaiter().GetResult();
         RunSwitchCases().GetAwaiter().GetResult();
         Check(new LibraryPrefs().SimplifiedFloor==3&&new LibraryPrefs{SimplifiedFloor=4}.SimplifiedFloor==3,"safe default on absent and invalid thresholds");
         foreach(int limit in new[]{2,3,5}){

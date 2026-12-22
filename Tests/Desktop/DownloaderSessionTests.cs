@@ -53,6 +53,23 @@ sealed class MutationRetryQb:HttpMessageHandler {
     }
 }
 
+sealed class ReadRetryQb(HttpStatusCode failStatus,int failuresBeforeSuccess):HttpMessageHandler {
+    internal int Logins,InfoCalls;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
+        string path=request.RequestUri!.AbsolutePath;
+        if(path=="/app/version")return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("2.0.0")});
+        if(path=="/auth/login"){Logins++;return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("Ok.")});}
+        if(path=="/torrents/info"){
+            InfoCalls++;
+            if(InfoCalls<=failuresBeforeSuccess)return Task.FromResult(new HttpResponseMessage(failStatus){Content=new StringContent("fail")});
+            var rows=new[]{new Transfer(new string('e',40),"测试","downloading",0,0,"","folder",100)};
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){
+                Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(rows),System.Text.Encoding.UTF8,"application/json")});
+        }
+        throw new InvalidOperationException("unexpected fake qB request "+path);
+    }
+}
+
 static partial class DesktopTests {
     static async Task ExerciseDownloaderSessionRefresh(){
         var qb=new SessionExpiryQb();
@@ -110,5 +127,29 @@ static partial class DesktopTests {
         bool threwlogin=false;
         try{await clogin.Connect();}catch(HttpRequestException){threwlogin=true;}
         Check(threwlogin&&qlogin.Logins==1,"a forbidden auth/login is never recursively retried");
+    }
+    static async Task ExerciseDownloaderReadRetryBoundaries(){
+        static Downloader Client(ReadRetryQb qb,out HttpClient http){
+            http=new HttpClient(qb){BaseAddress=new Uri("http://fake.invalid/")};
+            return new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"test-secret",
+                _=>Task.CompletedTask,2,TimeSpan.Zero);
+        }
+        var recover=new ReadRetryQb(HttpStatusCode.Forbidden,1);
+        var c1=Client(recover,out var h1);using var hold1=h1;
+        await c1.Connect();
+        var rows=await c1.List();
+        Check(rows.Length==1&&recover.Logins==2&&recover.InfoCalls==2,"GET 403 refreshes the session and retries once");
+        var forbidden=new ReadRetryQb(HttpStatusCode.Forbidden,99);
+        var c2=Client(forbidden,out var h2);using var hold2=h2;
+        await c2.Connect();
+        bool threw403=false;
+        try{await c2.List();}catch(HttpRequestException ex){threw403=ex.StatusCode==HttpStatusCode.Forbidden;}
+        Check(threw403&&forbidden.InfoCalls==2&&forbidden.Logins==2,"persistent GET 403 is bounded by readAttempts");
+        var serverError=new ReadRetryQb(HttpStatusCode.InternalServerError,99);
+        var c3=Client(serverError,out var h3);using var hold3=h3;
+        await c3.Connect();
+        bool threw500=false;
+        try{await c3.List();}catch(HttpRequestException ex){threw500=ex.StatusCode==HttpStatusCode.InternalServerError;}
+        Check(threw500&&serverError.InfoCalls==2&&serverError.Logins==1,"GET 5xx retries readAttempts times without a new login");
     }
 }
