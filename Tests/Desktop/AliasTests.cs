@@ -203,6 +203,17 @@ static partial class DesktopTests {
         var raceResult=await pendingFind.WaitAsync(TimeSpan.FromSeconds(2));
         Check(raceResult.Rows.Select(r=>r.Episode).OrderBy(x=>x).SequenceEqual([12,13])&&raceResult.Error=="",
             "late primary still merges with the earlier official result without hanging");
+        var cancelGate=new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelCache=new ReleaseCache((_,q)=>q==raceJp?cancelGate.Task:
+            Task.FromResult(new SearchResult([Episode(14)],"")),()=>0);
+        using var cancelBudget=new CancellationTokenSource();
+        var cancelFind=cancelCache.Find(raceIndex,raceJp,12,cancelBudget.Token);
+        await Task.Delay(25);
+        cancelBudget.Cancel();
+        var partial=await cancelFind.WaitAsync(TimeSpan.FromSeconds(2));
+        Check(partial.Rows.Any(r=>r.Episode==14)&&partial.Error.Contains("补搜超时"),
+            "cancelled pending primary returns the official partial result with a timeout marker");
+        cancelGate.TrySetResult(new([],""));
         now=59999;await cache.Find(index,cn,0,default);
         Check(calls.Count==2,"positive cache hit through 59999ms");
         now++;await cache.Find(index,cn,2,default);
