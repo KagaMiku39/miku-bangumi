@@ -80,9 +80,17 @@ class State {
             state.Pending.Values.Concat(state.Choices.Values).Any(x=>x?.Series==null||x.Entry==null))throw new InvalidDataException();
         return state;
     }
+    static void EnsureBackup(){
+        if(File.Exists(Backup))return;
+        try{File.Copy(FileName,Backup,true);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
+    }
     public static State Read(){
         if(!File.Exists(FileName)&&!File.Exists(Backup))return new();
-        try{return Load(FileName);}
+        try{
+            var data=Load(FileName);
+            EnsureBackup();
+            return data;
+        }
         catch(Exception ex) when(ex is JsonException or InvalidDataException or FileNotFoundException){
             var result=Load(Backup);result.recovered=true;
             Sync.Note("主状态文件不可读，已恢复上次成功保存的备份。");

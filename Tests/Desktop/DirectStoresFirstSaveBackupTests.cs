@@ -22,6 +22,10 @@ static partial class DesktopTests {
             Check(File.Exists(files[0])&&File.Exists(files[1]),"the first direct-subscription save creates primary and backup");
             var loaded=(Dictionary<string,DirectSubscription>)storeLoad.Invoke(null,null)!;
             Check(loaded.Count==DirectStore.All.Count,"the first direct-subscription save is readable");
+            File.Delete(files[1]);
+            var legacySubs=(Dictionary<string,DirectSubscription>)storeLoad.Invoke(null,null)!;
+            Check(File.Exists(files[1])&&legacySubs.Count==DirectStore.All.Count,
+                "reading valid subscriptions without backup creates the missing backup");
             File.WriteAllText(files[0],"{ broken subscriptions");
             var rescued=(Dictionary<string,DirectSubscription>)storeLoad.Invoke(null,null)!;
             Check(rescued.Count==DirectStore.All.Count,"a corrupt first direct-subscription primary recovers its initial backup");
@@ -30,6 +34,10 @@ static partial class DesktopTests {
             Check(File.Exists(files[3])&&File.Exists(files[4]),"the first direct-plan save creates primary and backup");
             var plan=(DirectPlanState)planLoad.Invoke(null,null)!;
             Check(plan.ShowOrder.Count==DirectPlanStore.Data.ShowOrder.Count,"the first direct-plan save is readable");
+            File.Delete(files[4]);
+            var legacyPlan=(DirectPlanState)planLoad.Invoke(null,null)!;
+            Check(File.Exists(files[4])&&legacyPlan.ShowOrder.Count==DirectPlanStore.Data.ShowOrder.Count,
+                "reading a valid plan without backup creates the missing backup");
             File.WriteAllText(files[3],"{ broken plan");
             var planRescued=(DirectPlanState)planLoad.Invoke(null,null)!;
             Check(planRescued.ShowOrder.Count==DirectPlanStore.Data.ShowOrder.Count,

@@ -39,9 +39,17 @@ static class DirectPlanStore {
     const string Backup=FileName+".bak";
     static bool recovered;
     internal static DirectPlanState Data {get;private set;}=Load();
+    static void EnsureBackup(){
+        if(File.Exists(Backup))return;
+        try{File.Copy(FileName,Backup,true);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
+    }
     static DirectPlanState Load(){
         if(!File.Exists(FileName)&&!File.Exists(Backup))return new();
-        try{return ReadFile(FileName);}
+        try{
+            var data=ReadFile(FileName);
+            EnsureBackup();
+            return data;
+        }
         catch(Exception ex)when(ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException){
             if(!File.Exists(Backup))throw new InvalidDataException("direct-plan.json 损坏且无可用备份",ex);
             var result=ReadFile(Backup);recovered=true;return result;

@@ -13,6 +13,10 @@ static partial class DesktopTests {
             Check(File.Exists(file)&&File.Exists(backup),"the first state save creates both primary and backup");
             var read=State.Read();
             Check(read.DownloadsPaused,"the first saved state is readable");
+            File.Delete(backup);
+            var legacy=State.Read();
+            Check(File.Exists(backup)&&legacy.DownloadsPaused,
+                "reading a valid state primary without backup creates the missing backup");
             File.WriteAllText(file,"{ broken state");
             var rescued=State.Read();
             Check(rescued.DownloadsPaused,"a corrupt first state primary recovers from its initial backup");
