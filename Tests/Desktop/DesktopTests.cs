@@ -400,6 +400,7 @@ static partial class DesktopTests {
         using var addHttp=new HttpClient(addPoll){BaseAddress=new Uri("http://fake.invalid/")};
         using var addDesk=new Desk(new Downloader(addHttp,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         addDesk.ExerciseDirectAddRecovery(addPoll);
+        addDesk.ExerciseBaselineTimeout(addPoll);
         CheckRecovery();
         Console.WriteLine("Desktop tests passed "+passed);
     }

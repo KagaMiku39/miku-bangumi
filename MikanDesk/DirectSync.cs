@@ -158,7 +158,11 @@ partial class Desk {
             var result=await LookupEpisodes(sub,0,false);
             var (rows,error)=result;
             if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
-            if(rows.Count==0&&error.Length>0){sub.LastError=error;DirectStore.Save();return;}
+            // A non-empty error means at least one source, alias or the time
+            // budget did not finish; rows can be a strict subset. Never turn
+            // that partial max into the permanent follow boundary. Keep the
+            // baseline unconfirmed (20s retry) and preserve clean-empty state.
+            if(error.Length>0){sub.LastError=error;DirectStore.Save();return;}
             var usable=rows.Where(r=>r.Episode>0).ToArray();
             if(usable.Length==0){
                 sub.LastError="";
