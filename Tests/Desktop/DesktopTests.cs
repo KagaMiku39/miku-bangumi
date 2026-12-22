@@ -142,6 +142,7 @@ static partial class DesktopTests {
         Check(new LibraryPrefs().SimplifiedFloor==3&&new LibraryPrefs{SimplifiedFloor=4}.SimplifiedFloor==3,"safe default on absent and invalid thresholds");
         ExerciseLibraryPrefsRecovery();
         ExerciseModeConfigRecovery();
+        ExerciseStateFirstSaveBackup();
         foreach(int limit in new[]{2,3,5}){
             Check(!DirectSpeeds.Beats(limit,16,2,limit)&&!DirectSpeeds.Beats(limit,16,1,limit),"inclusive simplified floor "+limit);
         }
