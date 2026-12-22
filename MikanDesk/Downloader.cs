@@ -34,19 +34,25 @@ class Downloader {
         foreach(var arg in args)p.ArgumentList.Add(arg);
         Process.Start(p);
     }
-    async Task<string> Post(string path,Dictionary<string,string> data){
+    async Task<HttpResponseMessage> SendMutation(string path,Func<HttpContent> body){
         int observed=session;
         for(int attempt=1;;attempt++){
-            using var resp=await api.PostAsync(path,new FormUrlEncodedContent(data));
+            using var content=body();
+            var resp=await api.PostAsync(path,content);
             // qB rejects an expired session before applying the mutation. Refresh
             // once for 403 only; transport/5xx errors must never replay a mutation.
             if(resp.StatusCode==HttpStatusCode.Forbidden&&path!="auth/login"&&attempt==1){
+                resp.Dispose();
                 await Authenticate(observed);
                 observed=session;
                 continue;
             }
-            return await resp.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
+            return resp;
         }
+    }
+    async Task<string> Post(string path,Dictionary<string,string> data){
+        using var resp=await SendMutation(path,()=>new FormUrlEncodedContent(data));
+        return await resp.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
     }
     readonly SemaphoreSlim login=new(1,1);
     int session;
@@ -85,13 +91,12 @@ class Downloader {
         if(values.Length==0||values.Any(h=>h.Length!=40||!h.All(char.IsAsciiHexDigit)))throw new InvalidDataException();
         return string.Join('|',values);
     }
-    // One-shot magnet submission for the manual-add dialog. It is deliberately
-    // not wrapped by Read() retry logic, so a POST is never replayed.
+    // Magnet submission for the manual-add dialog. Only an unauthenticated 403
+    // refreshes the session and retries once; transport/5xx errors never replay.
     public async Task AddMagnet(string magnet,string folder,string hash,bool stopped){
         if(Hashes([hash])!=hash.ToLowerInvariant())throw new InvalidDataException();
-        using var resp=await api.PostAsync("torrents/add",new FormUrlEncodedContent(new Dictionary<string,string>{
-            ["urls"]=magnet,["savepath"]=folder,["autoTMM"]="false",["stopped"]=stopped?"true":"false",["tags"]="MikanManual"
-        }));
+        using var resp=await SendMutation("torrents/add",()=>new FormUrlEncodedContent(new Dictionary<string,string>{
+            ["urls"]=magnet,["savepath"]=folder,["autoTMM"]="false",["stopped"]=stopped?"true":"false",["tags"]="MikanManual"}));
         resp.EnsureSuccessStatusCode();
         string text=await resp.Content.ReadAsStringAsync();
         if(text.Contains("Fails",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
@@ -236,13 +241,15 @@ class Downloader {
     }
     async Task AddChecked(byte[] seed,string folder,string hash,bool test,bool stopped){
         Directory.CreateDirectory(folder);
-        using var data=new MultipartFormDataContent();
-        data.Add(new ByteArrayContent(seed),"torrents",hash+".torrent");
-        data.Add(new StringContent(folder),"savepath");
-        data.Add(new StringContent("false"),"autoTMM");
-        data.Add(new StringContent(test||stopped?"true":"false"),"stopped");
-        data.Add(new StringContent(test?"MikanTest":"Mikan"),"tags");
-        using var resp=await api.PostAsync("torrents/add",data);
+        using var resp=await SendMutation("torrents/add",()=>{
+            var data=new MultipartFormDataContent();
+            data.Add(new ByteArrayContent(seed),"torrents",hash+".torrent");
+            data.Add(new StringContent(folder),"savepath");
+            data.Add(new StringContent("false"),"autoTMM");
+            data.Add(new StringContent(test||stopped?"true":"false"),"stopped");
+            data.Add(new StringContent(test?"MikanTest":"Mikan"),"tags");
+            return data;
+        });
         resp.EnsureSuccessStatusCode();
         var message=await resp.Content.ReadAsStringAsync();
         if(message.Contains("Fails"))throw new InvalidDataException();
