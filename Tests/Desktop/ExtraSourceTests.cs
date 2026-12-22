@@ -28,6 +28,28 @@ static partial class DesktopTests {
         var item=new{title,category_tag_id="549ef207fe682f7549f1ea90",magnet=mag,infoHash=hash,size="390.5 MB"};
         string json=JsonSerializer.Serialize(new{success=true,torrents=new[]{item,item with{infoHash="bad"},item with{category_tag_id="other"}}});
         Check(Parse(Site.BangumiMoe,json).Single().Size==(long)(390.5*1048576),"moe verifies hash, size and animation type");
+        string mikanHash=new string('d',40),mikanMagnet="magnet:?xt=urn:btih:"+mikanHash;
+        string MikanItem(string linkHash,string downloadHash,string type="application/x-bittorrent")=>$"<item><title>{title}</title>"+
+            $"<link>https://mikanani.me/Home/Episode/{linkHash}</link>"+
+            $"<torrent xmlns='https://mikanani.me/0.1/'><contentLength>409600000</contentLength></torrent>"+
+            $"<enclosure type='{type}' length='409600000' url='https://mikanani.me/Download/20261222/{downloadHash}.torrent'/></item>";
+        string MikanXml(string body)=>$"<rss version='2.0'><channel>{body}</channel></rss>";
+        var mikan=Desk.ParseMikan(index,Encoding.UTF8.GetBytes(MikanXml(MikanItem(mikanHash,mikanHash))));
+        Check(mikan.Single() is {Source:"蜜柑计划",Episode:2,Size:409600000}&&mikan[0].Magnet==mikanMagnet,
+            "mikan RSS validates linked hash, size and builds bare magnet");
+        string mikanTracked=Desk.CatalogMagnet(mikan[0]);
+        Check(mikanTracked.Split("&tr=").Length==4&&!mikanTracked.Contains("localhost"),
+            "mikan public index receives only the fixed public trackers");
+        foreach(var bad in new[]{
+            MikanXml(MikanItem(mikanHash,new string('e',40))),
+            MikanXml(MikanItem(mikanHash,mikanHash,"application/zip")),
+            MikanXml(MikanItem(mikanHash,mikanHash).Replace("https://mikanani.me/","https://mikanani.me.example/")),
+            MikanXml(MikanItem(mikanHash,mikanHash).Replace(title,"[组] 月光旅人 第二季 [02][1080p][简中]")),
+            MikanXml(MikanItem(mikanHash,mikanHash).Replace("1080p","2160p")),
+            MikanXml(MikanItem(mikanHash,mikanHash).Replace("简中","JPN"))})
+            Check(Desk.ParseMikan(index,Encoding.UTF8.GetBytes(bad)).Count==0,"reject mismatched mikan RSS item");
+        try{Desk.ParseMikan(index,Encoding.UTF8.GetBytes("<!DOCTYPE rss>"+MikanXml(MikanItem(mikanHash,mikanHash))));Check(false,"mikan DTD rejected");}
+        catch(XmlException){Check(true,"mikan RSS rejects DTD");}
         var visited=new List<Site>();
         var a=await Desk.CollectExtra(site=>{visited.Add(site);return Task.FromResult<List<DirectRelease>?>(site==Site.KissSub?null:found);});
         Check(a.Rows.Count==1&&visited.Contains(Site.ComiCat),"mirror after error, duplicates merged");

@@ -139,7 +139,7 @@ partial class Desk {
                     return new([],name+" 暂时不可用");
                 }
             }
-            var results=await Task.WhenAll(Query("NYAA",NyaaReleases),Query("动漫花园",DmhyReleases),Query("AnimeGarden",GardenReleases)).ConfigureAwait(false);
+            var results=await Task.WhenAll(Query("NYAA",NyaaReleases),Query("动漫花园",DmhyReleases),Query("AnimeGarden",GardenReleases),Query("蜜柑计划",MikanReleases)).ConfigureAwait(false);
             var rows=MergeReleases(results.SelectMany(x=>x.Rows));
             string error=string.Join("，",results.Select(x=>x.Error).Where(e=>e.Length>0));
             return new(rows,error);
