@@ -262,7 +262,14 @@ partial class Desk {
                             }
                         }
                         if(rows.Count==0&&error.Length>0){sub.LastError=error;Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");continue;}
-                        sub.LastError=error.Contains("超时",StringComparison.Ordinal)?error:"";
+                        // A partial reply (e.g. Mikan unavailable, NYAA only has the
+                        // previous episode) must not be treated as a clean "up to date".
+                        // Keep the error so the next check happens in two minutes, not
+                        // fifteen, without replaying any download.
+                        if(error.Length>0){
+                            sub.LastError=error;
+                            Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");
+                        }else sub.LastError="";
                         var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
                         // Never walk backwards if the index is partial or the latest episode was removed.
                         if(chosen.Count==0&&sub.IncludeCurrent&&sub.Baseline>0&&

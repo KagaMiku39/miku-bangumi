@@ -46,6 +46,23 @@ partial class Desk {
                 !state.Jobs.ContainsKey(id+"-9")&&!state.Jobs.ContainsKey(id+"-10"),
                 "new episode 12 is followed once the complete baseline is established at 11");
 
+            // A partial source failure after a baseline must trigger an early retry;
+            // otherwise the next new episode can wait a full 15-minute interval.
+            string id3="830000103",title3="部分来源重试测试";
+            var retrySub=new DirectSubscription{Id=id3,Title=title3,Baseline=11,IncludeCurrent=false,LastAttemptUtc=DateTime.UtcNow.AddMinutes(-20)};
+            Reset(id3,title3,retrySub);
+            reply=new(Enumerable.Range(9,3).Select(n=>Release(title3+" 第"+n+"集",n)).ToList(),"蜜柑计划 暂时不可用");
+            Sync();
+            DesktopTests.Check(retrySub.LastError=="蜜柑计划 暂时不可用"&&
+                retrySub.LastAttemptUtc>DateTime.UtcNow.AddSeconds(-10)&&state.Jobs.Count==0&&qb.AddHashes.Count==0,
+                "partial source failure after baseline records an early retry without adding an old episode");
+            retrySub.LastAttemptUtc=DateTime.UtcNow.AddMinutes(-3);
+            reply=new(Enumerable.Range(9,4).Select(n=>Release(title3+" 第"+n+"集",n)).ToList(),"");
+            Sync();
+            DesktopTests.Check(retrySub.LastError==""&&state.Jobs.ContainsKey(id3+"-12")&&
+                qb.AddHashes.SequenceEqual([Hash(12)]),
+                "two-minute retry after a partial failure picks up the newly released episode");
+
             // Clean empty results keep their original separated three-check
             // confirmation; a timed-out partial result must not count as one.
             string id2="830000102",title2="基线空结果测试";
