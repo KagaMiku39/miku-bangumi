@@ -30,7 +30,8 @@ static partial class Timing {
         }
         string result=Ass.Replace(text,m=>{
             var a=m.Groups["s"];var b=m.Groups["e"];
-            if(Time(b.Value)<=Time(a.Value))throw new InvalidDataException();
+            // Preserve invisible zero-duration ASS markers. Reversed intervals are invalid.
+            if(Time(b.Value)<Time(a.Value))throw new InvalidDataException();
             count++;
             return m.Value[..(a.Index-m.Index)]+Stamp(a)+","+Stamp(b)+m.Value[(b.Index+b.Length-m.Index)..];
         });

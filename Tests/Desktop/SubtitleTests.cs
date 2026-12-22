@@ -51,6 +51,10 @@ static partial class DesktopTests {
         Check(entry.Url.StartsWith("https://raw.githubusercontent.com/SweetSub/SweetSub/")&&entry.Url.Contains("%26"),"allowlisted host and escaped path");
         Check(SubtitleCatalog.Parse(source,Tree(false,node,node with{path="other/"+node.path})).Count==0,"ambiguous release ignored");
         try{SubtitleCatalog.Parse(source,Tree(true,node));Check(false,"truncation rejected");}catch(InvalidDataException){Check(true,"truncation rejected");}
+        Check(SubtitleCatalog.Key("[VCB] 86 - 01 [1080p]")==("86",1,1)&&SubtitleCatalog.Key("86-01")==null&&
+            SubtitleCatalog.Key("86 - 01-12")==null&&SubtitleCatalog.Key("86 - 01 [OVA]")==null,"numeric title 86 preserves range protection");
+        byte[] zeroLine=Encoding.UTF8.GetBytes("Dialogue: 0,0:10:48.59,0:10:48.59,CureArca,,0,0,0,,");
+        Check(Encoding.UTF8.GetString(Timing.Shift(zeroLine,2300)).Contains("0:10:50.89,0:10:50.89"),"zero duration ASS markers remain invisible");
         var english="[Judas] Test S1 - 01";
         Check(SubtitleCatalog.Choose(english,files) is {Cross:true,Suffix:".chs.ass"},"foreign batch S1 matches first season");
         Check(SubtitleCatalog.Key("Test S01E01")==SubtitleCatalog.Key(english)&&SubtitleCatalog.Key(english)!=null,"SxxExx canonical");

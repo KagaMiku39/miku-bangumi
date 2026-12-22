@@ -229,11 +229,17 @@ partial class Desk{
     async Task Handoff(ExternalKind kind,Job j,Transfer t){
         _=External.Arguments(kind,j);
         bool resume=Active(t);
-        if(resume)await client.Stop(j.Hash);
-        for(int i=0;i<30&&!Stopped(t);i++){
-            await Task.Delay(250);t=(await client.List()).First(x=>x.hash==j.Hash);
+        if(!Stopped(t)){
+            await client.Stop(j.Hash);
+            for(int i=0;i<30;i++){
+                if(i>0)await Task.Delay(250);
+                t=(await client.List()).Single(x=>x.hash==j.Hash);
+                if(!Own(j,t)||t.progress>=1)throw new InvalidOperationException("任务归属或状态已变化");
+                if(Stopped(t))break;
+                if(t.state is "error" or "missingFiles"&&i>=3)break;
+            }
         }
-        if(!Stopped(t))throw new InvalidOperationException();
+        if(!Stopped(t))throw new InvalidOperationException("请先检查内置下载器的文件和目录");
         bool moved=false;
         try{
             if(t.progress>0||File.Exists(t.content_path+".!qB")||File.Exists(t.content_path)||Directory.Exists(t.content_path)){

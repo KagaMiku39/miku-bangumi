@@ -23,10 +23,10 @@ sealed class SubtitleCatalog {
         ["chs&jpn"]=(".chs.ass",true),["cht&jpn"]=(".cht.ass",true),
         ["jpsc"]=(".chs.ass",true),["chs_jpn"]=(".chs.ass",true),["jptc"]=(".cht.ass",true),["cht_jpn"]=(".cht.ass",true)
     };
-    static readonly HttpClient http=new(new SocketsHttpHandler{
+    static readonly HttpClient http=new(new SiteGate(new SocketsHttpHandler{
         AllowAutoRedirect=false,UseCookies=false,ConnectTimeout=TimeSpan.FromSeconds(5),
         AutomaticDecompression=System.Net.DecompressionMethods.All
-    }){Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=4<<20};
+    })){Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=4<<20};
     static SubtitleCatalog()=>http.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
     readonly Dictionary<Source,(long Until,Dictionary<string,SubtitleEntry> Entries)> cache=new();
     static readonly StringComparer Compare=StringComparer.OrdinalIgnoreCase;
@@ -75,15 +75,34 @@ sealed class SubtitleCatalog {
     }
     static readonly Regex Episode=new(@"^\s*(?:\[[^\]]+\]\s*)?(?<name>.+?)(?:\s*(?:Season\s*|S)(?<season>\d{1,2}))?(?:\s*[-–]\s*|\s*\[\s*|\s+|E)(?<ep>\d{1,3})(?:v\d+)?\]?(?:\s*(?:\[[^\]]+\]|\([^)]+\)))*\s*$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(150));
     internal static (string Name,int Season,int Number)? Key(string stem){
-        if(stem.Length>512||Regex.IsMatch(stem,@"(?i)\b(?:NCOP|NCED|OVA|OAD|SP|Specials?|PV|OP|ED)\d*\b|\b\d+\s*[-~]\s*\d+"))return null;
+        // A numeric series name is ambiguous with a range. Only accept the
+        // known title when separated by whitespace and a full episode delimiter.
+        if(stem.Length>512)return null;
+        var eightySix=Regex.Match(stem,@"^\s*(?:\[[^\]]+\]\s*)?86\s+[-–]\s+(?<n>\d{1,2})(?:v\d+)?(?:\s*\[(?:\d{3,4}p|[0-9a-f]{8})\])*\s*$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        if(eightySix.Success&&int.TryParse(eightySix.Groups["n"].Value,out int ep)&&ep is >=1 and <=23)return ("86",1,ep);
+        if(Regex.IsMatch(stem,@"(?i)\b(?:NCOP|NCED|OVA|OAD|SP|Specials?|PV|OP|ED)\d*\b|\b\d+\s*[-~]\s*\d+"))return null;
         var m=Episode.Match(stem);
         if(!m.Success)return null;
         string title=string.Concat(m.Groups["name"].Value.Normalize().Where(char.IsLetterOrDigit)).ToUpperInvariant();
         if(title.Length<3||!int.TryParse(m.Groups["ep"].Value,out int number)||number<1)return null;
         return (title,int.TryParse(m.Groups["season"].Value,out int season)?season:1,number);
     }
-    async Task<Dictionary<string,SubtitleEntry>> Index(Source source,CancellationToken token){
-        lock(cache)if(cache.TryGetValue(source,out var hit)&&hit.Until>=Environment.TickCount64)return hit.Entries;
+    readonly Dictionary<Source,Task<Dictionary<string,SubtitleEntry>>> pending=new();
+    Task<Dictionary<string,SubtitleEntry>> Index(Source source,CancellationToken token){
+        token.ThrowIfCancellationRequested();
+        lock(cache){
+            if(cache.TryGetValue(source,out var hit)&&hit.Until>=Environment.TickCount64)return Task.FromResult(hit.Entries);
+            if(!pending.TryGetValue(source,out var task)){
+                task=ReadIndex(source);
+                if(!task.IsCompleted)pending[source]=task;
+            }
+            return task.WaitAsync(token);
+        }
+    }
+    async Task<Dictionary<string,SubtitleEntry>> ReadIndex(Source source){
+        // Multiple subscriptions share one public tree request. Cancelling a
+        // search stops that caller alone. HttpClient bounds the shared request.
+        var token=CancellationToken.None;
         try{
             var url=$"https://api.github.com/repos/{source.Repository}/git/trees/{source.Branch}?recursive=1";
             var data=await http.GetByteArrayAsync(url,token).ConfigureAwait(false);
@@ -91,10 +110,9 @@ sealed class SubtitleCatalog {
             lock(cache)cache[source]=(Environment.TickCount64+3600000,entries);
             return entries;
         }catch(Exception e)when(e is HttpRequestException or IOException or InvalidDataException or JsonException or KeyNotFoundException or InvalidOperationException or OperationCanceledException){
-            token.ThrowIfCancellationRequested();
             lock(cache)cache[source]=(Environment.TickCount64+60000,new());
             return new();
-        }
+        }finally{lock(cache)pending.Remove(source);}
     }
     internal static SubtitleEntry? Choose(string stem,IEnumerable<KeyValuePair<string,SubtitleEntry>> rows){
         var key=Key(stem);
