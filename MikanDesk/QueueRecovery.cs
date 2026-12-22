@@ -36,7 +36,7 @@ partial class Desk {
     // vetted public-index path receives public trackers. A user's own magnet,
     // a private torrent, or an existing job is never augmented.
     internal static string CatalogMagnet(DirectRelease r){
-        if(r.Source is not ("AnimeGarden" or "爱恋动漫" or "漫猫动漫" or "末日动漫" or "Bangumi.moe" or "蜜柑计划"))return r.Magnet;
+        if(r.Source is not ("AnimeGarden" or "爱恋动漫" or "漫猫动漫" or "末日动漫" or "Bangumi.moe" or "蜜柑计划" or "AniBT"))return r.Magnet;
         if(r.Hash.Length!=40||!r.Hash.All(Uri.IsHexDigit)||!TryMagnetHash(r.Magnet,out var key)||
             !key.Equals(r.Hash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
         return "magnet:?xt=urn:btih:"+key+"&tr="+Uri.EscapeDataString("udp://tracker.opentrackr.org:1337/announce")+

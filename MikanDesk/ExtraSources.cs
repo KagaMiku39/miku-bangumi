@@ -8,34 +8,47 @@ partial class Desk {
     // Secondary sites are queried once per title, not once per spelling.
     static readonly ReleaseCache Extras=new(ExtraSources,()=>Environment.TickCount64);
     static readonly SemaphoreSlim ExtraSlots=new(2,2);
+    static readonly SemaphoreSlim AniBTSlot=new(1,1);
     static readonly HttpClient ExtraHttp=new(new SiteGate(new SocketsHttpHandler{
         UseCookies=false,AllowAutoRedirect=false,AutomaticDecompression=System.Net.DecompressionMethods.All,
         ConnectTimeout=TimeSpan.FromSeconds(3),PooledConnectionIdleTimeout=TimeSpan.FromMinutes(2)
     })){MaxResponseContentBufferSize=2<<20,DefaultRequestHeaders={{"User-Agent","MikuBangumi/0.4.0"}}};
-    internal enum ExtraSite { AcgnX, KissSub, ComiCat, BangumiMoe }
+    internal enum ExtraSite { AcgnX, KissSub, ComiCat, BangumiMoe, AniBT }
     static string Endpoint(ExtraSite site,string keyword)=>site switch{
         ExtraSite.AcgnX=>"https://share.acgnx.se/rss.xml?keyword="+keyword,
         ExtraSite.KissSub=>"https://www.kisssub.org/rss-"+keyword+".xml",
         ExtraSite.ComiCat=>"https://www.comicat.org/rss-"+keyword+".xml",
         ExtraSite.BangumiMoe=>"https://bangumi.moe/api/v2/torrent/search?limit=50&p=1&query="+keyword,
+        ExtraSite.AniBT=>"https://anibt.net/rss/magnets.xml?limit=20&q="+keyword,
         _=>throw new ArgumentOutOfRangeException(nameof(site))
     };
     internal static async Task<SearchResult> ExtraSources(AliasIndex index,string query){
         if(string.IsNullOrWhiteSpace(query)||query.Length>100)return new([],"");
         using var budget=new CancellationTokenSource(TimeSpan.FromSeconds(4));
         string keyword=Uri.EscapeDataString(query);
-        async Task<List<DirectRelease>?> Read(ExtraSite site){
-            using var limit=CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
+        async Task<List<DirectRelease>?> Read(ExtraSite site,CancellationToken token){
+            using var limit=CancellationTokenSource.CreateLinkedTokenSource(token);
             if(site==ExtraSite.KissSub)limit.CancelAfter(TimeSpan.FromMilliseconds(2400));
+            bool single=false;
+            if(site==ExtraSite.AniBT){
+                if(!AniBTSlot.Wait(0))return null;
+                single=true;
+            }
             try{
-                var bytes=await ExtraHttp.GetByteArrayAsync(Endpoint(site,keyword),limit.Token).ConfigureAwait(false);
-                return ParseExtra(index,site,bytes);
-            }catch(Exception ex)when(ex is HttpRequestException or IOException or XmlException or JsonException or
-                OperationCanceledException or InvalidDataException or ArgumentException){return null;}
+                try{
+                    var bytes=await ExtraHttp.GetByteArrayAsync(Endpoint(site,keyword),limit.Token).ConfigureAwait(false);
+                    return ParseExtra(index,site,bytes);
+                }catch(Exception ex)when(ex is HttpRequestException or IOException or XmlException or JsonException or
+                    OperationCanceledException or InvalidDataException or ArgumentException){return null;}
+            }finally{if(single)AniBTSlot.Release();}
         }
         try{await ExtraSlots.WaitAsync(budget.Token).ConfigureAwait(false);}
         catch(OperationCanceledException){return new([],"补充来源超时");}
-        try{return await CollectExtra(Read).ConfigureAwait(false);}
+        async Task<List<DirectRelease>?> ReadFallback(ExtraSite site){
+            using var fallback=new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            return await Read(site,fallback.Token).ConfigureAwait(false);
+        }
+        try{return await CollectAllExtra(site=>Read(site,budget.Token),ReadFallback).ConfigureAwait(false);}
         finally{ExtraSlots.Release();}
     }
     internal static async Task<SearchResult> CollectExtra(Func<ExtraSite,Task<List<DirectRelease>?>> read){
@@ -45,6 +58,13 @@ partial class Desk {
         }
         var feeds=await Task.WhenAll(read(ExtraSite.AcgnX),Mirror(),read(ExtraSite.BangumiMoe)).ConfigureAwait(false);
         return new(MergeReleases(feeds.SelectMany(f=>f??[])),feeds.All(f=>f==null)?"补充来源暂不可用":"");
+    }
+    internal static async Task<SearchResult> CollectAllExtra(Func<ExtraSite,Task<List<DirectRelease>?>> read,
+        Func<ExtraSite,Task<List<DirectRelease>?>>? fallbackRead=null){
+        var result=await CollectExtra(read).ConfigureAwait(false);
+        if(result.Rows.Count>0)return result;
+        var fallback=await (fallbackRead??read)(ExtraSite.AniBT).ConfigureAwait(false);
+        return fallback is {Count:>0}?new(MergeReleases(result.Rows.Concat(fallback)),""):result;
     }
     internal static List<DirectRelease> ParseExtra(AliasIndex index,ExtraSite site,byte[] bytes){
         List<DirectRelease> rows=[];
@@ -66,6 +86,25 @@ partial class Desk {
                     !TryMagnetHash(Field(row,"magnet"),out string hash)||!hash.Equals(Field(row,"infoHash"),StringComparison.OrdinalIgnoreCase))continue;
                 string size=Field(row,"size");
                 Add("Bangumi.moe",Field(row,"title"),hash,size.Length<=32?ParseSize(size):0);
+            }
+            return rows;
+        }
+        if(site==ExtraSite.AniBT){
+            using var anibtReader=XmlReader.Create(new MemoryStream(bytes),new XmlReaderSettings{
+                DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=2<<20});
+            var anibtChannel=XDocument.Load(anibtReader).Root?.Element("channel")??throw new InvalidDataException();
+            foreach(var item in anibtChannel.Elements("item").Take(50)){
+                string title=item.Element("title")?.Value??"";
+                if(item.Elements().FirstOrDefault(e=>e.Name.LocalName=="type")?.Value!="anime")continue;
+                string key=item.Elements().FirstOrDefault(e=>e.Name.LocalName=="episodeKey")?.Value??"";
+                if(key.Length==0||!key.All(char.IsAsciiDigit)||!int.TryParse(key,out int episode)||episode<=0)continue;
+                string hash=item.Elements().FirstOrDefault(e=>e.Name.LocalName=="torrent")
+                    ?.Elements().FirstOrDefault(e=>e.Name.LocalName=="infohash")?.Value.Trim().ToLowerInvariant()??"";
+                if(!Regex.IsMatch(hash,@"\A[0-9a-f]{40}\z")||hash.All(c=>c=='0'))continue;
+                long size=0;long.TryParse(item.Elements().FirstOrDefault(e=>e.Name.LocalName=="fileSize")?.Value,out size);
+                var a=index.Analyze(title);
+                if(a.episode<=0||a.episode!=episode)continue;
+                rows.Add(new("AniBT",title,hash,"","magnet:?xt=urn:btih:"+hash,a.episode,a.score,size));
             }
             return rows;
         }

@@ -50,9 +50,38 @@ static partial class DesktopTests {
             Check(Desk.ParseMikan(index,Encoding.UTF8.GetBytes(bad)).Count==0,"reject mismatched mikan RSS item");
         try{Desk.ParseMikan(index,Encoding.UTF8.GetBytes("<!DOCTYPE rss>"+MikanXml(MikanItem(mikanHash,mikanHash))));Check(false,"mikan DTD rejected");}
         catch(XmlException){Check(true,"mikan RSS rejects DTD");}
+        string anibtHash=new string('f',40),anibtMagnet="magnet:?xt=urn:btih:"+anibtHash;
+        string AniBTItem(string episodeKey,string infohash,string type="anime",string size="409600000",string? titleText=null)=>
+            $"<item><title>{titleText??title}</title><torrent xmlns='https://anibt.moe/xmlns/0.1/'><infohash>{infohash}</infohash></torrent>"+
+            $"<anibt:type>{type}</anibt:type><anibt:episodeKey>{episodeKey}</anibt:episodeKey>"+
+            $"<anibt:fileSize>{size}</anibt:fileSize></item>";
+        string AniBTXml(string body)=>$"<rss version='2.0' xmlns:anibt='https://anibt.net/xmlns/rss/1.0/'><channel>{body}</channel></rss>";
+        var anibt=Desk.ParseExtra(index,Site.AniBT,Encoding.UTF8.GetBytes(AniBTXml(AniBTItem("2",anibtHash))));
+        Check(anibt.Single() is {Source:"AniBT",Episode:2,Size:409600000}&&anibt[0].Magnet==anibtMagnet,
+            "anibt RSS accepts numeric single episode with explicit infohash");
+        Check(Desk.CatalogMagnet(anibt[0]).Split("&tr=").Length==4,
+            "anibt public index receives only the fixed public trackers");
+        foreach(var bad in new[]{
+            AniBTItem("1-2",anibtHash),
+            AniBTItem("3",anibtHash),
+            AniBTItem("2",new string('0',40)),
+            AniBTItem("2",new string('f',39)),
+            AniBTItem("2",anibtHash,"other"),
+            AniBTItem("2",anibtHash,titleText:title.Replace("月光旅人","月光旅人 第二季")),
+            AniBTItem("2",anibtHash,titleText:title.Replace("1080p","2160p")),
+            AniBTItem("2",anibtHash,titleText:title.Replace("简中","JPN"))})
+            Check(Desk.ParseExtra(index,Site.AniBT,Encoding.UTF8.GetBytes(AniBTXml(bad))).Count==0,"reject mismatched anibt RSS item");
+        try{Desk.ParseExtra(index,Site.AniBT,Encoding.UTF8.GetBytes("<!DOCTYPE rss>"+AniBTXml(AniBTItem("2",anibtHash))));Check(false,"anibt DTD rejected");}
+        catch(XmlException){Check(true,"anibt RSS rejects DTD");}
         var visited=new List<Site>();
         var a=await Desk.CollectExtra(site=>{visited.Add(site);return Task.FromResult<List<DirectRelease>?>(site==Site.KissSub?null:found);});
         Check(a.Rows.Count==1&&visited.Contains(Site.ComiCat),"mirror after error, duplicates merged");
+        visited.Clear();
+        var fallback=await Desk.CollectAllExtra(site=>{visited.Add(site);return Task.FromResult<List<DirectRelease>?>(site==Site.AniBT?found:[]);});
+        Check(fallback.Rows.Count==1&&visited.Contains(Site.AniBT),"anibt is queried only as an empty-result fallback");
+        visited.Clear();
+        var existing=await Desk.CollectAllExtra(site=>{visited.Add(site);return Task.FromResult<List<DirectRelease>?>(site==Site.KissSub?found:[]);});
+        Check(existing.Rows.Count==1&&!visited.Contains(Site.AniBT),"anibt fallback is skipped when existing extras answer");
         visited.Clear();
         await Desk.CollectExtra(site=>{visited.Add(site);return Task.FromResult<List<DirectRelease>?>([]);});
         Check(!visited.Contains(Site.ComiCat),"valid empty result does not query mirror");
