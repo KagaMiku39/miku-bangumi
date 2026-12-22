@@ -231,6 +231,18 @@ partial class Desk {
                         var (rows,error)=prepared??await (lookups.GetValueOrDefault(sub)??ReadDue(sub));
                         if(IsDisposed||quit)return;
                         if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
+                        if(state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id)){
+                            await ConnectForQueue();
+                            var beforeRecovery=state.Jobs.Keys.ToHashSet();
+                            await ReconcileDirectAdds(sub,()=>IsDisposed||quit||DirectStore.All.GetValueOrDefault(sub.Id)!=sub);
+                            if(IsDisposed||quit)return;
+                            var recovered=state.Jobs.Keys.Where(k=>!beforeRecovery.Contains(k)).ToArray();
+                            if(recovered.Length>0){
+                                foreach(var key in recovered)addedHeads.Add(key);
+                                int latest=Math.Max(recovered.Max(k=>state.Jobs[k].Episode),rows.Count>0?rows.Max(r=>r.Episode):0);
+                                ScheduleExtras(sub.Id,latest);state.Save();Render();
+                            }
+                        }
                         if(rows.Count==0&&error.Length>0){sub.LastError=error;Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");continue;}
                         sub.LastError=error.Contains("超时",StringComparison.Ordinal)?error:"";
                         var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
@@ -243,7 +255,7 @@ partial class Desk {
                         if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
                             await ConnectForQueue();
                             int before=state.Jobs.Count;
-                            await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow,alternatives:rows);
+                            await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow,alternatives:rows,reconciled:true);
                             if(state.Jobs.Count>before)addedHeads.Add(sub.Id+"-"+chosen.Max(r=>r.Episode));
                             added=state.Jobs.Count>before;
                         }
@@ -281,9 +293,89 @@ partial class Desk {
         }
         await DownloadDirectAvailable(DirectStore.NewestFirst().Select(s=>s.Id).ToArray(),false,skipRemoved:true);
     }
-    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false,bool userInitiated=false,List<DirectRelease>? alternatives=null){
+    static bool SameDirectAddFolder(string left,string right)=>
+        string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)),StringComparison.OrdinalIgnoreCase);
+    void FinishDirectAdd(DirectSubscription sub,DirectAddIntent intent){
+        var r=intent.Release;
+        if(intent.Manual&&Paused){
+            if(intent.QueuePaused)prefs.Resume.Add(r.Hash);
+            else{state.DownloadsPaused=false;prefs.Resume.Clear();}
+            prefs.Save();
+        }
+        state.Groups[intent.SubscriptionId+"#direct"]=new Series(intent.SubscriptionId,"direct",intent.Title);
+        state.Jobs[intent.Key]=new Job(intent.Key,intent.Title,r.Episode,r.Title,r.Hash,intent.Folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size,intent.Origin,MatchChinese:r.Sidecar);
+        state.DirectAddIntents.Remove(intent.Key);
+        try{state.Save();}
+        catch{
+            state.Jobs.Remove(intent.Key);
+            state.DirectAddIntents[intent.Key]=intent;
+            throw;
+        }
+        sub.LastError="";
+        YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);_=EnsureDirectCover(sub);
+        Sync.Note($"直接订阅新增 · {sub.Title} 第 {r.Episode} 集 · {r.Title}");
+    }
+    async Task SendDirectAdd(DirectAddIntent intent,byte[]? seed,bool queuePaused){
+        var r=intent.Release;
+        if(seed==null){
+            await client.AddMagnet(CatalogMagnet(r),intent.Folder,r.Hash,queuePaused);
+            return;
+        }
+        if(EpisodeFiles(r,TorrentGuard.Inspect(seed,r.Hash,selective:true).Files) is {} selected){
+            await client.AddSelection(seed,intent.Folder,r.Hash,selected);
+            if(intent.StartAfterAdd&&!PausedQueue)await client.Start(r.Hash);
+        }else await client.Add(seed,intent.Folder,r.Hash,stopped:queuePaused);
+    }
+    async Task<bool> ReconcileDirectAdd(DirectSubscription sub,DirectAddIntent intent,Func<bool> interrupted){
+        await directSubmission.WaitAsync();
+        try{
+            if(interrupted())return false;
+            if(state.DirectAddIntents.GetValueOrDefault(intent.Key)!=intent)return false;
+            if(state.Jobs.TryGetValue(intent.Key,out var existing)){
+                if(!existing.Hash.Equals(intent.Release.Hash,StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("该集已有其他任务，保留待核对记录");
+                state.DirectAddIntents.Remove(intent.Key);state.Save();return true;
+            }
+            var live=await client.List();
+            if(interrupted())return false;
+            var task=live.FirstOrDefault(t=>t.hash.Equals(intent.Release.Hash,StringComparison.OrdinalIgnoreCase));
+            if(task!=null){
+                if(!SameDirectAddFolder(task.save_path,intent.Folder))
+                    throw new InvalidDataException("同 hash 任务目录不一致，保留待核对记录");
+                if(state.Jobs.Values.Any(j=>j.Key!=intent.Key&&j.Hash.Equals(intent.Release.Hash,StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException("同 hash 已属于其他剧集，保留待核对记录");
+                if(intent.StartAfterAdd&&!PausedQueue)await client.Start(intent.Release.Hash);
+                FinishDirectAdd(sub,intent);return true;
+            }
+            if(Paused&&(!intent.Manual||!intent.PausedAtRequest)||state.Blocked.Contains(sub.Id))return false;
+            bool queuePaused=PausedQueue;
+            byte[]? seed=null;
+            if(intent.SeedBacked){
+                string path=Downloader.Cache(intent.Release.Hash);
+                if(!File.Exists(path))throw new IOException("待重试种子缓存不存在");
+                seed=await File.ReadAllBytesAsync(path);
+            }
+            var selected=seed==null?null:EpisodeFiles(intent.Release,TorrentGuard.Inspect(seed,intent.Release.Hash,selective:true).Files);
+            intent=intent with{QueuePaused=queuePaused,StartAfterAdd=selected!=null&&!queuePaused};
+            state.DirectAddIntents[intent.Key]=intent;state.Save();
+            if(interrupted())return false;
+            await SendDirectAdd(intent,seed,queuePaused);
+            FinishDirectAdd(sub,intent);return true;
+        }catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or ArgumentException or InvalidOperationException){
+            sub.LastError=Sync.Explain(ex);
+            Sync.Note($"直接订阅待核对 · {sub.Title} 第 {intent.Release.Episode} 集 · {sub.LastError}");
+            return false;
+        }finally{directSubmission.Release();}
+    }
+    async Task ReconcileDirectAdds(DirectSubscription sub,Func<bool> interrupted){
+        foreach(var intent in state.DirectAddIntents.Values.Where(i=>i.SubscriptionId==sub.Id).ToArray()){
+            if(interrupted())break;
+            await ReconcileDirectAdd(sub,intent,interrupted);
+        }
+    }
+    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false,bool userInitiated=false,List<DirectRelease>? alternatives=null,bool reconciled=false){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
-        var series=new Series(sub.Id,"direct",sub.Title);
         bool manual=userInitiated||origin==JobOrigin.DirectSelection;
         bool pausedAtRequest=Paused;
         bool Interrupted()=>working||Paused&&(!manual||!pausedAtRequest)||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
@@ -297,7 +389,13 @@ partial class Desk {
                 return new(metadata,null);
             }catch(Exception error){return new(null,error);}
         }
-        var missing=chosen.Where(r=>!state.Jobs.ContainsKey(sub.Id+"-"+r.Episode)).ToArray();
+        if(!reconciled&&state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id))
+            await ReconcileDirectAdds(sub,Interrupted);
+        if(Interrupted())return;
+        // A pending intent owns this episode until qB confirms or rejects its
+        // original hash; never prefetch or add a replacement hash for it.
+        var missing=chosen.Where(r=>!state.Jobs.ContainsKey(sub.Id+"-"+r.Episode)&&
+            !state.DirectAddIntents.ContainsKey(sub.Id+"-"+r.Episode)).ToArray();
         foreach(var (chosenRow,read) in SeedBatch.Prefetch(missing,ReadSeed,Interrupted)){
             var r=chosenRow;
             if(Interrupted())return;
@@ -326,24 +424,21 @@ partial class Desk {
                 try{
                     if(Interrupted())return;
                     if(state.Jobs.ContainsKey(key)||state.Jobs.Values.Any(j=>j.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase)))continue;
+                    if(state.DirectAddIntents.ContainsKey(key))continue;
                     bool queuePaused=PausedQueue;
-                    if(seed==null)await client.AddMagnet(CatalogMagnet(r),folder,r.Hash,queuePaused);
-                    else if(EpisodeFiles(r,TorrentGuard.Inspect(seed,r.Hash,selective:true).Files) is {} selected){
-                        await client.AddSelection(seed,folder,r.Hash,selected);
-                        if(!queuePaused&&!PausedQueue)await client.Start(r.Hash);
-                    }else await client.Add(seed,folder,r.Hash,stopped:queuePaused);
-                    if(manual&&Paused){
-                        if(queuePaused)prefs.Resume.Add(r.Hash);
-                        else{state.DownloadsPaused=false;prefs.Resume.Clear();}
-                        prefs.Save();
-                    }
-                    state.Groups[sub.Id+"#direct"]=series;
-                    state.Jobs[key]=new Job(key,sub.Title,r.Episode,r.Title,r.Hash,folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size,origin,MatchChinese:r.Sidecar);
+                    var selected=seed==null?null:EpisodeFiles(r,TorrentGuard.Inspect(seed,r.Hash,selective:true).Files);
+                    var intent=new DirectAddIntent(key,sub.Id,sub.Title,r,folder,origin,manual,pausedAtRequest,
+                        queuePaused,seed!=null,selected!=null&&!queuePaused);
+                    state.DirectAddIntents[key]=intent;
                     state.Save();
+                    if(seed==null)await client.AddMagnet(CatalogMagnet(r),folder,r.Hash,queuePaused);
+                    else if(selected!=null){
+                        await client.AddSelection(seed,folder,r.Hash,selected);
+                        if(intent.StartAfterAdd&&!PausedQueue)await client.Start(r.Hash);
+                    }else await client.Add(seed,folder,r.Hash,stopped:queuePaused);
+                    FinishDirectAdd(sub,intent);
                 }finally{directSubmission.Release();}
-                YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);_=EnsureDirectCover(sub);
-                Sync.Note($"直接订阅新增 · {sub.Title} 第 {r.Episode} 集 · {r.Title}");
-            }catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or ArgumentException){sub.LastError=Sync.Explain(ex);Sync.Note($"直接订阅添加失败 · {sub.Title} 第 {r.Episode} 集 · {sub.LastError}");}
+            }catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or ArgumentException){sub.LastError=Sync.Explain(ex);Sync.Note($"直接订阅添加待核对 · {sub.Title} 第 {r.Episode} 集 · {sub.LastError}");}
         }
     }
     static bool IsDirectSubscribed(Airing a)=>DirectStore.All.Values.Any(s=>TitleMatch.Key(s.Title)==TitleMatch.Key(a.Name));

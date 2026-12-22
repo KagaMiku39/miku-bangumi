@@ -30,6 +30,10 @@ record DirectSwitch(Job OldJob,Job NewJob,DirectSwitchPhase Phase,DateTime Attem
     public bool AwaitingReceipt {get;init;}
     public bool Pending()=>Phase is DirectSwitchPhase.Prepared or DirectSwitchPhase.Submitted or DirectSwitchPhase.Verified;
 }
+// Written before a qB add mutation. The episode stays owned by this exact hash
+// until a fresh qB list confirms it and the job is committed to Jobs.
+sealed record DirectAddIntent(string Key,string SubscriptionId,string Title,DirectRelease Release,string Folder,
+    JobOrigin Origin,bool Manual,bool PausedAtRequest,bool QueuePaused,bool SeedBacked,bool StartAfterAdd);
 class FolderConflictException : IOException;
 class State {
     public Dictionary<string,int> ExtrasAfter {get;set;}=new();
@@ -39,6 +43,7 @@ class State {
     // Archive old jobs here, never in Replaced (which authorizes file cleanup).
     public List<DirectSwitch> PastTrials {get;set;}=new();
     public Dictionary<string,DirectSwitch> DirectSwitches {get;set;}=new();
+    public Dictionary<string,DirectAddIntent> DirectAddIntents {get;set;}=new();
     public Dictionary<string,DateTime> Wait {get;set;}=new();
     public Dictionary<string,PendingEntry> Pending {get;set;}=new();
     public Dictionary<string,PendingEntry> Choices {get;set;}=new();
@@ -58,8 +63,10 @@ class State {
             throw new InvalidDataException();
         var state=data.Deserialize<State>()??throw new InvalidDataException();
         state.ExtrasAfter??=new();state.PastTrials??=new();
+        state.DirectAddIntents??=new();
         state.AutomaticOrder??=new();state.EditionBackups??=new();
         if(state.PastTrials.Any(t=>t?.OldJob==null||t.NewJob==null||t.Attempt is <1 or >3||t.Pending())||
+            state.DirectAddIntents.Any(p=>p.Value?.Release==null||p.Key!=p.Value.Key)||
             state.DirectSwitches==null||state.DirectSwitches.Any(p=>!Regex.IsMatch(p.Key,@"\A[0-9]{1,12}-[1-9][0-9]*\z")||
             p.Value?.OldJob?.Key!=p.Key||p.Value.AttemptUtc==default||p.Value.Attempt is <1 or >3||
             p.Value.NewJob?.Key!=p.Key||!Enum.IsDefined(p.Value.Phase)||
