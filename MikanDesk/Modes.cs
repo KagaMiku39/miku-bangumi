@@ -4,16 +4,33 @@ using System.Text.Json;
 enum Choice { Auto, Quiet, Fast }
 record ModeConfig(Choice Choice=Choice.Fast, int IdleMinutes=5, int QuietKiB=1024, int FastJobs=12,
     bool RecentFirst=true,bool IdleBoost=true,bool Adaptive=true) {
-    public static ModeConfig Load(){
+    const string FileName="modes.json",Backup=FileName+".bak";
+    bool recovered;
+    static ModeConfig? LoadFile(string path){
         try{
-            var c=JsonSerializer.Deserialize<ModeConfig>(File.ReadAllBytes("modes.json"));
+            if(!File.Exists(path))return null;
+            var c=JsonSerializer.Deserialize<ModeConfig>(File.ReadAllBytes(path));
             if(c!=null&&Enum.IsDefined(c.Choice)&&c.IdleMinutes is >=1 and <=60&&c.QuietKiB is >=128 and <=16384&&c.FastJobs is >=1 and <=12)return c;
         }catch{}
+        return null;
+    }
+    public static ModeConfig Load(){
+        var c=LoadFile(FileName);
+        if(c!=null)return c;
+        c=LoadFile(Backup);
+        if(c!=null){c.recovered=true;return c;}
         return new();
     }
     public void Save(){
-        File.WriteAllBytes("modes.tmp",JsonSerializer.SerializeToUtf8Bytes(this));
-        File.Move("modes.tmp","modes.json",true);
+        string tmp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                JsonSerializer.Serialize(stream,this);stream.Flush(true);
+            }
+            if(File.Exists(FileName))File.Replace(tmp,FileName,recovered?FileName+".corrupt":Backup);
+            else File.Move(tmp,FileName);
+            recovered=false;
+        }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
     public bool Fast(double seconds,bool playback)=>Choice==Choice.Fast ||
         Choice==Choice.Auto && seconds>=IdleMinutes*60 && !playback;
