@@ -57,7 +57,10 @@ static class DirectPlanStore {
         try{
             using(var fs=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){JsonSerializer.Serialize(fs,Data);fs.Flush(true);}
             if(File.Exists(FileName))File.Replace(tmp,FileName,recovered?FileName+".corrupt":Backup);
-            else File.Move(tmp,FileName);
+            else{
+                File.Copy(tmp,Backup,true);
+                File.Move(tmp,FileName);
+            }
             recovered=false;
         }
         finally{if(File.Exists(tmp))File.Delete(tmp);}
