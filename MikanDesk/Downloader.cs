@@ -35,8 +35,18 @@ class Downloader {
         Process.Start(p);
     }
     async Task<string> Post(string path,Dictionary<string,string> data){
-        using var resp=await api.PostAsync(path,new FormUrlEncodedContent(data));
-        return await resp.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
+        int observed=session;
+        for(int attempt=1;;attempt++){
+            using var resp=await api.PostAsync(path,new FormUrlEncodedContent(data));
+            // qB rejects an expired session before applying the mutation. Refresh
+            // once for 403 only; transport/5xx errors must never replay a mutation.
+            if(resp.StatusCode==HttpStatusCode.Forbidden&&path!="auth/login"&&attempt==1){
+                await Authenticate(observed);
+                observed=session;
+                continue;
+            }
+            return await resp.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
+        }
     }
     readonly SemaphoreSlim login=new(1,1);
     int session;
