@@ -27,6 +27,32 @@ sealed class SessionExpiryQb:HttpMessageHandler {
     }
 }
 
+sealed class MutationRetryQb:HttpMessageHandler {
+    internal int Logins,Starts,Adds;
+    internal string Mode="";
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
+        string path=request.RequestUri!.AbsolutePath;
+        if(path=="/app/version")return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("2.0.0")});
+        if(path=="/auth/login"){
+            Logins++;
+            if(Mode=="login403")return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden){Content=new StringContent("Forbidden")});
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("Ok.")});
+        }
+        if(path=="/torrents/start"){
+            Starts++;
+            if(Mode=="start500"&&Starts==1)return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError){Content=new StringContent("error")});
+            if(Mode=="startdrop"&&Starts==1)throw new HttpRequestException("connection dropped");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("Ok.")});
+        }
+        if(path=="/torrents/add"){
+            Adds++;
+            if(Mode=="add403")return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden){Content=new StringContent("Forbidden")});
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("Ok.")});
+        }
+        throw new InvalidOperationException("unexpected fake qB request "+path);
+    }
+}
+
 static partial class DesktopTests {
     static async Task ExerciseDownloaderSessionRefresh(){
         var qb=new SessionExpiryQb();
@@ -53,5 +79,36 @@ static partial class DesktopTests {
         qb.NextHash=hash;
         await client.Add(seed,"folder",hash,test:true);
         Check(qb.Adds==2&&qb.Logins==3,"forbidden multipart torrent add refreshes the session once and retries");
+    }
+    static async Task ExerciseDownloaderMutationNoReplay(){
+        static Downloader Client(MutationRetryQb qb,out HttpClient http){
+            http=new HttpClient(qb){BaseAddress=new Uri("http://fake.invalid/")};
+            return new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"test-secret",
+                _=>Task.CompletedTask,2,TimeSpan.Zero);
+        }
+        var q500=new MutationRetryQb{Mode="start500"};
+        var c500=Client(q500,out var http500);using var hold500=http500;
+        await c500.Connect();
+        bool threw500=false;
+        try{await c500.Start(new string('c',40));}catch(HttpRequestException){threw500=true;}
+        Check(threw500&&q500.Starts==1&&q500.Logins==1,"5xx mutation is not retried and does not trigger relogin");
+        var qdrop=new MutationRetryQb{Mode="startdrop"};
+        var cdrop=Client(qdrop,out var httpdrop);using var holddrop=httpdrop;
+        await cdrop.Connect();
+        bool threwdrop=false;
+        try{await cdrop.Start(new string('c',40));}catch(HttpRequestException){threwdrop=true;}
+        Check(threwdrop&&qdrop.Starts==1&&qdrop.Logins==1,"transport failure never replays a mutation");
+        var qadd=new MutationRetryQb{Mode="add403"};
+        var cadd=Client(qadd,out var httpadd);using var holdadd=httpadd;
+        await cadd.Connect();
+        bool threwadd=false;
+        try{await cadd.AddMagnet("magnet:?xt=urn:btih:"+new string('d',40),"folder",new string('d',40),false);}
+        catch(HttpRequestException){threwadd=true;}
+        Check(threwadd&&qadd.Adds==2&&qadd.Logins==2,"persistent 403 on Add retries at most once");
+        var qlogin=new MutationRetryQb{Mode="login403"};
+        var clogin=Client(qlogin,out var httplogin);using var holdlogin=httplogin;
+        bool threwlogin=false;
+        try{await clogin.Connect();}catch(HttpRequestException){threwlogin=true;}
+        Check(threwlogin&&qlogin.Logins==1,"a forbidden auth/login is never recursively retried");
     }
 }
