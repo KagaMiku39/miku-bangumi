@@ -80,6 +80,10 @@ sealed class DirectSwitchFiles(string journal){
         CheckTree(path);
         if(Directory.EnumerateFileSystemEntries(path).Any())throw new IOException("换源目录非空");
     }
+    internal static bool EmptyTrial(string path){
+        try{CheckTree(path);return !Directory.EnumerateFileSystemEntries(path).Any();}
+        catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){return false;}
+    }
     internal static bool Isolated(Job next,Transfer t){
         CheckTree(next.Folder);
         if(!Same(t.save_path,next.Folder)||string.IsNullOrWhiteSpace(t.content_path))return false;

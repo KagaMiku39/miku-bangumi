@@ -48,7 +48,7 @@ static class DownloaderTests
         await WritesNeverRetried();
         var handler=new ScriptedHandler((r,n)=>Task.FromResult(ScriptedHandler.Json("[]")));
         var client=Make(handler);
-        foreach(var files in new[]{Array.Empty<string>(),new[]{"c.mkv"}}){
+        foreach(var files in new[]{Array.Empty<string>(),new[]{"c.mkv"},new[]{"a.mkv","[Fonts].zip"}}){
             Check(await Catch(()=>client.AddSelection([1],"ignored",new string('a',40),files)) is InvalidDataException&&handler.Calls.Count==0,"invalid selection never submitted");
         }
         Console.WriteLine($"Downloader tests: {passed} passed, {failed} failed");

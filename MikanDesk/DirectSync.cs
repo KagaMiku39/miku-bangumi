@@ -71,7 +71,7 @@ partial class Desk {
         var handler=new SocketsHttpHandler{AllowAutoRedirect=true,UseCookies=false,UseProxy=true,
             AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(5),
             PooledConnectionIdleTimeout=TimeSpan.FromMinutes(2)};
-        var client=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=4<<20};
+        var client=new HttpClient(new SiteGate(handler)){Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=4<<20};
         client.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
         return client;
     }
@@ -284,8 +284,8 @@ partial class Desk {
             try{
                 using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(9));
                 byte[] metadata=await DirectHttp.GetByteArrayAsync(release.TorrentUrl,timeout.Token).ConfigureAwait(false);
-                var details=TorrentGuard.Inspect(metadata,release.Hash);
-                if(HasCredits(release.Title))EpisodeFiles(release,details.Files);
+                var details=TorrentGuard.Inspect(metadata,release.Hash,selective:true);
+                EpisodeFiles(release,details.Files);
                 return new(metadata,null);
             }catch(Exception error){return new(null,error);}
         }
@@ -320,8 +320,7 @@ partial class Desk {
                     if(state.Jobs.ContainsKey(key)||state.Jobs.Values.Any(j=>j.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase)))continue;
                     bool queuePaused=PausedQueue;
                     if(seed==null)await client.AddMagnet(CatalogMagnet(r),folder,r.Hash,queuePaused);
-                    else if(HasCredits(r.Title)){
-                        var selected=EpisodeFiles(r,TorrentGuard.Inspect(seed,r.Hash).Files)!;
+                    else if(EpisodeFiles(r,TorrentGuard.Inspect(seed,r.Hash,selective:true).Files) is {} selected){
                         await client.AddSelection(seed,folder,r.Hash,selected);
                         if(!queuePaused&&!PausedQueue)await client.Start(r.Hash);
                     }else await client.Add(seed,folder,r.Hash,stopped:queuePaused);

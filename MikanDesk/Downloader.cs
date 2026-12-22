@@ -199,6 +199,9 @@ class Downloader {
     public static string Cache(string hash)=>Path.GetFullPath(@"seeds\"+Hashes([hash])+".torrent");
     public static void StoreSeed(string hash,byte[] data){
         Validate(data,hash);
+        CacheValidated(hash,data);
+    }
+    static void CacheValidated(string hash,byte[] data){
         var dir=Directory.CreateDirectory("seeds");
         if(dir.Attributes.HasFlag(FileAttributes.ReparsePoint))throw new InvalidDataException();
         string file=Cache(hash),tmp=Path.Combine(dir.FullName,Path.GetRandomFileName());
@@ -219,6 +222,9 @@ class Downloader {
     public async Task Add(byte[] seed,string folder,string hash,bool test=false,bool stopped=false){
         if(test)Validate(seed,hash,true);
         else StoreSeed(hash,seed);
+        await AddChecked(seed,folder,hash,test,stopped);
+    }
+    async Task AddChecked(byte[] seed,string folder,string hash,bool test,bool stopped){
         Directory.CreateDirectory(folder);
         using var data=new MultipartFormDataContent();
         data.Add(new ByteArrayContent(seed),"torrents",hash+".torrent");
@@ -241,12 +247,13 @@ class Downloader {
     }
     // Never run a collection until qB has acknowledged the exact set of wanted paths.
     internal async Task AddSelection(byte[] seed,string folder,string hash,string[] selected){
-        var all=TorrentGuard.Inspect(seed,hash).Files.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var all=TorrentGuard.Inspect(seed,hash,selective:true).Files.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var wanted=selected.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if(wanted.Count==0||!wanted.IsSubsetOf(all))throw new InvalidDataException();
+        if(wanted.Any(TorrentGuard.FontArchive)||wanted.Count==0||!wanted.IsSubsetOf(all))throw new InvalidDataException();
         async Task<Transfer?> Current()=> (await List()).SingleOrDefault(t=>t.hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
         if(await Current()!=null)throw new InvalidOperationException("该合集已在下载列表中。");
-        await Add(seed,folder,hash,stopped:true);
+        CacheValidated(hash,seed);
+        await AddChecked(seed,folder,hash,false,true);
         bool ours=false;
         try{
             var t=await Current();

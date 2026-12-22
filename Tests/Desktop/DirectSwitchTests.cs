@@ -93,7 +93,7 @@ static partial class DesktopTests {
                 Check(bonusIndex.Analyze(Desk.EpisodeTitle(original)).episode==11&&Desk.EpisodeFiles(episode,paths)!.SequenceEqual(paths.Take(2)),"split credits "+tag);
                 try{Desk.EpisodeFiles(episode,[..paths,"other[12][1080p].mp4"]);Check(false,"wrong episode");}catch(InvalidDataException){Check(true,"other episode rejected");}
             }
-            foreach(string scenario in new[]{"lostReceipt","badReceipt","restartPaused","restartStall","manualQueue","success","episode","plan","backfill","partial","almostDone","oldPaused","save","commit","stop","timeout","failure","pause","quit","unsubscribe",
+            foreach(string scenario in new[]{"chain","lostReceipt","badReceipt","restartPaused","restartStall","manualQueue","success","episode","plan","backfill","partial","almostDone","oldPaused","save","commit","stop","timeout","failure","pause","quit","unsubscribe",
                 "manual","blocked","override","limit","progress","bytes","duplicate","existing","folder","late","wrong","content",
                 "pausedNew","noBytes","Prepared","Submitted","Verified","missing","changed","interrupted","shared","weak","limitedNew"}){
                 Directory.SetCurrentDirectory(Directory.CreateDirectory(Path.Combine(root,scenario)).FullName);
@@ -174,10 +174,41 @@ static partial class DesktopTests {
                     if(scenario=="failure")throw new HttpRequestException();
                     if(scenario=="timeout")throw new TaskCanceledException();
                     if(scenario=="interrupted")allowed=false;
-                    qb.Tasks.Add(zero with{hash=hash,save_path=next.Folder,content_path=Path.Combine(next.Folder,"a.mkv"),
+                    qb.Tasks.Add(zero with{hash=next.Hash,save_path=next.Folder,content_path=Path.Combine(next.Folder,"a.mkv"),
                         downloaded=20,progress=.2,state="downloading"});
                     if(scenario is "lostReceipt" or "badReceipt")throw new TaskCanceledException();
                 };
+                if(scenario=="chain"){
+                    qb.Tasks[0]=zero with{progress=.015,downloaded=6*Mi,completed=6*Mi,amount_left=394*Mi,dlspeed=8192};
+                    for(int n=1;n<=3;n++){
+                        var payload=info.Replace("a.mkv",n+".mkv");
+                        var trialHash=Convert.ToHexStringLower(SHA1.HashData(Encoding.ASCII.GetBytes(payload)));
+                        var row=candidate with{Hash=trialHash};
+                        await engine.Submit(library,old,row,Encoding.ASCII.GetBytes("d4:info"+payload+"e"),()=>true,t=>true,8192);
+                        var entry=state.DirectSwitches[old.Key];
+                        Check(entry.Attempt==n&&entry.Phase==DirectSwitchPhase.Submitted&&qb.Adds==n,"chain submits distinct attempt "+n);
+                        if(n<3){
+                            state.DirectSwitches[old.Key]=entry=entry with{AttemptUtc=DateTime.UtcNow.AddMinutes(-4)};
+                            qb.Tasks[n]=qb.Tasks[n] with{state="stalledDL",downloaded=0,progress=0};
+                            await engine.Reconcile(library,entry,await client.List(),()=>true);
+                            Check(qb.StopBody=="hashes="+trialHash&&state.Jobs[old.Key]==old&&engine.NextAttempt(old,DateTime.UtcNow)==0,"chain rejects dead trial with cooldown "+n);
+                            qb.Tasks[n]=qb.Tasks[n] with{state="stoppedDL"};
+                            state.DirectSwitches[old.Key]=state.DirectSwitches[old.Key] with{AttemptUtc=DateTime.UtcNow.AddMinutes(-6)};
+                            state.Save();state=State.Read();engine=Engine();
+                            Check(engine.Used([],trialHash)&&engine.NextAttempt(old,DateTime.UtcNow)==n+1,"chain persists and excludes failed hash "+n);
+                        }else{
+                            for(int i=0;i<=10;i++){
+                                tick+=3000;
+                                qb.Tasks[n]=qb.Tasks[n] with{downloaded=1+3*Mi*i,amount_left=400*Mi-3*Mi*i,dlspeed=Mi};
+                                await engine.Reconcile(library,entry,await client.List(),()=>true);
+                            }
+                            var final=State.Read();
+                            Check(final.Jobs[old.Key].Hash==trialHash&&final.PastTrials.Count==2&&qb.StopBody=="hashes="+old.Hash&&qb.Stops==3&&
+                                qb.Unexpected==0&&File.ReadAllText(sentinel)=="keep","chain third trial cuts over without losing old bytes");
+                        }
+                    }
+                    continue;
+                }
                 bool partial=scenario is "partial" or "almostDone" or "manualQueue";
                 if(scenario is "partial" or "manualQueue")state.AutomaticOrder.Add(old.Hash);
                 if(partial)qb.Tasks[0]=zero with{progress=scenario=="almostDone"?.99:.4,downloaded=4000000,completed=4000000,
@@ -201,11 +232,21 @@ static partial class DesktopTests {
                 if(scenario is "timeout" or "failure"){
                     await Submit();
                     Check(qb.Adds==1&&warnings.Count==1&&State.Read().DirectSwitches[old.Key].Phase==DirectSwitchPhase.Uncertain,
-                        "B0 uncertain never retries "+scenario);continue;
+                        "B0 uncertain never retries "+scenario);
+                    var listing=qb.Tasks.ToDictionary(t=>t.hash);
+                    for(tick=0;tick<=120000;tick+=3000)engine.ObserveReceipts(library,listing,true);
+                    engine.ObserveReceipts(library,listing,false);
+                    for(;tick<=300000;tick+=3000)engine.ObserveReceipts(library,listing,true);
+                    Check(state.DirectSwitches[old.Key].AwaitingReceipt,"offline gap resets missing receipt clock");
+                    if(scenario=="failure")File.WriteAllText(Path.Combine(state.DirectSwitches[old.Key].NewJob.Folder,"partial"),"keep");
+                    engine.ObserveReceipts(library,listing,true);
+                    Check(engine.NextAttempt(old,DateTime.UtcNow.AddMinutes(7))==(scenario=="failure"?0:2)&&qb.Adds==1&&qb.Stops==0,
+                        "only empty isolated missing trial permits a distinct next source "+scenario);continue;
                 }
                 var change=State.Read().DirectSwitches[old.Key];
                 if(scenario is "lostReceipt" or "badReceipt" or "restartPaused" or "restartStall" or "manualQueue"){
                     if(scenario=="manualQueue"){
+                        state.Save();state=State.Read();engine=Engine();
                         qb.Tasks[0]=qb.Tasks[0] with{priority=3};qb.Tasks[1]=qb.Tasks[1] with{priority=11,state="queuedDL"};
                         await engine.Reconcile(library,change,await client.List(),()=>true);
                         Check(qb.Steps==6&&qb.Stops==0,"manual trial bounds priority requests per poll");

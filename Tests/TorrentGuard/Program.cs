@@ -36,6 +36,14 @@ void Accept(string info,string[] paths,long bytes=20,bool test=false){
     var (size,files)=TorrentGuard.Inspect(Wrap(B(info)),Hash(B(info)).ToUpperInvariant(),test);
     Check(size==bytes,"size");Check(files.SequenceEqual(paths),"filenames");accepted++;
 }
+var fonts=Multi("show",Row(10,"main.mkv"),Row(5,"[Group][Fonts].zip"));
+Reject(fonts,"regular add cannot include a font archive");
+Check(TorrentGuard.Inspect(Wrap(B(fonts)),Hash(B(fonts)),selective:true).Files.Count(TorrentGuard.FontArchive)==1,"selective metadata sees font archive");
+foreach(var bad in new[]{"other.zip","[Fonts].zip.exe","[Fonts].rar"}){
+    var bytes=B(Multi("show",Row(10,"main.mkv"),Row(5,bad)));
+    try{TorrentGuard.Inspect(Wrap(bytes),Hash(bytes),selective:true);throw new Exception("unsafe archive accepted");}
+    catch(InvalidDataException){rejected++;}
+}
 Accept(Single("第01話 [简繁日].mkv"),["第01話 [简繁日].mkv"]);
 Accept(Single("公开测试.iso"),["公开测试.iso"],test:true);
 Accept(Multi("[Group] E.01 [1080p]",Row(10,"影片.MP4"),Row(5,"字幕","简体.ass"),Row(5,"Fonts.v2","书体.otf")),

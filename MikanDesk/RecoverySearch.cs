@@ -32,9 +32,9 @@ partial class Desk {
         var rows=await Task.WhenAll(recent,chinese).ConfigureAwait(false);
         return new(MergeReleases(rows.SelectMany(x=>x.Rows)),rows.All(x=>x.Rows.Count==0)?rows[0].Error:"");
     }
-    internal static async Task<SearchResult> RecoveryCandidates(AliasIndex index,string query,Job job,CancellationToken token){
+    internal static async Task<SearchResult> RecoveryCandidates(AliasIndex index,string query,Job job,CancellationToken token,Func<string,bool>? used=null){
         var primary=await SeasonSeeds(index,query,token);
-        bool Has(SearchResult r)=>r.Rows.Any(row=>row.Episode==job.Episode&&row.Hash!=job.Hash&&row.Seeders>0);
+        bool Has(SearchResult r)=>r.Rows.Any(row=>row.Episode==job.Episode&&row.Hash!=job.Hash&&row.Seeders>0&&row.Source=="NYAA"&&row.Score>=100&&used?.Invoke(row.Hash)!=true);
         if(Has(primary))return primary;
         var chinese=await ExactFeeds.Get(index,SearchName(index,query)+" 1080p CHS",token);
         if(Has(chinese))return chinese;
@@ -52,7 +52,11 @@ partial class Desk {
     internal static string EpisodeTitle(string title)=>WithCredits.Replace(CreditSuffix.Replace(title,""),m=>"["+m.Groups["ep"].Value+"]");
     internal static string[]? EpisodeFiles(DirectRelease release,string[] paths){
         var credit=WithCredits.Match(release.Title);
-        if(!credit.Success&&!CreditSuffix.IsMatch(release.Title))return null;
+        if(!credit.Success&&!CreditSuffix.IsMatch(release.Title)){
+            if(!paths.Any(TorrentGuard.FontArchive))return null;
+            if(release.Episode<=0||paths.Count(IsVideo)!=1)throw new InvalidDataException();
+            return paths.Where(p=>!TorrentGuard.FontArchive(p)).ToArray();
+        }
         int n=release.Episode;
         if(n<=0||credit.Success&&(!int.TryParse(credit.Groups["ep"].Value,out var tagged)||tagged!=n))throw new InvalidDataException();
         var videos=paths.Where(IsVideo).ToArray();

@@ -5,6 +5,25 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
     Action save,Action<string> warn,Func<long>? clock=null){
     readonly SourceTrial comparison=new();
     bool promoted;
+    readonly WeakRun absent=new();
+    // Observe only the complete authenticated qB listing. Missing data or
+    // a restart resets the clock. A different hash may be tried after cooldown.
+    internal void ObserveReceipts(string root,IReadOnlyDictionary<string,Transfer> rows,bool valid){
+        if(!valid){absent.Reset();return;}
+        foreach(var change in state.DirectSwitches.Values.Where(c=>c.AwaitingReceipt).ToArray()){
+            var old=change.OldJob;var next=change.NewJob;
+            var original=rows.GetValueOrDefault(old.Hash);
+            if(!absent.Observe(next.Hash,original,Owned(old)&&SourceTrial.Running(original)&&
+                !rows.ContainsKey(next.Hash)&&DirectSwitchFiles.Same(old.Folder,original!.save_path),
+                clock?.Invoke()??Environment.TickCount64))continue;
+            if(!files.Matches(change)||!DirectSwitchFiles.Same(DirectSwitchFiles.Folder(root,old,next.Hash),next.Folder)||
+                !DirectSwitchFiles.EmptyTrial(next.Folder)||state.ExternalJobs.ContainsKey(next.Hash)||
+                state.Jobs.Values.Any(j=>Equal(j.Hash,next.Hash)||DirectSwitchFiles.Overlaps(j.Folder,next.Folder))||
+                !Free(next.Folder,rows.Values,next.Hash))continue;
+            Record(change with{AwaitingReceipt=false,Phase=DirectSwitchPhase.KeptOriginal,LastError="连续三分钟未见备选，保留原任务"});
+            warn($"换源 · {old.Name} 第 {old.Episode} 集 · 备选未入队，保留原任务，稍后尝试其他来源");
+        }
+    }
     internal void InterruptSample()=>comparison.Reset();
     readonly HashSet<string> live=new();
     static bool Equal(string a,string b)=>StringComparer.OrdinalIgnoreCase.Equals(a,b);
@@ -60,7 +79,7 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
         if(!baseline.HasValue&&state.AutomaticOrder.Contains(old.Hash,StringComparer.OrdinalIgnoreCase))return;
         if(!Ready()||release.Source!="NYAA"||release.Seeders<(baseline.HasValue?1:5)||release.Episode!=old.Episode||
             Equal(old.Hash,release.Hash))return;
-        var meta=TorrentGuard.Inspect(seed,release.Hash);
+        var meta=TorrentGuard.Inspect(seed,release.Hash,selective:true);
         var wanted=Desk.EpisodeFiles(release,meta.Files);
         string folder=DirectSwitchFiles.Folder(root,old,release.Hash);
         var next=old with{Title=release.Title,Hash=release.Hash,Folder=folder,Size=meta.Size,FileName="",MatchChinese=release.Sidecar,SubtitleGroup=null,SubtitleLanguage=null};
@@ -153,6 +172,11 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
             }
             if(current.progress<1&&current.state is not ("downloading" or "stalledDL" or "queuedDL" or "checkingDL" or "checkingResumeData")){
                 await Keep("备选任务不可用");return;
+            }
+            if(!local&&change.Phase==DirectSwitchPhase.Submitted&&current.state=="queuedDL"&&
+                state.AutomaticOrder.Count>0&&state.Jobs.GetValueOrDefault(old.Key)==old){
+                promoted=false;
+                live.Add(old.Key);local=true;
             }
             if(current.state=="queuedDL"&&!promoted&&local&&current.priority>0&&
                 DateTime.UtcNow-change.AttemptUtc<TimeSpan.FromMinutes(3)){

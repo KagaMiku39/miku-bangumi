@@ -120,7 +120,8 @@ static class TorrentGuard {
         return CodePagesEncodingProvider.Instance.GetEncoding(page,EncoderFallback.ExceptionFallback,
             DecoderFallback.ExceptionFallback)??throw new InvalidDataException();
     }
-    sealed class Layout{
+    internal static bool FontArchive(string path)=>path.EndsWith("[Fonts].zip",StringComparison.OrdinalIgnoreCase);
+    sealed class Layout(bool selective){
         public readonly Dictionary<string,long> Files=new(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> dirs=new(StringComparer.OrdinalIgnoreCase);
         public bool HasVideo;
@@ -133,17 +134,18 @@ static class TorrentGuard {
                 Require(!Files.ContainsKey(dir));
                 dirs.Add(dir);
             }
+            if(selective&&FontArchive(key)&&size<=32L<<20)return;
             if(Video(key,test)&&size>0)HasVideo=true;
         }
     }
 
-    static (long Size,string[] Files) ReadInfo(Item root,Item info,bool test){
+    static (long Size,string[] Files) ReadInfo(Item root,Item info,bool test,bool selective){
         Require(!Attributes(info));
         var normal=NameEncoding(root);
         var name=Component(info.Get("name").Text(normal));
         var preferred=Component(info.Find("name.utf-8")?.Text(Utf8)??name);
-        var original=new Layout();
-        var chosen=new Layout();
+        var original=new Layout(selective);
+        var chosen=new Layout(selective);
         long sum=0;
         long Length(Item item){
             long n=item.Get("length").Integer();
@@ -170,6 +172,7 @@ static class TorrentGuard {
                     continue;
                 }
                 Require(parts[0]!=".pad"&&alt[0]!=".pad");
+                Require(FontArchive(parts[^1])==FontArchive(alt[^1]));
                 original.Add(name+"/"+string.Join('/',parts),size,test);
                 chosen.Add(preferred+"/"+string.Join('/',alt),size,test);
             }
@@ -185,7 +188,7 @@ static class TorrentGuard {
         // Hybrid torrents may supply a second, alternate filename tree to modern clients.
         if(info.Find("file tree")!=null || info.Find("meta version")!=null){
             Require(info.Get("meta version").Integer()==2);
-            var layout=new Layout();
+            var layout=new Layout(selective);
             void Walk(Item node,string path,int depth){
                 Require(depth<=17 && node.Dict is {Count:>0});
                 foreach(var (key,value) in node.Dict!){
@@ -211,7 +214,7 @@ static class TorrentGuard {
         var hash=Convert.ToHexStringLower(SHA1.HashData(data.AsSpan(info.Start,info.End-info.Start)));
         return (hash,Inspect(data,hash).Files);
     }
-    public static (long Size,string[] Files) Inspect(byte[] data,string hash,bool test=false){
+    public static (long Size,string[] Files) Inspect(byte[] data,string hash,bool test=false,bool selective=false){
         Require(data is { Length:>0 and <=MaxMetadata } && hash is {Length:40});
         try{
             var root=new Reader(data).Read();
@@ -220,7 +223,7 @@ static class TorrentGuard {
             Require(info.Tag=='d');
             string digest=Convert.ToHexStringLower(SHA1.HashData(data.AsSpan(info.Start,info.End-info.Start)));
             if(!digest.Equals(hash,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("种子哈希与订阅记录不一致。");
-            return ReadInfo(root,info,test);
+            return ReadInfo(root,info,test,selective);
         }catch(ArgumentException ex){
             throw new InvalidDataException("种子名称编码无效。",ex);
         }

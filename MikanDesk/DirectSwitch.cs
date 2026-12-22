@@ -46,6 +46,7 @@ partial class Desk {
     void ObserveSwitches(bool sampled,bool unrestricted){
         try{
             bool valid=sampled&&unrestricted&&SwitchAllowed(true);
+            if(!switchRunning&&state.DirectSwitches.Values.Any(c=>c.AwaitingReceipt))SwitchEngine.ObserveReceipts(Host.Root,tasks,valid);
             if(!valid&&!busy&&!directWorking)ResetSwitchWatch();
             long now=Environment.TickCount64;
             Job? ready=null;
@@ -106,7 +107,7 @@ partial class Desk {
                 var details=await ForeignSearch.Detail(subject.Id,budget.Token);
                 index=index.WithForeign(ForeignReleaseSearch.ReadNames(subject,details));
             }
-            var result=await RecoveryCandidates(index,sub?.Query??DirectQuery(job.Name),job,budget.Token);
+            var result=await RecoveryCandidates(index,sub?.Query??DirectQuery(job.Name),job,budget.Token,h=>SwitchEngine.Used(tasks.Values,h));
             if(!Ready()||!tasks.TryGetValue(job.Hash,out var old))return;
             HashSet<string> rejected=new(StringComparer.OrdinalIgnoreCase);
             DirectRelease? Choose(Transfer t)=>DirectSwitchPolicy.Choose(job,t,index,result.Rows,speeds.Bonus,
@@ -121,7 +122,7 @@ partial class Desk {
             while(true){
                 try{
                     seed=await DirectHttp.GetByteArrayAsync(candidate.TorrentUrl,budget.Token);
-                    var meta=TorrentGuard.Inspect(seed,candidate.Hash);
+                    var meta=TorrentGuard.Inspect(seed,candidate.Hash,selective:true);
                     EpisodeFiles(candidate,meta.Files);
                     break;
                 }catch(Exception e)when(e is System.Net.Http.HttpRequestException or IOException or InvalidDataException){
