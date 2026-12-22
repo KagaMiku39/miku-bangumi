@@ -28,10 +28,12 @@ partial class Desk {
             "choosing a weekday commits the filter and removes the selected fill from the closed trigger");
         PickDay();Application.DoEvents();
         var popup=dayPopup??throw new InvalidDataException("weekday popup missing");
-        var previous=Cursor.Position;
+        var pointerHook=PickerPointerOver;
+        PickerPointerOver=_=>true;
         try{
-            Cursor.Position=dayBox.PointToScreen(new Point(dayBox.Width/2,dayBox.Height/2));
             popup.Close(ToolStripDropDownCloseReason.AppClicked);Application.DoEvents();
+            DesktopTests.Check(dismissedBy==dayBox&&!dismissedUp,
+                "outside dismissal arms the weekday picker click guard");
             DesktopTests.Check(dayPopup==null&&dayBox.BackColor==soft&&
                 dayBox.BackColor!=mint,
                 "outside dismissal closes the weekday popup without leaving a selected-looking trigger");
@@ -39,22 +41,22 @@ partial class Desk {
             // receives MouseUp (clearing its pressed state) and Click (our toggle handler).
             typeof(SoftButton).GetMethod("OnMouseUp",flags)!.Invoke(dayBox,
                 [new MouseEventArgs(MouseButtons.Left,1,dayBox.Width/2,dayBox.Height/2,0)]);
+            DesktopTests.Check(dismissedBy==dayBox&&dismissedUp,
+                "the dismissed picker waits for the owning button click before releasing its guard");
             dayBox.PerformClick();Application.DoEvents();
             DesktopTests.Check(dayPopup==null,
                 "the click that dismisses an open weekday picker does not reopen it and flicker");
             PickDay();Application.DoEvents();
             popup=dayPopup??throw new InvalidDataException("weekday popup missing after guarded click");
-            Cursor.Position=dayBox.PointToScreen(new Point(dayBox.Width/2,dayBox.Height/2));
             popup.Close(ToolStripDropDownCloseReason.AppClicked);Application.DoEvents();
-            typeof(Desk).GetField("dismissedAt",flags)!.SetValue(this,Environment.TickCount64-5000);
             dayBox.PerformClick();Application.DoEvents();
             DesktopTests.Check(dayPopup?.Visible==true,
-                "the dismiss guard expires so the next deliberate weekday click opens the picker");
+                "after the dismiss click the next deliberate weekday click opens the picker again");
             dayPopup?.Close(ToolStripDropDownCloseReason.CloseCalled);Application.DoEvents();
             PickSeason();PickSeason();Application.DoEvents();
             DesktopTests.Check(seasonPopup==null,"second quarter click still closes without reopening");
         }finally{
-            Cursor.Position=previous;
+            PickerPointerOver=pointerHook;
             dayPopup?.Close(ToolStripDropDownCloseReason.CloseCalled);seasonPopup?.Close(ToolStripDropDownCloseReason.CloseCalled);
             Application.DoEvents();Hide();
         }

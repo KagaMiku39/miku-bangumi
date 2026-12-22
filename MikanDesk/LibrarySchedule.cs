@@ -15,6 +15,12 @@ partial class Desk {
         dayBox=Btn("",367,75,145,PickDay);
         dayBox.Font=small;dayBox.Height=32;
         shelfActions.Add(dayBox);
+        foreach(var picker in new[]{seasonBox,dayBox})
+            picker.MouseDown+=(_,_)=>{
+                // If the dismissing click never produced a Click (e.g. the pointer
+                // left the button), do not swallow the next deliberate click.
+                if(dismissedBy==picker&&dismissedUp){dismissedBy=null;dismissedUp=false;}
+            };
         readingSchedule=!testing&&prefs.MikanEnabled;
         MarkDay();
         if(!testing)Shown+=(_,_)=>_=PrimeSchedule();
@@ -28,13 +34,15 @@ partial class Desk {
     }
     ToolStripDropDown? seasonPopup,dayPopup;
     Control? dismissedBy;
-    long dismissedAt;
-    const int PickerDismissGuardMs=500;
+    bool dismissedUp;
+#pragma warning disable CS0649 // Assigned by the desktop test harness to avoid moving the real pointer.
+    internal Func<Control,bool>? PickerPointerOver;
+#pragma warning restore CS0649
     bool TogglePicker(Control button,ToolStripDropDown? current){
         if(dismissedBy==button){
-            bool recent=Environment.TickCount64-dismissedAt<PickerDismissGuardMs;
-            dismissedBy=null;
-            if(recent)return false;
+            bool sameClick=dismissedUp;
+            dismissedBy=null;dismissedUp=false;
+            if(sameClick)return false;
         }
         if(current?.Visible==true){current.Close();return false;}
         seasonPopup?.Close();dayPopup?.Close();
@@ -44,10 +52,15 @@ partial class Desk {
         // A press outside the menu closes it before the owner's MouseUp and Click.
         // Keep the guard until that Click has been observed; clearing it in MouseUp
         // makes the same click reopen the picker (the flicker this class had before).
-        if(e.CloseReason==ToolStripDropDownCloseReason.AppClicked&&owner.Visible&&
-           owner.ClientRectangle.Contains(owner.PointToClient(Cursor.Position))){
-            dismissedBy=owner;
-            dismissedAt=Environment.TickCount64;
+        bool pointerOver=PickerPointerOver?.Invoke(owner)??(owner.Visible&&
+            owner.ClientRectangle.Contains(owner.PointToClient(Cursor.Position)));
+        if(e.CloseReason==ToolStripDropDownCloseReason.AppClicked&&pointerOver){
+            dismissedBy=owner;dismissedUp=false;
+            void Seen(object? sender,MouseEventArgs args){
+                owner.MouseUp-=Seen;
+                if(dismissedBy==owner)dismissedUp=true;
+            }
+            owner.MouseUp+=Seen;
         }
         dayBox.ResetInteraction();seasonBox.ResetInteraction();
         MarkDay();
