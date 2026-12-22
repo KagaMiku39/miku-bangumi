@@ -8,6 +8,15 @@ partial class Desk{
         try{state.Save();}
         catch{foreach(var (key,value) in stale)state.DirectAddIntents[key]=value;throw;}
     }
+    void DropDirectSubscriptionPrefs(IEnumerable<string> subscriptionIds){
+        bool changed=false;
+        foreach(string id in subscriptionIds.ToHashSet()){
+            changed|=prefs.LatestOnly.Remove(id);
+            changed|=prefs.ManualThrough.Remove(id);
+            changed|=prefs.Requested.RemoveWhere(k=>k.StartsWith(id+"-",StringComparison.Ordinal))>0;
+        }
+        if(changed)prefs.Save();
+    }
     async void Unsubscribe(){
         if(working||busy){status.Text="同步结束后可退订。";return;}
         if(picked.Count==0){status.Text="请先选择番剧";return;}
@@ -39,6 +48,7 @@ partial class Desk{
                 try{DirectStore.Save();saved=true;}
                 catch{foreach(var sub in direct)DirectStore.All[sub.Id]=sub;throw;}
                 DropDirectAddIntents(directIds);
+                DropDirectSubscriptionPrefs(directIds);
                 picked.Clear();calendarGrid.RefreshTiles();
                 var result=clear.Checked?(await RemoveDownloads(mine,true)).Summary():"已有任务和文件保留。";
                 status.Text=$"已取消 {directIds.Count} 部追番 · {result}";
