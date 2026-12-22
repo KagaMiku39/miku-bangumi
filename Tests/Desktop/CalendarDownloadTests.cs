@@ -61,6 +61,23 @@ partial class Desk{
         first.LastAttemptUtc=DateTime.UtcNow.AddMinutes(-3);
         check=SyncDirect();Pump();check.GetAwaiter().GetResult();
         DesktopTests.Check(searches==calls+1&&first.LastError==""&&poll.Submitted.Count==1,"failed check retries before normal interval and deduplicates");
+        var normalLookup=LookupEpisodes;
+        last=4;
+        LookupEpisodes=(_,_,_)=>throw new System.Net.Http.HttpRequestException("offline");
+        first.LastAttemptUtc=DateTime.UtcNow.AddMinutes(-16);
+        check=SyncDirect();Pump();check.GetAwaiter().GetResult();
+        DesktopTests.Check(first.LastError.Length>0&&poll.Submitted.Count==1,"network outage preserves queue and schedules retry");
+        LookupEpisodes=normalLookup;
+        for(int i=4;i<=15;i++){
+            last=i;
+            first.LastAttemptUtc=DateTime.UtcNow.AddMinutes(i==4?-3:-16);
+            check=SyncDirect();Pump();check.GetAwaiter().GetResult();
+            var requests=searches;
+            for(int tick=0;tick<30;tick++)SyncDirect().GetAwaiter().GetResult();
+            DesktopTests.Check(poll.Submitted.Count==i-2&&poll.Submitted.Distinct().Count()==i-2&&
+                searches==requests&&State.Read().Jobs.ContainsKey(first.Id+"-"+i),"automatic release persists once with 30 idle ticks "+i);
+        }
+        last=3;
         state.Jobs.Clear();tasks.Clear();poll.Queue!.Clear();poll.Submitted.Clear();
         state.DownloadsPaused=true;
         Click(0);
@@ -148,6 +165,25 @@ partial class Desk{
         int opened=0;
         PreviewPlayback=file=>{if(file.EndsWith("fixture.mkv"))opened++;};
         var poster=shelf.Controls.OfType<Poster>().Single(p=>p.Id=="810000004");
+        var inserted=Enumerable.Range(0,60).Select(i=>new DirectSubscription{Id=(901000000+i).ToString(),Title="Card"+i.ToString("00")}).ToList();
+        foreach(var item in inserted)DirectStore.All[item.Id]=item;
+        UpdateShelf();
+        var retained=shelf.Controls.OfType<Poster>().ToDictionary(p=>p.Id);
+        DesktopTests.Check(retained.Count>=60&&retained[poster.Id]==poster&&retained.Values.All(p=>p.Size==poster.Size),"incremental shelf inserts reuse existing cards and size new ones");
+        shelf.AutoScrollPosition=new Point(0,250);var scrolled=shelf.AutoScrollPosition;
+        DirectStore.All.Remove(inserted[0].Id);UpdateShelf();
+        DesktopTests.Check(scrolled.Y<0&&shelf.AutoScrollPosition==scrolled&&retained[inserted[0].Id].IsDisposed&&
+            shelf.Controls.OfType<Poster>().All(p=>retained[p.Id]==p),"removing one of 60 cards preserves scroll and remaining handles");
+        picked.UnionWith(retained.Keys);anchor=poster.Id;UpdateShelf();
+        void ShelfClick(MouseButtons button,Point at)=>typeof(Control).GetMethod("OnMouseClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
+            .Invoke(shelf,[new MouseEventArgs(button,1,at.X,at.Y,0)]);
+        ShelfClick(MouseButtons.Right,new Point(1,10));
+        DesktopTests.Check(picked.Count>1&&poster.Picked&&shelfActions[1].Enabled,"shelf right click does not clear selection");
+        ShelfClick(MouseButtons.Left,new Point(1,10));
+        DesktopTests.Check(picked.Count==0&&anchor==null&&!poster.Picked&&!shelfActions[1].Enabled&&hints.Text==""&&shelf.AutoScrollPosition==scrolled,
+            "shelf blank click clears multi-selection without scroll, unsubscribe or stale shift anchor");
+        foreach(var item in inserted)DirectStore.All.Remove(item.Id);
+        UpdateShelf();
         BeginInvoke((Action)(()=>{
             var dialog=OwnedForms.Single(f=>f.Text=="选集播放");
             var episode=dialog.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().Single();

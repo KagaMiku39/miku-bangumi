@@ -1,19 +1,20 @@
 partial class Desk{
     async void Unsubscribe(){
         if(working||busy){status.Text="同步结束后可退订。";return;}
+        if(picked.Count==0){status.Text="请先选择番剧";return;}
         var scope=picked.ToHashSet();
-        var direct=DirectStore.All.Values.Where(x=>scope.Count==0||scope.Contains(x.Id)).ToArray();
+        var direct=DirectStore.All.Values.Where(x=>scope.Contains(x.Id)).ToArray();
         if(direct.Length>0){
             if(!await WaitForClearSlot())return;
             working=true;UpdateHead();
             bool saved=false;
             try{
-                if(!picked.SetEquals(scope)||scope.Count==0&&direct.Length!=DirectStore.All.Count||
+                if(!picked.SetEquals(scope)||
                     direct.Any(x=>DirectStore.All.GetValueOrDefault(x.Id)!=x)){status.Text="追番列表已变化，请重新选择。";return;}
                 var directIds=direct.Select(x=>x.Id).ToHashSet();
                 var mine=state.Jobs.Values.Where(j=>directIds.Contains(IdOf(j.Key))).ToArray();
                 using var confirm=Dialog("取消追番",544,239);
-                Say(confirm,$"取消{(scope.Count==0?"全部":"所选")} {direct.Length} 部追番？",22,16,500,33,true);
+                Say(confirm,$"取消所选 {direct.Length} 部追番？",22,16,500,33,true);
                 Say(confirm,string.Join("、",direct.Take(4).Select(x=>x.Title))+(direct.Length>4?" 等":""),22,54,500,33);
                 var clear=Put(confirm,new SwitchBox{Text=$"同时移除 {mine.Length} 项关联下载",Enabled=mine.Length>0},22,94,500,30);
                 var note=Say(confirm,"已有任务和文件会保留。",22,127,500,32);

@@ -196,7 +196,7 @@ partial class Desk{
         shelfActions[1].ForeColor=pink;shelfActions[1].BackColor=rose;
         BuildSchedule();
         Tip(planButton,"为所选番剧安排下载。未选择时使用全部追番。");
-        Tip(shelfActions[1],"未选择时将确认取消全部追番。默认保留下载任务和文件。");
+        Tip(shelfActions[1],"取消所选追番。Ctrl+A 全选，默认保留下载任务和文件。");
         var deleteSelected=Btn("删除",454,602,94,()=>_=ClearCompletedDownloads());
         deleteSelected.ForeColor=pink;deleteSelected.BackColor=rose;
         jobActions.AddRange([deleteSelected,Btn("开始",302,602,70,()=>_=StartSelectedDownloads()),
@@ -220,6 +220,17 @@ partial class Desk{
         jobs.ContextMenuStrip=menu;
         foreach(var b in jobActions)b.Visible=false;jobs.Visible=false;
         shelf.Resize+=(_,_)=>ResizePosters();
+        shelf.MouseClick+=(_,e)=>{
+            if(e.Button!=MouseButtons.Left||!shelf.ClientRectangle.Contains(e.Location)||
+                shelf.GetChildAtPoint(e.Location)!=null)return;
+            anchor=null;
+            if(picked.Count==0)return;
+            picked.Clear();
+            foreach(var p in shelf.Controls.OfType<Poster>().Where(p=>p.Picked)){
+                p.Picked=false;p.Invalidate();
+            }
+            shelf.Focus();UpdateSelection();
+        };
         FormClosed+=(_,_)=>{foreach(var pic in covers.Values)pic?.Dispose();};
     }
     void CalendarView()=>SelectPage(Page.Calendar);
@@ -260,9 +271,9 @@ partial class Desk{
         int w=Math.Max(64,usable/columns-2*gap);
         var size=new Size(w,(int)(w*1.4)+LogicalToDeviceUnits(49));
         var padding=new Padding(gap,0,gap,0);
-        if(shelf.Controls.Count==0||shelf.Controls[0] is not Poster first||first.Size==size&&first.Margin==padding)return;
+        if(!shelf.Controls.OfType<Poster>().Any(p=>p.Size!=size||p.Margin!=padding))return;
         shelf.SuspendLayout();
-        try{foreach(var p in shelf.Controls.OfType<Poster>()){p.Margin=padding;p.Size=size;p.Invalidate();}}
+        try{foreach(var p in shelf.Controls.OfType<Poster>())if(p.Size!=size||p.Margin!=padding){p.Margin=padding;p.Size=size;p.Invalidate();}}
         finally{shelf.ResumeLayout(true);}
         shelf.Invalidate(true);
     }
@@ -290,13 +301,25 @@ partial class Desk{
         var map=groups.Values.Select(g=>(Key:g.Key,Name:g.First().Name)).Concat(waitingIds.Select(p=>(Key:p.Key,Name:p.Value)))
             .Where(p=>VisibleShow(p.Key,p.Name)).OrderBy(p=>p.Name).ToArray();
         var cards=shelf.Controls.OfType<Poster>().ToArray();
-        if(!cards.Select(p=>p.Id).SequenceEqual(map.Select(p=>p.Key)) || (cards.Length==0&&shelf.Controls.Count==0)){
+        if(!cards.Select(p=>(p.Id,p.Text)).SequenceEqual(map) || (cards.Length==0&&shelf.Controls.Count==0)){
+            var scroll=shelf.AutoScrollPosition;
+            var wanted=map.ToHashSet();
+            var kept=cards.Where(p=>wanted.Contains((p.Id,p.Text))).ToDictionary(p=>p.Id);
             shelf.SuspendLayout();
-            foreach(var old in cards)tips.SetToolTip(old,null);
-            while(shelf.Controls.Count>0)shelf.Controls[0].Dispose();
+            try{
+            foreach(var child in shelf.Controls.Cast<Control>().ToArray()){
+                if(child is Poster keep&&kept.ContainsKey(keep.Id))continue;
+                tips.SetToolTip(child,null);child.Dispose();
+            }
+            int pos=0;
             foreach(var (id,name) in map){
+                int at=pos++;
+                if(kept.TryGetValue(id,out var prior)){
+                    if(shelf.Controls[at]!=prior)shelf.Controls.SetChildIndex(prior,at);
+                    continue;
+                }
                 var p=new Poster(id,name){Font=small,Cover=covers.GetValueOrDefault(id)};
-                shelf.Controls.Add(p);Tip(p,name);
+                shelf.Controls.Add(p);shelf.Controls.SetChildIndex(p,at);Tip(p,name);
                 void OpenPoster(){
                     picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
                     if(IsFolderCard(id))BrowseLocal(id,name);
@@ -352,7 +375,9 @@ partial class Desk{
                 shelf.Controls.Add(new Label{Text=EmptyShelf(),AutoSize=true,ForeColor=muted});
                 if(ShowOnboarding())AddOnboardingButton(shelf);
             }
-            ResizePosters();shelf.ResumeLayout(true);
+            ResizePosters();
+            }finally{shelf.ResumeLayout(true);}
+            if(kept.Count>0&&scroll.Y<0&&shelf.AutoScrollPosition!=scroll)shelf.AutoScrollPosition=new Point(0,-scroll.Y);
         }
         if(map.Length==0&&shelf.Controls[0] is Label empty){
             empty.Text=EmptyShelf();
@@ -422,6 +447,7 @@ partial class Desk{
             jobActions[1].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(t=>t.progress<1&&Stopped(t));
             jobActions[2].Enabled=!busy&&!working&&pickedTasks.Any(Active);
         }
+        shelfActions[1].Enabled=picked.Count>0;
         hints.Text=picked.Count==0?"":"已选 "+picked.Count+" 部";
         planButton.BackColor=aqua;planButton.ForeColor=Color.White;
     }
@@ -435,7 +461,7 @@ partial class Desk{
             return base.ProcessCmdKey(ref m,key);
         }
         if(key==(Keys.Control|Keys.F)){search.Focus();search.SelectAll();return true;}
-        if(key==Keys.Escape){if(search.Text.Length>0)search.Clear();else{picked.Clear();jobPicked.Clear();ApplyJobSelection();if(library)UpdateShelf();}return true;}
+        if(key==Keys.Escape){if(search.Text.Length>0)search.Clear();else{anchor=null;picked.Clear();jobPicked.Clear();ApplyJobSelection();if(library)UpdateShelf();}return true;}
         if(search.Focused)return base.ProcessCmdKey(ref m,key);
         if(key==(Keys.Control|Keys.A)){
             if(library){picked.UnionWith(shelf.Controls.OfType<Poster>().Select(p=>p.Id));UpdateShelf();}
