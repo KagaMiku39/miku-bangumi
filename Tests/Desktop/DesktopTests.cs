@@ -366,6 +366,14 @@ static partial class DesktopTests {
         Check(RecentEpisodes.Candidates(releases,waiting,(j,_)=>j.Key.StartsWith("4-")||j.Key.StartsWith("5-"),12,today).Length==0,
             "do not promote obsolete, stopped or unowned tasks");
         Check(RecentEpisodes.Date(releases[0] with{ReleaseDay=null},t with{creation_date=1797163200})==new DateOnly(2026,12,13),"legacy job date fallback");
+        var completedNewest=new[]{Release("6-1",1),Release("6-2",0)};
+        var fallbackTasks=completedNewest.ToDictionary(j=>j.Hash,j=>j.Hash=="6-2"
+            ? t with{hash=j.Hash,state="downloading",progress=1,priority=30}
+            : t with{hash=j.Hash,state="queuedDL",progress=0,priority=30});
+        Check(RecentEpisodes.Candidates(completedNewest,fallbackTasks,(_,_)=>true,12,today).SequenceEqual(["6-1"]),
+            "completed newest episode lets the older queued backlog be promoted");
+        Check(RecentEpisodes.Candidates(completedNewest,fallbackTasks,(_,_)=>true,12,today,["6-2"]).Length==0,
+            "manual newest keeps its whole show out of automatic fallback");
         Sync.Note("token=TEST_SECRET&x");
         Check(!File.ReadAllText("同步记录.txt").Contains("TEST_SECRET"),"redacted log");
         var state=State.Read();

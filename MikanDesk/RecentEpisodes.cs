@@ -11,10 +11,20 @@ static class RecentEpisodes {
         int limit=slots>=6?2:1;
         var recent=new List<(Transfer Task,DateOnly Day)>();
         foreach(var group in jobs.GroupBy(j=>j.Key.Split('-')[0])){
-            var j=group.MaxBy(j=>j.Episode)!;
-            if(manual?.Contains(j.Hash)==true||!tasks.TryGetValue(j.Hash,out var t)||!SlotPolicy.Backlog(t)||!owned(j,t))continue;
-            if(Date(j,t) is not {} day||day>today||today.DayNumber-day.DayNumber>=7)continue;
-            recent.Add((t,day));
+            bool Eligible(Job job,out Transfer task,out DateOnly day){
+                task=null!;day=default;
+                if(manual?.Contains(job.Hash)==true||!tasks.TryGetValue(job.Hash,out var t)||!SlotPolicy.Backlog(t)||!owned(job,t))return false;
+                if(Date(job,t) is not {} value||value>today||today.DayNumber-value.DayNumber>=7)return false;
+                task=t;day=value;return true;
+            }
+            var newest=group.MaxBy(j=>j.Episode)!;
+            if(manual?.Contains(newest.Hash)==true)continue;
+            if(Eligible(newest,out var t,out var day)){recent.Add((t,day));continue;}
+            // If the newest episode is already complete (or otherwise not actionable),
+            // the newest older queued backlog may still be promoted. A manual newest
+            // episode keeps its whole show out of automatic promotion (above).
+            var older=group.Where(j=>!ReferenceEquals(j,newest)).OrderByDescending(j=>j.Episode).FirstOrDefault(j=>Eligible(j,out _,out _));
+            if(older!=null&&Eligible(older,out var fallback,out var fallbackDay))recent.Add((fallback,fallbackDay));
         }
         // A promoted episode may still be waiting in the top queue zone rather
         // than actively downloading. It already occupies one of the limited
