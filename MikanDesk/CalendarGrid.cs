@@ -22,15 +22,12 @@ sealed class CalendarGrid : ScrollableControl {
     internal int TileCount=>tiles.Count;
     internal int ImageCount=>images.Count;
     int current,hover=-1;
-    readonly System.Windows.Forms.Timer followDelay=new(){Interval=260};
-    Airing? followPending;
     int Step=>LogicalToDeviceUnits(208);
     int Usable=>Math.Max(1,Width-SystemInformation.VerticalScrollBarWidth);
     int Columns=>Math.Max(1,Usable/LogicalToDeviceUnits(140));
     int Cell=>Usable/Columns;
     public CalendarGrid(){
         DoubleBuffered=true;AutoScroll=true;TabStop=true;ResizeRedraw=true;
-        followDelay.Tick+=(_,_)=>{followDelay.Stop();var row=followPending;followPending=null;if(row!=null&&Items.Contains(row))ToggleFollow?.Invoke(row);};
         AccessibleRole=AccessibleRole.List;
         SetStyle(ControlStyles.Selectable|ControlStyles.StandardDoubleClick,true);
         AccessibleDescription="方向键选择，Enter 搜索 Bangumi，空格切换追番，Shift+F10 打开菜单";
@@ -90,20 +87,13 @@ sealed class CalendarGrid : ScrollableControl {
         if(i<0||e.Button is not (MouseButtons.Left or MouseButtons.Right))return;
         current=i;Focus();DescribeCurrent();
         if(e.Button==MouseButtons.Right)ShowActions(e.Location);
-        else if(e.Clicks==1){
-            followDelay.Stop();followPending=Items[i];
-            followDelay.Start();
-        }
     }
     protected override void OnMouseDoubleClick(MouseEventArgs e){
         base.OnMouseDoubleClick(e);
-        followDelay.Stop();
-        followPending=null;
         int i=Hit(e.Location);
         if(e.Button==MouseButtons.Left&&i>=0&&i==current)OpenTitle?.Invoke(Items[i].Id);
     }
     void ShowActions(Point point){
-        followDelay.Stop();followPending=null;
         var row=Items[current];
         actions.AccessibleName=row.Name;
         bool followed=IsFollowed?.Invoke(row)==true;

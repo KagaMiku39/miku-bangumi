@@ -713,6 +713,8 @@ partial class Desk{
         var card=calendarGrid.Card(1);
         GridEvent("OnMouseClick",new MouseEventArgs(MouseButtons.Left,1,card.X+5,card.Y+5,0));
         DesktopTests.Check(chosen==null&&toggled==0,"single click selects only");
+        Thread.Sleep(350);Application.DoEvents();
+        DesktopTests.Check(chosen==null&&toggled==0,"single click never toggles follow after the follow-delay window");
         GridEvent("OnMouseDoubleClick",new MouseEventArgs(MouseButtons.Left,2,card.X+5,card.Y+5,0));
         DesktopTests.Check(chosen==calendarGrid.Items[1].Id&&toggled==0,"double click opens selected details only");
         GridEvent("OnKeyDown",new KeyEventArgs(Keys.Space));
