@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 class LibraryPrefs {
+    const string FileName="library.json",Backup=FileName+".bak";
+    bool recovered;
     public bool Dark {get;set;}
     public bool Floating {get;set;}=true;
     public bool MikanEnabled {get;set;}
@@ -20,14 +22,37 @@ class LibraryPrefs {
     public HashSet<string> Requested {get;set;}=new();
     public HashSet<string> Resume {get;set;}=new();
     public Dictionary<string,string> Unsubscribed {get;set;}=new();
+    static LibraryPrefs Load(string path){
+        var data=File.ReadAllBytes(path);
+        using var document=JsonDocument.Parse(data);
+        if(document.RootElement.ValueKind!=JsonValueKind.Object)throw new InvalidDataException();
+        return JsonSerializer.Deserialize<LibraryPrefs>(data)??throw new InvalidDataException();
+    }
     public static LibraryPrefs Read(){
-        if(!File.Exists("library.json"))return new();
-        return JsonSerializer.Deserialize<LibraryPrefs>(File.ReadAllBytes("library.json"))??throw new InvalidDataException();
+        if(!File.Exists(FileName)&&!File.Exists(Backup))return new();
+        try{return Load(FileName);}
+        catch(Exception ex) when(ex is JsonException or InvalidDataException or FileNotFoundException){
+            try{
+                var result=Load(Backup);
+                result.recovered=true;
+                Sync.Note("偏好文件不可读，已恢复上次成功保存的备份。");
+                return result;
+            }catch(Exception inner) when(inner is JsonException or InvalidDataException or FileNotFoundException){
+                Sync.Note("偏好文件不可读且没有可用备份，已使用默认偏好。");
+                return new(){recovered=true};
+            }
+        }
     }
     public void Save(){
-        var path=Path.GetRandomFileName();
-        File.WriteAllBytes(path,JsonSerializer.SerializeToUtf8Bytes(this));
-        File.Move(path,"library.json",true);
+        string tmp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            using(var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
+                JsonSerializer.Serialize(stream,this);stream.Flush(true);
+            }
+            if(File.Exists(FileName))File.Replace(tmp,FileName,recovered?FileName+".corrupt":Backup);
+            else File.Move(tmp,FileName);
+            recovered=false;
+        }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
     public bool Manual(string id,int episode,bool existing)=>ManualThrough.TryGetValue(id,out var cutoff)?episode<=cutoff:ManualNew&&!existing;
     public bool Follow(string id)=>ManualThrough.GetValueOrDefault(id)!=int.MaxValue;
