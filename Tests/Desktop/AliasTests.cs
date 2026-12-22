@@ -214,6 +214,29 @@ static partial class DesktopTests {
         Check(partial.Rows.Any(r=>r.Episode==14)&&partial.Error.Contains("补搜超时"),
             "cancelled pending primary returns the official partial result with a timeout marker");
         cancelGate.TrySetResult(new([],""));
+        var supplementGate=new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var supplementCache=new ReleaseCache((_,q)=>q==raceJp?supplementGate.Task:
+            Task.FromResult(new SearchResult([],"")),()=>0);
+        using var supplementBudget=new CancellationTokenSource();
+        var supplementFind=supplementCache.Find(raceIndex,raceJp,12,supplementBudget.Token,
+            supplement:Task.FromResult(new SearchResult([Episode(15)],"")));
+        await Task.Delay(25);
+        supplementBudget.Cancel();
+        var supplementPartial=await supplementFind.WaitAsync(TimeSpan.FromSeconds(2));
+        Check(supplementPartial.Rows.Any(r=>r.Episode==15)&&supplementPartial.Error.Contains("补搜超时"),
+            "supplement result survives a cancelled pending primary");
+        supplementGate.TrySetResult(new([],""));
+        var blankGate=new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blankCache=new ReleaseCache((_,_)=>blankGate.Task,()=>0);
+        var blankIndex=new AliasIndex("85","空白测试标题");
+        using var blankBudget=new CancellationTokenSource();
+        var blankFind=blankCache.Find(blankIndex,"空白测试标题",0,blankBudget.Token);
+        await Task.Delay(25);
+        blankBudget.Cancel();
+        bool blankCancelled=false;
+        try{await blankFind.WaitAsync(TimeSpan.FromSeconds(2));}catch(OperationCanceledException){blankCancelled=true;}
+        Check(blankCancelled,"cancelling a pending primary without partial rows propagates cancellation");
+        blankGate.TrySetResult(new([],""));
         now=59999;await cache.Find(index,cn,0,default);
         Check(calls.Count==2,"positive cache hit through 59999ms");
         now++;await cache.Find(index,cn,2,default);
