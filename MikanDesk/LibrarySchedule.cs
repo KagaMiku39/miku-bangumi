@@ -30,7 +30,14 @@ partial class Desk {
     void SelectSeason(int key){
         shelfSeason=key;
         seasonBox.Text=key==0?"全部季度  ▾":$"{key/100} 年 {"冬春夏秋"[key%100/3]}季  ▾";
+        MarkSeason();
         _=ReadSchedule();
+    }
+    void MarkSeason(){
+        if(seasonBox is null)return;
+        bool open=seasonPopup?.Visible==true;
+        seasonBox.BackColor=open?mint:soft;
+        seasonBox.ForeColor=open?accent:ink;
     }
     ToolStripDropDown? seasonPopup,dayPopup;
     Control? dismissedBy;
@@ -63,7 +70,7 @@ partial class Desk {
             owner.MouseUp+=Seen;
         }
         dayBox.ResetInteraction();seasonBox.ResetInteraction();
-        MarkDay();
+        MarkDay();MarkSeason();
         if(IsHandleCreated)BeginInvoke(menu.Dispose);
     }
     void PickSeason(){
@@ -86,7 +93,7 @@ partial class Desk {
             int month=1+i*3;
             choices.Add(Button("冬春夏秋"[i]+"季",10+114*(i%2),52+42*(i/2),108,()=>Choose(year*100+month)));
         }
-        Button("全部季度",10,136,222,()=>Choose(0));
+        var allQuarters=Button("全部季度",10,136,222,()=>Choose(0));
         void UpdateYear(){
             yearText.Text=year+" 年";
             previous.Enabled=year>2012;nextYear.Enabled=year<DateTime.Today.Year+1;
@@ -94,12 +101,15 @@ partial class Desk {
                 bool on=year*100+1+3*i==shelfSeason;
                 choices[i].BackColor=on?mint:soft;choices[i].ForeColor=on?accent:ink;
             }
+            bool allOn=shelfSeason==0;
+            allQuarters.BackColor=allOn?mint:soft;allQuarters.ForeColor=allOn?accent:ink;
         }
         previous.Click+=(_,_)=>{year--;UpdateYear();};
         nextYear.Click+=(_,_)=>{year++;UpdateYear();};
         UpdateYear();
         menu.Closed+=(_,e)=>{seasonPopup=null;PickerClosed(menu,seasonBox,e);};
         menu.Show(seasonBox,new Point(0,seasonBox.Height));
+        MarkSeason();
     }
     static string DayText(int day)=>day<0?"全部星期":
         (day==Weekday(DateTime.Today)?"今天 · ":"")+CalendarGrid.Week[day];

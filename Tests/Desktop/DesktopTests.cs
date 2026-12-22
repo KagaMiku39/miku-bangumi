@@ -455,7 +455,7 @@ static partial class DesktopTests {
         desk.ExerciseCalendarUnfollowDirectIntentCleanup();
         desk.ExerciseDayLabelRefresh();
         desk.ExercisePickerFeedback();
-        desk.ExerciseRecordSelection();
+        desk.ExerciseSeasonPickerFeedback();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }

@@ -78,11 +78,6 @@ partial class Desk {
     static Color rose=>Palette[7];
     internal static Color soft=>Palette[8];
     SoftButton appearance=null!;
-    SoftButton recordButton=null!;
-    bool recordActive;
-#pragma warning disable CS0649 // Assigned by the desktop test harness to intercept the log opener.
-    internal Action<string>? RecordLauncher;
-#pragma warning restore CS0649
     internal void SetTheme(bool dark,bool persist=false){
         if(Night!=dark){
             var old=Palette;
@@ -167,20 +162,9 @@ partial class Desk {
         modeName.TextChanged+=(_,_)=>Tip(speed,modeName.Text);
         modeHint.TextChanged+=(_,_)=>Tip(counts,modeHint.Text);
         var help=Btn("帮助",15,603,49,()=>Open(Path.GetFullPath("使用说明.txt")),icon:"\uE897");
-        recordButton=Btn("记录",71,603,49,OpenRecord,icon:"\uE81C");
-        help.Font=recordButton.Font=small;help.Quiet=recordButton.Quiet=true;help.Symbol=recordButton.Symbol="";
+        var log=Btn("记录",71,603,49,()=>{if(!File.Exists("同步记录.txt"))Sync.Note("暂无记录");Open(Path.GetFullPath("同步记录.txt"));},icon:"\uE81C");
+        help.Font=log.Font=small;help.Quiet=log.Quiet=true;help.Symbol=log.Symbol="";
         StyleModes();
-    }
-    void OpenRecord(){
-        recordActive=true;StyleRecord();
-        if(!File.Exists("同步记录.txt"))Sync.Note("暂无记录");
-        (RecordLauncher??Open)(Path.GetFullPath("同步记录.txt"));
-    }
-    void StyleRecord(){
-        if(recordButton is null)return;
-        recordButton.BackColor=recordActive?aqua:soft;
-        recordButton.ForeColor=recordActive?Color.White:ink;
-        recordButton.Invalidate();
     }
     void StyleModes(){
         for(int i=0;i<modes.Count;i++){
