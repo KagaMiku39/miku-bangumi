@@ -26,11 +26,14 @@ sealed class DirectShadow {
     internal DirectShadow(string path="direct-shadow.v1.json"){
         this.path=path;
         try{
-            if(File.Exists(path)&&new FileInfo(path).Length<512000)
-                outcomes=JsonSerializer.Deserialize<Dictionary<string,Outcome>>(File.ReadAllBytes(path))??new();
-            foreach(var pair in outcomes){
-                pair.Value.Hash=pair.Key;
-                if(pair.Value.Result=="active"&&DateTime.UtcNow-pair.Value.StartedUtc>TimeSpan.FromHours(6))pair.Value.Result="interrupted";
+            if(File.Exists(path)&&new FileInfo(path).Length<512000){
+                var loaded=JsonSerializer.Deserialize<Dictionary<string,Outcome?>>(File.ReadAllBytes(path))??new();
+                foreach(var pair in loaded){
+                    if(pair.Value==null)continue;
+                    pair.Value.Hash=pair.Key;
+                    if(pair.Value.Result=="active"&&DateTime.UtcNow-pair.Value.StartedUtc>TimeSpan.FromHours(6))pair.Value.Result="interrupted";
+                    outcomes[pair.Key]=pair.Value;
+                }
             }
         }catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}
     }
