@@ -374,6 +374,32 @@ static partial class DesktopTests {
             "completed newest episode lets the older queued backlog be promoted");
         Check(RecentEpisodes.Candidates(completedNewest,fallbackTasks,(_,_)=>true,12,today,["6-2"]).Length==0,
             "manual newest keeps its whole show out of automatic fallback");
+        var stoppedNewest=new[]{Release("7-1",1),Release("7-2",0)};
+        var stoppedTasks=stoppedNewest.ToDictionary(j=>j.Hash,j=>j.Hash=="7-2"
+            ? t with{hash=j.Hash,state="stoppedDL",progress=0,priority=30}
+            : t with{hash=j.Hash,state="queuedDL",progress=0,priority=30});
+        Check(RecentEpisodes.Candidates(stoppedNewest,stoppedTasks,(_,_)=>true,12,today).SequenceEqual(["7-1"]),
+            "stopped newest episode also falls back to an older queued backlog");
+        var missingNewest=new[]{Release("8-1",1),Release("8-2",0)};
+        var missingTasks=missingNewest.ToDictionary(j=>j.Hash,j=>j.Hash=="8-1"
+            ? t with{hash=j.Hash,state="queuedDL",progress=0,priority=30}
+            : t with{hash=j.Hash,state="error",progress=0,priority=0});
+        Check(RecentEpisodes.Candidates(missingNewest,missingTasks,(_,_)=>true,12,today).SequenceEqual(["8-1"]),
+            "a missing newest task lets an older queued backlog be promoted");
+        var olderManual=new[]{Release("9-1",1),Release("9-2",0)};
+        var olderManualTasks=olderManual.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,
+            state=j.Hash=="9-2"?"downloading":"queuedDL",progress=j.Hash=="9-2"?1:0,priority=30});
+        Check(RecentEpisodes.Candidates(olderManual,olderManualTasks,(_,_)=>true,12,today,["9-1"]).Length==0,
+            "a manual older episode is never selected by automatic fallback");
+        var oldOutside=new[]{Release("10-1",7),Release("10-2",0)};
+        var oldOutsideTasks=oldOutside.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,
+            state=j.Hash=="10-2"?"downloading":"queuedDL",progress=j.Hash=="10-2"?1:0,priority=30});
+        Check(RecentEpisodes.Candidates(oldOutside,oldOutsideTasks,(_,_)=>true,12,today).Length==0,
+            "a fallback older episode outside the seven-day window is ignored");
+        var bothQueued=new[]{Release("11-1",1),Release("11-2",0)};
+        var bothQueuedTasks=bothQueued.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,state="queuedDL",progress=0,priority=30});
+        Check(RecentEpisodes.Candidates(bothQueued,bothQueuedTasks,(_,_)=>true,12,today).SequenceEqual(["11-2"]),
+            "two queued episodes still promote only the newest one");
         Sync.Note("token=TEST_SECRET&x");
         Check(!File.ReadAllText("同步记录.txt").Contains("TEST_SECRET"),"redacted log");
         var state=State.Read();
