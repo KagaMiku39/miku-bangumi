@@ -40,3 +40,6 @@
 !/.team/handoff/docs-02.md
 **/bin/
 **/obj/
+!/Tests/SeasonAudit/*.cjs
+!/Tests/SeasonAudit/selftest/
+!/Tests/SeasonAudit/selftest/run.cjs
