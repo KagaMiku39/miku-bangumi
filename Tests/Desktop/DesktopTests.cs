@@ -409,6 +409,7 @@ static partial class DesktopTests {
         CheckRecovery();
         desk.ExerciseUnsubscribeDirectIntentCleanup();
         desk.ExerciseCalendarUnfollowDirectIntentCleanup();
+        desk.ExerciseDayLabelRefresh();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }

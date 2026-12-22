@@ -294,6 +294,7 @@ partial class Desk{
         }catch{covers.Remove(id);}
     }
     void UpdateShelf(){
+        RefreshDayLabel();
         var groups=Episodes().Where(e=>!state.Blocked.Contains(e.Id)||e.Job!=null).GroupBy(e=>e.Id).ToDictionary(g=>g.Key);
         // A directly-followed show is visible immediately, even before its first
         // new episode after subscribing has been published/downloaded.

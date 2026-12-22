@@ -84,6 +84,10 @@ partial class Desk {
     }
     static string DayText(int day)=>day<0?"全部星期":
         (day==Weekday(DateTime.Today)?"今天 · ":"")+CalendarGrid.Week[day];
+    void RefreshDayLabel(){
+        if(dayBox is null)return;
+        if(dayBox.Text!=DayText(shelfDay)+"  ▾")MarkDay();
+    }
     void MarkDay(){
         dayBox.Text=DayText(shelfDay)+"  ▾";
         dayBox.BackColor=shelfDay<0?soft:mint;
