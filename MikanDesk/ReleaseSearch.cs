@@ -96,7 +96,10 @@ partial class Desk {
 
     static async Task<SearchResult> FetchDirect(DirectSubscription sub,CancellationToken token,int after=0,bool backfill=false){
         using var budget=CancellationTokenSource.CreateLinkedTokenSource(token);
-        budget.CancelAfter(TimeSpan.FromSeconds(10));
+        // Cold Bangumi alias resolution can take ~4-5s before the four search
+        // sources even start; a 10s whole-call budget used to cancel that first
+        // search and report zero rows for expanded titles.
+        budget.CancelAfter(TimeSpan.FromSeconds(16));
         try{
             var index=await DirectAliases.Resolve(sub.Id,sub.Title,budget.Token,BangumiInfo.GetForAliases).ConfigureAwait(false);
             if(sub.Season>0&&sub.Cover.Length>0){
@@ -126,7 +129,7 @@ partial class Desk {
             if(!backfill||!ReleaseCache.HasGaps(result,after)||budget.IsCancellationRequested)return result;
             return await ForeignSearch.Supplement(index,sub.Query,result,budget.Token).ConfigureAwait(false);
         }catch(OperationCanceledException)when(!token.IsCancellationRequested){
-            return new([],"检索超过10秒，已跳过该来源等待");
+            return new([],"检索超过16秒，已跳过该来源等待");
         }
     }
     static async Task<SearchResult> SearchSources(AliasIndex index,string query){

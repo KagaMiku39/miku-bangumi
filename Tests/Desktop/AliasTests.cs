@@ -63,6 +63,14 @@ static partial class DesktopTests {
             Check(index.Id=="81"&&hit.Version==index.Version&&hit.Alternates(title).SequenceEqual(queries)&&
                 hit.Analyze(release).episode==10&&new AliasIndex("81",title).Analyze(release).episode==0,
                 "cold and persisted aliases recognize full bilingual release "+title);
+            if(title==nia){
+                var slow=await new AliasCache("slow-"+subject.Id+".json").Resolve("81",title,default,async(_,_)=>{
+                    await Task.Delay(2300);
+                    return subject;
+                });
+                Check(slow.Alternates(title).SequenceEqual(queries),
+                    "verified metadata slower than two seconds still resolves aliases");
+            }
             List<string> calls=[];
             var feeds=new ReleaseCache((_,query)=>{
                 calls.Add(query);

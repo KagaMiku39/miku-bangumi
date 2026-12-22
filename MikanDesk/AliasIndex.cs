@@ -56,7 +56,9 @@ sealed class AliasCache(string path="direct-aliases.json",string moegirl="moegir
                 // Reuse the calendar's verified result and in-flight search. A slow
                 // metadata request can still warm its cache after our wait ends.
                 var since=row==null?default:now.AddDays(-7);
-                subject=await lookup(title,since).WaitAsync(TimeSpan.FromSeconds(2),token).ConfigureAwait(false);
+                // A verified metadata lookup can take ~4s on a cold cache; the old
+                // 2s cap turned that into a zero-row search for expanded titles.
+                subject=await lookup(title,since).WaitAsync(TimeSpan.FromSeconds(5),token).ConfigureAwait(false);
             }catch(Exception ex)when(ex is TimeoutException or System.Net.Http.HttpRequestException or IOException){}
             if(subject==null||!AliasIndex.MatchesSubject(title,subject)){
                 lock(records){
