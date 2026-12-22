@@ -139,7 +139,7 @@ partial class Desk {
             int season=Season();
             var parts=a.Id.Split('-');
             if(parts.Length>1&&int.TryParse(parts[1],out int value))season=value;
-            return new DirectSubscription{Id=DirectId(a.Name),Title=a.Name,Query=DirectQuery(a.Name),Season=season,Day=a.Day,Cover=a.Cover,Baseline=-1};
+            return new DirectSubscription{Id=DirectId(a.Name),Title=a.Name,Query=DirectQuery(a.Name),Season=season,Day=a.Day,Cover=a.Cover,Updated=a.Updated,Baseline=-1};
         }
         async Task ToggleDirect(Airing a,bool automatic=true,bool choose=false){
             string key=TitleMatch.Key(a.Name);
@@ -252,6 +252,7 @@ partial class Desk {
                 var ordered=items.OrderBy(a=>a.Day==0?8:a.Day).ToArray();
                 bool changed=!rows.SequenceEqual(ordered);
                 cached=offline;rows=ordered;
+                BackfillDirectSchedule(ordered);
                 var scheduled=items.Where(a=>a.Openable&&a.MikanId.Length>0).Select(a=>a with{Id=a.MikanId}).ToList();
                 if(mikan)IndexSeason(requested,scheduled.Count>0?scheduled:(indexRows??items));
                 Filter(changed);

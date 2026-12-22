@@ -456,6 +456,7 @@ static partial class DesktopTests {
         desk.ExerciseDayLabelRefresh();
         desk.ExercisePickerFeedback();
         desk.ExerciseSeasonPickerFeedback();
+        desk.ExerciseScheduleTimeDisplay();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }
@@ -736,6 +737,7 @@ partial class Desk{
     }
     internal void Exercise(string? cache){
         DesktopTests.Check(shelfDay==Weekday(DateTime.Today)&&dayBox.Text.Contains("今天")&&
+            shelfSeason==Quarter(DateTime.Today)&&seasonBox.Text==SeasonText(shelfSeason)&&
             Weekday(new DateTime(2026,12,20))==7,"startup weekday and Sunday mapping");
         using(var trayGlyph=new System.Drawing.Icon("miku-tray.ico"))
             DesktopTests.Check(trayGlyph.Width>=16&&File.Exists("miku-ball.jpg"),"distinct Miku tray and floating-avatar assets are packaged");

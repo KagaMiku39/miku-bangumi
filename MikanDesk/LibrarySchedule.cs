@@ -4,13 +4,13 @@ partial class Desk {
     static int Weekday(DateTime date)=>date.DayOfWeek==DayOfWeek.Sunday?7:(int)date.DayOfWeek;
     readonly Dictionary<int,Dictionary<string,Airing>> schedules=new();
     readonly Dictionary<string,Airing> latestSchedule=new();
-    int shelfDay=Weekday(DateTime.Today),shelfSeason;
+    int shelfDay=Weekday(DateTime.Today),shelfSeason=Quarter(DateTime.Today);
     bool readingSchedule;
     string scheduleError="";
     CancellationTokenSource? seasonLoad;
     static int Quarter(DateTime date)=>date.Year*100+(date.Month-1)/3*3+1;
     void BuildSchedule(){
-        seasonBox=Btn("全部季度  ▾",213,75,145,PickSeason);
+        seasonBox=Btn(SeasonText(shelfSeason),213,75,145,PickSeason);
         seasonBox.Height=32;seasonBox.Font=small;
         dayBox=Btn("",367,75,145,PickDay);
         dayBox.Font=small;dayBox.Height=32;
@@ -22,14 +22,15 @@ partial class Desk {
                 if(dismissedBy==picker&&dismissedUp){dismissedBy=null;dismissedUp=false;}
             };
         readingSchedule=!testing&&prefs.MikanEnabled;
-        MarkDay();
+        MarkDay();MarkSeason();
         if(!testing)Shown+=(_,_)=>_=PrimeSchedule();
-        VisibleChanged+=(_,_)=>{if(Visible)MarkDay();};
+        VisibleChanged+=(_,_)=>{if(Visible){MarkDay();MarkSeason();}};
         FormClosed+=(_,_)=>{seasonLoad?.Cancel();seasonLoad?.Dispose();};
     }
+    static string SeasonText(int key)=>key==0?"全部季度  ▾":$"{key/100} 年 {"冬春夏秋"[key%100/3]}季  ▾";
     void SelectSeason(int key){
         shelfSeason=key;
-        seasonBox.Text=key==0?"全部季度  ▾":$"{key/100} 年 {"冬春夏秋"[key%100/3]}季  ▾";
+        seasonBox.Text=SeasonText(key);
         MarkSeason();
         _=ReadSchedule();
     }
@@ -121,7 +122,7 @@ partial class Desk {
         dayBox.Text=DayText(shelfDay)+"  ▾";
         bool open=dayPopup?.Visible==true;
         dayBox.BackColor=open?mint:soft;
-        dayBox.ForeColor=open||shelfDay>=0?accent:ink;
+        dayBox.ForeColor=open?accent:ink;
     }
     void SelectDay(int day){shelfDay=day;MarkDay();Render();}
     void PickDay(){
@@ -148,10 +149,23 @@ partial class Desk {
         if(library)Render();
     }
     Airing? ScheduleOf(string id){
-        if(DirectStore.All.TryGetValue(id,out var sub)&&(shelfSeason==0||shelfSeason==sub.Season))
-            return new Airing(id,sub.Title,sub.Cover,Math.Clamp(sub.Day,0,7),"");
+        if(DirectStore.All.TryGetValue(id,out var sub)&&(shelfSeason==0||sub.Season==0||shelfSeason==sub.Season))
+            return new Airing(id,sub.Title,sub.Cover,Math.Clamp(sub.Day,0,7),sub.Updated);
         var found=shelfSeason==0?latestSchedule.GetValueOrDefault(id):schedules.GetValueOrDefault(shelfSeason)?.GetValueOrDefault(id);
         return found??(shelfSeason==0?YucFeed.Meta(id):null);
+    }
+    // Existing follows predate the display-only schedule time. Backfill it from
+    // the calendar's public rows; never touch download/priority fields here.
+    void BackfillDirectSchedule(IReadOnlyList<Airing> items){
+        if(items.Count==0)return;
+        string[] names=items.Select(a=>a.Name).ToArray();
+        bool changed=false;
+        foreach(var sub in DirectStore.All.Values.Where(s=>s.Updated.Length==0)){
+            int hit=TitleMatch.Match(sub.Title,names,out _);
+            if(hit<0||items[hit].Updated.Length==0)continue;
+            sub.Updated=items[hit].Updated;changed=true;
+        }
+        if(changed)try{DirectStore.Save();}catch(IOException){}catch(UnauthorizedAccessException){}
     }
     bool VisibleShow(string id,string name){
         var airing=ScheduleOf(id);
@@ -168,7 +182,7 @@ partial class Desk {
             if(schedules.TryGetValue(Quarter(DateTime.Today),out var today))PosterSources.Prime(Quarter(DateTime.Today),today.Values);
             RefreshScheduleIndex();
         }catch(IOException){}catch(UnauthorizedAccessException){}
-        if(!IsDisposed&&shelfSeason==0)await ReadSchedule();
+        if(!IsDisposed&&(shelfSeason==0||shelfSeason==Quarter(DateTime.Today)))await ReadSchedule();
     }
     async Task ReadSchedule(){
         seasonLoad?.Cancel();seasonLoad?.Dispose();seasonLoad=new();

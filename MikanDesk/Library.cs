@@ -416,7 +416,11 @@ partial class Desk{
             if(retryCover.TryGetValue(p.Id,out var retry)&&retry<=Environment.TickCount64&&p.Bounds.IntersectsWith(shelf.ClientRectangle))_=LoadCover(p.Id);
             var list=groups.TryGetValue(p.Id,out var existing)?existing.ToArray():Array.Empty<Episode>();
             int done=list.Count(e=>e.Job?.Local==true||e.Job is {} owned&&tasks.TryGetValue(e.Hash,out var observed)&&Own(owned,observed)&&observed.progress>=1);
-            string day=ScheduleOf(p.Id) is {} a?CalendarGrid.Week[a.Day]+" · ":"";
+            string day="";
+            if(ScheduleOf(p.Id) is {} airing){
+                string clock=ScheduleClock(airing.Updated);
+                day=CalendarGrid.Week[airing.Day]+(clock.Length>0?" "+clock:"")+" · ";
+            }
             string info=IsFolderCard(p.Id)?$"本地文件夹 · {list.Length} 个视频":waitingIds.ContainsKey(p.Id)?day+"等待新集":$"{day}{done}/{list.Length} 集"+(list.Any(e=>state.Choices.ContainsKey(e.Key))?" · 待选":"");
             if(p.Info!=info||p.Picked!=picked.Contains(p.Id)){
                 p.Info=info;p.Picked=picked.Contains(p.Id);p.Invalidate();
@@ -424,7 +428,13 @@ partial class Desk{
         }
         UpdateSelection();
     }
-    bool ShowOnboarding()=>!Linked&&state.Jobs.Count==0&&DirectStore.All.Count==0&&shelfSeason==0&&search.Text.Trim().Length==0;
+    static string ScheduleClock(string updated){
+        var m=Regex.Match(updated??"",@"(?<![0-9])(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?![0-9])");
+        return m.Success?m.Value:"";
+    }
+    bool ShowOnboarding()=>!Linked&&state.Jobs.Count==0&&DirectStore.All.Count==0&&
+        (shelfSeason==0||shelfSeason==Quarter(DateTime.Today))&&
+        (shelfDay<0||shelfDay==Weekday(DateTime.Today))&&search.Text.Trim().Length==0;
     void AddOnboardingButton(Control parent){
         var b=new SoftButton{Text="去新番表追番",Symbol="\uE787",BackColor=aqua,ForeColor=Color.White,
             Width=LogicalToDeviceUnits(176),Height=LogicalToDeviceUnits(37)};

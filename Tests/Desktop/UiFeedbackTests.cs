@@ -6,8 +6,8 @@ partial class Desk {
         ShowInTaskbar=false;Opacity=0;Show();Switch(true);Application.DoEvents();
         int today=Weekday(DateTime.Today);
         DesktopTests.Check(shelfDay==today&&dayBox.Text==DayText(today)+"  ▾"&&
-            dayBox.BackColor==soft&&dayBox.ForeColor==accent,
-            "closed weekday filter keeps neutral fill while marking the active filter in text");
+            dayBox.BackColor==soft&&dayBox.ForeColor==ink,
+            "closed weekday filter stays neutral when the picker is not expanded");
         PickDay();Application.DoEvents();
         DesktopTests.Check(dayPopup?.Visible==true&&dayBox.BackColor==mint&&dayBox.ForeColor==accent,
             "open weekday picker highlights its trigger only while open");
@@ -24,8 +24,8 @@ partial class Desk {
         }
         chosen.PerformClick();Application.DoEvents();
         DesktopTests.Check(shelfDay==3&&dayPopup==null&&dayBox.Text=="周三  ▾"&&
-            dayBox.BackColor==soft&&dayBox.ForeColor==accent,
-            "choosing a weekday commits the filter and removes the selected fill from the closed trigger");
+            dayBox.BackColor==soft&&dayBox.ForeColor==ink,
+            "choosing a weekday commits the filter and removes both fill and accent from the closed trigger");
         PickDay();Application.DoEvents();
         var popup=dayPopup??throw new InvalidDataException("weekday popup missing");
         var pointerHook=PickerPointerOver;
@@ -97,6 +97,31 @@ partial class Desk {
         }finally{
             seasonPopup?.Close(ToolStripDropDownCloseReason.CloseCalled);Application.DoEvents();
             SelectSeason(0);Hide();
+        }
+    }
+
+    internal void ExerciseScheduleTimeDisplay(){
+        ShowInTaskbar=false;Opacity=0;Show();Switch(true);Application.DoEvents();
+        string id="timeprobe";
+        var sub=new DirectSubscription{
+            Id=id,Title="排期时间测试番",Query="排期时间测试番",Season=Quarter(DateTime.Today),
+            Day=2,Updated="10/6 20:55",Baseline=1};
+        try{
+            SelectSeason(Quarter(DateTime.Today));Application.DoEvents();
+            SelectDay(-1);Application.DoEvents();
+            DirectStore.All[id]=sub;UpdateShelf();Application.DoEvents();
+            var card=shelf.Controls.OfType<Poster>().SingleOrDefault(p=>p.Id==id);
+            DesktopTests.Check(card!=null&&card.Info.StartsWith("周二 20:55 · "),
+                "library card shows the saved schedule weekday and clock as a schedule hint");
+            sub.Updated="";UpdateShelf();
+            BackfillDirectSchedule([new Airing("yuc-probe","排期时间测试番","",2,"10/6 20:55")]);
+            DesktopTests.Check(sub.Updated=="10/6 20:55","legacy direct follow backfills its schedule time from calendar rows");
+            UpdateShelf();Application.DoEvents();
+            card=shelf.Controls.OfType<Poster>().SingleOrDefault(p=>p.Id==id);
+            DesktopTests.Check(card!=null&&card.Info.StartsWith("周二 20:55 · "),
+                "backfilled schedule time appears on the existing library card");
+        }finally{
+            DirectStore.All.Remove(id);UpdateShelf();Application.DoEvents();Hide();
         }
     }
 }

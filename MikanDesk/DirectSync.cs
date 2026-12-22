@@ -14,6 +14,9 @@ class DirectSubscription {
     public int Season {get;set;}
     public int Day {get;set;}
     public string Cover {get;set;}="";
+    // Display-only schedule hint captured from the calendar (e.g. "10/6 20:55").
+    // It is not a real publish timestamp and must never drive download/priority.
+    public string Updated {get;set;}="";
     // Explicit episode selection must not enqueue an extra episode behind the picker.
     public bool IncludeCurrent {get;set;}=true;
     public int Baseline {get;set;}=-1;
