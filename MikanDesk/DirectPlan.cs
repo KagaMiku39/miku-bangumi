@@ -13,6 +13,10 @@ class PlanEpisode {
     public long Size {get;set;}
     public int Seeders {get;set;}
     public bool Sidecar {get;set;}
+    public int Attempts {get;set;}
+    public DateTime RetryUtc {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore] public DateTime WaitingSince {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore] public string WaitingFor {get;set;}="";
     public bool Failed {get;set;}
     public bool Deferred {get;set;}
     public double LastProgress {get;set;}
@@ -123,12 +127,28 @@ partial class Desk {
         job!=null||task!=null&&(task.progress>=1||Stopped(task));
     internal static bool PlanSettled(bool failed,Job? job,Transfer? task)=>
         failed||job!=null&&(job.Local||task!=null&&(task.progress>=1||Stopped(task)));
-    // A dead or permanently errored episode must not block every later wave.
-    // Queued/checking/paused time never counts; only 180s with an active
-    // download state and no progress advancement defers the episode.
+    internal static void RetryPlanItem(DirectPlanState cfg,PlanEpisode item,DateTime now){
+        if(++item.Attempts>=4){item.Failed=true;return;}
+        item.RetryUtc=now.AddSeconds(item.Attempts switch{1=>30,2=>120,_=>300});
+        // Move only the failed item. A cooldown must not block unrelated episodes.
+        if(cfg.Strategy=="waves")item.Wave=cfg.Queue.Max(x=>x.Wave)+1;
+        cfg.Queue.Remove(item);cfg.Queue.Add(item);
+    }
+    // Never resubmit a saved job. Distinguish absence from normal qB queueing.
+    // Checking, pausing, or a transition to active resets the waiting clock.
     internal static void ObservePlanProgress(PlanEpisode item,Transfer? task,DateTime now){
         if(item.Failed||item.Deferred)return;
-        if(task==null||task.progress>=1||Stopped(task)){item.LastProgressUtc=default;return;}
+        if(task==null||task.state=="queuedDL"&&task.progress<1){
+            string reason=task==null?"absent":"queued";
+            item.LastProgressUtc=default;
+            if(item.WaitingFor!=reason||item.LastProgress!=(task?.progress??0)){
+                item.WaitingFor=reason;item.WaitingSince=now;item.LastProgress=task?.progress??0;
+            }
+            if(now-item.WaitingSince>=TimeSpan.FromMinutes(task==null?3:10))item.Deferred=true;
+            return;
+        }
+        item.WaitingFor="";
+        if(task.progress>=1||Stopped(task)){item.LastProgressUtc=default;return;}
         if(task.state is "error" or "missingFiles"){item.Deferred=true;return;}
         if(task.state is not ("downloading" or "forcedDL" or "stalledDL" or "metaDL")){item.LastProgressUtc=default;return;}
         if(item.LastProgressUtc==default||task.progress!=item.LastProgress){
@@ -193,8 +213,11 @@ partial class Desk {
         bool? speedSample=null;
         directPlanning=true;
         try{
-            int wave=cfg.Strategy=="waves"?cfg.Queue.Min(x=>x.Wave):0;
-            var current=cfg.Strategy=="waves"?cfg.Queue.Where(x=>x.Wave==wave).ToList():cfg.Queue.Take(1).ToList();
+            var passUtc=DateTime.UtcNow;
+            var due=cfg.Queue.Where(x=>x.RetryUtc<=passUtc||state.Jobs.ContainsKey(Key(x))).ToList();
+            if(due.Count==0)return;
+            int wave=cfg.Strategy=="waves"?due.Min(x=>x.Wave):0;
+            var current=cfg.Strategy=="waves"?due.Where(x=>x.Wave==wave).ToList():due.Take(1).ToList();
             static string Key(PlanEpisode e)=>e.SubscriptionId+"-"+e.Episode;
             // Refresh live transfer state at the start of every scheduling pass.
             // The 1.5s clock may race the 3s UI poll; stale progress here would
@@ -213,7 +236,19 @@ partial class Desk {
                     item.Failed=true;DirectPlanStore.Save();continue;
                 }
                 if(Paused||working||busy)return;
-                await AddDirectReleases(sub,[PlanRelease(item)],JobOrigin.ManualPlan);
+                if(tasks.ContainsKey(item.Hash)){
+                    item.Failed=true;Sync.Note($"计划保留已有任务 · {sub.Title} 第 {item.Episode} 集");DirectPlanStore.Save();continue;
+                }
+                List<DirectRelease>? alternatives=null;
+                if(item.Attempts>0&&item.Source=="NYAA"){
+                    try{alternatives=(await LookupEpisodes(sub,item.Episode-1,true)).Rows;}
+                    catch(Exception ex)when(ex is IOException or System.Net.Http.HttpRequestException or OperationCanceledException){}
+                    if(Paused||working||busy||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
+                }
+                try{await AddDirectReleases(sub,[PlanRelease(item)],JobOrigin.ManualPlan,alternatives:alternatives);}
+                catch(Exception ex)when(ex is TimeoutException or System.Net.Http.HttpRequestException){
+                    Sync.Note($"计划提交中断 · {sub.Title} 第 {item.Episode} 集 · {Sync.Explain(ex)}");
+                }
                 if(state.Jobs.ContainsKey(Key(item))&&item.Episode>=sub.Baseline&&
                     !cfg.Queue.Any(q=>q.SubscriptionId==item.SubscriptionId&&q.Episode>item.Episode)){
                     ScheduleExtras(sub.Id,item.Episode);state.Save();
@@ -222,14 +257,18 @@ partial class Desk {
                 nextView=DateTime.MinValue;
                 if(!state.Jobs.ContainsKey(Key(item))){
                     if(Paused||working||busy)return;
-                    item.Failed=true;DirectPlanStore.Save();DirectStore.Save();
+                    RetryPlanItem(cfg,item,DateTime.UtcNow);
+                    Sync.Note($"计划添加失败 · {sub.Title} 第 {item.Episode} 集 · "+(item.Failed?"重试已用尽":$"{item.RetryUtc.ToLocalTime():HH:mm:ss} 重试"));
+                    DirectPlanStore.Save();DirectStore.Save();
                 }
             }
+            current.RemoveAll(x=>!x.Failed&&!state.Jobs.ContainsKey(Key(x))&&x.RetryUtc>passUtc);
+            if(current.Count==0)return;
             var now=DateTime.UtcNow;
             foreach(var item in current){
-                if(!state.Jobs.TryGetValue(Key(item),out var progressJob))continue;
+                if(item.Deferred||!state.Jobs.TryGetValue(Key(item),out var progressJob)||progressJob.Local)continue;
                 ObservePlanProgress(item,tasks.GetValueOrDefault(progressJob.Hash),now);
-                if(item.Deferred)Sync.Note($"计划延后 · {DirectStore.All.GetValueOrDefault(item.SubscriptionId)?.Title} 第 {item.Episode} 集 · 异常或180秒无进度");
+                if(item.Deferred)Sync.Note($"计划延后 · {DirectStore.All.GetValueOrDefault(item.SubscriptionId)?.Title} 第 {item.Episode} 集 · 异常、任务缺失或等待过久");
             }
             bool Settled(PlanEpisode item)=>item.Deferred||PlanSettled(item.Failed,
                 state.Jobs.GetValueOrDefault(Key(item)),tasks.GetValueOrDefault(state.Jobs.GetValueOrDefault(Key(item))?.Hash??""));
@@ -254,7 +293,7 @@ partial class Desk {
                     int active=live.Count(t=>t.progress<1&&t.state is not ("stoppedDL" or "pausedDL" or "error" or "missingFiles"));
                     double total=live.Where(t=>t.progress<1).Sum(t=>t.dlspeed)/1048576d;
                     if(active<8&&total<17){
-                        var next=cfg.Queue.Where(x=>x.Wave>wave&&!x.Failed).FirstOrDefault(x=>!state.Jobs.ContainsKey(x.SubscriptionId+"-"+x.Episode));
+                        var next=cfg.Queue.Where(x=>x.Wave>wave&&!x.Failed&&x.Attempts==0).FirstOrDefault(x=>!state.Jobs.ContainsKey(x.SubscriptionId+"-"+x.Episode));
                         if(next!=null&&DirectStore.All.TryGetValue(next.SubscriptionId,out var nextSub)){
                             cfg.LastBackfillUtc=DateTime.UtcNow;DirectPlanStore.Save();
                             await AddDirectReleases(nextSub,[PlanRelease(next)],JobOrigin.Backfill);

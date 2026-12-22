@@ -47,6 +47,28 @@ static partial class DesktopTests {
         Desk.ObservePlanProgress(queued,t with{state="queuedDL",progress=0},at);
         Desk.ObservePlanProgress(queued,t with{state="downloading",progress=.1},at.AddMinutes(10));
         Check(!queued.Deferred,"queue wait never counts as stall");
+        var absent=new PlanEpisode();
+        Desk.ObservePlanProgress(absent,null,at);
+        Desk.ObservePlanProgress(absent,null,at.AddSeconds(179));
+        Check(!absent.Deferred,"missing task has a grace period");
+        Desk.ObservePlanProgress(absent,null,at.AddMinutes(3));
+        Check(absent.Deferred,"missing task yields its wave without another submission");
+        var waiting=new PlanEpisode();
+        foreach(int m in new[]{0,9,10}) {
+            Desk.ObservePlanProgress(waiting,t with{state="queuedDL",progress=0},at.AddMinutes(m));
+            Check(waiting.Deferred==(m==10),"queued transfer independent timeout "+m);
+        }
+        var delayed=new PlanEpisode{Hash="a",SubscriptionId="1"};
+        var plan=new DirectPlanState{Queue=[delayed,new(){Wave=1,Hash="b",SubscriptionId="1"}]};
+        foreach(int seconds in new[]{30,120,300}){
+            Desk.RetryPlanItem(plan,delayed,at);
+            Check(plan.Queue.Last()==delayed&&delayed.Wave>1&&!delayed.Failed&&delayed.RetryUtc==at.AddSeconds(seconds),
+                "retry yields and backs off "+seconds);
+            plan=System.Text.Json.JsonSerializer.Deserialize<DirectPlanState>(System.Text.Json.JsonSerializer.Serialize(plan))!;
+            delayed=plan.Queue.Last();
+        }
+        Desk.RetryPlanItem(plan,delayed,at);
+        Check(delayed.Failed&&delayed.Attempts==4,"bounded retries survive restart");
         var erred=new PlanEpisode{SubscriptionId="A",Episode=3};
         Desk.ObservePlanProgress(erred,t with{state="error",progress=.4},at);
         Check(erred.Deferred,"terminal qB error defers instead of blocking wave");
