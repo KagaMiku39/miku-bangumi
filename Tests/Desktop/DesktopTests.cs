@@ -459,6 +459,13 @@ static partial class DesktopTests {
         desk.ExercisePickerFeedback();
         desk.ExerciseSeasonPickerFeedback();
         desk.ExerciseScheduleTimeDisplay();
+        desk.ExercisePhase54MultiSourceSync();
+        desk.ExercisePhase54SyncFailureIsolation();
+        desk.ExercisePhase54DailyCatchup();
+        desk.ExercisePhase54FullSeasonBatch();
+        desk.ExercisePhase54EpisodePickerBatch();
+        desk.ExercisePhase54SelectionProperties();
+        ExercisePhase54SourceSwitchFuzz();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }

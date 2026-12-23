@@ -282,6 +282,10 @@ partial class Desk {
                             await ConnectForQueue();
                             int before=state.Jobs.Count;
                             await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow,alternatives:rows,reconciled:true);
+                            // A successful add must not erase a partial-source error:
+                            // it is the 2-minute retry signal for episodes the failed
+                            // source did not return in this same check.
+                            if(error.Length>0&&sub.LastError.Length==0&&DirectStore.All.GetValueOrDefault(sub.Id)==sub)sub.LastError=error;
                             if(state.Jobs.Count>before)addedHeads.Add(sub.Id+"-"+chosen.Max(r=>r.Episode));
                             added=state.Jobs.Count>before;
                         }
@@ -338,7 +342,10 @@ partial class Desk {
             state.DirectAddIntents[intent.Key]=intent;
             throw;
         }
-        sub.LastError="";
+        // Keep a batch failure visible until every pending intent of this show
+        // has been reconciled. A later successful episode must not hide an
+        // earlier one whose qB outcome is still uncertain.
+        if(!state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id))sub.LastError="";
         YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);_=EnsureDirectCover(sub);
         Sync.Note($"直接订阅新增 · {sub.Title} 第 {r.Episode} 集 · {r.Title}");
     }
