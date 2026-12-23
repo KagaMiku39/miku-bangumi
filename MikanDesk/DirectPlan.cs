@@ -180,6 +180,7 @@ partial class Desk {
             DirectPlanStore.EnsureOrder();
             var ordered=ids.Where(id=>DirectStore.All.ContainsKey(id)).Distinct().ToArray();
             if(ordered.Length==0){status.Text="没有可计划的追番。";return;}
+            await ReleasePackHolds(ordered);
             var available=new Dictionary<string,List<DirectRelease>>();
             // Keep UI state on the WinForms context. Network requests may finish
             // out of order, but BuildQueue always takes the user's original order.

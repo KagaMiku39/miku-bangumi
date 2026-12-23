@@ -312,8 +312,8 @@ partial class Desk {
                 tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&t.progress<1&&t.state is "downloading" or "forcedDL" or "stalledDL")
                 .OrderBy(j=>tasks[j.Hash].state=="stalledDL").ThenBy(j=>j.Name).ThenBy(j=>j.Episode)
                 .Select(j=>new FloatEpisode(j.Name,j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed));
-            int local=state.Jobs.Values.Count(j=>j.Local),total=list.Count+local;
-            ball.UpdateStats(done,total,total==0?0:(list.Sum(x=>x.progress)+local)/total,rate,details);
+            var levels=PackOrder.Progress(state.Jobs.Values,tasks,Own);
+            ball.UpdateStats(levels.Overall.Done,levels.Overall.Total,levels.Overall.Fraction,rate,details,levels.Pack,levels.Series);
         }
         if(home)summary.Text=prefs.MikanEnabled&&prefs.CalendarSource=="mikan"?"蜜柑":"yuc.wiki";
         else if(library){

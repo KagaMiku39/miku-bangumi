@@ -149,6 +149,7 @@ static partial class DesktopTests {
             !BangumiInfo.Matches("测试",new(){Id=0,NameCn="测试"})&&
             BangumiInfo.Matches("测试",new(){Id=3,Name="测试"}),"details require matching title and positive ID");
         RunAliasCases().GetAwaiter().GetResult();
+        RunPackOrderCases();
         ExerciseDownloaderSessionRefresh().GetAwaiter().GetResult();
         ExerciseDownloaderAuthRefreshAdds().GetAwaiter().GetResult();
         ExerciseDownloaderMutationNoReplay().GetAwaiter().GetResult();

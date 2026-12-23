@@ -208,6 +208,7 @@ partial class Desk:Form{
         try{if(state.Jobs.Count>0 && Downloader.Running()){
             unrestricted=await CheckFullSpeed();
             tasks=(await client.List()).ToDictionary(x=>x.hash);sampled=true;
+            if(!Paused)await AdvancePackSchedule();
             if(!state.DirectSwitches.Values.Any(s=>s.Pending())){
                 await PromoteRecent();
                 await RecoverBlockedQueue();
@@ -303,6 +304,7 @@ partial class Desk:Form{
                 "metaDL" or "forcedMetaDL"=>"读取磁链 · "+t.num_seeds+" 做种",
                 "stoppedDL"=>"已暂停","queuedDL"=>"排队中","stalledDL"=>"等待节点","error"=>"错误","missingFiles"=>"文件缺失",
                     "checkingDL" or "checkingResumeData"=>"正在校验",_=>$"{t.progress:P1} · {rate}"};
+                if(msg=="已暂停"&&PackHoldStore.Held.Contains(j.Hash))msg="等待前一组";
             }else if(busy || !viewChecked)msg="获取状态中";
             if(mismatch)msg="目录不符 · 未接管";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";

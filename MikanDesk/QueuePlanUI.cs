@@ -32,6 +32,7 @@ partial class Desk {
             status.Text=Paused?"请先继续下载，再调整队列顺序。":"正在处理其他任务，请稍后重试。";return;
         }
         await Work(async()=>{
+            await ReleasePackHolds(ids);
             var group=Movable(tasks);
             var selected=state.Jobs.Values.Where(j=>ids.Contains(IdOf(j.Key))&&group.Contains(j.Hash)).ToArray();
             if(selected.Length==0){status.Text="没有可调整的排队任务（可能已完成、暂停或不属于当前下载器）。";return;}

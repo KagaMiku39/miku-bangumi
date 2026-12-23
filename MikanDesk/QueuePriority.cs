@@ -34,13 +34,20 @@ static class QueuePriority {
         foreach(var plan in plans){
             var rows=byHash.Values.Where(j=>j.Key.StartsWith(plan.Id+"-",StringComparison.Ordinal))
                 .Select(j=>(j.Hash,j.Episode)).Distinct().ToList();
-            List<string> sequence;
-            if(plan.Descending)
-                sequence=rows.OrderBy(x=>x.Episode<=plan.Start?0:1).ThenByDescending(x=>x.Episode)
-                    .ThenBy(x=>x.Hash,StringComparer.OrdinalIgnoreCase).Select(x=>x.Hash).ToList();
-            else
-                sequence=rows.OrderBy(x=>x.Episode>=plan.Start?0:1).ThenBy(x=>x.Episode)
-                    .ThenBy(x=>x.Hash,StringComparer.OrdinalIgnoreCase).Select(x=>x.Hash).ToList();
+            int startPack=PackOrder.PackIndex(plan.Start);
+            var packs=rows.Where(x=>x.Episode>0).GroupBy(x=>PackOrder.PackIndex(x.Episode));
+            IEnumerable<IGrouping<int,(string Hash,int Episode)>> orderedPacks=plan.Descending
+                ?packs.OrderBy(g=>g.Key<=startPack?0:1).ThenByDescending(g=>g.Key)
+                :packs.OrderBy(g=>g.Key>=startPack?0:1).ThenBy(g=>g.Key);
+            var sequence=new List<string>();
+            foreach(var pack in orderedPacks){
+                var rowsInPack=pack.Key==startPack&&plan.Start>0
+                    ?(plan.Descending?pack.OrderBy(x=>x.Episode<=plan.Start?0:1).ThenByDescending(x=>x.Episode)
+                        :pack.OrderBy(x=>x.Episode>=plan.Start?0:1).ThenBy(x=>x.Episode))
+                    :(plan.Descending?pack.OrderByDescending(x=>x.Episode):pack.OrderBy(x=>x.Episode));
+                sequence.AddRange(rowsInPack.ThenBy(x=>x.Hash,StringComparer.OrdinalIgnoreCase).Select(x=>x.Hash));
+            }
+            sequence.AddRange(rows.Where(x=>x.Episode<=0).Select(x=>x.Hash).OrderBy(x=>x,StringComparer.OrdinalIgnoreCase));
             if(sequence.Count==0)continue;
             sequences.Add(sequence);selected.UnionWith(sequence);
         }

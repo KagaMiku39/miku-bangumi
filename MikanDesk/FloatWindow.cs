@@ -4,7 +4,7 @@ record FloatEpisode(string Name,int Episode,double Progress,long BytesPerSecond)
 
 // A passive, topmost status window. All task data and visibility decisions belong to Desk.
 sealed partial class FloatWindow : Form {
-    const int CardWidth=320,CardHeight=88,PanelWidth=320,Row=32,ListTop=119,Footer=10;
+    const int CardWidth=320,CardHeight=88,PanelWidth=320,Row=32,ListTop=172,Footer=10;
     const string tips="左键切换小球和概览 · 按住拖动 · 右键打开菜单";
     static readonly Color ink=Color.FromArgb(26,52,77),teal=Color.FromArgb(0,113,119),
         pink=Color.FromArgb(193,59,105),muted=Color.FromArgb(69,102,126);
@@ -23,6 +23,7 @@ sealed partial class FloatWindow : Form {
     string speed="0 KiB/s";
     FloatEpisode[] active=[];
     int done,total,page,capacity=12;
+    FloatProgress? packBar,seriesBar;
     bool expanded,mini,down;
     const int BallSize=76,BallMargin=6;
     LayeredSurface? surface;
@@ -243,22 +244,25 @@ sealed partial class FloatWindow : Form {
         return b>=1073741824?$"{b/1073741824d:0.0} GiB/s":
             b>=1048576?$"{Rate(b/1048576d)} MiB/s":$"{Rate(b/1024d)} KiB/s";
     }
-    public void UpdateStats(int done,int total,double progress,long bytesPerSecond,IEnumerable<FloatEpisode>? downloading=null){
+    public void UpdateStats(int done,int total,double progress,long bytesPerSecond,IEnumerable<FloatEpisode>? downloading=null,
+        FloatProgress? pack=null,FloatProgress? series=null){
         if(IsDisposed||Disposing)return;
         if(InvokeRequired){
             var items=downloading?.ToArray();
-            BeginInvoke(()=>UpdateStats(done,total,progress,bytesPerSecond,items));return;
+            BeginInvoke(()=>UpdateStats(done,total,progress,bytesPerSecond,items,pack,series));return;
         }
         total=Math.Max(0,total);done=Math.Clamp(done,0,total);
         var next=Limit(progress);
         var list=downloading?.Select(item=>item with{Progress=Limit(item.Progress)}).ToArray()??[];
         string rate=Speed(bytesPerSecond);
         if(Visible&&!dragging&&!morphing&&Location!=Constrain(Location))Arrange();
-        if(this.done==done&&this.total==total&&rate==speed&&fraction==next&&active.SequenceEqual(list))return;
+        if(this.done==done&&this.total==total&&rate==speed&&fraction==next&&active.SequenceEqual(list)&&packBar==pack&&seriesBar==series)return;
         bool resize=!mini&&expanded&&list.Length!=active.Length;
         bool faceChanged=(active.Length==0)!=(list.Length==0);
-        active=list;this.done=done;this.total=total;speed=rate;fraction=next;
-        AccessibleName=$"下载 {active.Length} 集，{speed}，已完成 {done}/{total} 集，总进度 {Percent(fraction)}";
+        active=list;this.done=done;this.total=total;speed=rate;fraction=next;packBar=pack;seriesBar=series;
+        AccessibleName=$"下载 {active.Length} 集，{speed}，已完成 {done}/{total} 集，总进度 {Percent(fraction)}"+
+            (pack==null?"":$"，{pack.Label} {pack.Done}/{pack.Total} 集 {Percent(pack.Fraction)}")+
+            (series==null?"":$"，{series.Label} {series.Done}/{series.Total} 集 {Percent(series.Fraction)}");
         if(morphing)return;
         if(resize&&!dragging)Arrange();
         else if(!mini||faceChanged)Present();
@@ -297,7 +301,7 @@ sealed partial class FloatWindow : Form {
         // The compact and expanded summaries describe the whole queue. An
         // individual active episode's percentage belongs in expanded details;
         // showing it here made a nearly finished episode look like all done.
-        string label=total==0?"暂无下载任务":total==done?"全部下载完成":active.Length==0?"暂无活跃下载":"全部下载";
+        string label=total==0?"暂无下载任务":total==done?"全部下载完成":"整体进度";
         Label(g,label,title,ink,x,20,114);
         Label(g,$"{done}/{total} 集",caption,muted,x+109,20,W-x-147,StringAlignment.Far);
         Bar(g,x,38,W-x-66,6,fraction);
@@ -315,14 +319,23 @@ sealed partial class FloatWindow : Form {
     void DrawDetails(Graphics g){
         using var line=new Pen(Color.FromArgb(188,225,231));
         g.DrawLine(line,16,CardHeight,W-16,CardHeight);
-        Label(g,$"正在下载  ·  {active.Length} 集",title,ink,17,103,171);
+        void Level(FloatProgress bar,int center){
+            Label(g,bar.Label,small,muted,17,center,W-175);
+            Label(g,$"{bar.Done}/{bar.Total} 集 · {Percent(bar.Fraction)}",small,teal,W-154,center,137,StringAlignment.Far);
+            Bar(g,17,center+11,W-34,3,bar.Fraction);
+        }
+        if(packBar!=null)Level(packBar,104);
+        if(seriesBar!=null)Level(seriesBar,132);
+        int header=ListTop-14;
+        using(var separator=new Pen(Color.FromArgb(45,188,225,231)))g.DrawLine(separator,16,header+12,W-16,header+12);
+        Label(g,$"正在下载  ·  {active.Length} 集",title,ink,17,header,171);
         if(Pages>1){
-            Label(g,$"{page+1} / {Pages}",small,muted,W-160,103,76,StringAlignment.Far);
+            Label(g,$"{page+1} / {Pages}",small,muted,W-160,header,76,StringAlignment.Far);
             foreach(var (hit,x,symbol) in new[]{(Hit.Prev,W-72,"‹"),(Hit.Next,W-41,"›")}){
-                Pill(g,x,93,26,20,hover==hit?Color.White:Color.FromArgb(211,236,241));
-                Label(g,symbol,number,teal,x,101,26,StringAlignment.Center);
+                Pill(g,x,header-10,26,20,hover==hit?Color.White:Color.FromArgb(211,236,241));
+                Label(g,symbol,number,teal,x,header-2,26,StringAlignment.Center);
             }
-        }else Label(g,"单集进度    /    速度",caption,muted,W-164,103,147,StringAlignment.Far);
+        }else Label(g,"单集进度    /    速度",caption,muted,W-164,header,147,StringAlignment.Far);
         if(active.Length==0)Label(g,"有新任务时将在这里显示",caption,muted,16,ListTop+15,W-32,StringAlignment.Center);
         int start=page*capacity;
         for(int i=start;i<Math.Min(start+capacity,active.Length);i++){
