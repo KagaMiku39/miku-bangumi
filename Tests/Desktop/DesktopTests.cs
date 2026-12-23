@@ -145,6 +145,7 @@ static partial class DesktopTests {
         ExerciseStateFirstSaveBackup();
         ExerciseDirectStoresFirstSaveBackup();
         ExercisePersistedNullFields();
+        ExerciseStateNullFields();
         ExerciseDirectShadowNullEntries();
         foreach(int limit in new[]{2,3,5}){
             Check(!DirectSpeeds.Beats(limit,16,2,limit)&&!DirectSpeeds.Beats(limit,16,1,limit),"inclusive simplified floor "+limit);

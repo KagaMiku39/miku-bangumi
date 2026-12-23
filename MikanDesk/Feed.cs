@@ -57,6 +57,16 @@ class State {
     public bool DownloadsPaused {get;set;}
     const string FileName="state.json", Backup=FileName+".bak";
     bool recovered;
+    static bool BadJob(Job? job)=>job is null||job.Key is null||job.Name is null||job.Title is null||job.FileName is null||
+        string.IsNullOrEmpty(job.Folder)||!Regex.IsMatch(job.Hash??"",@"\A[a-fA-F0-9]{40}\z");
+    static bool BadSeries(Series? series)=>series is null||series.Id is null||series.Group is null||string.IsNullOrEmpty(series.Name);
+    static bool BadEntry(Entry? entry)=>entry is null||entry.Title is null||entry.Hash is null||entry.Url is null||entry.SeriesKey is null;
+    static bool BadPending(PendingEntry? pending)=>pending is null||BadSeries(pending.Series)||BadEntry(pending.Entry);
+    static bool BadRelease(DirectRelease? release)=>release is null||release.Source is null||release.Title is null||
+        release.Hash is null||release.TorrentUrl is null||release.Magnet is null;
+    static bool BadIntent(DirectAddIntent? intent)=>intent is null||intent.Key is null||intent.SubscriptionId is null||
+        intent.Title is null||intent.Folder is null||BadRelease(intent.Release);
+    static bool BadSwitch(DirectSwitch? change)=>change is null||change.LastError is null||BadJob(change.OldJob)||BadJob(change.NewJob);
     static State Load(string path){
         using var data=JsonDocument.Parse(File.ReadAllBytes(path));
         if(data.RootElement.ValueKind!=JsonValueKind.Object || !data.RootElement.TryGetProperty("Jobs",out _))
@@ -65,19 +75,22 @@ class State {
         state.ExtrasAfter??=new();state.PastTrials??=new();
         state.DirectAddIntents??=new();
         state.AutomaticOrder??=new();state.EditionBackups??=new();
-        if(state.PastTrials.Any(t=>t?.OldJob==null||t.NewJob==null||t.Attempt is <1 or >3||t.Pending())||
-            state.DirectAddIntents.Any(p=>p.Value?.Release==null||p.Key!=p.Value.Key)||
+        if(state.PastTrials.Any(t=>t?.OldJob==null||t.NewJob==null||t.Attempt is <1 or >3||t.Pending()||BadSwitch(t))||
+            state.DirectAddIntents.Any(p=>p.Value?.Release==null||p.Key!=p.Value.Key||BadIntent(p.Value))||
             state.DirectSwitches==null||state.DirectSwitches.Any(p=>!Regex.IsMatch(p.Key,@"\A[0-9]{1,12}-[1-9][0-9]*\z")||
             p.Value?.OldJob?.Key!=p.Key||p.Value.AttemptUtc==default||p.Value.Attempt is <1 or >3||
             p.Value.NewJob?.Key!=p.Key||!Enum.IsDefined(p.Value.Phase)||
             !Regex.IsMatch(p.Value.OldJob.Hash??"",@"\A[a-fA-F0-9]{40}\z")||
-            !Regex.IsMatch(p.Value.NewJob.Hash??"",@"\A[a-fA-F0-9]{40}\z"))||
+            !Regex.IsMatch(p.Value.NewJob.Hash??"",@"\A[a-fA-F0-9]{40}\z")||BadSwitch(p.Value))||
             state.Groups==null||state.Jobs==null||state.Wait==null||state.Covered==null||
             state.Pending==null||state.Choices==null||state.Upgrades==null||state.Replaced==null||state.Blocked==null||state.ExternalJobs==null||
-            state.Groups.Values.Any(s=>s==null||string.IsNullOrEmpty(s.Name))||
-            state.Jobs.Any(x=>x.Value==null||x.Value.Key!=x.Key||string.IsNullOrEmpty(x.Value.Folder)||
+            state.Groups.Values.Any(s=>s==null||s.Id is null||s.Group is null||string.IsNullOrEmpty(s.Name))||
+            state.Jobs.Any(x=>x.Value==null||BadJob(x.Value)||x.Value.Key!=x.Key||string.IsNullOrEmpty(x.Value.Folder)||
                 !Regex.IsMatch(x.Value.Hash??"",@"\A[a-fA-F0-9]{40}\z"))||
-            state.Pending.Values.Concat(state.Choices.Values).Any(x=>x?.Series==null||x.Entry==null))throw new InvalidDataException();
+            state.EditionBackups.Any(x=>x.Value==null||BadJob(x.Value))||
+            state.Replaced.Any(x=>x.Value==null||BadJob(x.Value))||
+            state.Pending.Values.Concat(state.Choices.Values).Concat(state.Upgrades.Values).Any(BadPending)||
+            state.AutomaticOrder.Any(x=>x is null))throw new InvalidDataException();
         return state;
     }
     static void EnsureBackup(){
