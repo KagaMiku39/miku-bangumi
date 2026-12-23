@@ -57,7 +57,10 @@ static class DirectPlanStore {
     }
     static DirectPlanState ReadFile(string path){
         var data=JsonSerializer.Deserialize<DirectPlanState>(File.ReadAllBytes(path))??throw new InvalidDataException();
-        if(data.ShowOrder==null||data.Directions==null||data.Queue==null||data.Queue.Any(x=>x==null||string.IsNullOrEmpty(x.SubscriptionId)||string.IsNullOrEmpty(x.Hash)))throw new InvalidDataException();
+        if(data.ShowOrder==null||data.ShowOrder.Any(x=>x is null)||data.Strategy is null||
+            data.Directions==null||data.Directions.Any(x=>x.Value is null)||data.Queue==null||
+            data.Queue.Any(x=>x==null||string.IsNullOrEmpty(x.SubscriptionId)||string.IsNullOrEmpty(x.Hash)||
+                x.Title is null||x.Source is null||x.TorrentUrl is null||x.Magnet is null))throw new InvalidDataException();
         return data;
     }
     internal static void Save(){

@@ -11,7 +11,8 @@ partial class Desk {
         PickDay();Application.DoEvents();
         DesktopTests.Check(dayPopup?.Visible==true&&dayBox.BackColor==mint&&dayBox.ForeColor==accent,
             "open weekday picker highlights its trigger only while open");
-        var chosen=dayPopup!.Items.OfType<ToolStripMenuItem>().Single(i=>i.Text=="周三");
+        // Select by stable tag: on Wednesdays the label is "今天 · 周三", not "周三".
+        var chosen=dayPopup!.Items.OfType<ToolStripMenuItem>().Single(i=>i.Tag is int day&&day==3);
         using(var menuShot=new Bitmap(dayPopup.Width,dayPopup.Height)){
             dayPopup.DrawToBitmap(menuShot,dayPopup.ClientRectangle);
             var active=dayPopup.Items.OfType<ToolStripMenuItem>().Single(i=>i.Checked);
@@ -23,7 +24,7 @@ partial class Desk {
                 "expanded weekday menu keeps its checked row on the selected fill");
         }
         chosen.PerformClick();Application.DoEvents();
-        DesktopTests.Check(shelfDay==3&&dayPopup==null&&dayBox.Text=="周三  ▾"&&
+        DesktopTests.Check(shelfDay==3&&dayPopup==null&&dayBox.Text==DayText(3)+"  ▾"&&
             dayBox.BackColor==soft&&dayBox.ForeColor==ink,
             "choosing a weekday commits the filter and removes both fill and accent from the closed trigger");
         PickDay();Application.DoEvents();

@@ -54,7 +54,8 @@ static class DirectStore {
     }
     static Dictionary<string,DirectSubscription> ReadFile(string path){
         var data=JsonSerializer.Deserialize<Dictionary<string,DirectSubscription>>(File.ReadAllBytes(path))??throw new InvalidDataException();
-        if(data.Any(x=>x.Value==null||x.Value.Id!=x.Key||string.IsNullOrWhiteSpace(x.Value.Title)))throw new InvalidDataException();
+        if(data.Any(x=>x.Value==null||x.Value.Id!=x.Key||string.IsNullOrWhiteSpace(x.Value.Title)||
+            x.Value.Query is null||x.Value.Cover is null||x.Value.Updated is null||x.Value.LastError is null))throw new InvalidDataException();
         foreach(var sub in data.Values)sub.Dismissed??=new();
         return data;
     }
