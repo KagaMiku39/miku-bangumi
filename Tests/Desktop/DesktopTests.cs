@@ -1341,6 +1341,15 @@ partial class Desk{
                 "float frame is transparent at the corner and opaque in the body "+name);
             if(isMini)DesktopTests.Check(frame.GetPixel(fw.Width/2,fw.Height/2).A==0,"collapsed ball keeps the card-sized canvas transparent outside the circle");
         }
+        byte[] SummaryFrame(double episodeProgress){
+            fw.UpdateStats(7,46,.27,1048576,[new FloatEpisode("示例番剧",12,episodeProgress,1048576)]);
+            using var frame=new Bitmap(fw.ClientSize.Width,fw.ClientSize.Height,PixelFormat.Format32bppPArgb);
+            using(var g=Graphics.FromImage(frame))fw.DrawFrame(g);
+            using var stream=new MemoryStream();frame.Save(stream,ImageFormat.Png);return System.Security.Cryptography.SHA256.HashData(stream.ToArray());
+        }
+        DesktopTests.Check(SummaryFrame(.96).SequenceEqual(SummaryFrame(.12)),
+            "compact floating summary renders aggregate progress, not the first active episode");
+        fw.UpdateStats(0,0,0,0);
         void Click(int logicalX,int logicalY){
             var p=new Point(fw.LogicalToDeviceUnits(logicalX),fw.LogicalToDeviceUnits(logicalY));
             Call("OnMouseDown",new MouseEventArgs(MouseButtons.Left,1,p.X,p.Y,0));

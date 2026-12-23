@@ -294,22 +294,14 @@ sealed partial class FloatWindow : Form {
     }
     void DrawSummary(Graphics g){
         const int x=82;
-        if(!expanded&&active.Length>0){
-            var first=active[0];
-            string episode=$"第 {first.Episode} 集";
-            float n=Math.Min(84,g.MeasureString(episode,caption).Width+6);
-            Label(g,first.Name,title,ink,x,20,W-x-n-37);
-            Pill(g,W-n-33,10,n,21,Color.FromArgb(255,229,239));
-            Label(g,episode,caption,pink,W-n-33,20,n,StringAlignment.Center);
-            Bar(g,x,38,W-x-66,6,first.Progress);
-            Label(g,Percent(first.Progress),ratio,teal,W-64,40,48,StringAlignment.Far);
-        }else{
-            string label=total==0?"暂无下载任务":total==done?"全部下载完成":active.Length==0?"暂无活跃下载":"全部下载";
-            Label(g,label,title,ink,x,20,114);
-            Label(g,$"{done}/{total} 集",caption,muted,x+109,20,W-x-147,StringAlignment.Far);
-            Bar(g,x,38,W-x-66,6,fraction);
-            Label(g,Percent(fraction),ratio,teal,W-64,40,48,StringAlignment.Far);
-        }
+        // The compact and expanded summaries describe the whole queue. An
+        // individual active episode's percentage belongs in expanded details;
+        // showing it here made a nearly finished episode look like all done.
+        string label=total==0?"暂无下载任务":total==done?"全部下载完成":active.Length==0?"暂无活跃下载":"全部下载";
+        Label(g,label,title,ink,x,20,114);
+        Label(g,$"{done}/{total} 集",caption,muted,x+109,20,W-x-147,StringAlignment.Far);
+        Bar(g,x,38,W-x-66,6,fraction);
+        Label(g,Percent(fraction),ratio,teal,W-64,40,48,StringAlignment.Far);
         Label(g,"总速",caption,muted,x,65,29);
         Label(g,speed,number,ink,x+31,65,W-x-138);
         Pill(g,W-100,52,87,25,hover==Hit.Toggle?Color.FromArgb(180,233,234):Color.FromArgb(210,244,244));

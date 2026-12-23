@@ -32,6 +32,12 @@ static partial class DesktopTests {
         string cwd=Directory.GetCurrentDirectory();
         string root=Directory.CreateDirectory("switch-tests").FullName;
         try{
+            var timedOut=Desk.SwitchFailure(new Job("1-2","示例番剧",2,"","hash",""),new TaskCanceledException());
+            Check(!timedOut.Warning&&timedOut.Message=="换源 · 示例番剧 第 2 集 · 检查超时，稍后复查",
+                "switch timeout is a normal retry note, not a sticky unfinished warning");
+            var failed=Desk.SwitchFailure(new Job("1-2","示例番剧",2,"","hash",""),new InvalidDataException());
+            Check(failed.Warning&&failed.Message=="换源检查未完成 · 示例番剧 第 2 集 · InvalidDataException",
+                "unexpected switch failures remain visible warnings without losing their type");
             var watch=new DirectSwitchWatch();
             for(int i=0;i<=40;i++){
                 watch.Observe("test",true,i*3000);

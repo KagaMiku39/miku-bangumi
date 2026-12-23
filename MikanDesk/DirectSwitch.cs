@@ -11,6 +11,11 @@ partial class Desk {
         Sync.Note(message);
         if(!quit&&!IsDisposed)status.Text=message;
     }
+    internal static (bool Warning,string Message) SwitchFailure(Job job,Exception error){
+        if(error is OperationCanceledException or TimeoutException)
+            return (false,$"换源 · {job.Name} 第 {job.Episode} 集 · 检查超时，稍后复查");
+        return (true,$"换源检查未完成 · {job.Name} 第 {job.Episode} 集 · "+error.GetType().Name);
+    }
     void ResetSwitchWatch(){
         switchEpoch++;switchWatch.Reset();weakRun.Reset();
     }
@@ -146,7 +151,8 @@ partial class Desk {
                     Sync.Note($"换源试下 · {job.Name} 第 {job.Episode} 集 · {candidate.Title}");
             }finally{directSubmission.Release();}
         }catch(Exception ex){
-            SwitchWarning($"换源检查未完成 · {job.Name} 第 {job.Episode} 集 · "+ex.GetType().Name);
+            var failure=SwitchFailure(job,ex);
+            if(failure.Warning)SwitchWarning(failure.Message);else Sync.Note(failure.Message);
         }finally{switchRunning=false;}
     }
 }
