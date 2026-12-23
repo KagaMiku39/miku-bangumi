@@ -3,6 +3,54 @@ using System.Text;
 using System.Text.Json;
 
 static partial class DesktopTests {
+    static async Task RunTranslatedAliasCases(){
+        const string calendar="被流放的超能附魔师讴歌随心所欲的第二人生";
+        const string official="被放逐的作弊赋予魔术师享受随心所欲的第二人生。";
+        const string bangumiAlias="被流放的开挂魔术师讴歌随心所欲第二人生";
+        const string jp="追放されたチート付与魔術師は気ままなセカンドライフを謳歌する。";
+        const string release="[Nix-Raws] 被放逐的作弊赋予魔术师享受随心所欲的第二人生 / Tsuihou Sareta Cheat Fuyo Majutsushi wa Kimama na S01E12 [CR WEB-DL 1080p AVC AAC][简繁内封]";
+        var tv=new{id=625799,type=2,name=jp,name_cn=official,platform="TV",
+            infobox=new[]{new{key="别名",value=new[]{new{v="チー付与"},new{v=bangumiAlias}}}}};
+        BangumiSubject? Search(string title,params object[] data)=>
+            BangumiInfo.SelectSubject(title,JsonSerializer.SerializeToElement(data),out _);
+        var match=Search(calendar,tv);
+        Check(match?.Id==625799&&match.MatchedAlias==bangumiAlias&&!BangumiInfo.Matches(calendar,match)&&
+            AliasIndex.MatchesSubject(calendar,match),"long verified Bangumi alias resolves translated calendar title");
+        var index=new AliasIndex("810014786",calendar,match);
+        var officialQuery=Desk.DirectQuery(official);
+        Check(index.Analyze(release)==(12,308)&&index.Alternate(calendar)==Desk.DirectQuery(jp)&&
+            index.Alternates(calendar).Contains(officialQuery)&&new AliasIndex("810014786",calendar).Analyze(release).episode==0,
+            "resolved translated title accepts real release and queries its verified official names");
+        string aliasPath="translated-bangumi-alias.json";
+        var persisted=await new AliasCache(aliasPath).Resolve("810014786",calendar,default,(_,_)=>Task.FromResult<BangumiSubject?>(match));
+        var reloaded=await new AliasCache(aliasPath).Resolve("810014786",calendar,default,(_,_)=>throw new Exception("unexpected cache miss"));
+        Check(reloaded.Analyze(release)==(12,308)&&reloaded.Alternates(calendar).SequenceEqual(index.Alternates(calendar)),
+            "translated verified alias survives persisted cache reload");
+        var unrelated=tv with{id=700002,infobox=new[]{new{key="别名",value=new[]{new{v="被流放的转生重骑士用游戏知识开无双"}}}}};
+        var partial=tv with{id=700003,infobox=new[]{new{key="别名",value=new[]{new{v="被流放的开挂魔术师"}}}}};
+        Check(Search(calendar,unrelated)==null&&Search(calendar,partial)==null,
+            "fuzzy Bangumi aliases reject merely related titles and short prefixes");
+        Check(Search(calendar,tv,tv with{id=700004})==null&&
+            Search(calendar+" 第二季",tv)==null&&Search(calendar,tv with{name=jp+" 第2期"})==null&&
+            Search(calendar,tv with{infobox=new[]{new{key="原作",value=new[]{new{v=bangumiAlias}}}}})==null,
+            "ambiguous, season-shifted, sequel and non-alias fuzzy candidates fail closed");
+        var gate=new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<string> calls=[];
+        var cache=new ReleaseCache((_,query)=>{
+            calls.Add(query);
+            if(query==calendar)return gate.Task;
+            return Task.FromResult(query==officialQuery
+                ?new SearchResult([new("NYAA",release,new string('a',40),"","",12,300,100)],"")
+                :new SearchResult([],""));
+        },()=>0);
+        var pending=cache.Find(index,calendar,0,default);
+        await Task.Delay(25);
+        bool officialStarted=calls.Contains(officialQuery);
+        gate.TrySetResult(new([],""));
+        var result=await pending.WaitAsync(TimeSpan.FromSeconds(2));
+        Check(officialStarted&&result.Rows.Any(r=>r.Episode==12),
+            "verified official Chinese title starts while translated primary is pending");
+    }
     static async Task RunShortTitleCases(){
         const string shortName="和没有信徒的女神一起攻略异世界",detail="和没有信徒的女神大人一起攻略异世界";
         const string cover="https://i0.hdslb.com/bfs/new_dyn/same.jpg";
@@ -103,6 +151,7 @@ static partial class DesktopTests {
     }
     static async Task RunAliasCases(){
         await RunShortTitleCases();
+        await RunTranslatedAliasCases();
         await ForeignCases();
         await SourceCases();
         const string cn="月光旅人",jp="月の旅人";

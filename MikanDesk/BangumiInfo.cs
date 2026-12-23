@@ -84,17 +84,25 @@ static partial class BangumiInfo {
     }
     static string? MatchingAlias(string title,JsonElement item){
         if(!item.TryGetProperty("infobox",out var box)||box.ValueKind!=JsonValueKind.Array)return null;
+        bool allowFuzzy=AliasIndex.CanExpand(title,new BangumiSubject{VerifiedAnime=true,Id=1,
+            Name=Field(item,"name"),NameCn=Field(item,"name_cn")});
+        string? best=null;double bestScore=0;
         foreach(var entry in box.EnumerateArray()){
             if(entry.ValueKind!=JsonValueKind.Object||Field(entry,"key")!="别名"||!entry.TryGetProperty("value",out var value))continue;
-            if(value.ValueKind==JsonValueKind.String&&AliasIndex.SameAlias(title,value.GetString()!))return value.GetString();
+            string? alias=value.ValueKind==JsonValueKind.String?value.GetString():null;
+            if(alias!=null){
+                double score=AliasIndex.AliasSimilarity(title,alias);
+                if(score>bestScore&&(score>=1||allowFuzzy)){best=alias;bestScore=score;}
+            }
             if(value.ValueKind!=JsonValueKind.Array)continue;
             foreach(var row in value.EnumerateArray()){
                 if(row.ValueKind!=JsonValueKind.Object)continue;
-                string alias=Field(row,"v");
-                if(AliasIndex.SameAlias(title,alias))return alias;
+                alias=Field(row,"v");
+                double score=AliasIndex.AliasSimilarity(title,alias);
+                if(score>bestScore&&(score>=1||allowFuzzy)){best=alias;bestScore=score;}
             }
         }
-        return null;
+        return best;
     }
     static int AnimeId(JsonElement item){
         if(item.ValueKind!=JsonValueKind.Object||!item.TryGetProperty("id",out var idElement)||
@@ -110,7 +118,8 @@ static partial class BangumiInfo {
     }
     internal static BangumiSubject? SelectSubject(string title,JsonElement data,out BangumiSubject? incomplete){
         incomplete=null;
-        Dictionary<int,BangumiSubject> exact=new(),expanded=new(),missing=new();
+        Dictionary<int,BangumiSubject> exact=new(),expanded=new(),missing=new(),fuzzy=new();
+        Dictionary<int,double> fuzzyScores=new();
         foreach(var item in data.EnumerateArray()){
             int id=AnimeId(item);
             if(id==0)continue;
@@ -119,7 +128,11 @@ static partial class BangumiInfo {
             if(!Matches(title,subject)){
                 if(Field(item,"platform") is not ("" or "TV" or "WEB"))continue;
                 subject.MatchedAlias=MatchingAlias(title,item);
-                if(AliasIndex.MatchesSubject(title,subject))expanded[id]=subject;
+                if(AliasIndex.MatchesSubject(title,subject)){
+                    if(subject.MatchedAlias!=null&&!AliasIndex.SameAlias(title,subject.MatchedAlias)){
+                        fuzzy[id]=subject;fuzzyScores[id]=AliasIndex.AliasSimilarity(title,subject.MatchedAlias);
+                    }else expanded[id]=subject;
+                }
                 else if(Field(item,"platform")=="TV"&&AliasIndex.CanExpand(title,subject)&&
                     (!item.TryGetProperty("infobox",out var box)||box.ValueKind==JsonValueKind.Null||
                      box.ValueKind==JsonValueKind.Array&&box.GetArrayLength()==0))
@@ -136,6 +149,10 @@ static partial class BangumiInfo {
             if(item.TryGetProperty("tags",out var tags)&&tags.ValueKind==JsonValueKind.Array)
                 foreach(var tag in tags.EnumerateArray().Take(5)){string t=Field(tag,"name");if(t.Length>0)subject.Tags.Add(t);}
             exact[id]=subject;
+        }
+        if(exact.Count==0&&expanded.Count==0&&fuzzy.Count>0){
+            var ordered=fuzzy.Values.OrderByDescending(s=>fuzzyScores[s.Id]).ToArray();
+            if(ordered.Length==1||fuzzyScores[ordered[0].Id]-fuzzyScores[ordered[1].Id]>=0.15)return ordered[0];
         }
         var candidates=exact.Count!=0?exact:expanded;
         if(candidates.Count==0&&missing.Count==1)incomplete=missing.Values.Single();

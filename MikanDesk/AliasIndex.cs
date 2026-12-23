@@ -109,6 +109,35 @@ sealed class AliasIndex {
     static string Compact(string s)=>new(Normalize(s).Where(char.IsLetterOrDigit).ToArray());
     internal static bool SameAlias(string title,string alias)=>
         alias.Length is >0 and <=300&&Compact(title)==Compact(alias);
+    // Some official translations differ from the calendar's wording (for
+    // example a different Chinese subtitle used by the animation licensor).
+    // Search may accept a long, unique infobox alias that is very close to
+    // the calendar title. Short names, short prefixes and season/sequel
+    // variants stay exact-only. Return the similarity for the caller's
+    // uniqueness check; zero means this alias is not sufficient evidence.
+    internal static double AliasSimilarity(string title,string alias){
+        if(SameAlias(title,alias))return 1;
+        string a=Compact(title),b=Compact(alias);
+        if(a.Length<12||b.Length<12)return 0;
+        if(Math.Min(a.Length,b.Length)/(double)Math.Max(a.Length,b.Length)<0.90)return 0;
+        foreach(string name in new[]{title,alias}){
+            string s=Normalize(name).Trim();
+            if(SeasonOf(s)!=0||Sequel.IsMatch(s)||Related.IsMatch(Compact(s)))return 0;
+        }
+        var counts=new Dictionary<string,int>(StringComparer.Ordinal);
+        for(int i=0;i<a.Length-1;i++){
+            string gram=a.Substring(i,2);
+            counts.TryGetValue(gram,out int count);counts[gram]=count+1;
+        }
+        int shared=0;
+        for(int i=0;i<b.Length-1;i++){
+            string gram=b.Substring(i,2);
+            if(counts.TryGetValue(gram,out int count)&&count>0){shared++;counts[gram]=count-1;}
+        }
+        double dice=2.0*shared/(a.Length-1+b.Length-1);
+        return dice>=0.60?dice:0;
+    }
+    internal static bool ConfidentAlias(string title,string alias)=>AliasSimilarity(title,alias)>0;
     internal static bool CanExpand(string title,BangumiSubject subject){
         if(Compact(title).Length<5)return false;
         foreach(string name in new[]{title,subject.Name,subject.NameCn}){
@@ -132,7 +161,7 @@ sealed class AliasIndex {
             return full==key||allowPrefix&&full.StartsWith(key,StringComparison.Ordinal)&&!char.IsDigit(full[key.Length]);
         }
         return MatchesName(subject.Name)||MatchesName(subject.NameCn)||
-            subject.MatchedAlias is string alias&&SameAlias(title,alias);
+            subject.MatchedAlias is string alias&&ConfidentAlias(title,alias);
     }
     internal AliasIndex(string id,string title,BangumiSubject? subject=null,string[]? extras=null){
         Id=id;
