@@ -21,6 +21,36 @@ static class QueuePriority {
         group.Insert(index,from);
         return Fill(queue,movable,group);
     }
+    // Reorder already queued episodes for selected shows without re-adding or
+    // restarting them. A chosen start begins the cycle for that direction;
+    // episodes outside it follow afterwards so no existing work is dropped.
+    // Selected shows occupy leading movable slots in round-robin order.
+    internal static string[] OrderShows(string[] queue,IEnumerable<Job> jobs,HashSet<string> movable,
+        IReadOnlyList<(string Id,int Start,bool Descending)> plans){
+        var byHash=jobs.Where(j=>movable.Contains(j.Hash)).GroupBy(j=>j.Hash)
+            .ToDictionary(g=>g.Key,g=>g.First(),StringComparer.OrdinalIgnoreCase);
+        var sequences=new List<List<string>>();
+        var selected=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var plan in plans){
+            var rows=byHash.Values.Where(j=>j.Key.StartsWith(plan.Id+"-",StringComparison.Ordinal))
+                .Select(j=>(j.Hash,j.Episode)).Distinct().ToList();
+            List<string> sequence;
+            if(plan.Descending)
+                sequence=rows.OrderBy(x=>x.Episode<=plan.Start?0:1).ThenByDescending(x=>x.Episode)
+                    .ThenBy(x=>x.Hash,StringComparer.OrdinalIgnoreCase).Select(x=>x.Hash).ToList();
+            else
+                sequence=rows.OrderBy(x=>x.Episode>=plan.Start?0:1).ThenBy(x=>x.Episode)
+                    .ThenBy(x=>x.Hash,StringComparer.OrdinalIgnoreCase).Select(x=>x.Hash).ToList();
+            if(sequence.Count==0)continue;
+            sequences.Add(sequence);selected.UnionWith(sequence);
+        }
+        if(sequences.Count==0)return queue;
+        var desired=new List<string>();
+        for(int depth=0;sequences.Any(s=>depth<s.Count);depth++)
+            foreach(var sequence in sequences)if(depth<sequence.Count)desired.Add(sequence[depth]);
+        desired.AddRange(queue.Where(h=>movable.Contains(h)&&!selected.Contains(h)));
+        return Fill(queue,movable,desired);
+    }
     static string[] Fill(string[] queue,HashSet<string> slots,List<string> order){
         int i=0;
         return queue.Select(h=>slots.Contains(h)?order[i++]:h).ToArray();

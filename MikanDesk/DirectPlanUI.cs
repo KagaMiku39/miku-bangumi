@@ -45,6 +45,10 @@ partial class Desk {
         var order=cfg.ShowOrder.ToList();
         var scopeIds=library?picked:MarkedJobs().Select(j=>IdOf(j.Key)).ToHashSet();
         var selected=DirectPlanScope(order,scopeIds);
+        if(selected.Count==0&&library&&picked.Count>0){
+            var queued=picked.Where(JobBackedOrderable).OrderBy(JobBackedTitle).ToArray();
+            if(queued.Length>0){PlanJobQueue(queued);return;}
+        }
         if(selected.Count==0&&!library){
             using var options=Dialog("下载选项",398,130);
             Say(options,Paused?"请先继续下载，再恢复队列顺序。":"暂无可用追番。",22,10,354,36);
@@ -53,7 +57,7 @@ partial class Desk {
             ScaleDialog(options);if(testing)options.Opacity=0;options.ShowDialog(this);return;
         }
         if(selected.Count==0){
-            status.Text=picked.Count==0?"请先在新番表右键封面追番。":"所选番剧中没有直连追番，无法创建计划。请选择直连番剧或按 Esc 清空选择。";
+            status.Text=picked.Count==0?"请先在新番表右键封面追番。":"所选番剧没有可安排的下载任务。请选择已追番或已有下载的番剧，或按 Esc 清空选择。";
             return;
         }
         var overrides=new Dictionary<string,string>(cfg.Directions);

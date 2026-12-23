@@ -15,6 +15,22 @@ static partial class DesktopTests {
         Check(Desk.DirectPlanScope(order,["rss","B"]).SetEquals(["B"]),"mixed selection includes only picked direct subscriptions");
         DirectRelease Ep(int n)=>sample with{Episode=n,Hash=n.ToString("x40")};
         DirectRelease Best(IEnumerable<DirectRelease> group)=>group.MaxBy(Desk.DirectUtility)!;
+        Job PlanJob(int show,int episode)=>new(show+"-"+episode,"测试",episode,"",episode.ToString("x40"),"");
+        string[] priorityQueue=["x",1.ToString("x40"),3.ToString("x40"),"fixed",2.ToString("x40"),6.ToString("x40"),4.ToString("x40"),5.ToString("x40"),11.ToString("x40")];
+        var planJobs=new[]{PlanJob(100,1),PlanJob(100,2),PlanJob(100,3),PlanJob(100,4),PlanJob(100,5),PlanJob(100,6),PlanJob(200,11)};
+        var planMovable=priorityQueue.ToHashSet();planMovable.Remove("fixed");
+        var descFrom3=QueuePriority.OrderShows(priorityQueue,planJobs,planMovable,[("100",3,true)]);
+        var ascFrom4=QueuePriority.OrderShows(priorityQueue,planJobs,planMovable,[("100",4,false)]);
+        Check(descFrom3.SequenceEqual([3.ToString("x40"),2.ToString("x40"),1.ToString("x40"),"fixed",6.ToString("x40"),5.ToString("x40"),4.ToString("x40"),"x",11.ToString("x40")])&&
+            ascFrom4.SequenceEqual([4.ToString("x40"),5.ToString("x40"),6.ToString("x40"),"fixed",1.ToString("x40"),2.ToString("x40"),3.ToString("x40"),"x",11.ToString("x40")])&&
+            descFrom3[3]=="fixed"&&descFrom3.Contains("x")&&descFrom3.Contains(11.ToString("x40")),
+            "queue reorder starts at chosen episode, cycles in direction, leaves fixed and unrelated slots");
+        string[] twoShows=[1.ToString("x40"),4.ToString("x40"),3.ToString("x40"),11.ToString("x40"),2.ToString("x40")];
+        var bothShows=QueuePriority.OrderShows(twoShows,planJobs,twoShows.ToHashSet(),[("100",3,true),("200",11,true)]);
+        Check(bothShows.SequenceEqual([3.ToString("x40"),11.ToString("x40"),2.ToString("x40"),1.ToString("x40"),4.ToString("x40")]),
+            "multiple selected shows are planned in fair rounds while preserving each direction");
+        Check(QueuePriority.OrderShows(priorityQueue,planJobs,planMovable,[("999",1,true)]).SequenceEqual(priorityQueue),
+            "showing no eligible task leaves the queue untouched");
         var rows=new[]{Ep(0),Ep(10),Ep(11),Ep(12),Ep(12) with{Seeders=60,Hash=new string('b',40)}};
         var fresh=Desk.ChooseEpisodes(rows,Best,after:11);
         Check(fresh.Count==1&&fresh[0].Episode==12&&fresh[0].Seeders==60,"subscription floor and cross-source episode dedup");
@@ -706,10 +722,35 @@ partial class Desk{
         var saved=System.Text.Json.JsonSerializer.Deserialize<DirectPlanState>(File.ReadAllText("direct-plan.json"))!;
         DesktopTests.Check(saved.ShowOrder.SequenceEqual(["8001","8000"])&&saved.Directions["8000"]=="asc","closing flushes staged order by ID");
         picked.Clear();picked.Add("8002");
-        // A regression must fail the assertion instead of hanging in a hidden dialog.
-        BeginInvoke((Action)(()=>OwnedForms.FirstOrDefault(f=>f.Text=="下载计划")?.Close()));
+        bool orderDialog=false;
+        var orderJobs=state.Jobs.Values.Where(j=>IdOf(j.Key)=="8002").OrderBy(j=>j.Episode).ToArray();
+        foreach(var item in orderJobs)state.Jobs[item.Key]=item with{Origin=JobOrigin.DirectSelection};
+        poll.Queue=orderJobs.Select((j,i)=>new Transfer(j.Hash,j.Name,"queuedDL",0,0,"",j.Folder,1,priority:i+1)).ToList();
+        BeginInvoke((Action)(()=>{
+            var dialog=OwnedForms.FirstOrDefault(f=>f.Text=="下载顺序");
+            if(dialog==null)return;
+            orderDialog=true;
+            var start=dialog.Controls.OfType<NumericUpDown>().Single();
+            var direction=dialog.Controls.OfType<ChoiceBar>().Single(c=>c.AccessibleName=="下载顺序");
+            DesktopTests.Check(start.Minimum==1&&start.Maximum==6&&start.Value==6&&direction.SelectedIndex==1,
+                "job-backed show opens queue order dialog with newest episode descending by default");
+            start.Value=4;direction.SelectedIndex=0;
+            DesktopTests.Check(direction.Controls[0].Text=="正序"&&direction.Controls[1].Text=="倒序",
+                "queue order dialog exposes explicit ascending and descending choices");
+            dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="调整顺序").PerformClick();
+        }));
         PlanDownloads();
-        DesktopTests.Check(status.Text.Contains("没有直连追番"),"ineligible selection explains why planning is blocked");
+        var deadline=Environment.TickCount64+5000;
+        while(Environment.TickCount64<deadline&&(working||poll.Queue.OrderBy(t=>t.priority).First().hash!=orderJobs.Single(j=>j.Episode==4).Hash)){
+            Application.DoEvents();Thread.Sleep(5);
+        }
+        var orderNow=poll.Queue.OrderBy(t=>t.priority).Select(t=>orderJobs.Single(j=>j.Hash==t.hash).Episode).ToArray();
+        DesktopTests.Check(orderDialog&&!working&&orderNow.SequenceEqual([4,5,6,1,2,3])&&
+            state.AutomaticOrder.SequenceEqual(poll.Queue.OrderBy(t=>t.priority).Select(t=>t.hash))&&status.Text.Contains("从第 4 集起正序"),
+            "non-followed job-backed selection reorders existing queue from chosen episode without adding subscription");
+        DesktopTests.Check(poll.Queue.Count==6&&!DirectStore.All.ContainsKey("8002")&&state.Jobs.Values.Count(j=>IdOf(j.Key)=="8002")==6,
+            "queue order adjustment preserves tasks and does not add follow or download job");
+        state.AutomaticOrder.Clear();state.Save();poll.Queue=null;poll.Posts=0;
         picked.Clear();Switch(false);
         // ShowDialog can uninstall the thread context in this harness without Application.Run.
         using var ui=new WindowsFormsSynchronizationContext();
