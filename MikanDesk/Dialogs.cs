@@ -91,13 +91,13 @@ partial class Desk{
         using var f=Dialog(play?"播放":"选集下载",780,play?508:548);
         Say(f,ids.Length==1?eps[0].Name:$"共 {ids.Length} 部番剧  ·  {eps.Count} 集",23,14,520,35,true);
         var tally=Say(f,"",551,14,210,35);
-        var list=Put(f,new QueueList{OwnerDraw=false,View=View.Details,FullRowSelect=true,MultiSelect=play,HideSelection=false,CheckBoxes=!play,ShowItemToolTips=true,BorderStyle=BorderStyle.FixedSingle},24,63,732,338);
+        var list=Put(f,new QueueList{OwnerDraw=false,View=View.Details,FullRowSelect=true,MultiSelect=play,HideSelection=false,CheckBoxes=!play,BorderStyle=BorderStyle.FixedSingle},24,63,732,338);
         list.Columns.Add("番剧",240);list.Columns.Add("集数",64);list.Columns.Add("进度",112);list.Columns.Add("发布版本",285);
         string Status(Episode e)=>e.Job?.Local==true?"已下载":state.ExternalJobs.ContainsKey(e.Hash)?"已交给扩展":tasks.TryGetValue(e.Hash,out var t)?t.progress>=1?"可播放":t.state=="stoppedDL"?"已暂停":t.state=="queuedDL"?"排队中":$"{t.progress:P1}":e.Job==null?"待选择":"待检查";
         foreach(var e in eps){
             bool on=e.Job==null?whole||prefs.Requested.Contains(e.Key):
                 state.ExternalJobs.ContainsKey(e.Hash)||tasks.TryGetValue(e.Hash,out var t)&&(t.progress>=1||!Stopped(t))||prefs.Resume.Contains(e.Hash)||whole&&!Paused;
-            list.Items.Add(new ListViewItem(new[]{e.Name,e.Number.ToString("00"),Status(e),e.Title}){Tag=e,Checked=on,ToolTipText=e.Title});
+            list.Items.Add(new ListViewItem(new[]{e.Name,e.Number.ToString("00"),Status(e),e.Title}){Tag=e,Checked=on});
         }
         var rules=eps.GroupBy(x=>x.Id).ToDictionary(g=>g.Key,g=>new EpisodeRule(g.Max(x=>x.Number),prefs.LatestOnly.Contains(g.Key),prefs.Follow(g.Key)));
         bool Locked(Episode e)=>e.Job!=null?(Paused||rules[e.Id].Latest):rules[e.Id].Latest&&e.Number<rules[e.Id].Last;
@@ -202,24 +202,20 @@ partial class Desk{
         Say(f,$"共 {eps.Count} 项  ·  {done} 项可播放",222,20,365,35,true);
         
         var latest=Put(f,new SwitchBox{Text="只追最新集",Checked=prefs.LatestOnly.Contains(first.Id),Enabled=!busy},22,369,195,32);
-        Tip(latest,"开启后自动追更新集，保留已有下载。修改立即保存。");
         latest.CheckedChanged+=(_,_)=>SetLatest(first.Id,latest.Checked);
         var grid=Put(f,new ShelfPanel(),222,70,500,251);
         var spec=Say(f,"",222,329,500,32,true);
         var detail=Say(f,"",222,363,500,30);
         spec.AutoEllipsis=detail.AutoEllipsis=true;
-        using var releaseTip=new ToolTip{ShowAlways=true,AutoPopDelay=18000};
         void Describe(Episode ep){
             var source=tasks.GetValueOrDefault(ep.Hash)?.name;
             var labels=PlaybackInfo(ep,source);
             spec.Text=labels.Main;detail.Text=labels.Detail;
-            releaseTip.SetToolTip(detail,labels.Detail+"\n"+ep.Title);
         }
         Describe(eps.LastOrDefault(e=>e.Job?.Local==true||tasks.GetValueOrDefault(e.Hash)?.progress>=1)??first);
         foreach(var ep in eps){
             bool ready=ep.Job?.Local==true||MainReady(ep.Job)||tasks.GetValueOrDefault(ep.Hash) is {progress:>=1};
             var btn=new SoftButton{Text=ep.Job?.ExtraLabel??$"第 {ep.Number:00} 集",Tag=ep,Size=new(86,40),Margin=new Padding(4),Enabled=ready,BackColor=mint,ForeColor=accent};
-            releaseTip.SetToolTip(btn,ep.Title);
             btn.MouseEnter+=(_,_)=>Describe(ep);
             btn.Enter+=(_,_)=>Describe(ep);
             btn.Click+=async (_,_)=>{

@@ -13,7 +13,6 @@ sealed record FloatSkin(Color Ink,Color Muted,Color Teal,Color Pink,
 // A passive, topmost status window. All task data and visibility decisions belong to Desk.
 sealed partial class FloatWindow : Form {
     const int CardWidth=320,CardHeight=88,PanelWidth=320,Row=32,ListTop=172,Footer=10;
-    const string tips="左键切换小球和概览 · 按住拖动 · 右键打开菜单";
     // Built once per theme and reused by every frame; day is the original palette.
     static readonly FloatSkin daySkin=new(
         Color.FromArgb(26,52,77),Color.FromArgb(69,102,126),Color.FromArgb(0,113,119),Color.FromArgb(193,59,105),
@@ -39,7 +38,6 @@ sealed partial class FloatWindow : Form {
     bool Pressing(Hit hit)=>down&&!dragging&&pressed==hit;
     static readonly string positionPath=Path.Combine(AppContext.BaseDirectory,"float.position");
     readonly Action showMain,hideBall;
-    readonly ToolTip hint=new(){ShowAlways=true};
     readonly Image? portrait,downloadingPortrait;
     readonly Font number=new("Segoe UI",16,FontStyle.Bold,GraphicsUnit.Pixel);
     readonly Font title=new("Microsoft YaHei UI",13,FontStyle.Bold,GraphicsUnit.Pixel);
@@ -98,7 +96,6 @@ sealed partial class FloatWindow : Form {
             detailsItem.Text=!mini&&expanded?"收起详情":"展开详情";
         };
         ContextMenuStrip=menu;
-        hint.SetToolTip(this,tips);
         morph.Tick+=(_,_)=>MorphTick();
         if(avatar!=null)portrait=new Bitmap(avatar,240,240);
         else{
@@ -227,19 +224,6 @@ sealed partial class FloatWindow : Form {
         Hit hit=Target(e.Location);
         if(morphing)return;
         if(hit!=hover){hover=hit;Present();}
-        if(e.Button==MouseButtons.None){
-            int y=(int)(e.Y/ScaleFactor);
-            int index=expanded?(y<ListTop?-1:page*capacity+(y-ListTop)/Row):0;
-            string tip=hit switch{
-                Hit.Toggle=>expanded?"收起详情":"查看各集进度与速度",
-                Hit.Close=>"隐藏悬浮窗",
-                Hit.Prev=>"上一页",
-                Hit.Next=>"下一页",
-                _ when index>=0&&index<active.Length=>$"{active[index].Name} · 第 {active[index].Episode} 集\n{tips}",
-                _=>tips
-            };
-            if(hint.GetToolTip(this)!=tip)hint.SetToolTip(this,tip);
-        }
         if(!Capture||e.Button!=MouseButtons.Left||!dragReady)return;
         var p=MousePosition;
         if(!dragging&&Math.Abs(p.X-origin.X)+Math.Abs(p.Y-origin.Y)<LogicalToDeviceUnits(4))return;
@@ -414,7 +398,7 @@ sealed partial class FloatWindow : Form {
         if(details)DrawDetails(g);
     }
     protected override void Dispose(bool disposing){
-        if(disposing){StopMorph();morph.Dispose();fade.Dispose();surface?.Dispose();menu.Dispose();portrait?.Dispose();downloadingPortrait?.Dispose();number.Dispose();title.Dispose();small.Dispose();caption.Dispose();ratio.Dispose();text.Dispose();hint.Dispose();}
+        if(disposing){StopMorph();morph.Dispose();fade.Dispose();surface?.Dispose();menu.Dispose();portrait?.Dispose();downloadingPortrait?.Dispose();number.Dispose();title.Dispose();small.Dispose();caption.Dispose();ratio.Dispose();text.Dispose();}
         base.Dispose(disposing);
     }
 }

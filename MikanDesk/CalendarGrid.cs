@@ -1,7 +1,6 @@
 // One scroll surface, independent of the number of titles in a season.
 using System.Drawing.Drawing2D;
 sealed class CalendarGrid : ScrollableControl {
-    readonly ToolTip titles=new(){ShowAlways=true,InitialDelay=200,ReshowDelay=50,AutoPopDelay=30000,StripAmpersands=false};
     readonly Dictionary<string,Image> images=new();
     readonly Dictionary<string,(Bitmap Tile,bool Followed)> tiles=new();
     readonly Dictionary<string,Airing> painted=new();
@@ -62,7 +61,7 @@ sealed class CalendarGrid : ScrollableControl {
     }
     internal void RefreshTiles(){ReleaseTiles();Invalidate();}
     protected override void Dispose(bool disposing){
-        if(disposing){ReleaseImages();ReleaseTiles();actions.Dispose();titles.Dispose();mark?.Dispose();}
+        if(disposing){ReleaseImages();ReleaseTiles();actions.Dispose();mark?.Dispose();}
         base.Dispose(disposing);
     }
     int Hit(Point point){
@@ -78,7 +77,6 @@ sealed class CalendarGrid : ScrollableControl {
         // Only the two affected cards repaint; the cached tiles stay untouched.
         if(before>=0&&before<Items.Count)Invalidate(Card(before));
         if(i>=0&&i<Items.Count)Invalidate(Card(i));
-        titles.SetToolTip(this,i<0?null:Items[i].Name+"\n右键追番或取消 · 双击搜索 Bangumi");
         Describe?.Invoke(i<0?null:Items[i].Name);
     }
     protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);Hover(Hit(e.Location));}

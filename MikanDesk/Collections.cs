@@ -39,7 +39,6 @@ partial class Desk {
         var label=Say(f,"保存到",24,353,75,33,true);
         var folderName=Put(f,new TextBox{PlaceholderText="自定义文件夹名称",AccessibleName="保存文件夹",MaxLength=80,BackColor=soft,ForeColor=ink,BorderStyle=BorderStyle.FixedSingle},105,353,607,34);
         label.Visible=folderName.Visible=false;
-        Tip(folderName,Host.Root);
         f.KeyDown+=(_,e)=>{if(e.Control&&e.KeyCode==Keys.F){e.SuppressKeyPress=true;input.Focus();input.SelectAll();}};
         SoftButton searchButton=null!,local=null!,cancel=null!,next=null!;
         var list=Put(f,new ListBox{IntegralHeight=false,HorizontalScrollbar=true,BackColor=soft,ForeColor=ink,BorderStyle=BorderStyle.None},24,74,688,224);

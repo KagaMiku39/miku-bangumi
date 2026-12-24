@@ -35,8 +35,6 @@ partial class Desk {
             dialog.Close();_=ChangePriority(null,null);
         });
         restore.Enabled=state.AutomaticOrder.Count>0&&!Paused;
-        Tip(restore,Paused?"请先继续下载":"还原首次拖动前的任务顺序");
-        dialog.Disposed+=(_,_)=>tips.SetToolTip(restore,null);
     }
     void PlanDownloads(){
         if(directWorking||directPlanning||busy||working){status.Text="正在处理任务，请稍后再试。";return;}
@@ -240,10 +238,6 @@ partial class Desk {
         var backfill=Put(f,new SwitchBox{Text="空闲补位（最多 8 项）",Checked=cfg.Backfill},24,396,345,30);
         void BackfillMode()=>backfill.Enabled=strategy.SelectedIndex==0;
         strategy.SelectedIndexChanged+=(_,_)=>BackfillMode();BackfillMode();
-        using var planTip=new ToolTip();
-        planTip.SetToolTip(backfill,"不限速时，每轮开始 30 秒后若总速度低于 17 MiB/s，每 10 秒最多补一集。");
-        planTip.SetToolTip(list,"拖动排序，点集序切换优先级。");
-        foreach(Control button in strategy.Controls)planTip.SetToolTip(button,button.Text=="并行"?"每轮每部下载一集":"按顺序逐部下载");
         if(cfg.Active)Say(f,$"剩余 {cfg.Queue.Count} 集",508,396,124,30);
         if(cfg.Active)Command(f,"结束计划",24,442,112,()=>{
             if(directPlanning||directWorking){hint.Text="正在添加任务，请稍后重试。";return;}

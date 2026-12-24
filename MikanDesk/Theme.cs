@@ -97,7 +97,6 @@ partial class Desk {
         }
         appearance.Symbol=Night?"\uE706":"\uE708";
         appearance.AccessibleName=Night?"切换浅色":"切换深色";
-        Tip(appearance,appearance.AccessibleName);
         (search.Parent as SearchField)?.Align();
         if(persist){prefs.Dark=Night;prefs.Save();Render();}
         Invalidate(true);
@@ -153,14 +152,11 @@ partial class Desk {
         Caption(speed,"—",17,377,168,42,accent,16,true);
         Caption(counts,"",18,419,160,29,muted,9);
         string[] names=["自动","限速","全速"];
-        string[] tips=["根据电脑活动和声音自动切换","上网、看视频时保持限速","不限下载速度，优先补番"];
         for(int i=0;i<3;i++){
             int n=i;
             modes.Add(Btn(names[i],14+56*i,457,53,()=>Change(config with{Choice=(Choice)n})));
-            modes[i].Font=small;modes[i].Quiet=true;Tip(modes[i],tips[i]);
+            modes[i].Font=small;modes[i].Quiet=true;
         }
-        modeName.TextChanged+=(_,_)=>Tip(speed,modeName.Text);
-        modeHint.TextChanged+=(_,_)=>Tip(counts,modeHint.Text);
         var help=Btn("帮助",15,603,49,()=>Open(Path.GetFullPath("使用说明.txt")),icon:"\uE897");
         var log=Btn("记录",71,603,49,()=>{if(!File.Exists("同步记录.txt"))Sync.Note("暂无记录");Open(Path.GetFullPath("同步记录.txt"));},icon:"\uE81C");
         help.Font=log.Font=small;help.Quiet=log.Quiet=true;help.Symbol=log.Symbol="";

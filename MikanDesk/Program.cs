@@ -31,7 +31,7 @@ partial class Desk:Form{
     readonly Label status=new(){AutoEllipsis=true,ForeColor=muted,BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label elapsed=new(){TextAlign=ContentAlignment.MiddleRight,ForeColor=muted,BackColor=Color.Transparent};
     DateTime started;
-    readonly QueueList jobs=new(){View=View.Details,FullRowSelect=true,MultiSelect=true,HideSelection=false,ShowItemToolTips=true};
+    readonly QueueList jobs=new(){View=View.Details,FullRowSelect=true,MultiSelect=true,HideSelection=false};
     readonly NotifyIcon tray=new(){Icon=SystemIcons.Application,Text="米库追番",Visible=true};
     readonly System.Windows.Forms.Timer clock=new(){Interval=1500};
     readonly SoftButton refresh,pause;
@@ -75,10 +75,6 @@ partial class Desk:Form{
     void UpdateHead(){
         UpdateDownloadControls();
         rss.PlaceholderText=Linked?"已绑定，保留空白就不会更换链接":"粘贴蜜柑个人 RSS 链接";
-    }
-    void HideTransientTips(){
-        if(IsDisposed)return;
-        try{tips.Active=false;tips.Active=true;}catch(ObjectDisposedException){}
     }
     void FitColumns()=>FitList(jobs,210,60,161);
     static void FitList(ListView list,int first,int episode,int status){
@@ -124,10 +120,6 @@ partial class Desk:Form{
         var settings=Btn("设置",924,18,72,Settings,false,"\uE713");
         garden.AccessibleName="资源站";settings.AccessibleName="设置";
         pause.BackColor=aqua;pause.ForeColor=Color.White;
-        Tip(refresh,"补齐所有追番的最新集并开始下载（F5），保留单独暂停");
-        Tip(pause,"全局暂停或继续内置下载（番剧库和下载列表都可用），保留单独暂停的集数");
-        Tip(settings,"常规、下载和扩展");
-        Tip(garden,"查看资源站");
         Place(status,213,570,486,27);status.Font=small;
         Place(elapsed,710,570,80,27);elapsed.Font=small;
         status.Text=Linked?"正在同步…":"";
@@ -135,7 +127,6 @@ partial class Desk:Form{
         Place(jobs,213,122,783,444);
         Tabs();BuildLibrary();BuildCalendar(DateTime.Today);CaptureLayout();CalendarView();summary.AutoEllipsis=true;
         tray.Visible=!test;
-        Deactivate+=(_,_)=>HideTransientTips();
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
         ResumeLayout(true);
@@ -194,7 +185,7 @@ partial class Desk:Form{
             if(prefs.Requested.RemoveWhere(key=>state.Jobs.ContainsKey(key)||
                 prefs.LatestOnly.Contains(IdOf(key))&&state.Choices.ContainsKey(key))>0)prefs.Save();
             Sync.Note(result);
-            status.Text=result.Contains("新增")&&!result.Contains("失败")?$"{DateTime.Now:HH:mm} 已同步"+(state.Choices.Count>0?$"  ·  {state.Choices.Count} 集待选":"")+(state.Pending.Values.Any(x=>!state.Wait.ContainsKey(x.Series.Id+"-"+x.Entry.Number))?"  ·  有待处理剧集":""):result;Tip(status,result);
+            status.Text=result.Contains("新增")&&!result.Contains("失败")?$"{DateTime.Now:HH:mm} 已同步"+(state.Choices.Count>0?$"  ·  {state.Choices.Count} 集待选":"")+(state.Pending.Values.Any(x=>!state.Wait.ContainsKey(x.Series.Id+"-"+x.Entry.Number))?"  ·  有待处理剧集":""):result;
         }catch(Exception ex){retry=ex is not System.Net.Http.HttpRequestException{StatusCode:System.Net.HttpStatusCode.TooManyRequests};status.Text=stage+" · "+Sync.Explain(ex);Sync.Note(status.Text);}
         finally{busy=false;pending.Clear();elapsed.Text="";rss.Enabled=true;UpdateHead();next=DateTime.Now.AddMinutes(retry||status.Text.Contains("失败")?5:20);nextView=DateTime.MinValue;Render();}
     }
@@ -321,12 +312,6 @@ partial class Desk:Form{
             }
             var color=Rank(j)==0?accent:ForeColor;
             if(item.ForeColor!=color)item.ForeColor=color;
-            string tooltip=movable.Contains(j.Hash)?"拖到另一条 ↕ 任务调整优先级 · "+j.Title:j.Title;
-            if(!j.Local&&tasks.TryGetValue(j.Hash,out var peer)&&Own(j,peer)&&peer.progress<1&&!Stopped(peer))
-                tooltip+=$"\n已连做种 {peer.num_seeds} · 下载节点 {peer.num_leechs}";
-            if(meanRate is double mean)
-                tooltip+=$"\n近 30 秒均速 {mean:0.00} MiB/s";
-            if(item.ToolTipText!=tooltip)item.ToolTipText=tooltip;
             wanted.Add(item);
         }
         visibleJobCount=wanted.Count(x=>x.Tag is Job);
@@ -350,7 +335,6 @@ partial class Desk:Form{
                     if(row.SubItems[col].Text!=value)row.SubItems[col].Text=value;
                 }
                 row.Tag=nextRow.Tag;
-                if(row.ToolTipText!=nextRow.ToolTipText)row.ToolTipText=nextRow.ToolTipText;
                 if(row.ForeColor!=nextRow.ForeColor)row.ForeColor=nextRow.ForeColor;
                 if(different){
                     row.Selected=selected.Contains(row.Name);

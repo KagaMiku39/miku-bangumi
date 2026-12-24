@@ -10,7 +10,6 @@ partial class Desk {
     void SourceBrowser(Form owner){
         const int autoSites=8;
         using var f=Dialog("资源站",590,382);
-        using var help=new ToolTip{ShowAlways=true};
         Say(f,"自动检索",24,12,215,30,true);
         Say(f,"其他站点",24,188,240,30,true);
         var hint=Say(f,"点击站名，在浏览器打开",24,322,414,36);
@@ -25,7 +24,6 @@ partial class Desk {
                     }
                     f.Close();
                 });
-                help.SetToolTip(button,name=="漫猫 · 备用"?"爱恋动漫不可用时自动接替\n"+link:link);
                 button.AccessibleDescription=link;
             }
         }

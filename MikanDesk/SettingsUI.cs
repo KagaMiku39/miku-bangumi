@@ -5,9 +5,7 @@ partial class Desk {
 
     // The three pages edit one draft. Changing a tab never applies settings.
     void Settings(SettingsPage start,Form? owner=null){
-        HideTransientTips();
         using var f=Dialog("设置",650,370);
-        using var help=new ToolTip{ShowAlways=true,AutoPopDelay=15000};
         var tabs=Put(f,new ChoiceBar("设置分类",(int)start,"常规","下载","扩展"),24,16,602,37);
         tabs.Primary(strong);
         Put(f,new Panel{BackColor=Glass.Mix(soft,muted,.24f)},24,59,602,1);
@@ -30,9 +28,7 @@ partial class Desk {
         catch{startup.Enabled=false;}
         bool original=startup.Checked;
         if(!startup.Enabled&&!testing)startup.Text="无法读取启动项";
-        help.SetToolTip(startup,"登录 Windows 后继续下载，单独暂停的任务除外。");
         var player=Put(general,new ChoiceBar("播放器",prefs.Player=="VLC"?1:prefs.Player=="System"?2:0,"PotPlayer","VLC","系统默认"),324,8,302,36);
-        help.SetToolTip(player,"播放器 · 使用本机已安装的程序");
         Say(general,"默认下载器",24,59,290,32,true);
         var engine=EngineButtons(general,98,600,prefs.Engine=="Thunder"?1:prefs.Engine=="BitComet"?2:0);
         Say(general,"下载目录",24,154,290,30,true);
@@ -41,25 +37,17 @@ partial class Desk {
         Command(general,"选择…",526,191,100,()=>{if(PickDownloadFolder(f,out string chosen))download.Text=chosen;});
         Command(general,"管理下载器",482,54,144,()=>tabs.SelectedIndex=(int)SettingsPage.Extensions).Quiet=true;
 
-        var slots=Number(downloads,24,"同时下载（集）",1,12,1,config.FastJobs,help);
-        var limit=Number(downloads,229,"限速档（KiB/s）",128,16384,128,config.QuietKiB,help);
-        var idle=Number(downloads,434,"空闲判定（分钟）",1,60,1,config.IdleMinutes,help);
+        var slots=Number(downloads,24,"同时下载（集）",1,12,1,config.FastJobs);
+        var limit=Number(downloads,229,"限速档（KiB/s）",128,16384,128,config.QuietKiB);
+        var idle=Number(downloads,434,"空闲判定（分钟）",1,60,1,config.IdleMinutes);
         var recent=Put(downloads,new SwitchBox{Text="新集优先",Checked=config.RecentFirst},24,92,184,34);
         var boost=Put(downloads,new SwitchBox{Text="空闲提速",Checked=config.IdleBoost},229,92,180,34);
-        help.SetToolTip(recent,"新集优先，同批先下最近追的番。其他任务继续排队。");
-        help.SetToolTip(boost,"空闲时试升上传上限至 320 KiB/s。操作电脑或播放时停止提速。");
         int[] floors=[2,3,5];
         var threshold=Say(downloads,"换源阈值",24,143,145,36,true);
         var floor=Put(downloads,new ChoiceBar("换源阈值",Array.IndexOf(floors,prefs.SimplifiedFloor),"2 MiB/s","3 MiB/s","5 MiB/s"),177,143,449,36);
-        const string rule="近 30 秒均速达标时不换源。简中换双语须快 50%，换繁中须快一倍，且至少多 1 MiB/s。";
-        help.SetToolTip(threshold,rule);
-        foreach(Control button in floor.Controls)help.SetToolTip(button,rule);
         var autoSwitch=Put(downloads,new SwitchBox{Text="自动换源",Checked=prefs.AutoSwitchWeakSource},24,198,183,34);
         var adaptive=Put(downloads,new SwitchBox{Text="动态并发",Checked=config.Adaptive},229,198,177,34);
         var bilingual=Put(downloads,new SwitchBox{Text="升级简日双语",Checked=prefs.UpgradeBilingual},418,198,208,34);
-        help.SetToolTip(bilingual,"同步时检查已完成的最新集，双语版下载完成后再切换。原视频保留在原目录。");
-        help.SetToolTip(adaptive,"全速时从最多 4 集开始，根据每 20 秒的速度变化试调，不超过设定值。设为 1 可单集下载。");
-        help.SetToolTip(autoSwitch,"全速下，2 分钟无数据或持续低速 3 分钟后试下。预计更早完成才切换，每集最多试 3 个不同来源。");
 
         var stagedPaths=new Dictionary<ExternalKind,string>();
         var clientInfo=new List<Control>();
@@ -78,7 +66,6 @@ partial class Desk {
                 if(!External.Client(kind,dlg.FileName)){MessageBox.Show(f,"请选择已安装的"+External.Name(kind)+"程序。");return;}
                 path.Text=stagedPaths[kind]=dlg.FileName;
                 pick.Text="✓  "+title;
-                help.SetToolTip(pick,dlg.FileName);
             });
         }
         ClientButton(ExternalKind.Thunder,24,112);
@@ -87,7 +74,6 @@ partial class Desk {
         var originalSource=(prefs.MikanEnabled,prefs.CalendarSource,prefs.Mirror);
         bool bind=false,unbound=false;
         var enable=Put(extensions,new SwitchBox{Text="启用蜜柑扩展",Checked=prefs.MikanEnabled},24,58,272,34);
-        help.SetToolTip(enable,"启用个人 RSS 和蜜柑排期。关闭后保留绑定和已有任务。");
         var manual=Put(downloads,new SwitchBox{Text="蜜柑先选集",Checked=prefs.ManualNew},418,92,208,34);
         var sourceLabel=Say(extensions,"新番表来源",24,103,150,36,true);
         var calendar=Put(extensions,new ChoiceBar("新番表来源",prefs.CalendarSource=="mikan"?1:0,"yuc.wiki","蜜柑"),177,103,449,36);
@@ -105,7 +91,6 @@ partial class Desk {
         var source=Put(frame,new TextBox{UseSystemPasswordChar=true,PlaceholderText=Linked?"粘贴新链接以更换订阅":"粘贴个人 RSS 链接",BorderStyle=BorderStyle.None,BackColor=soft,ForeColor=ink},10,8,429,24);
         frame.Click+=(_,_)=>source.Focus();
         var mirror=Put(extensions,new SwitchBox{Text="备用站（共享令牌）",Checked=prefs.Mirror},24,198,220,36);
-        help.SetToolTip(mirror,"优先使用 mikanime.tv，个人 RSS 令牌也会发送给该站。");
         bool canSave=!busy&&!working;
         Command(f,"取消",354,314,112,f.Close);
         var apply=Command(f,"保存",478,314,148,()=>{
@@ -185,7 +170,7 @@ partial class Desk {
         else if(bind)_=Run(true);else{Render();status.Text="已保存";}
     }
 
-    static Func<int> Number(Control page,int x,string label,int min,int max,int step,int initial,ToolTip help){
+    static Func<int> Number(Control page,int x,string label,int min,int max,int step,int initial){
         Say(page,label,x,2,192,30,true);
         var value=Put(page,new Panel{BackColor=soft},x+43,38,106,36);
         var editor=Put(value,new TextBox{AccessibleName=label,Text=initial.ToString(),TextAlign=HorizontalAlignment.Center,
@@ -203,7 +188,6 @@ partial class Desk {
             }
         };
         editor.Leave+=(_,_)=>AdjustBy(0);
-        help.SetToolTip(editor,$"{min} – {max}");
         return Read;
     }
 }

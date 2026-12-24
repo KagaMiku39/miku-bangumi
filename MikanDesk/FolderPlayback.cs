@@ -28,7 +28,6 @@ partial class Desk {
             BorderStyle=BorderStyle.None,DrawMode=DrawMode.OwnerDrawFixed},22,66,642,260);
         var spec=Say(f,"",24,334,634,32,true);
         var detail=Say(f,"",24,370,634,28);
-        using var tip=new ToolTip{ShowAlways=true};
         string relative="";
         SoftButton up=null!;
         up=Command(f,"上一级",22,16,90,()=>Navigate(Path.GetDirectoryName(relative)??""));
@@ -41,14 +40,12 @@ partial class Desk {
                 var tags=PlaybackInfo(ep);
                 spec.Text=tags.Main;detail.Text=tags.Detail;
             }else{spec.Text=row.Label;detail.Text="文件夹";}
-            tip.SetToolTip(spec,row.Path);
         }
         void Navigate(string path){
             string previous=relative;
             relative=path;
             up.Enabled=path.Length>0;
             location.Text=path.Length==0?name:name+"  /  "+path.Replace("\\","  /  ");
-            tip.SetToolTip(location,Current());
             list.BeginUpdate();
             try{
                 list.Items.Clear();

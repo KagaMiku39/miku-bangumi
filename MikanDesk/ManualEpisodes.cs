@@ -162,7 +162,6 @@ partial class Desk {
             submit.Enabled=selected.Count>0;
         }
         panel.SuspendLayout();
-        using var releaseTip=new ToolTip();
         foreach(var release in choices.AsEnumerable().Reverse()){
             var b=Command(panel,$"第 {release.Episode} 集",0,0,110,()=>{
                 if(!selected.Add(release))selected.Remove(release);
@@ -170,7 +169,6 @@ partial class Desk {
             });
             b.Margin=new Padding(4);
             buttons.Add(release,b);
-            releaseTip.SetToolTip(b,release.Title);
         }
         panel.ResumeLayout();
         RefreshSelection();ScaleDialog(f);

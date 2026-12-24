@@ -120,8 +120,7 @@ partial class Desk {
         var years=Say(f,"",72,16,90,36,true);years.TextAlign=ContentAlignment.MiddleCenter;
         var info=calendarInfo=Say(this,"",213,608,237,31);
         var query=calendarQuery=new TextBox{PlaceholderText="搜索番剧",Font=Font,ForeColor=ink,MaxLength=150};
-        var field=Put(this,new SearchField(query),213,18,210,35);
-        var hint=tips;
+        Put(this,new SearchField(query),213,18,210,35);
         string summary="";
         var grid=calendarGrid=Put(f,new CalendarGrid{BackColor=paper,Font=small,LoadImages=!testing},18,118,870,470);
         void Details(Airing row){
@@ -288,8 +287,6 @@ partial class Desk {
             siteButton.Visible=mikan;
             siteButton.Text=mikan?"打开蜜柑":"";
             Reflow();
-            hint.SetToolTip(field,$"输入筛选本季，按 Enter 搜历季");
-            hint.SetToolTip(query,$"按 Enter 搜历季，Esc 返回");
         }
         UpdateSource();
         reloadCalendar=date=>{

@@ -180,7 +180,6 @@ partial class Desk{
     }
     readonly LibraryPrefs prefs=LibraryPrefs.Read();
     readonly ShelfPanel shelf=new();
-    readonly ToolTip tips=new(){ShowAlways=true,StripAmpersands=false,AutoPopDelay=30000,InitialDelay=200,ReshowDelay=50};
     readonly HashSet<string> picked=new();
     readonly HashSet<string> jobPicked=new();
     readonly Dictionary<string,Image?> covers=new();
@@ -196,7 +195,6 @@ partial class Desk{
     readonly List<SoftButton> navigation=new();
     SoftButton planButton=null!,selectJobs=null!;
     string site=>Feed.PreferMirror?"https://mikanime.tv":"https://mikanani.me";
-    void Tip(Control c,string t)=>tips.SetToolTip(c,t);
     static string IdOf(string key){
         var id=key.Split('-')[0];
         if(!Regex.IsMatch(id,@"\A[0-9]{1,12}\z"))throw new InvalidDataException();
@@ -220,7 +218,6 @@ partial class Desk{
     void BuildLibrary(){
         floatButton=Put(this,new SwitchBox{Text="悬浮窗",Checked=prefs.Floating,BackColor=paper,ForeColor=ink},17,556,159,36);
         floatButton.Click+=(_,_)=>ShowBall(floatButton.Checked);
-        Tip(floatButton,"显示或隐藏悬浮窗");
         Place(shelf,207,121,795,450);shelf.BackColor=paper;
         navigation.Add(Btn("新番表",14,73,165,CalendarView,icon:"\uE787"));
         navigation.Add(Btn("我的番剧",14,120,165,()=>Switch(true),icon:"\uE7F4"));
@@ -233,26 +230,20 @@ partial class Desk{
         var shelfFolder=Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25");shelfFolder.Quiet=true;
         shelfActions.AddRange([planButton,unfollow,shelfFolder]);
         BuildSchedule();
-        Tip(planButton,"为所选番剧安排下载。未选择时使用全部追番。");
-        Tip(shelfActions[1],"取消所选追番。Ctrl+A 全选，默认保留下载任务和文件。");
         var deleteSelected=Btn("删除",454,602,94,()=>_=ClearCompletedDownloads(),icon:"\uE74D");
         deleteSelected.ForeColor=pink;deleteSelected.BackColor=rose;
         var startJobs=Btn("开始",302,602,70,()=>_=StartSelectedDownloads(),icon:"\uE768");
         var pauseJobs=Btn("暂停",378,602,70,()=>_=PauseSelectedDownloads(),icon:"\uE769");
         var jobFolder=Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25");jobFolder.Quiet=true;
         jobActions.AddRange([deleteSelected,startJobs,pauseJobs,jobFolder]);
-        Tip(deleteSelected,"删除所选任务。未选择时将确认清空整个列表，包括筛选外的任务。");
-        Tip(jobs,"左键多选 · 双击播放 · 拖动 ↕ 调整优先级");
         selectJobs=Btn("全选",213,602,83,()=>SelectJobs(jobs.SelectedIndices.Count!=visibleJobCount),icon:"\uE8B3");
         selectJobs.Quiet=true;
-        Tip(selectJobs,"全选当前筛选结果（Ctrl+A）");
         jobActions.Add(selectJobs);
         jobActions.Add(Btn("下载选项",558,602,112,PlanDownloads,true,"\uE896"));
         var downloadSettings=Btn("下载设置",678,602,112,ConfigureMode,icon:"\uE713");
         downloadSettings.Quiet=true;
         jobActions.Add(downloadSettings);
         jobActions.Add(Btn("添加磁链",890,75,106,AddDownloadDialog,icon:"\uE710"));
-        Tip(downloadSettings,"并发、限速与自动换源");
         BindJobPicking();
         var menu=new TrayStrip();
         foreach(var (title,action) in new[]{("播放   Enter","play"),("暂停所选","stop"),("继续所选","resume"),("外部下载…","external"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
@@ -351,7 +342,7 @@ partial class Desk{
             try{
             foreach(var child in shelf.Controls.Cast<Control>().ToArray()){
                 if(child is Poster keep&&kept.ContainsKey(keep.Id))continue;
-                tips.SetToolTip(child,null);child.Dispose();
+                child.Dispose();
             }
             int pos=0;
             foreach(var (id,name) in map){
@@ -361,7 +352,7 @@ partial class Desk{
                     continue;
                 }
                 var p=new Poster(id,name){Font=small,Cover=covers.GetValueOrDefault(id)};
-                shelf.Controls.Add(p);shelf.Controls.SetChildIndex(p,at);Tip(p,name);
+                shelf.Controls.Add(p);shelf.Controls.SetChildIndex(p,at);
                 void OpenPoster(){
                     picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
                     if(IsFolderCard(id))BrowseLocal(id,name);
