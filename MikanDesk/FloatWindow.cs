@@ -19,7 +19,8 @@ sealed partial class FloatWindow : Form {
         Color.FromArgb(26,52,77),Color.FromArgb(69,102,126),Color.FromArgb(0,113,119),Color.FromArgb(193,59,105),
         Color.FromArgb(232,245,255),Color.FromArgb(248,254,255),Color.FromArgb(222,249,245),Color.FromArgb(150,205,217),
         Color.FromArgb(200,227,234),Color.FromArgb(0,157,169),Color.FromArgb(55,207,188),
-        Color.FromArgb(210,244,244),Color.FromArgb(180,233,234),Color.FromArgb(168,226,228),
+        // Hover and press stay above 4.5:1 against the teal label at 12px.
+        Color.FromArgb(210,244,244),Color.FromArgb(196,238,240),Color.FromArgb(190,236,238),
         Color.FromArgb(188,225,231),Color.FromArgb(145,255,255,255),Color.FromArgb(211,236,241),Color.White,Color.FromArgb(188,222,230),
         Color.FromArgb(112,218,213),Color.FromArgb(66,168,191),Color.White,Color.FromArgb(13,187,164));
     static readonly FloatSkin nightSkin=new(
