@@ -84,6 +84,16 @@ partial class Desk {
     internal static Color GlowA=>Night?Color.FromArgb(74,214,200):Color.FromArgb(57,197,187);
     internal static Color GlowB=>Night?Color.FromArgb(88,168,246):Color.FromArgb(64,156,240);
     SoftButton appearance=null!;
+    [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
+    const int WmSetRedraw=0x000B;
+    // Hold or release the repaint for a whole control tree. Remapping every
+    // control invalidates each one on its own, and re-theming a scrollable
+    // control repaints it at once, so the compositor shows half-themed frames
+    // while the switch is still running.
+    static void SetRedraw(Control root,bool on){
+        if(root.IsHandleCreated)SendMessage(root.Handle,WmSetRedraw,on?1:0,IntPtr.Zero);
+        foreach(Control child in root.Controls)SetRedraw(child,on);
+    }
     internal void SetTheme(bool dark,bool persist=false){
         if(Night!=dark){
             var old=Palette;
@@ -95,17 +105,23 @@ partial class Desk {
                 c.ForeColor=Remap(before);
                 foreach(Control child in c.Controls)Apply(child);
             }
-            SuspendLayout();Apply(this);ResumeLayout(true);
-            if(IsHandleCreated)Glass.Material(this);
-            calendarGrid.RefreshTiles();
-            (calendarQuery.Parent as SearchField)?.Align();
-            ball?.RefreshTheme();
-        }
+            SetRedraw(this,false);
+            try{
+                SuspendLayout();Apply(this);ResumeLayout(true);
+                if(IsHandleCreated)Glass.Material(this);
+                calendarGrid.RefreshTiles();
+                (calendarQuery.Parent as SearchField)?.Align();
+                ball?.RefreshTheme();
+                FinishTheme(persist);
+            }finally{SetRedraw(this,true);}
+        }else FinishTheme(persist);
+        Invalidate(true);
+    }
+    void FinishTheme(bool persist){
         appearance.Symbol=Night?"\uE706":"\uE708";
         appearance.AccessibleName=Night?"切换浅色":"切换深色";
         (search.Parent as SearchField)?.Align();
         if(persist){prefs.Dark=Night;prefs.Save();Render();}
-        Invalidate(true);
     }
     readonly Activity activity=new();
     ModeConfig config=ModeConfig.Load();
