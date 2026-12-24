@@ -21,6 +21,19 @@ static class Glass {
         g.FillPath(brush,shape);
         if(border.A<255||SystemInformation.HighContrast)g.DrawPath(edge,shape);
     }
+    // The brand gradient, left to right. Callers own the returned brush.
+    public static LinearGradientBrush Brand(Rectangle r,float shade=0f)=>
+        new(r,Mix(Desk.BrandA,Color.Black,shade),Mix(Desk.BrandB,Color.Black,shade),25f);
+    public static LinearGradientBrush Glow(Rectangle r)=>new(r,Desk.GlowA,Desk.GlowB,25f);
+    // A filled pane in the brand gradient, for the surfaces that carry white ink.
+    public static void BrandPane(Graphics g,Rectangle r,int radius,Color border,float shade=0f){
+        if(r.Width<2||r.Height<2)return;
+        using var shape=Round(r,radius);
+        using var brush=Brand(r,shade);
+        using var edge=new Pen(border,Math.Max(1f,g.DpiX/118));
+        g.FillPath(brush,shape);
+        if(border.A<255||SystemInformation.HighContrast)g.DrawPath(edge,shape);
+    }
     public static void Glyph(Graphics g,string value,int x,int y,int em,Color color){
         using var font=new Font("Segoe MDL2 Assets",em,FontStyle.Regular,GraphicsUnit.Pixel);
         var r=new Rectangle(x-em,y-em,2*em,2*em);
@@ -123,7 +136,11 @@ sealed class SoftButton:Control,IButtonControl {
             var tone=Glass.Mix(Parent!.BackColor,tint,chosen?.25f:hot?.21f:.115f);
             using var shape=Glass.Round(rc,U(10));using var fill=new SolidBrush(tone);g.FillPath(fill,shape);
             if(chosen||Focused&&ShowFocusCues){using var ring=new Pen(fg,Math.Max(1,U(2)));g.DrawPath(ring,shape);}
-        }else if(!Navigation&&(!Quiet||hot||pressed||fg==Color.White||Focused&&ShowFocusCues))Glass.Pane(g,rc,U(10)-1,Glass.Mix(bg,Color.White,Desk.Night||bg.GetBrightness()<.5f?.022f:.5f),Glass.Mix(bg,Color.Black,.015f),border);
+        }else if(!Navigation&&fg==Color.White){
+            // The primary action is the one filled surface, so it carries the
+            // 初音绿 → 蓝 gradient. Press and hover shade the gradient itself.
+            Glass.BrandPane(g,rc,U(10)-1,border,pressed?.15f:hot?.07f:0f);
+        }else if(!Navigation&&(!Quiet||hot||pressed||Focused&&ShowFocusCues))Glass.Pane(g,rc,U(10)-1,Glass.Mix(bg,Color.White,Desk.Night||bg.GetBrightness()<.5f?.022f:.5f),Glass.Mix(bg,Color.Black,.015f),border);
         if(Navigation){
             // A disabled navigation button answers neither hover nor press and
             // keeps the shared disabled ink; a pressed one darkens its fill.
