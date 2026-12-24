@@ -152,7 +152,10 @@ sealed class SoftButton:Control,IButtonControl {
         if(Symbol!=""){
             int w=TextRenderer.MeasureText(g,Text,Font,Size.Empty,flags).Width;
             if(Text.Length==0||w+U(26)<Width){
-                Glass.Glyph(g,Symbol,Text.Length==0?Width/2:(Width-w-U(7))/2,Height/2,U(15),!Enabled||fg==Color.White||Navigation?fg:Symbol=="\uE8F8"?ForeColor:Desk.accent);
+                // A button that carries its own ink (the danger pair) tints its
+                // glyph with it; the neutral ones keep the shared accent.
+                bool tinted=fg!=Desk.ink&&fg!=Desk.muted;
+                Glass.Glyph(g,Symbol,Text.Length==0?Width/2:(Width-w-U(7))/2,Height/2,U(15),!Enabled||fg==Color.White||Navigation||tinted?fg:Desk.accent);
                 rc.X+=U(21);rc.Width-=U(21);
             }
         }

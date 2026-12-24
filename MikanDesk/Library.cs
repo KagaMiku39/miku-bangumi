@@ -228,24 +228,28 @@ partial class Desk{
         foreach(var tab in navigation){tab.Navigation=true;tab.Height=41;tab.Font=strong;}
         Caption(hints,"",536,75,120,35,muted,9);
         planButton=Btn("下载选项",213,602,114,PlanDownloads,true,"\uE896");
-        shelfActions.AddRange([planButton,Btn("取消追番",337,602,112,Unsubscribe,icon:"\uE8F8"),
-            Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25")]);
-        shelfActions[1].ForeColor=pink;shelfActions[1].BackColor=rose;
+        var unfollow=Btn("取消追番",337,602,112,Unsubscribe,icon:"\uE8F8");
+        unfollow.ForeColor=pink;unfollow.BackColor=rose;
+        var shelfFolder=Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25");shelfFolder.Quiet=true;
+        shelfActions.AddRange([planButton,unfollow,shelfFolder]);
         BuildSchedule();
         Tip(planButton,"为所选番剧安排下载。未选择时使用全部追番。");
         Tip(shelfActions[1],"取消所选追番。Ctrl+A 全选，默认保留下载任务和文件。");
-        var deleteSelected=Btn("删除",454,602,94,()=>_=ClearCompletedDownloads());
+        var deleteSelected=Btn("删除",454,602,94,()=>_=ClearCompletedDownloads(),icon:"\uE74D");
         deleteSelected.ForeColor=pink;deleteSelected.BackColor=rose;
-        jobActions.AddRange([deleteSelected,Btn("开始",302,602,70,()=>_=StartSelectedDownloads()),
-            Btn("暂停",378,602,70,()=>_=PauseSelectedDownloads()),
-            Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25")]);
+        var startJobs=Btn("开始",302,602,70,()=>_=StartSelectedDownloads(),icon:"\uE768");
+        var pauseJobs=Btn("暂停",378,602,70,()=>_=PauseSelectedDownloads(),icon:"\uE769");
+        var jobFolder=Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25");jobFolder.Quiet=true;
+        jobActions.AddRange([deleteSelected,startJobs,pauseJobs,jobFolder]);
         Tip(deleteSelected,"删除所选任务。未选择时将确认清空整个列表，包括筛选外的任务。");
         Tip(jobs,"左键多选 · 双击播放 · 拖动 ↕ 调整优先级");
-        selectJobs=Btn("全选",213,602,83,()=>SelectJobs(jobs.SelectedIndices.Count!=visibleJobCount));
+        selectJobs=Btn("全选",213,602,83,()=>SelectJobs(jobs.SelectedIndices.Count!=visibleJobCount),icon:"\uE8B3");
+        selectJobs.Quiet=true;
         Tip(selectJobs,"全选当前筛选结果（Ctrl+A）");
         jobActions.Add(selectJobs);
         jobActions.Add(Btn("下载选项",558,602,112,PlanDownloads,true,"\uE896"));
         var downloadSettings=Btn("下载设置",678,602,112,ConfigureMode,icon:"\uE713");
+        downloadSettings.Quiet=true;
         jobActions.Add(downloadSettings);
         jobActions.Add(Btn("添加磁链",890,75,106,AddDownloadDialog,icon:"\uE710"));
         Tip(downloadSettings,"并发、限速与自动换源");
