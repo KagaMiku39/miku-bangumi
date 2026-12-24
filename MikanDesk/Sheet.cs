@@ -7,7 +7,10 @@ partial class Desk {
             AutoSize=false;Cursor=Cursors.Hand;DoubleBuffered=true;
             SetStyle(ControlStyles.UserPaint|ControlStyles.ResizeRedraw|ControlStyles.AllPaintingInWmPaint,true);
         }
+        bool hot;
         protected override void OnCheckedChanged(EventArgs e){base.OnCheckedChanged(e);Invalidate();}
+        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);if(Enabled){hot=true;Invalidate();}}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hot=false;Invalidate();}
         protected override void OnPaint(PaintEventArgs e){
             if(SystemInformation.HighContrast){base.OnPaint(e);return;}
             var g=e.Graphics;
@@ -18,12 +21,14 @@ partial class Desk {
             // complete buffer, including the label and antialiased track corners.
             g.Clear(sidebar?(Night?Color.FromArgb(31,39,50):Glass.Mix(paper,soft,.75f)):Parent?.BackColor??BackColor);
             var box=new Rectangle(sidebar?Width-U(34):1,(Height-U(18))/2,U(32),U(18));
-            var color=!Enabled?soft:Checked?aqua:Glass.Mix(soft,muted,.44f);
+            var color=!Enabled?Glass.DisabledFill:Checked?aqua:Glass.Mix(soft,muted,.44f);
+            // Hover is a low-emphasis tint on the track only; a disabled switch ignores it.
+            if(Enabled&&hot)color=Glass.Mix(color,Night?Color.White:Color.Black,.08f);
             Glass.Pane(g,box,U(9),color,color,color);
             int side=U(14);
             int knob=CheckState==CheckState.Indeterminate?box.X+(box.Width-side)/2:Checked?box.Right-side-U(2):box.Left+U(2);
             g.FillEllipse(Brushes.White,knob,box.Top+U(2),side,side);
-            TextRenderer.DrawText(g,Text,Font,new Rectangle(sidebar?0:U(41),0,Width-U(41),Height),Enabled?ForeColor:muted,
+            TextRenderer.DrawText(g,Text,Font,new Rectangle(sidebar?0:U(41),0,Width-U(41),Height),Enabled?ForeColor:Glass.DisabledInk,
                 TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
             if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,ClientRectangle,ink,BackColor);
         }

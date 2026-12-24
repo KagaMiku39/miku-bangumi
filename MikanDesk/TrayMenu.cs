@@ -168,7 +168,7 @@ partial class Desk {
                 var tint=item.Text is "追番并下最新集" or "追番并选集…"
                     ?night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10)
                     :Desk.accent;
-                Glass.Glyph(g,glyph,U(22),item.Height/2,U(15),item.Enabled?tint:Desk.muted);
+                Glass.Glyph(g,glyph,U(22),item.Height/2,U(15),item.Enabled?tint:Glass.DisabledInk);
                 return;
             }
             float x=U(23),y=item.Height/2f,scale=strip.DeviceDpi/96f;
@@ -185,7 +185,7 @@ partial class Desk {
             if(e.ToolStrip is not { } strip)return;
             int left=strip.LogicalToDeviceUnits(42);
             var r=new Rectangle(left,0,e.Item.Width-left-strip.LogicalToDeviceUnits(10),e.Item.Height);
-            TextRenderer.DrawText(e.Graphics,e.Text,e.Item.Font,r,e.Item.Enabled?strip.ForeColor:Color.Gray,
+            TextRenderer.DrawText(e.Graphics,e.Text,e.Item.Font,r,e.Item.Enabled?strip.ForeColor:Glass.DisabledInk,
                 TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|
                 TextFormatFlags.VerticalCenter|TextFormatFlags.PreserveGraphicsClipping);
         }

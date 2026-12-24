@@ -10,6 +10,9 @@ static class Glass {
         int q=Math.Max(1,Math.Min(radius*2,Math.Min(r.Width,r.Height)));
         p.AddRoundedRectangle(r,new Size(q,q));return p;
     }
+    // One disabled pair per theme, shared by buttons, switches and menu items.
+    internal static Color DisabledFill=>Desk.Night?Color.FromArgb(39,43,52):Color.FromArgb(230,235,241);
+    internal static Color DisabledInk=>Color.FromArgb(138,148,159);
     public static void Pane(Graphics g,Rectangle r,int radius,Color top,Color bottom,Color border){
         if(r.Width<2||r.Height<2)return;
         using var shape=Round(r,radius);
@@ -91,9 +94,9 @@ sealed class SoftButton:Control,IButtonControl {
     protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
     protected override void OnLostFocus(EventArgs e){pressed=false;base.OnLostFocus(e);Invalidate();}
     protected override void OnTextChanged(EventArgs e){base.OnTextChanged(e);Invalidate();}
-    protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hot=true;Invalidate();}
+    protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);if(Enabled){hot=true;Invalidate();}}
     protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hot=pressed=false;Invalidate();}
-    protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);pressed=true;Invalidate();}
+    protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(Enabled){pressed=true;Invalidate();}}
     protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);pressed=false;Invalidate();}
     protected override void OnPaint(PaintEventArgs e){
         int U(int i)=>LogicalToDeviceUnits(i);
@@ -108,9 +111,9 @@ sealed class SoftButton:Control,IButtonControl {
         if(Width<6||Height<6)return;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         var rc=new Rectangle(1,1,Width-2,Height-2);
-        var bg=!Enabled?(Desk.Night?Color.FromArgb(39,43,52):Color.FromArgb(230,235,241)):pressed?Glass.Mix(BackColor,Color.Black,.15f):
+        var bg=!Enabled?Glass.DisabledFill:pressed?Glass.Mix(BackColor,Color.Black,.15f):
             hot?Glass.Mix(BackColor,Desk.Night||BackColor.GetBrightness()<.5f?Color.White:Color.FromArgb(81,199,200),.12f):BackColor;
-        var fg=Enabled?ForeColor:Color.FromArgb(138,148,159);
+        var fg=Enabled?ForeColor:Glass.DisabledInk;
         Color border=Glass.Mix(bg,Desk.Night?Color.White:Color.FromArgb(128,156,180),Desk.Night?.065f:.18f);
         if(Focused&&ShowFocusCues)border=Color.FromArgb(230,Desk.accent);
         if(Season>=0){
@@ -122,10 +125,13 @@ sealed class SoftButton:Control,IButtonControl {
             if(chosen||Focused&&ShowFocusCues){using var ring=new Pen(fg,Math.Max(1,U(2)));g.DrawPath(ring,shape);}
         }else if(!Navigation&&(!Quiet||hot||pressed||fg==Color.White||Focused&&ShowFocusCues))Glass.Pane(g,rc,U(10)-1,Glass.Mix(bg,Color.White,Desk.Night||bg.GetBrightness()<.5f?.022f:.5f),Glass.Mix(bg,Color.Black,.015f),border);
         if(Navigation){
-            bool active=ForeColor==Color.White;
-            fg=active?Desk.accent:hot?Desk.ink:Desk.muted;
-            if(active||hot||Focused&&ShowFocusCues){
+            // A disabled navigation button answers neither hover nor press and
+            // keeps the shared disabled ink; a pressed one darkens its fill.
+            bool active=Enabled&&ForeColor==Color.White;
+            fg=!Enabled?Glass.DisabledInk:active?Desk.accent:hot?Desk.ink:Desk.muted;
+            if(Enabled&&(active||hot||pressed||Focused&&ShowFocusCues)){
                 Color fill=active?Desk.mint:Desk.soft;
+                if(pressed)fill=Glass.Mix(fill,Desk.Night?Color.White:Color.Black,.12f);
                 Glass.Pane(g,rc,U(11),fill,fill,fill);
             }
             if(Symbol!="")Glass.Glyph(g,Symbol,U(25),Height/2,U(17),fg);
