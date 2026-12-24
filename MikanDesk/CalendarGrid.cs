@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 sealed class CalendarGrid : ScrollableControl {
     readonly ToolTip titles=new(){ShowAlways=true,InitialDelay=200,ReshowDelay=50,AutoPopDelay=30000,StripAmpersands=false};
     readonly Dictionary<string,Image> images=new();
-    readonly Dictionary<string,(Bitmap Tile,bool Focus,bool Followed)> tiles=new();
+    readonly Dictionary<string,(Bitmap Tile,bool Followed)> tiles=new();
     readonly Dictionary<string,Airing> painted=new();
     readonly Dictionary<string,CancellationTokenSource> pending=new();
     readonly HashSet<string> failed=new();
@@ -73,7 +73,11 @@ sealed class CalendarGrid : ScrollableControl {
     }
     void Hover(int i){
         if(hover==i)return;
+        int before=hover;
         hover=i;Cursor=i<0?Cursors.Default:Cursors.Hand;
+        // Only the two affected cards repaint; the cached tiles stay untouched.
+        if(before>=0&&before<Items.Count)Invalidate(Card(before));
+        if(i>=0&&i<Items.Count)Invalidate(Card(i));
         titles.SetToolTip(this,i<0?null:Items[i].Name+"\n右键追番或取消 · 双击搜索 Bangumi");
         Describe?.Invoke(i<0?null:Items[i].Name);
     }
@@ -85,7 +89,7 @@ sealed class CalendarGrid : ScrollableControl {
         base.OnMouseClick(e);
         int i=Hit(e.Location);
         if(i<0||e.Button is not (MouseButtons.Left or MouseButtons.Right))return;
-        current=i;Focus();DescribeCurrent();
+        SetCurrent(i);Focus();DescribeCurrent();
         if(e.Button==MouseButtons.Right)ShowActions(e.Location);
     }
     protected override void OnMouseDoubleClick(MouseEventArgs e){
@@ -108,11 +112,17 @@ sealed class CalendarGrid : ScrollableControl {
         actions.Items.Add("Bangumi 搜索",null,(_,_)=>OpenTitle?.Invoke(row.Id));
         actions.Show(this,point);
     }
-    protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);DescribeCurrent();}
-    protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Describe?.Invoke(null);Invalidate();}
+    protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);DescribeCurrent();if(Items.Count>0)Invalidate(Card(current));}
+    protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Describe?.Invoke(null);if(Items.Count>0)Invalidate(Card(current));}
+    void SetCurrent(int i){
+        if(current==i)return;
+        int before=current;current=i;
+        if(before>=0&&before<Items.Count)Invalidate(Card(before));
+        if(i>=0&&i<Items.Count)Invalidate(Card(i));
+    }
     void DescribeCurrent(){
         if(Items.Count==0)return;
-        AccessibleName=Items[current].Name;Describe?.Invoke(AccessibleName);Invalidate();
+        AccessibleName=Items[current].Name;Describe?.Invoke(AccessibleName);
     }
     protected override bool IsInputKey(Keys key)=>key is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Home or Keys.End or Keys.PageUp or Keys.PageDown or Keys.Enter or Keys.Space||base.IsInputKey(key);
     protected override void OnKeyDown(KeyEventArgs e){
@@ -130,7 +140,7 @@ sealed class CalendarGrid : ScrollableControl {
         e.SuppressKeyPress=true;
         if(e.KeyCode==Keys.Space){ToggleFollow?.Invoke(Items[current]);return;}
         if(e.KeyCode==Keys.Enter){OpenTitle?.Invoke(Items[current].Id);return;}
-        current=Math.Clamp(next,0,Items.Count-1);
+        SetCurrent(Math.Clamp(next,0,Items.Count-1));
         var r=Card(current);
         if(r.Top<0||r.Bottom>ClientSize.Height)
             AutoScrollPosition=new Point(0,-AutoScrollPosition.Y+(r.Top<0?r.Top:r.Bottom-ClientSize.Height));
@@ -151,6 +161,18 @@ sealed class CalendarGrid : ScrollableControl {
         finally{if(!source.IsCancellationRequested)pending.Remove(a.Id);}
     }
     bool HasTile(Airing a)=>tiles.ContainsKey(a.Id)&&painted.TryGetValue(a.Id,out var row)&&row==a;
+    // Hover and keyboard focus are overlays, so moving either one never rebuilds
+    // the cached card bitmap underneath. Hover uses the accent ring; focus keeps
+    // the quiet one-pixel ring the card used to paint into its tile.
+    void MarkCard(Graphics g,Rectangle rect,Airing a,bool hovered,bool focused){
+        var state=g.Save();
+        g.TranslateTransform(rect.X,rect.Y);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        using var path=Poster.ArtOutline(this,rect.Size,images.GetValueOrDefault(a.Id)?.Size??Size.Empty);
+        using var pen=new Pen(hovered?Desk.accent:Desk.muted,Math.Max(1,LogicalToDeviceUnits(hovered?2:1)));
+        g.DrawPath(pen,path);
+        g.Restore(state);
+    }
     protected override void OnPaint(PaintEventArgs e){
         base.OnPaint(e);
         int first=-AutoScrollPosition.Y/Step*Columns;
@@ -172,7 +194,7 @@ sealed class CalendarGrid : ScrollableControl {
             var a=Items[i];
             bool focus=Focused&&current==i;
             bool followed=IsFollowed?.Invoke(a)==true;
-            bool ready=tiles.TryGetValue(a.Id,out var hit)&&hit.Followed==followed&&hit.Focus==focus&&hit.Tile.Size==rect.Size
+            bool ready=tiles.TryGetValue(a.Id,out var hit)&&hit.Followed==followed&&hit.Tile.Size==rect.Size
                 &&painted.TryGetValue(a.Id,out var source)&&source==a;
             if(LoadImages&&!ready&&a.Cover!=""&&!images.ContainsKey(a.Id)&&!pending.ContainsKey(a.Id)&&!failed.Contains(a.Id))_=Load(i,a);
             if(!ready){
@@ -183,7 +205,7 @@ sealed class CalendarGrid : ScrollableControl {
                 using var g=Graphics.FromImage(tile);
                 g.Clear(BackColor);
                 var info=Week[a.Day]+(a.Updated==""?"":"  ·  "+a.Updated);
-                Poster.Draw(g,this,new Rectangle(Point.Empty,rect.Size),a.Name,info,images.GetValueOrDefault(a.Id),false,focus,true);
+                Poster.Draw(g,this,new Rectangle(Point.Empty,rect.Size),a.Name,info,images.GetValueOrDefault(a.Id),false,false,true);
                 if(followed){
                     g.SmoothingMode=SmoothingMode.AntiAlias;
                     var badge=new Rectangle(LogicalToDeviceUnits(8),LogicalToDeviceUnits(8),LogicalToDeviceUnits(62),LogicalToDeviceUnits(25));
@@ -219,12 +241,13 @@ sealed class CalendarGrid : ScrollableControl {
                         texture.Transform=scale;g.FillEllipse(texture,inner);
                     }
                 }
-                tiles[a.Id]=hit=(tile,focus,followed);
+                tiles[a.Id]=hit=(tile,followed);
                 // A placeholder must never mask a cancelled or failed image load.
                 if(!LoadImages||a.Cover==""||images.ContainsKey(a.Id))painted[a.Id]=a;
                 else painted.Remove(a.Id);
             }
             e.Graphics.DrawImageUnscaled(hit.Tile,rect.Location);
+            if(hover==i||focus)MarkCard(e.Graphics,rect,a,hover==i,focus);
         }
         for(int i=Math.Max(first,stop);i<look;i++){
             var a=Items[i];

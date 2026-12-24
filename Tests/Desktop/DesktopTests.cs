@@ -475,6 +475,7 @@ static partial class DesktopTests {
         desk.ExerciseDayLabelRefresh();
         desk.ExercisePickerFeedback();
         desk.ExerciseStateTokens();
+        desk.ExerciseCalendarFeedback();
         desk.ExerciseSeasonPickerFeedback();
         desk.ExerciseScheduleTimeDisplay();
         desk.ExercisePhase54MultiSourceSync();

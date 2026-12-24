@@ -103,6 +103,18 @@ sealed class Poster:Control{
         int w=Math.Max(1,(int)Math.Round(image.Width*scale)),h=Math.Max(1,(int)Math.Round(image.Height*scale));
         return new(slot.Left+(slot.Width-w)/2,slot.Top+(slot.Height-h)/2,w,h);
     }
+    // The rounded artwork outline Poster.Draw uses, for callers that overlay
+    // their own ring without redrawing the card.
+    internal static GraphicsPath ArtOutline(Control owner,Size size,Size image){
+        int U(int n)=>owner.LogicalToDeviceUnits(n);
+        var path=new GraphicsPath();
+        int pad=U(3),w=size.Width-pad*2,h=size.Height-U(49);
+        if(w<1||h<1)return path;
+        var area=ArtBounds(new Rectangle(pad,pad,w,h),image);
+        int radius=Math.Min(U(16),Math.Min(area.Width,area.Height)/2);
+        if(radius>0)path.AddRoundedRectangle(area,new Size(radius,radius));else path.AddRectangle(area);
+        return path;
+    }
     internal static void Draw(Graphics g,Control owner,Rectangle bounds,string Text,string Info,Image? Cover,bool Picked,bool Focused,bool grayText=false){
         int U(int n)=>owner.LogicalToDeviceUnits(n);
         int Width=bounds.Width,Height=bounds.Height;
