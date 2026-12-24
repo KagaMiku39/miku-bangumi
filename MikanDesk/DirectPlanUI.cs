@@ -48,7 +48,7 @@ partial class Desk {
             if(queued.Length>0){PlanJobQueue(queued);return;}
         }
         if(selected.Count==0&&!library){
-            using var options=Dialog("下载选项",398,130);
+            using var options=Dialog("下载计划",398,130);
             Say(options,Paused?"请先继续下载，再恢复队列顺序。":"暂无可用追番。",22,10,354,36);
             QueueOptions(options,22,68);
             Command(options,"下载设置",246,68,130,()=>{options.Close();ConfigureMode();},true);

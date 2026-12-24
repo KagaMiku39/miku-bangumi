@@ -224,7 +224,7 @@ partial class Desk{
         navigation.Add(Btn("下载列表",14,167,165,()=>Switch(false),icon:"\uE896"));
         foreach(var tab in navigation){tab.Navigation=true;tab.Height=41;tab.Font=strong;}
         Caption(hints,"",536,75,120,35,muted,9);
-        planButton=Btn("下载选项",213,602,114,PlanDownloads,true,"\uE896");
+        planButton=Btn("下载计划",213,602,114,PlanDownloads,true,"\uE896");
         var unfollow=Btn("取消追番",337,602,112,Unsubscribe,icon:"\uE8F8");
         unfollow.ForeColor=pink;unfollow.BackColor=rose;
         var shelfFolder=Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25");shelfFolder.Quiet=true;
@@ -239,7 +239,7 @@ partial class Desk{
         selectJobs=Btn("全选",213,602,83,()=>SelectJobs(jobs.SelectedIndices.Count!=visibleJobCount),icon:"\uE8B3");
         selectJobs.Quiet=true;
         jobActions.Add(selectJobs);
-        jobActions.Add(Btn("下载选项",558,602,112,PlanDownloads,true,"\uE896"));
+        jobActions.Add(Btn("下载计划",558,602,112,PlanDownloads,true,"\uE896"));
         var downloadSettings=Btn("下载设置",678,602,112,ConfigureMode,icon:"\uE713");
         downloadSettings.Quiet=true;
         jobActions.Add(downloadSettings);
@@ -369,7 +369,7 @@ partial class Desk{
                     var latest=new ToolStripMenuItem("只追最新集"){Tag=1};
                     menu.Items.Add(latest);
                     menu.Items.Add(new ToolStripSeparator());
-                    var planItem=new ToolStripMenuItem("下载计划…");
+                    var planItem=new ToolStripMenuItem("仅此番下载计划…");
                     var select=menu.Items.Add("选集下载…",null,(_,_)=>_=DownloadDirectAvailable([id],false,choose:true));
                     menu.Items.Add(planItem);
                     var separator=new ToolStripSeparator();menu.Items.Add(separator);

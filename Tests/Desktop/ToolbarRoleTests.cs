@@ -69,4 +69,12 @@ partial class Desk {
             "a quiet action hides its fill until the pointer arrives");
         host.Controls.Clear();
     }
+    // One name for the plan window: both toolbars open it under the same label
+    // and the old one is gone. The cover menu entry is renamed in the same
+    // change; it is built per poster and is checked on screen.
+    internal void ExercisePlanNaming(){
+        DesktopTests.Check(planButton.Text=="下载计划"&&jobActions.Any(b=>b.Text=="下载计划")&&
+            !jobActions.Any(b=>b.Text=="下载选项")&&!shelfActions.Any(b=>b.Text=="下载选项"),
+            "both toolbars name the plan entry the same way");
+    }
 }

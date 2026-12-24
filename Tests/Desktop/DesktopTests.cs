@@ -476,6 +476,7 @@ static partial class DesktopTests {
         desk.ExercisePickerFeedback();
         desk.ExerciseStateTokens();
         desk.ExerciseToolbarRoles();
+        desk.ExercisePlanNaming();
         desk.ExerciseCalendarRingColor();
         desk.ExerciseCalendarFeedback();
         desk.ExerciseSeasonPickerFeedback();
@@ -655,7 +656,7 @@ partial class Desk{
             var options=OwnedForms.Single(w=>w.Text is "下载选项" or "下载计划");
             options.Controls.OfType<SoftButton>().Single(b=>b.Text=="恢复自动顺序").PerformClick();
         }));
-        jobActions.Single(b=>b.Text=="下载选项").PerformClick();Wait();
+        jobActions.Single(b=>b.Text=="下载计划").PerformClick();Wait();
         DesktopTests.Check(poll.Queue[0].hash==a.Hash&&State.Read().AutomaticOrder.Count==0&&poll.Posts==6,"one click restores qB and clears override");
         poll.FailAt=8;
         _=ChangePriority(a.Hash,b.Hash);Wait();
