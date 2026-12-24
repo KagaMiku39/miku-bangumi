@@ -96,6 +96,47 @@ partial class Desk {
 
     sealed class TrayRenderer(bool night):ToolStripRenderer {
         readonly Color accent=night?Color.FromArgb(88,225,165):Color.FromArgb(0,151,91);
+        readonly Color amber=night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10);
+        readonly Color rose=Desk.pink;
+        readonly Color quiet=Desk.muted;
+        internal enum Tone { Accent, Amber, Rose, Quiet }
+        // One glyph and one ink per entry, so two actions that both say
+        // "download" never share an icon. An empty glyph is drawn by hand.
+        // Unknown text keeps a neutral glyph.
+        internal static (string Glyph,Tone Ink) Mark(string text){
+            string key=string.Join(' ',text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries));
+            return key switch{
+                "打开米库追番" or "打开窗口"=>("\uE80F",Tone.Quiet),
+                "显示悬浮窗"=>("\uE7B3",Tone.Accent),
+                "隐藏悬浮窗"=>("\uED1A",Tone.Quiet),
+                "缩为小球"=>("\uE73F",Tone.Accent),
+                "展开悬浮窗"=>("\uE740",Tone.Accent),
+                "展开详情"=>("\uE70D",Tone.Accent),
+                "收起详情"=>("\uE70E",Tone.Accent),
+                "下载目录" or "打开目录" or "打开下载目录"=>("\uED25",Tone.Quiet),
+                "浏览文件夹"=>("\uE8B7",Tone.Quiet),
+                "修改下载路径…"=>("\uE74E",Tone.Quiet),
+                "扫描已有番剧"=>("\uE8FE",Tone.Quiet),
+                "添加磁链…"=>("\uE710",Tone.Accent),
+                "动漫花园"=>("\uE774",Tone.Accent),
+                "设置"=>("\uE713",Tone.Quiet),
+                "退出米库追番" or "退出"=>("\uE7E8",Tone.Rose),
+                "播放 Enter"=>("\uE768",Tone.Accent),
+                "继续所选"=>("\uE761",Tone.Accent),
+                "暂停所选"=>("\uE769",Tone.Quiet),
+                "外部下载…"=>("\uE8A7",Tone.Accent),
+                "换下载器…"=>("\uE8AB",Tone.Accent),
+                "复制原目录"=>("\uE8C8",Tone.Quiet),
+                "选集下载…"=>("\uE71D",Tone.Accent),
+                "仅此番下载计划…"=>("\uE787",Tone.Accent),
+                "下载全集…"=>("",Tone.Accent),
+                "取消追番"=>("\uE8F8",Tone.Rose),
+                "追番并下最新集"=>("\uE735",Tone.Amber),
+                "仅下载最新集"=>("\uE896",Tone.Accent),
+                "追番并选集…"=>("\uE728",Tone.Amber),
+                "Bangumi 搜索"=>("\uE721",Tone.Quiet),
+                _=>("\uE8A7",Tone.Quiet)};
+        }
         public static GraphicsPath Round(Rectangle bounds,int r){
             var path=new GraphicsPath();
             int radius=Math.Max(1,Math.Min(r,Math.Min(bounds.Width,bounds.Height)/2));
@@ -132,43 +173,20 @@ partial class Desk {
                 g.FillPath(fill,hot);
             }
             if(item.Tag is not (Choice or int)){
-                if(item.Text=="下载全集…"){
+                var (glyph,tone)=Mark(item.Text??"");
+                var tint=tone switch{Tone.Amber=>amber,Tone.Rose=>rose,Tone.Quiet=>quiet,_=>Desk.accent};
+                if(!item.Enabled)tint=Glass.DisabledInk;
+                if(glyph.Length==0){
+                    // The whole-season entry draws an arrow landing in a full tray.
                     int cx=U(22),cy=item.Height/2;
-                    using var stroke=new Pen(item.Enabled?Desk.accent:Desk.muted,Math.Max(1f,U(1))){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+                    using var stroke=new Pen(tint,Math.Max(1f,U(1))){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
                     g.DrawLine(stroke,cx,cy-U(7),cx,cy+U(1));
                     g.DrawLines(stroke,new Point[]{new(cx-U(4),cy-U(2)),new(cx,cy+U(2)),new(cx+U(4),cy-U(2))});
                     g.DrawLine(stroke,cx-U(7),cy+U(5),cx+U(7),cy+U(5));
                     g.DrawLine(stroke,cx-U(5),cy+U(8),cx+U(5),cy+U(8));
                     return;
                 }
-                string glyph=item.Text switch{
-                    "退出米库追番" or "退出"=>"\uE7E8",
-                    "打开米库追番" or "打开窗口"=>"\uE80F",
-                    "缩为小球"=>"\uE73F",
-                    "展开悬浮窗"=>"\uE740",
-                    "展开详情"=>"\uE70D",
-                    "收起详情"=>"\uE70E",
-                    "隐藏悬浮窗"=>"\uED1A",
-                    "显示悬浮窗"=>"\uE7B3",
-                    string t when t.Contains("取消")=>"\uE711",
-                    "追番并下最新集"=>"\uE735",
-                    "仅下载最新集"=>"\uE896",
-                    "追番并选集…"=>"\uE734",
-                    "浏览文件夹"=>"\uE8B7",
-                    "扫描已有番剧"=>"\uE8FE",
-                    string t when t.Contains("追番")=>"\uE734",
-                    string t when t.Contains("目录")=>"\uED25",
-                    string t when t.Contains("搜索")=>"\uE721",
-                    string t when t.Contains("设置")=>"\uE713",
-                    string t when t.Contains("暂停")=>"\uE769",
-                    string t when t.Contains("播放")||t.Contains("继续")=>"\uE768",
-                    string t when t.Contains("下载")=>"\uE896",
-                    string t when t.Contains("添加")=>"\uE710",
-                    _=>"\uE8A7"};
-                var tint=item.Text is "追番并下最新集" or "追番并选集…"
-                    ?night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10)
-                    :Desk.accent;
-                Glass.Glyph(g,glyph,U(22),item.Height/2,U(15),item.Enabled?tint:Glass.DisabledInk);
+                Glass.Glyph(g,glyph,U(22),item.Height/2,U(15),tint);
                 return;
             }
             float x=U(23),y=item.Height/2f,scale=strip.DeviceDpi/96f;
