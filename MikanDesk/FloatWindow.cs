@@ -267,8 +267,10 @@ sealed partial class FloatWindow : Form {
             }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
         }
         pressed=Hit.Body;down=dragReady=dragging=false;Capture=false;Cursor=Cursors.Hand;
-        Present();
-        if(!click)return;
+        // Every click branch repaints on its own, so a committed press must not
+        // redraw here: the extra frame showed the hover pill again right before
+        // the transition drew it without one.
+        if(!click){Present();return;}
         if(action==Hit.Body)ToggleSize();
         else if(action==Hit.Close)hideBall();
         else if(action==Hit.Toggle)ToggleDetails();
