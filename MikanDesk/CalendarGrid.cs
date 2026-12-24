@@ -162,14 +162,15 @@ sealed class CalendarGrid : ScrollableControl {
     }
     bool HasTile(Airing a)=>tiles.ContainsKey(a.Id)&&painted.TryGetValue(a.Id,out var row)&&row==a;
     // Hover and keyboard focus are overlays, so moving either one never rebuilds
-    // the cached card bitmap underneath. Hover uses the accent ring; focus keeps
-    // the quiet one-pixel ring the card used to paint into its tile.
+    // the cached card bitmap underneath. Both mark the card with the accent
+    // ring and differ only in stroke width, so no pale frame appears over the
+    // artwork; the wider stroke is the pointer, the thin one the keyboard.
     void MarkCard(Graphics g,Rectangle rect,Airing a,bool hovered,bool focused){
         var state=g.Save();
         g.TranslateTransform(rect.X,rect.Y);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using var path=Poster.ArtOutline(this,rect.Size,images.GetValueOrDefault(a.Id)?.Size??Size.Empty);
-        using var pen=new Pen(hovered?Desk.accent:Desk.muted,Math.Max(1,LogicalToDeviceUnits(hovered?2:1)));
+        using var pen=new Pen(Desk.accent,Math.Max(1,LogicalToDeviceUnits(hovered?2:1)));
         g.DrawPath(pen,path);
         g.Restore(state);
     }
