@@ -992,6 +992,7 @@ partial class Desk{
             }
         }
         ExerciseWindowAndFloat();
+        ExerciseFloatTheme();
         Switch(true);ExerciseEpisodePlan();
         PickSeason();
         PickSeason();

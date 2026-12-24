@@ -21,7 +21,7 @@ sealed partial class FloatWindow {
         cardLayer?.Dispose();cardLayer=null;
     }
     void ChangeGeometry(Pose before){
-        if(!Visible||!IsHandleCreated||dragging||!SystemInformation.IsMenuAnimationEnabled){Arrange();return;}
+        if(!Visible||!IsHandleCreated||dragging){Arrange();return;}
         StopMorph();
         from=current=before;to=CurrentPose();
         float distance=Math.Max(Math.Abs(to.Card-from.Card),Math.Abs(to.Details-from.Details));
@@ -37,6 +37,10 @@ sealed partial class FloatWindow {
         int bottom=Bottom;
         int Y(int h)=>Math.Clamp(alignBottom?bottom-h:Top,area.Top,Math.Max(area.Top,area.Bottom-h));
         saved=new Point(Left,Y(target.Height));
+        // Anchor before deciding to skip, so a reduced-motion jump lands where
+        // the animated transition would have ended instead of growing away
+        // from the nearest screen edge.
+        if(Motion.Reduced()){Arrange();return;}
         var frame=new Rectangle(Left,Y(canvas.Height),canvas.Width,canvas.Height);
         // Hold one native surface for the transition, including the details drawer.
         // Revealing rows with a clip avoids stretching text or allocating a DIB per tick.
@@ -93,18 +97,19 @@ sealed partial class FloatWindow {
         g.Restore(state);
     }
     void DrawFace(Graphics g,float card){
-        float radius=BallSize/2f-5*card;
+        float radius=BallSize/2f-5*card-(Pressing(Hit.Body)?2:0);
         float cx=W-BallMargin-BallSize/2f+(41-(W-BallMargin-BallSize/2f))*card;
         float x=cx-radius,y=CardHeight/2f-radius,d=2*radius;
-        using var rim=new LinearGradientBrush(new PointF(x,y),new PointF(x+d,y+d),Color.FromArgb(112,218,213),Color.FromArgb(66,168,191));
+        using var rim=new LinearGradientBrush(new PointF(x,y),new PointF(x+d,y+d),Skin.RimA,Skin.RimB);
         g.FillEllipse(rim,x+.5f,y+.5f,d-1,d-1);
-        g.FillEllipse(Brushes.White,x+2,y+2,d-4,d-4);
+        using var face=new SolidBrush(Skin.Face);
+        g.FillEllipse(face,x+2,y+2,d-4,d-4);
         float inset=3-2*card;
         Avatar(g,x+inset,y+inset,d-2*inset);
         if(card>.7f){
             int alpha=(int)Math.Clamp(255*(card-.7f)/.3f,0,255);
-            using var edge=new SolidBrush(Color.FromArgb(alpha,Color.White));
-            using var dot=new SolidBrush(Color.FromArgb(alpha,active.Length==0?muted:Color.FromArgb(13,187,164)));
+            using var edge=new SolidBrush(Color.FromArgb(alpha,Skin.Face));
+            using var dot=new SolidBrush(Color.FromArgb(alpha,active.Length==0?muted:Skin.Dot));
             g.FillEllipse(edge,cx+14,60,14,14);g.FillEllipse(dot,cx+16,62,10,10);
         }
     }

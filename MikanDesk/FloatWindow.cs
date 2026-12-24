@@ -2,12 +2,40 @@ using System.Drawing.Drawing2D;
 
 record FloatEpisode(string Name,int Episode,double Progress,long BytesPerSecond);
 
+// Every colour the floating card paints, so day and night stay in one place.
+sealed record FloatSkin(Color Ink,Color Muted,Color Teal,Color Pink,
+    Color CardA,Color CardB,Color CardC,Color Border,
+    Color Track,Color BarA,Color BarB,
+    Color Pill,Color PillHot,Color PillDown,
+    Color Line,Color Row,Color Page,Color PageHot,Color PageDown,
+    Color RimA,Color RimB,Color Face,Color Dot);
+
 // A passive, topmost status window. All task data and visibility decisions belong to Desk.
 sealed partial class FloatWindow : Form {
     const int CardWidth=320,CardHeight=88,PanelWidth=320,Row=32,ListTop=172,Footer=10;
     const string tips="左键切换小球和概览 · 按住拖动 · 右键打开菜单";
-    static readonly Color ink=Color.FromArgb(26,52,77),teal=Color.FromArgb(0,113,119),
-        pink=Color.FromArgb(193,59,105),muted=Color.FromArgb(69,102,126);
+    // Built once per theme and reused by every frame; day is the original palette.
+    static readonly FloatSkin daySkin=new(
+        Color.FromArgb(26,52,77),Color.FromArgb(69,102,126),Color.FromArgb(0,113,119),Color.FromArgb(193,59,105),
+        Color.FromArgb(232,245,255),Color.FromArgb(248,254,255),Color.FromArgb(222,249,245),Color.FromArgb(150,205,217),
+        Color.FromArgb(200,227,234),Color.FromArgb(0,157,169),Color.FromArgb(55,207,188),
+        Color.FromArgb(210,244,244),Color.FromArgb(180,233,234),Color.FromArgb(168,226,228),
+        Color.FromArgb(188,225,231),Color.FromArgb(145,255,255,255),Color.FromArgb(211,236,241),Color.White,Color.FromArgb(188,222,230),
+        Color.FromArgb(112,218,213),Color.FromArgb(66,168,191),Color.White,Color.FromArgb(13,187,164));
+    static readonly FloatSkin nightSkin=new(
+        Color.FromArgb(238,243,251),Color.FromArgb(164,177,196),Color.FromArgb(107,224,210),Color.FromArgb(255,163,193),
+        Color.FromArgb(33,40,54),Color.FromArgb(27,32,43),Color.FromArgb(23,42,49),Color.FromArgb(64,86,102),
+        Color.FromArgb(46,58,72),Color.FromArgb(4,120,129),Color.FromArgb(107,224,210),
+        Color.FromArgb(33,62,68),Color.FromArgb(43,86,90),Color.FromArgb(40,84,86),
+        Color.FromArgb(48,68,78),Color.FromArgb(20,255,255,255),Color.FromArgb(40,52,66),Color.FromArgb(60,76,94),Color.FromArgb(62,82,100),
+        Color.FromArgb(86,196,196),Color.FromArgb(40,120,140),Color.FromArgb(27,32,43),Color.FromArgb(107,224,210));
+    static FloatSkin Skin=>Desk.Night?nightSkin:daySkin;
+    static Color ink=>Skin.Ink;
+    static Color teal=>Skin.Teal;
+    static Color pink=>Skin.Pink;
+    static Color muted=>Skin.Muted;
+    // A drag must never leave a control looking held down.
+    bool Pressing(Hit hit)=>down&&!dragging&&pressed==hit;
     static readonly string positionPath=Path.Combine(AppContext.BaseDirectory,"float.position");
     readonly Action showMain,hideBall;
     readonly ToolTip hint=new(){ShowAlways=true};
@@ -125,6 +153,13 @@ sealed partial class FloatWindow : Form {
     void ResizeCard(){
         ClientSize=LogicalToDeviceUnits(new Size(W,H));
     }
+    // The card is a layered window, so Invalidate() paints nothing. A theme
+    // switch has to redraw the surface itself; mid-transition it settles first
+    // so the frozen transition layer never keeps the old palette.
+    internal void RefreshTheme(){
+        if(!Visible)return;
+        if(morphing)Arrange();else Present();
+    }
     void Arrange(){
         StopMorph();
         var screen=Screen.FromPoint(saved);
@@ -184,6 +219,7 @@ sealed partial class FloatWindow : Form {
         down=true;
         dragReady=pressed==Hit.Body;
         origin=MousePosition;anchor=e.Location;dragging=false;Capture=true;
+        Present();
     }
     protected override void OnMouseMove(MouseEventArgs e){
         base.OnMouseMove(e);
@@ -230,6 +266,7 @@ sealed partial class FloatWindow : Form {
             }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
         }
         pressed=Hit.Body;down=dragReady=dragging=false;Capture=false;Cursor=Cursors.Hand;
+        Present();
         if(!click)return;
         if(action==Hit.Body)ToggleSize();
         else if(action==Hit.Close)hideBall();
@@ -277,9 +314,9 @@ sealed partial class FloatWindow : Form {
         using var path=Round(x,y,w,h,Math.Min(w,h));g.FillPath(b,path);
     }
     static void Bar(Graphics g,float x,float y,float width,float height,double progress){
-        Pill(g,x,y,width,height,Color.FromArgb(200,227,234));
+        Pill(g,x,y,width,height,Skin.Track);
         if(progress<=0)return;
-        using var fill=new LinearGradientBrush(new PointF(x,y),new PointF(x+width,y),Color.FromArgb(0,157,169),Color.FromArgb(55,207,188));
+        using var fill=new LinearGradientBrush(new PointF(x,y),new PointF(x+width,y),Skin.BarA,Skin.BarB);
         float n=Math.Max(1,(float)(progress*width));
         using var path=Round(x,y,n,height,Math.Min(n,height));
         g.FillPath(fill,path);
@@ -292,7 +329,8 @@ sealed partial class FloatWindow : Form {
             texture.Transform=transform;
             g.FillEllipse(texture,x,y,diameter,diameter);
         }else{
-            g.FillEllipse(Brushes.White,x,y,diameter,diameter);
+            using var blank=new SolidBrush(Skin.Face);
+            g.FillEllipse(blank,x,y,diameter,diameter);
             Label(g,"39",number,teal,x,y+diameter/2,diameter,StringAlignment.Center);
         }
     }
@@ -308,16 +346,19 @@ sealed partial class FloatWindow : Form {
         Label(g,Percent(fraction),ratio,teal,W-64,40,48,StringAlignment.Far);
         Label(g,"总速",caption,muted,x,65,29);
         Label(g,speed,number,ink,x+31,65,W-x-138);
-        Pill(g,W-100,52,87,25,hover==Hit.Toggle?Color.FromArgb(180,233,234):Color.FromArgb(210,244,244));
+        // A press answers with colour and a one-pixel inset, never colour alone.
+        bool toggleDown=Pressing(Hit.Toggle),closeDown=Pressing(Hit.Close);
+        float shrink=toggleDown?1:0;
+        Pill(g,W-100+shrink,52+shrink,87-2*shrink,25-2*shrink,toggleDown?Skin.PillDown:hover==Hit.Toggle?Skin.PillHot:Skin.Pill);
         Label(g,expanded?"收起详情":active.Length>0?$"{active.Length} 集下载":"详情",caption,teal,W-96,64.5f,62,StringAlignment.Center);
         using var arrow=new Pen(teal,1.65f){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
         int d=expanded?-2:2;
         g.DrawLines(arrow,new Point[]{new(W-34,65-d),new(W-30,65+d),new(W-26,65-d)});
-        using var cross=new Pen(hover==Hit.Close?pink:muted,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round};
+        using var cross=new Pen(hover==Hit.Close||closeDown?pink:muted,closeDown?2.1f:1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round};
         g.DrawLine(cross,W-23,16,W-16,23);g.DrawLine(cross,W-23,23,W-16,16);
     }
     void DrawDetails(Graphics g){
-        using var line=new Pen(Color.FromArgb(188,225,231));
+        using var line=new Pen(Skin.Line);
         g.DrawLine(line,16,CardHeight,W-16,CardHeight);
         void Level(FloatProgress bar,int center){
             Label(g,bar.Label,small,muted,17,center,W-175);
@@ -327,12 +368,13 @@ sealed partial class FloatWindow : Form {
         if(packBar!=null)Level(packBar,104);
         if(seriesBar!=null)Level(seriesBar,132);
         int header=ListTop-14;
-        using(var separator=new Pen(Color.FromArgb(45,188,225,231)))g.DrawLine(separator,16,header+12,W-16,header+12);
+        using(var separator=new Pen(Color.FromArgb(45,Skin.Line)))g.DrawLine(separator,16,header+12,W-16,header+12);
         Label(g,$"正在下载  ·  {active.Length} 集",title,ink,17,header,171);
         if(Pages>1){
             Label(g,$"{page+1} / {Pages}",small,muted,W-160,header,76,StringAlignment.Far);
             foreach(var (hit,x,symbol) in new[]{(Hit.Prev,W-72,"‹"),(Hit.Next,W-41,"›")}){
-                Pill(g,x,header-10,26,20,hover==hit?Color.White:Color.FromArgb(211,236,241));
+                float shrink=Pressing(hit)?1:0;
+                Pill(g,x+shrink,header-10+shrink,26-2*shrink,20-2*shrink,Pressing(hit)?Skin.PageDown:hover==hit?Skin.PageHot:Skin.Page);
                 Label(g,symbol,number,teal,x,header-2,26,StringAlignment.Center);
             }
         }else Label(g,"单集进度    /    速度",caption,muted,W-164,header,147,StringAlignment.Far);
@@ -341,7 +383,7 @@ sealed partial class FloatWindow : Form {
         for(int i=start;i<Math.Min(start+capacity,active.Length);i++){
             var ep=active[i];
             int y=ListTop+(i-start)*Row;
-            if((i-start)%2==0)Pill(g,9,y,W-18,Row-1,Color.FromArgb(145,Color.White));
+            if((i-start)%2==0)Pill(g,9,y,W-18,Row-1,Skin.Row);
             Label(g,ep.Name,caption,ink,17,y+13,W-224);
             Label(g,$"第 {ep.Episode} 集",caption,teal,W-206,y+13,61,StringAlignment.Center);
             Label(g,Percent(ep.Progress),ratio,teal,W-145,y+13,46,StringAlignment.Far);
@@ -358,12 +400,12 @@ sealed partial class FloatWindow : Form {
         if(!surface.Present(Handle,Location))throw new System.ComponentModel.Win32Exception();
     }
     void DrawCard(Graphics g,int height,bool details){
-        using var bg=new LinearGradientBrush(new Point(0,0),new Point(W,CardHeight),Color.White,Color.FromArgb(222,249,245)){
-            InterpolationColors=new ColorBlend{Positions=[0,.55f,1],Colors=[Color.FromArgb(232,245,255),Color.FromArgb(248,254,255),Color.FromArgb(222,249,245)]},
+        using var bg=new LinearGradientBrush(new Point(0,0),new Point(W,CardHeight),Skin.CardB,Skin.CardC){
+            InterpolationColors=new ColorBlend{Positions=[0,.55f,1],Colors=[Skin.CardA,Skin.CardB,Skin.CardC]},
             WrapMode=WrapMode.TileFlipX
         };
         using var frame=Round(.65f,.65f,W-1.3f,height-1.3f,37);
-        using var border=new Pen(Color.FromArgb(150,205,217),1.15f);
+        using var border=new Pen(Skin.Border,1.15f);
         g.FillPath(bg,frame);g.DrawPath(border,frame);
         DrawSummary(g);
         if(details)DrawDetails(g);

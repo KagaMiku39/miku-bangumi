@@ -93,7 +93,7 @@ partial class Desk {
             if(IsHandleCreated)Glass.Material(this);
             calendarGrid.RefreshTiles();
             (calendarQuery.Parent as SearchField)?.Align();
-            ball?.Invalidate();
+            ball?.RefreshTheme();
         }
         appearance.Symbol=Night?"\uE706":"\uE708";
         appearance.AccessibleName=Night?"切换浅色":"切换深色";
