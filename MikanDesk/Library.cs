@@ -225,23 +225,19 @@ partial class Desk{
         foreach(var tab in navigation){tab.Navigation=true;tab.Height=41;tab.Font=strong;}
         Caption(hints,"",536,75,120,35,muted,9);
         planButton=Btn("下载计划",213,602,114,PlanDownloads,true,"\uE896");
-        var unfollow=Btn("取消追番",337,602,112,Unsubscribe,icon:"\uE8F8");
-        unfollow.ForeColor=pink;unfollow.BackColor=rose;
-        var shelfFolder=Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25");shelfFolder.Quiet=true;
-        shelfActions.AddRange([planButton,unfollow,shelfFolder]);
+        shelfActions.AddRange([planButton,Btn("取消追番",337,602,112,Unsubscribe,icon:"\uE8F8"),
+            Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25")]);
+        shelfActions[1].ForeColor=pink;shelfActions[1].BackColor=rose;
         BuildSchedule();
-        var deleteSelected=Btn("删除",454,602,94,()=>_=ClearCompletedDownloads(),icon:"\uE74D");
+        var deleteSelected=Btn("删除",454,602,94,()=>_=ClearCompletedDownloads());
         deleteSelected.ForeColor=pink;deleteSelected.BackColor=rose;
-        var startJobs=Btn("开始",302,602,70,()=>_=StartSelectedDownloads(),icon:"\uE768");
-        var pauseJobs=Btn("暂停",378,602,70,()=>_=PauseSelectedDownloads(),icon:"\uE769");
-        var jobFolder=Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25");jobFolder.Quiet=true;
-        jobActions.AddRange([deleteSelected,startJobs,pauseJobs,jobFolder]);
-        selectJobs=Btn("全选",213,602,83,()=>SelectJobs(jobs.SelectedIndices.Count!=visibleJobCount),icon:"\uE8B3");
-        selectJobs.Quiet=true;
+        jobActions.AddRange([deleteSelected,Btn("开始",302,602,70,()=>_=StartSelectedDownloads()),
+            Btn("暂停",378,602,70,()=>_=PauseSelectedDownloads()),
+            Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25")]);
+        selectJobs=Btn("全选",213,602,83,()=>SelectJobs(jobs.SelectedIndices.Count!=visibleJobCount));
         jobActions.Add(selectJobs);
         jobActions.Add(Btn("下载计划",558,602,112,PlanDownloads,true,"\uE896"));
         var downloadSettings=Btn("下载设置",678,602,112,ConfigureMode,icon:"\uE713");
-        downloadSettings.Quiet=true;
         jobActions.Add(downloadSettings);
         jobActions.Add(Btn("添加磁链",890,75,106,AddDownloadDialog,icon:"\uE710"));
         BindJobPicking();
