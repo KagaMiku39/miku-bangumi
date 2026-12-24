@@ -26,26 +26,20 @@ sealed partial class FloatWindow {
         from=current=before;to=CurrentPose();
         float distance=Math.Max(Math.Abs(to.Card-from.Card),Math.Abs(to.Details-from.Details));
         if(distance<.001f){Arrange();return;}
-        var area=Screen.FromPoint(saved).WorkingArea;
-        capacity=Math.Clamp(((int)(area.Height/ScaleFactor)-ListTop-Footer)/Row,1,12);
+        var screen=Screen.FromRectangle(new Rectangle(card,new Size(Width,CardPx)));
+        capacity=Rows(screen.WorkingArea.Height);
         page=Math.Clamp(page,0,Pages-1);
+        if(ClientSize!=new Size(LogicalToDeviceUnits(W),WindowPx))ResizeCard();
         bool details=from.Details>0||to.Details>0;
         int height=details?DetailHeight:CardHeight;
         var canvas=LogicalToDeviceUnits(new Size(W,height));
-        var target=LogicalToDeviceUnits(new Size(W,H));
-        alignBottom=area.Bottom-Bottom<Top-area.Top;
-        int bottom=Bottom;
-        int Y(int h)=>Math.Clamp(alignBottom?bottom-h:Top,area.Top,Math.Max(area.Top,area.Bottom-h));
-        saved=new Point(Left,Y(target.Height));
         // Anchor before deciding to skip, so a reduced-motion jump lands where
         // the animated transition would have ended instead of growing away
         // from the nearest screen edge.
         if(Motion.Reduced()){Arrange();return;}
-        var frame=new Rectangle(Left,Y(canvas.Height),canvas.Width,canvas.Height);
-        // Hold one native surface for the transition, including the details drawer.
-        // Revealing rows with a clip avoids stretching text or allocating a DIB per tick.
-        morphing=true;
-        Bounds=frame;
+        // The window keeps its size and its place, so the compositor can never
+        // paint the previous picture at a new geometry. Only the content inside
+        // the fixed window changes.
         cardLayer=new Bitmap(canvas.Width,canvas.Height,PixelFormat.Format32bppPArgb);
         using(var g=Graphics.FromImage(cardLayer)){
             Prepare(g,canvas,height);
@@ -53,6 +47,7 @@ sealed partial class FloatWindow {
         }
         duration=Math.Max(85,310*distance);
         morphStart=Stopwatch.GetTimestamp();
+        morphing=true;
         PresentMotion();morph.Start();
     }
     void MorphTick(){
@@ -69,7 +64,7 @@ sealed partial class FloatWindow {
         }
         using(var g=Graphics.FromImage(surface.Frame)){
             g.Clear(Color.Transparent);
-            DrawMotion(g,cardLayer!,current.Card,current.Details,alignBottom);
+            DrawMotion(g,cardLayer!,current.Card,current.Details,alignBottom,ClientSize.Height);
         }
         if(!surface.Present(Handle,Location))throw new System.ComponentModel.Win32Exception();
     }
@@ -79,10 +74,12 @@ sealed partial class FloatWindow {
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         g.ScaleTransform(canvas.Width/(float)CardWidth,canvas.Height/(float)height);
     }
-    internal void DrawMotion(Graphics g,Bitmap layer,float card,float details,bool bottom){
+    internal void DrawMotion(Graphics g,Bitmap layer,float card,float details,bool bottom,int windowHeight){
         int header=LogicalToDeviceUnits(CardHeight);
         int visible=header+(int)Math.Round((layer.Height-header)*details);
-        int y=bottom?layer.Height-visible:0;
+        // The card stays pinned to the window edge it was anchored to, so the
+        // details grow away from it without the window ever moving.
+        int y=bottom?windowHeight-visible:0;
         var state=g.Save();
         g.SetClip(new Rectangle(0,y,layer.Width,visible));
         if(card>0){
@@ -115,7 +112,9 @@ sealed partial class FloatWindow {
     }
     internal void DrawFrame(Graphics g,Size? surfaceSize=null){
         g.Clear(Color.Transparent);
-        Prepare(g,surfaceSize??ClientSize,H);
+        var size=surfaceSize??ClientSize;
+        g.TranslateTransform(0,alignBottom?size.Height-LogicalToDeviceUnits(H):0);
+        Prepare(g,new Size(size.Width,LogicalToDeviceUnits(H)),H);
         if(!mini)DrawCard(g,H,expanded);
         DrawFace(g,mini?0:1);
     }

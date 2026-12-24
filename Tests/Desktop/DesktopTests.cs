@@ -1338,6 +1338,9 @@ partial class Desk{
         var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
         object? Field(string name)=>typeof(FloatWindow).GetField(name,flags)!.GetValue(fw);
         int Prop(string name)=>(int)typeof(FloatWindow).GetProperty(name,flags)!.GetValue(fw)!;
+        // The card is painted at the bottom of a fixed full-height window, so
+        // every card coordinate the test uses has to be shifted by its top.
+        int CardY(int logicalY)=>Prop("ContentTop")+fw.LogicalToDeviceUnits(logicalY);
         void Call(string name,params object?[] args)=>typeof(FloatWindow).GetMethod(name,flags)!.Invoke(fw,args);
         void SnapshotFrame(string name){
             using var frame=new Bitmap(fw.ClientSize.Width,fw.ClientSize.Height,PixelFormat.Format32bppPArgb);
@@ -1345,9 +1348,9 @@ partial class Desk{
             frame.Save("float-"+name+".png",ImageFormat.Png);
             bool isMini=(bool)Field("mini")!;
             int opaqueX=isMini?fw.LogicalToDeviceUnits(276):fw.Width/2;
-            DesktopTests.Check(frame.GetPixel(0,0).A==0&&frame.GetPixel(opaqueX,fw.Height/2).A>200,
+            DesktopTests.Check(frame.GetPixel(0,0).A==0&&frame.GetPixel(opaqueX,CardY(44)).A>200,
                 "float frame is transparent at the corner and opaque in the body "+name);
-            if(isMini)DesktopTests.Check(frame.GetPixel(fw.Width/2,fw.Height/2).A==0,"collapsed ball keeps the card-sized canvas transparent outside the circle");
+            if(isMini)DesktopTests.Check(frame.GetPixel(fw.Width/2,CardY(44)).A==0,"collapsed ball keeps the card-sized canvas transparent outside the circle");
         }
         byte[] SummaryFrame(double episodeProgress){
             fw.UpdateStats(7,46,.27,1048576,[new FloatEpisode("示例番剧",12,episodeProgress,1048576)]);
@@ -1359,7 +1362,7 @@ partial class Desk{
             "compact floating summary renders aggregate progress, not the first active episode");
         fw.UpdateStats(0,0,0,0);
         void Click(int logicalX,int logicalY){
-            var p=new Point(fw.LogicalToDeviceUnits(logicalX),fw.LogicalToDeviceUnits(logicalY));
+            var p=new Point(fw.LogicalToDeviceUnits(logicalX),CardY(logicalY));
             Call("OnMouseDown",new MouseEventArgs(MouseButtons.Left,1,p.X,p.Y,0));
             Call("OnMouseUp",new MouseEventArgs(MouseButtons.Left,1,p.X,p.Y,0));
             Application.DoEvents();
@@ -1369,26 +1372,28 @@ partial class Desk{
             DesktopTests.Check(!(bool)Field("morphing")!,"float morph animation settles");
         }
         try{
-            DesktopTests.Check(!(bool)Field("mini")!&&fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(88)),
-                "float starts as the compact summary card");
+            DesktopTests.Check(!(bool)Field("mini")!&&!(bool)Field("expanded")!&&
+                fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(Prop("MaxHeight"))),
+                "float starts as the compact summary card inside its fixed full-height window");
             SnapshotFrame("summary");
-            using(var layer=new Bitmap(fw.Width,fw.Height,PixelFormat.Format32bppPArgb))
-            using(var frame=new Bitmap(fw.Width,fw.Height,PixelFormat.Format32bppPArgb)){
+            var cardCanvas=new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(88));
+            using(var layer=new Bitmap(cardCanvas.Width,cardCanvas.Height,PixelFormat.Format32bppPArgb))
+            using(var frame=new Bitmap(cardCanvas.Width,cardCanvas.Height,PixelFormat.Format32bppPArgb)){
                 using var g=Graphics.FromImage(frame);
                 bool stable=true;
                 for(int i=0;i<=24;i++){
                     float p=i/24f;
-                    g.Clear(Color.Transparent);fw.DrawMotion(g,layer,p,0,false);
-                    int cx=(int)Math.Round((276-235*p)*fw.Width/320);
-                    stable&=frame.GetPixel(cx,fw.Height/2).A==255;
-                    for(int x=0;x<fw.Width;x+=4)
-                        if(Math.Abs(x-cx)>fw.LogicalToDeviceUnits(40)&&frame.GetPixel(x,fw.Height/2).A>0)stable=false;
+                    g.Clear(Color.Transparent);fw.DrawMotion(g,layer,p,0,false,cardCanvas.Height);
+                    int cx=(int)Math.Round((276-235*p)*cardCanvas.Width/320);
+                    stable&=frame.GetPixel(cx,cardCanvas.Height/2).A==255;
+                    for(int x=0;x<cardCanvas.Width;x+=4)
+                        if(Math.Abs(x-cx)>fw.LogicalToDeviceUnits(40)&&frame.GetPixel(x,cardCanvas.Height/2).A>0)stable=false;
                 }
                 DesktopTests.Check(stable,"smooth transition has one opaque avatar throughout 25 frames");
             }
             var summaryRect=new Rectangle(fw.Location,fw.ClientSize);
             Click(160,40);
-            DesktopTests.Check((bool)Field("mini")!&&fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(88)),
+            DesktopTests.Check((bool)Field("mini")!&&fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(Prop("MaxHeight"))),
                 "left click folds the summary into a 76px avatar ball on the fixed card canvas");
             DesktopTests.Check(fw.Bounds==summaryRect,
                 "collapsing keeps the exact window rectangle; only content moves");
@@ -1445,8 +1450,8 @@ partial class Desk{
             while((bool)Field("morphing")!&&Environment.TickCount64<settle){Application.DoEvents();Thread.Sleep(8);}
             Application.DoEvents();
             DesktopTests.Check(!(bool)Field("mini")!&&(bool)Field("expanded")!&&
-                fw.ClientSize.Height>summaryAgain.Height,
-                "展开详情 from the mini ball restores the card and shows the details drawer");
+                fw.Bounds==summaryAgain,
+                "展开详情 from the mini ball restores the card and shows the details drawer without moving the window");
             SnapshotFrame("mini-details");
         }finally{fw.Hide();}
     }

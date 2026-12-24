@@ -25,10 +25,12 @@ partial class Desk {
             if(save!=null)frame.Save(save,ImageFormat.Png);
             using var stream=new MemoryStream();frame.Save(stream,ImageFormat.Png);return SHA256.HashData(stream.ToArray());
         }
+        // The card is painted at the bottom of a fixed full-height window.
+        int CardY(int logicalY)=>(int)typeof(FloatWindow).GetProperty("ContentTop",flags)!.GetValue(fw)!+fw.LogicalToDeviceUnits(logicalY);
         void Probe(string label){
             using var frame=new Bitmap(fw.ClientSize.Width,fw.ClientSize.Height,PixelFormat.Format32bppPArgb);
             using(var g=Graphics.FromImage(frame))fw.DrawFrame(g);
-            DesktopTests.Check(frame.GetPixel(0,0).A==0&&frame.GetPixel(fw.Width/2,fw.Height/2).A>200,label);
+            DesktopTests.Check(frame.GetPixel(0,0).A==0&&frame.GetPixel(fw.Width/2,CardY(44)).A>200,label);
         }
         void Settle(){
             var until=Environment.TickCount64+1500;

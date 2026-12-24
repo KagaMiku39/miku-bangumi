@@ -56,9 +56,21 @@ sealed partial class FloatWindow : Form {
     LayeredSurface? surface;
     readonly Desk.TrayStrip menu=new();
     int W=>CardWidth;
+    // The visible content height. The window itself keeps one fixed height so
+    // expanding the details never moves or resizes it.
     int H=>mini||!expanded?CardHeight:DetailHeight;
+    int MaxHeight=>ListTop+Row*capacity+Footer;
+    int CardPx=>LogicalToDeviceUnits(CardHeight);
+    int ContentPx=>LogicalToDeviceUnits(H);
+    int WindowPx=>LogicalToDeviceUnits(MaxHeight);
+    // How far the window reaches past the card when the card is pinned to the
+    // window bottom.
+    int Reach=>WindowPx-CardPx;
+    int ContentTop=>alignBottom?WindowPx-ContentPx:0;
     int Pages=>Math.Max(1,(active.Length+capacity-1)/capacity);
-    Point saved;
+    // Screen position of the collapsed card's top-left corner. This is what the
+    // position file stores, so an existing file keeps the card where it was.
+    Point card;
     double fraction;
     enum Hit { None,Body,Close,Toggle,Prev,Next }
     Hit hover,pressed;
@@ -104,7 +116,7 @@ sealed partial class FloatWindow : Form {
         }
         ResizeCard();
         var area=Screen.PrimaryScreen?.WorkingArea??SystemInformation.WorkingArea;
-        var start=new Point(area.Right-Width-LogicalToDeviceUnits(20),area.Bottom-Height-LogicalToDeviceUnits(32));
+        var start=new Point(area.Right-Width-LogicalToDeviceUnits(20),area.Bottom-CardPx-LogicalToDeviceUnits(32));
         try{
             if(new FileInfo(positionPath) is {Exists:true,Length:<64}){
                 string[] xy=File.ReadAllText(positionPath).Split(',');
@@ -112,7 +124,8 @@ sealed partial class FloatWindow : Form {
                    x is >=-100000 and <=100000 && y is >=-100000 and <=100000)start=new(x,y);
             }
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
-        saved=Location=Constrain(start);
+        card=start;
+        Reanchor();
     }
     protected override bool ShowWithoutActivation=>true;
     protected override CreateParams CreateParams{
@@ -133,10 +146,13 @@ sealed partial class FloatWindow : Form {
                     EnableWindow(hwnd,true);
             }));
         }
-        if(m.Msg==0x0084&&mini&&!morphing){
+        if(m.Msg==0x0084&&!morphing){
             long lp=m.LParam.ToInt64();
             var p=PointToClient(new Point((short)(lp&0xffff),(short)((lp>>16)&0xffff)));
-            if(!InsideBall(p)){m.Result=new IntPtr(-1);return;}
+            // The window is taller than the card. Everything the card does not
+            // paint is transparent to the pointer, so the window underneath
+            // keeps its clicks and the card never moves to make room.
+            if(!InsideContent(p)){m.Result=new IntPtr(-1);return;}
         }
         base.WndProc(ref m);
     }
@@ -149,7 +165,7 @@ sealed partial class FloatWindow : Form {
         p.CloseFigure();return p;
     }
     void ResizeCard(){
-        ClientSize=LogicalToDeviceUnits(new Size(W,H));
+        ClientSize=new Size(LogicalToDeviceUnits(W),WindowPx);
     }
     // The card is a layered window, so Invalidate() paints nothing. A theme
     // switch has to redraw the surface itself; mid-transition it settles first
@@ -160,18 +176,37 @@ sealed partial class FloatWindow : Form {
     }
     void Arrange(){
         StopMorph();
-        var screen=Screen.FromPoint(saved);
-        capacity=Math.Clamp(((int)(screen.WorkingArea.Height/ScaleFactor)-ListTop-Footer)/Row,1,12);
+        var screen=Screen.FromRectangle(new Rectangle(card,new Size(Width,CardPx)));
+        capacity=Rows(screen.WorkingArea.Height);
         page=Math.Clamp(page,0,Pages-1);
-        if(ClientSize!=LogicalToDeviceUnits(new Size(W,H)))ResizeCard();
-        Location=Constrain(saved,screen);
+        if(ClientSize!=new Size(LogicalToDeviceUnits(W),WindowPx))ResizeCard();
+        card=ConstrainCard(card,screen);
+        Point top=WindowTop(card);
+        if(Location!=top)Location=top;
         Present();
     }
-    Point Constrain(Point p,Screen? screen=null){
-        var r=(screen??Screen.FromRectangle(new Rectangle(p,Size))).WorkingArea;
-        return new(Math.Clamp(p.X,r.Left,Math.Max(r.Left,r.Right-Width)),
-                   Math.Clamp(p.Y,r.Top,Math.Max(r.Top,r.Bottom-Height)));
+    // Pick the nearer screen edge again, but only one the fixed window can
+    // actually fit against. Only a drop calls this, so the card can rest
+    // anywhere the details still have room to open.
+    void Reanchor(){
+        var screen=Screen.FromRectangle(new Rectangle(card,new Size(Width,CardPx)));
+        var area=screen.WorkingArea;
+        bool fitsBottom=card.Y>=area.Top+Reach;
+        bool fitsTop=card.Y<=area.Bottom-WindowPx;
+        alignBottom=fitsBottom&&(!fitsTop||area.Bottom-(card.Y+CardPx)<card.Y-area.Top);
+        Arrange();
     }
+    // Only the visible card is kept inside the working area. The fixed-height
+    // window may reach past it, which is what lets the card sit anywhere.
+    Point ConstrainCard(Point p,Screen? screen=null){
+        var r=(screen??Screen.FromRectangle(new Rectangle(p,new Size(Width,CardPx)))).WorkingArea;
+        int lo=alignBottom?r.Top+Reach:r.Top;
+        int hi=alignBottom?r.Bottom-CardPx:r.Bottom-WindowPx;
+        return new(Math.Clamp(p.X,r.Left,Math.Max(r.Left,r.Right-Width)),
+                   Math.Clamp(p.Y,lo,Math.Max(lo,hi)));
+    }
+    Point WindowTop(Point p)=>alignBottom?new Point(p.X,p.Y-Reach):p;
+    int Rows(int areaHeight)=>Math.Clamp(((int)(areaHeight/ScaleFactor)-ListTop-Footer)/Row,1,12);
     protected override void OnVisibleChanged(EventArgs e){
         base.OnVisibleChanged(e);
         if(Visible)Arrange();else StopMorph();
@@ -188,21 +223,22 @@ sealed partial class FloatWindow : Form {
     }
     protected override void OnDpiChanged(DpiChangedEventArgs e){
         base.OnDpiChanged(e);
-        if(dragging)saved=Location;
+        if(dragging)card=alignBottom?new Point(Location.X,Location.Y+Reach):Location;
         Arrange();
     }
     protected override void OnFormClosing(FormClosingEventArgs e){
         if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;hideBall();return;}
         base.OnFormClosing(e);
     }
+    bool InsideContent(Point p)=>mini?InsideBall(p):p.Y>=ContentTop&&p.Y<ContentTop+ContentPx;
     bool InsideBall(Point p){
-        float x=p.X/ScaleFactor,y=p.Y/ScaleFactor;
+        float x=p.X/ScaleFactor,y=(p.Y-ContentTop)/ScaleFactor;
         float cx=W-BallMargin-BallSize/2f,cy=H/2f,r=BallSize/2f;
         return (x-cx)*(x-cx)+(y-cy)*(y-cy)<=r*r;
     }
     Hit Target(Point p){
         if(mini)return InsideBall(p)?Hit.Body:Hit.None;
-        float x=p.X/ScaleFactor,y=p.Y/ScaleFactor;
+        float x=p.X/ScaleFactor,y=(p.Y-ContentTop)/ScaleFactor;
         if(x>=W-32&&y<=32)return Hit.Close;
         if(x>=W-106&&y>=50&&y<CardHeight)return Hit.Toggle;
         if(expanded&&Pages>1&&y>=CardHeight&&y<ListTop&&x>W-74)return x<W-40?Hit.Prev:Hit.Next;
@@ -228,7 +264,14 @@ sealed partial class FloatWindow : Form {
         var p=MousePosition;
         if(!dragging&&Math.Abs(p.X-origin.X)+Math.Abs(p.Y-origin.Y)<LogicalToDeviceUnits(4))return;
         dragging=true;Cursor=Cursors.SizeAll;
-        saved=Location=Constrain(new Point(p.X-anchor.X,p.Y-anchor.Y),Screen.FromPoint(p));
+        // The card follows the pointer freely here; the nearer screen edge is
+        // chosen again when the drag ends.
+        var area=Screen.FromPoint(p).WorkingArea;
+        Point top=new(p.X-anchor.X,p.Y-anchor.Y);
+        Point want=alignBottom?new Point(top.X,top.Y+Reach):top;
+        card=new Point(Math.Clamp(want.X,area.Left,Math.Max(area.Left,area.Right-Width)),
+                      Math.Clamp(want.Y,area.Top,Math.Max(area.Top,area.Bottom-CardPx)));
+        Location=WindowTop(card);
     }
     protected override void OnMouseLeave(EventArgs e){
         base.OnMouseLeave(e);if(hover!=Hit.Body){hover=Hit.Body;Present();}
@@ -240,13 +283,13 @@ sealed partial class FloatWindow : Form {
     protected override void OnMouseUp(MouseEventArgs e){
         base.OnMouseUp(e);
         if(e.Button!=MouseButtons.Left||!down)return;
-        bool click=!dragging&&ClientRectangle.Contains(e.Location)&&(pressed==Target(e.Location)||pressed==Hit.Body&&!dragReady);
+        bool click=!dragging&&InsideContent(e.Location)&&(pressed==Target(e.Location)||pressed==Hit.Body&&!dragReady);
         var action=pressed;
         if(dragging){
-            Arrange();
+            Reanchor();
             try{
                 var tmp=positionPath+"."+Guid.NewGuid().ToString("N")+".tmp";
-                try{File.WriteAllText(tmp,$"{Left},{Top}");File.Move(tmp,positionPath,true);}
+                try{File.WriteAllText(tmp,$"{card.X},{card.Y}");File.Move(tmp,positionPath,true);}
                 finally{if(File.Exists(tmp))File.Delete(tmp);}
             }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
         }
@@ -279,7 +322,7 @@ sealed partial class FloatWindow : Form {
         var next=Limit(progress);
         var list=downloading?.Select(item=>item with{Progress=Limit(item.Progress)}).ToArray()??[];
         string rate=Speed(bytesPerSecond);
-        if(Visible&&!dragging&&!morphing&&Location!=Constrain(Location))Arrange();
+        if(Visible&&!dragging&&!morphing&&card!=ConstrainCard(card))Arrange();
         if(this.done==done&&this.total==total&&rate==speed&&fraction==next&&active.SequenceEqual(list)&&packBar==pack&&seriesBar==series)return;
         bool resize=!mini&&expanded&&list.Length!=active.Length;
         bool faceChanged=(active.Length==0)!=(list.Length==0);
