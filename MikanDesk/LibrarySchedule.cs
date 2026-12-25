@@ -127,24 +127,11 @@ partial class Desk {
     void SelectDay(int day){shelfDay=day;MarkDay();Render();}
     void PickDay(){
         if(!TogglePicker(dayBox,dayPopup))return;
-        // The same panel of buttons as the season picker. One dropdown used to
-        // be a custom grid and the other a native menu, so the two looked like
-        // they belonged to different programs.
-        int U(int value)=>LogicalToDeviceUnits(value);
-        var panel=new Panel{Size=new Size(U(242),U(139)),BackColor=paper,Font=Font};
-        var menu=dayPopup=new ToolStripDropDown{Padding=Padding.Empty,BackColor=paper};
-        menu.Items.Add(new ToolStripControlHost(panel){Margin=Padding.Empty,Padding=Padding.Empty,AutoSize=false,Size=panel.Size});
-        void Choose(int day){menu.Close();SelectDay(day);}
-        int[] order=[-1,1,2,3,4,5,6,7,0];
-        var buttons=new List<SoftButton>();
-        for(int i=0;i<order.Length;i++){
-            int day=order[i];
-            var b=Command(panel,DayText(day),U(10+74*(i%3)),U(10+40*(i/3)),U(70),()=>Choose(day));
-            b.Height=U(34);b.Tag=day;buttons.Add(b);
-        }
-        for(int i=0;i<buttons.Count;i++){
-            bool on=order[i]==shelfDay;
-            buttons[i].BackColor=on?mint:soft;buttons[i].ForeColor=on?accent:ink;
+        var menu=new TrayStrip();dayPopup=menu;
+        foreach(int day in new[]{-1,1,2,3,4,5,6,7,0}){
+            var item=new ToolStripMenuItem(DayText(day)){Checked=shelfDay==day,Tag=day};
+            item.Click+=(_,_)=>SelectDay(day);
+            menu.Items.Add(item);
         }
         menu.Closed+=(_,e)=>{dayPopup=null;PickerClosed(menu,dayBox,e);};
         menu.Show(dayBox,new Point(0,dayBox.Height));

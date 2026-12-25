@@ -434,10 +434,9 @@ sealed partial class FloatWindow : Form {
         // desktop through while the ink on top of it stays opaque and keeps
         // its contrast.
         Color Body(Color c)=>Frost.Enabled&&!Desk.Night?Color.FromArgb(Frost.Body,c):c;
-        using var bg=new LinearGradientBrush(new Point(0,0),new Point(W,CardHeight),Body(Skin.CardB),Body(Skin.CardC)){
-            InterpolationColors=new ColorBlend{Positions=[0,.55f,1],Colors=[Body(Skin.CardA),Body(Skin.CardB),Body(Skin.CardC)]},
-            WrapMode=WrapMode.TileFlipX
-        };
+        // A flat fill. The diagonal three-stop gradient read as a plastic sheen
+        // over the card; one colour is the flat surface the rest of the app uses.
+        using var bg=new SolidBrush(Body(Skin.CardB));
         using var frame=Round(.65f,.65f,W-1.3f,height-1.3f,37);
         using var border=new Pen(Skin.Border,1.15f);
         g.FillPath(bg,frame);

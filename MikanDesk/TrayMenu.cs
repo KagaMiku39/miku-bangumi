@@ -103,8 +103,12 @@ partial class Desk {
         // A mid grey rather than the palette's muted ink: on a dark panel the
         // lighter grey reads as white next to the coloured marks.
         readonly Color quiet=night?Color.FromArgb(128,133,136):Desk.muted;
-        readonly Color sky=night?Color.FromArgb(110,236,224):Color.FromArgb(16,142,128);
-        internal enum Tone { Accent, Amber, Rose, Quiet, Sky }
+        readonly Color violet=night?Color.FromArgb(190,150,255):Color.FromArgb(120,70,200);
+        readonly Color green=night?Color.FromArgb(110,220,130):Color.FromArgb(20,140,70);
+        // 下载族用蓝色，搜索族用紫色，目录族用青绿，危险动作用玫瑰色，
+        // 恢复动作用绿色。同一个菜单里不同族的颜色必须不同。
+        readonly Color sky=night?Color.FromArgb(110,170,255):Color.FromArgb(0,110,200);
+        internal enum Tone { Accent, Amber, Rose, Quiet, Sky, Violet, Green }
         // 同一族共用一个形状，也共用一个颜色。族内只靠实心或描边、以及
         // 图形细节区分。这与新番表那颗收藏星的做法一致：实心与描边只是
         // 填充不同，图形是同一个。Glyph 为 ~ 表示手绘的统一下载箭头。
@@ -127,31 +131,32 @@ partial class Desk {
                 "下载目录" or "打开下载目录"=>new("\uED25",Tone.Accent),
                 // 其余按动作本身取图形。
                 "打开米库追番" or "打开窗口"=>new("\uE80F",Tone.Accent),
-                "显示悬浮窗"=>new("\uE7B3",Tone.Accent),
-                "隐藏悬浮窗"=>new("\uED1A",Tone.Accent),
-                "缩为小球"=>new("\uE73F",Tone.Accent),
-                "展开悬浮窗"=>new("\uE740",Tone.Accent),
-                "展开详情"=>new("\uE70D",Tone.Accent),
-                "收起详情"=>new("\uE70E",Tone.Accent),
+                "显示悬浮窗"=>new("\uE7B3",Tone.Violet),
+                "隐藏悬浮窗"=>new("\uED1A",Tone.Violet),
+                "缩为小球"=>new("\uE73F",Tone.Sky),
+                "展开悬浮窗"=>new("\uE740",Tone.Sky),
+                "展开详情"=>new("\uE70D",Tone.Amber),
+                "收起详情"=>new("\uE70E",Tone.Amber),
                 "打开目录"=>new("\uED25",Tone.Accent),
                 "浏览文件夹"=>new("\uE8B7",Tone.Accent),
                 "修改下载路径…"=>new("\uE8B7",Tone.Accent),
                 "扫描已有番剧"=>new("\uE8FE",Tone.Accent),
-                "添加磁链…"=>new("\uE710",Tone.Accent),
-                "动漫花园"=>new("\uE774",Tone.Accent),
+                "添加磁链…"=>new("\uE710",Tone.Sky),
+                "动漫花园"=>new("\uE774",Tone.Violet),
                 "设置"=>new("\uE713",Tone.Accent),
                 "退出米库追番" or "退出"=>new("\uE7E8",Tone.Rose),
                 "播放 Enter"=>new("\uE768",Tone.Accent),
-                "继续所选"=>new("\uE761",Tone.Accent),
+                "继续所选"=>new("\uE761",Tone.Green),
                 "暂停所选"=>new("\uE769",Tone.Rose),
-                "换下载器…"=>new("\uE8AB",Tone.Accent),
-                "复制原目录"=>new("\uE8C8",Tone.Accent),
+                "换下载器…"=>new("\uE8AB",Tone.Violet),
+                "复制原目录"=>new("\uE8C8",Tone.Amber),
                 "取消追番"=>new("\uE8F8",Tone.Rose),
-                "Bangumi 搜索"=>new("\uE721",Tone.Accent),
+                "Bangumi 搜索"=>new("\uE721",Tone.Violet),
                 _=>new("\uE8A7",Tone.Quiet)};
         }
         Color Ink(Tone tone)=>tone switch{
-            Tone.Amber=>amber,Tone.Rose=>rose,Tone.Quiet=>quiet,Tone.Sky=>sky,_=>accent};
+            Tone.Amber=>amber,Tone.Rose=>rose,Tone.Quiet=>quiet,Tone.Sky=>sky,
+            Tone.Violet=>violet,Tone.Green=>green,_=>accent};
         // 统一下载箭头。族内所有条目画的是同一个形状、同一个颜色，只有
         // 实心或描边、以及下面那几道短线不同。
         static void DrawDownload(Graphics g,float cx,float cy,float em,Color ink,bool solid,int bars){
