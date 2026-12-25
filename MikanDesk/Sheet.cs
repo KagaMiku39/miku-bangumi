@@ -42,6 +42,8 @@ partial class Desk {
             foreach(Control c in Controls)c.Top+=height;
             var caption=Say(this,Text,22,7,ClientSize.Width-90,38,true);
             caption.ForeColor=accent;
+            // An opaque label would paint over the frosted band behind it.
+            caption.BackColor=Color.Transparent;
             Point down=default;
             caption.MouseDown+=(_,e)=>{if(e.Button==MouseButtons.Left)down=e.Location;};
             caption.MouseMove+=(_,e)=>{
