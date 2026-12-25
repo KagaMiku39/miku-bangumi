@@ -249,6 +249,37 @@ sealed class RoundedPicture:PictureBox {
         g.FillPath(texture,path);
     }
 }
+// The playback dialog's cover uses the library card's own artwork geometry, so
+// the frame hugs the picture and its corners match the shelf instead of
+// letterboxing the picture into a square box with bars.
+sealed class CoverCard:Control {
+    public Image? Cover;
+    public CoverCard(){
+        DoubleBuffered=true;ResizeRedraw=true;TabStop=false;
+        SetStyle(ControlStyles.SupportsTransparentBackColor|ControlStyles.AllPaintingInWmPaint|
+            ControlStyles.OptimizedDoubleBuffer,true);
+        BackColor=Color.Transparent;
+    }
+    protected override void OnPaint(PaintEventArgs e){
+        int U(int n)=>LogicalToDeviceUnits(n);
+        var g=e.Graphics;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+        var slot=ClientRectangle;
+        if(slot.Width<2||slot.Height<2)return;
+        var area=Poster.ArtBounds(slot,Cover?.Size??Size.Empty);
+        int radius=Math.Min(U(16),Math.Min(area.Width,area.Height)/2);
+        using var path=new GraphicsPath();
+        if(radius>0)path.AddRoundedRectangle(area,new Size(radius,radius));else path.AddRectangle(area);
+        using var fill=new SolidBrush(Cover==null?Desk.soft:Parent?.BackColor??BackColor);
+        g.FillPath(fill,path);
+        if(Cover is not {} art)return;
+        var state=g.Save();g.SetClip(path);
+        g.DrawImage(art,area);
+        g.Restore(state);
+    }
+}
 sealed class SearchField:Panel {
     readonly TextBox edit;
     bool arranging;

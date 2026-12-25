@@ -493,6 +493,7 @@ static partial class DesktopTests {
         desk.ExercisePhase54EpisodePickerBatch();
         desk.ExercisePhase54SelectionProperties();
         desk.ExerciseSearchFocus();
+        ExerciseCoverCard();
         ExercisePhase54SourceSwitchFuzz();
         Console.WriteLine("Desktop tests passed "+passed);
     }

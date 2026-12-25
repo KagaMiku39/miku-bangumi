@@ -196,7 +196,7 @@ partial class Desk{
             }
         }
         eps=items.OrderBy(e=>ExtraOrder(e.Job?.ExtraLabel)).ThenBy(e=>e.Number).ThenBy(e=>e.Job?.ExtraLabel).ToList();
-        Put(f,new PictureBox{Image=covers.GetValueOrDefault(first.Id),SizeMode=PictureBoxSizeMode.Zoom,BackColor=soft},22,24,177,249);
+        Put(f,new CoverCard{Cover=covers.GetValueOrDefault(first.Id)},22,24,177,249);
         Say(f,first.Name,22,280,181,80,true);
         int done=eps.Count(e=>e.Job?.Local==true||MainReady(e.Job)||tasks.GetValueOrDefault(e.Hash)?.progress>=1);
         Say(f,$"共 {eps.Count} 项  ·  {done} 项可播放",222,20,365,35,true);
