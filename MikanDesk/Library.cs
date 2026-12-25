@@ -97,31 +97,22 @@ sealed class Poster:Control{
         }
         e.Graphics.DrawImageUnscaled(preview,0,0);
     }
-    // The artwork is scaled to fill the slot and the overflow is cropped, so
-    // every card shows the same artwork rectangle however its source image is
-    // proportioned. Fitting the image inside the slot instead left each card
-    // with its own art size, and neighbouring cards did not line up.
     internal static Rectangle ArtBounds(Rectangle slot,Size image){
         if(image.Width<1||image.Height<1)return slot;
-        double scale=Math.Max(slot.Width/(double)image.Width,slot.Height/(double)image.Height);
+        double scale=Math.Min(slot.Width/(double)image.Width,slot.Height/(double)image.Height);
         int w=Math.Max(1,(int)Math.Round(image.Width*scale)),h=Math.Max(1,(int)Math.Round(image.Height*scale));
         return new(slot.Left+(slot.Width-w)/2,slot.Top+(slot.Height-h)/2,w,h);
     }
-    // The fixed artwork slot every card shares.
-    internal static Rectangle ArtSlot(Control owner,Size size){
-        int U(int n)=>owner.LogicalToDeviceUnits(n);
-        int pad=U(3);
-        return new(pad,pad,size.Width-pad*2,size.Height-U(49));
-    }
     // The rounded artwork outline Poster.Draw uses, for callers that overlay
     // their own ring without redrawing the card.
-    internal static GraphicsPath ArtOutline(Control owner,Size size){
+    internal static GraphicsPath ArtOutline(Control owner,Size size,Size image){
         int U(int n)=>owner.LogicalToDeviceUnits(n);
         var path=new GraphicsPath();
-        var slot=ArtSlot(owner,size);
-        if(slot.Width<1||slot.Height<1)return path;
-        int radius=Math.Min(U(16),Math.Min(slot.Width,slot.Height)/2);
-        if(radius>0)path.AddRoundedRectangle(slot,new Size(radius,radius));else path.AddRectangle(slot);
+        int pad=U(3),w=size.Width-pad*2,h=size.Height-U(49);
+        if(w<1||h<1)return path;
+        var area=ArtBounds(new Rectangle(pad,pad,w,h),image);
+        int radius=Math.Min(U(16),Math.Min(area.Width,area.Height)/2);
+        if(radius>0)path.AddRoundedRectangle(area,new Size(radius,radius));else path.AddRectangle(area);
         return path;
     }
     internal static void Draw(Graphics g,Control owner,Rectangle bounds,string Text,string Info,Image? Cover,bool Picked,bool Focused,bool grayText=false){
@@ -133,18 +124,16 @@ sealed class Poster:Control{
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.InterpolationMode=InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode=PixelOffsetMode.HighQuality;
-        var slot=ArtSlot(owner,new Size(Width,Height));
-        int pad=slot.Left,w=slot.Width,h=slot.Height;
+        int pad=U(3),w=Width-pad*2,h=Height-U(49);
         if(w<1||h<1){g.Restore(saved);return;}
-        // The outline and the fill follow the fixed slot; only the image is
-        // scaled past it and clipped back to that outline.
-        int radius=Math.Min(U(16),Math.Min(w,h)/2);
+        var area=ArtBounds(new Rectangle(pad,pad,w,h),Cover?.Size??Size.Empty);
+        int radius=Math.Min(U(16),Math.Min(area.Width,area.Height)/2);
         using var path=new GraphicsPath();
-        if(radius>0)path.AddRoundedRectangle(slot,new Size(radius,radius));else path.AddRectangle(slot);
+        if(radius>0)path.AddRoundedRectangle(area,new Size(radius,radius));else path.AddRectangle(area);
         using var fill=new SolidBrush(Cover==null?Desk.soft:owner.BackColor);g.FillPath(fill,path);
         if(Cover is {} art){
             var state=g.Save();g.SetClip(path);
-            g.DrawImage(art,ArtBounds(slot,art.Size));
+            g.DrawImage(art,area);
             g.Restore(state);
         }else if(owner is Poster folder&&Desk.IsFolderCard(folder.Id)){
             Glass.Glyph(g,"\uE8B7",Width/2,pad+h/2,U(44),Desk.accent);
@@ -152,7 +141,7 @@ sealed class Poster:Control{
         if(Picked||Focused){
             using var pen=new Pen(Picked?Desk.accent:Desk.muted,U(Picked?3:1));g.DrawPath(pen,path);
             if(Picked){
-                int cx=slot.Right-U(18),cy=slot.Top+U(18);
+                int cx=area.Right-U(18),cy=area.Top+U(18);
                 using var b=new SolidBrush(Desk.accent);g.FillEllipse(b,cx-U(11),cy-U(11),2*U(11),2*U(11));
                 using var tick=new Pen(Color.White,U(2)){LineJoin=LineJoin.Round};
                 g.DrawLines(tick,new Point[]{new(cx-U(5),cy),new(cx-U(1),cy+U(4)),new(cx+U(5),cy-U(4))});
