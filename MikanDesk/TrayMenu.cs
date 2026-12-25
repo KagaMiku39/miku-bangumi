@@ -53,7 +53,7 @@ partial class Desk {
             if(dark==night)return;
             dark=night;
             Renderer=new TrayRenderer(night);
-            BackColor=night?Color.FromArgb(32,40,44):Color.FromArgb(246,251,251);
+            BackColor=night?Color.FromArgb(30,31,33):Color.FromArgb(246,251,251);
             ForeColor=night?Color.FromArgb(238,248,248):Color.FromArgb(26,48,56);
             // The panel is a layered window, so the only translucency it can
             // show is the window opacity. Everything drawn inside fades by the
@@ -103,7 +103,7 @@ partial class Desk {
         readonly Color rose=Desk.pink;
         // A mid grey rather than the palette's muted ink: on a dark panel the
         // lighter grey reads as white next to the coloured marks.
-        readonly Color quiet=night?Color.FromArgb(116,142,148):Desk.muted;
+        readonly Color quiet=night?Color.FromArgb(128,133,136):Desk.muted;
         readonly Color sky=night?Color.FromArgb(104,190,238):Color.FromArgb(43,179,224);
         internal enum Tone { Accent, Amber, Rose, Quiet, Sky }
         // 同一族共用一个形状，也共用一个颜色。族内只靠实心或描边、以及
@@ -186,8 +186,8 @@ partial class Desk {
             // Frosted panel: a cool gradient, a fine grain and a sheen along
             // the top edge that catches the light.
             using var brush=new LinearGradientBrush(r,
-                night?Color.FromArgb(34,42,46):Color.FromArgb(251,253,253),
-                night?Color.FromArgb(27,34,38):Color.FromArgb(233,244,244),70f);
+                night?Color.FromArgb(34,36,39):Color.FromArgb(251,253,253),
+                night?Color.FromArgb(28,30,33):Color.FromArgb(233,244,244),70f);
             e.Graphics.FillRectangle(brush,r);
             Frost.Grain(e.Graphics,r,night?5:6);
             int sheen=Math.Max(1,r.Height/3);
@@ -203,11 +203,11 @@ partial class Desk {
             // so the edge reads as glass rather than as a flat sheet.
             int U(int v)=>strip.LogicalToDeviceUnits(v);
             using var path=Round(r,U(14));
-            using var pen=new Pen(night?Color.FromArgb(74,116,122):Color.FromArgb(96,178,180),1f);
+            using var pen=new Pen(night?Color.FromArgb(52,55,58):Color.FromArgb(96,178,180),1f);
             e.Graphics.DrawPath(pen,path);
         }
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){
-            using var pen=new Pen(night?Color.FromArgb(78,92,96):Color.FromArgb(198,218,218));
+            using var pen=new Pen(night?Color.FromArgb(48,51,54):Color.FromArgb(198,218,218));
             e.Graphics.DrawLine(pen,0,e.Item.Height/2,e.Item.Width,e.Item.Height/2);
         }
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
@@ -221,7 +221,7 @@ partial class Desk {
             if(item.Enabled&&(item.Selected||item.Pressed||checkedChoice)){
                 var r=new Rectangle(U(5),0,item.Width-U(10),item.Height);
                 var hotColor=Desk.mint;
-                var pressedColor=night?Color.FromArgb(66,82,88):Color.FromArgb(203,230,230);
+                var pressedColor=night?Color.FromArgb(44,47,50):Color.FromArgb(203,230,230);
                 using var fill=new SolidBrush(item.Pressed?pressedColor:hotColor);
                 using var hot=Round(r,U(7));
                 g.FillPath(fill,hot);
@@ -238,7 +238,7 @@ partial class Desk {
             }
             float x=U(23),y=item.Height/2f,scale=strip.DeviceDpi/96f;
             float radius=6.8f*scale;
-            var muted=night?Color.FromArgb(146,168,172):Color.FromArgb(116,140,148);
+            var muted=night?Color.FromArgb(110,116,120):Color.FromArgb(116,140,148);
             using var edge=new Pen(item.Checked?accent:muted,1.75f*scale);
             g.DrawEllipse(edge,x-radius,y-radius,2*radius,2*radius);
             if(!item.Checked)return;

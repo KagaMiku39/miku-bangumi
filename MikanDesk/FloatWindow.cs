@@ -23,12 +23,12 @@ sealed partial class FloatWindow : Form {
         Color.FromArgb(188,220,220),Color.FromArgb(145,255,255,255),Color.FromArgb(211,236,241),Color.White,Color.FromArgb(188,218,218),
         Color.FromArgb(94,214,203),Color.FromArgb(96,198,235),Color.White,Color.FromArgb(57,197,187));
     static readonly FloatSkin nightSkin=new(
-        Color.FromArgb(236,248,248),Color.FromArgb(156,182,187),Color.FromArgb(108,224,214),Color.FromArgb(255,150,190),
-        Color.FromArgb(26,40,44),Color.FromArgb(22,33,37),Color.FromArgb(28,44,48),Color.FromArgb(66,104,106),
-        Color.FromArgb(40,58,62),Color.FromArgb(70,214,200),Color.FromArgb(72,176,230),
-        Color.FromArgb(30,52,56),Color.FromArgb(38,66,70),Color.FromArgb(34,60,64),
-        Color.FromArgb(58,84,88),Color.FromArgb(20,255,255,255),Color.FromArgb(34,52,58),Color.FromArgb(48,72,76),Color.FromArgb(44,66,72),
-        Color.FromArgb(94,222,210),Color.FromArgb(104,190,238),Color.FromArgb(22,33,37),Color.FromArgb(108,224,214));
+        Color.FromArgb(230,232,233),Color.FromArgb(138,143,146),Color.FromArgb(108,224,214),Color.FromArgb(255,150,190),
+        Color.FromArgb(24,26,28),Color.FromArgb(20,22,24),Color.FromArgb(26,28,31),Color.FromArgb(58,62,66),
+        Color.FromArgb(36,39,42),Color.FromArgb(70,214,200),Color.FromArgb(72,176,230),
+        Color.FromArgb(32,35,38),Color.FromArgb(40,44,48),Color.FromArgb(36,40,44),
+        Color.FromArgb(52,56,60),Color.FromArgb(20,255,255,255),Color.FromArgb(32,35,38),Color.FromArgb(44,48,52),Color.FromArgb(40,44,48),
+        Color.FromArgb(94,222,210),Color.FromArgb(104,190,238),Color.FromArgb(20,22,24),Color.FromArgb(108,224,214));
     static FloatSkin Skin=>Desk.Night?nightSkin:daySkin;
     static Color ink=>Skin.Ink;
     static Color teal=>Skin.Teal;

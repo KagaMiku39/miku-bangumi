@@ -280,11 +280,11 @@ partial class Desk {
         // its own surface above the list instead of floating on the page.
         var band=new Rectangle(U(213),0,Math.Max(0,r.Width-U(22)-U(213)),U(65));
         Frost.Band(g,band,
-            Night?Color.FromArgb(44,60,66):Color.FromArgb(255,255,255),
-            Night?Color.FromArgb(28,40,44):Color.FromArgb(238,247,247),
+            Night?Color.FromArgb(36,39,42):Color.FromArgb(255,255,255),
+            Night?Color.FromArgb(24,26,28):Color.FromArgb(238,247,247),
             Night?140:160,Night?4:5);
         using var divider=new Pen(Glass.Mix(paper,muted,.24f),Math.Max(1,U(1)));
-        using var strip=new SolidBrush(Night?Color.FromArgb(30,40,45):Glass.Mix(paper,soft,.75f));
+        using var strip=new SolidBrush(Night?Color.FromArgb(25,26,27):Glass.Mix(paper,soft,.75f));
         g.FillRectangle(strip,0,0,U(193),r.Height);
         g.DrawLine(divider,U(193),0,U(193),r.Height);
         int split=U(347)+Math.Min(0,r.Height-U(DesignHeight))*3/4+Math.Max(0,r.Height-U(DesignHeight))/3;

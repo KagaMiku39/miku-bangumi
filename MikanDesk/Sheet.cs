@@ -59,8 +59,8 @@ partial class Desk {
             // The caption strip is frosted, so the sheet reads as a glass
             // panel with a body below it rather than as one flat card.
             Frost.Band(g,new Rectangle(0,0,Width,U(48)),
-                Night?Color.FromArgb(48,64,70):Color.FromArgb(255,255,255),
-                Night?Color.FromArgb(32,44,48):Color.FromArgb(236,246,246),
+                Night?Color.FromArgb(38,41,44):Color.FromArgb(255,255,255),
+                Night?Color.FromArgb(26,28,30):Color.FromArgb(236,246,246),
                 Night?150:170,Night?5:6);
             using var pen=new Pen(Glass.Mix(paper,muted,.32f),Math.Max(1,U(1)));
             using var border=Glass.Round(new Rectangle(0,0,Width-1,Height-1),U(10));

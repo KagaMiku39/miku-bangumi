@@ -65,9 +65,11 @@ partial class Desk {
     static readonly Color[] day=[Color.FromArgb(28,48,56), Color.FromArgb(88,113,120), Color.FromArgb(0,160,172),
         Color.FromArgb(208,242,238),Color.FromArgb(247,251,251),Color.FromArgb(0,124,138),
         Color.FromArgb(186,52,96),Color.FromArgb(255,236,244),Color.FromArgb(234,243,243)];
-    static readonly Color[] night=[Color.FromArgb(236,248,248),Color.FromArgb(156,182,187),Color.FromArgb(58,190,196),
-        Color.FromArgb(30,48,52),Color.FromArgb(24,32,36),Color.FromArgb(108,224,214),
-        Color.FromArgb(255,150,190),Color.FromArgb(64,34,48),Color.FromArgb(34,45,50)];
+    // 夜间底色取自 VS Code Dark 2026 的表面层级：编辑区 #121314 最暗、
+    // 侧栏 #191A1B 略亮。中性近黑，不是带青的灰——带青的深色读作军绿。
+    static readonly Color[] night=[Color.FromArgb(230,232,233),Color.FromArgb(138,143,146),Color.FromArgb(58,190,196),
+        Color.FromArgb(34,38,41),Color.FromArgb(18,19,20),Color.FromArgb(108,224,214),
+        Color.FromArgb(255,150,190),Color.FromArgb(44,30,36),Color.FromArgb(30,31,33)];
     static Color[] Palette=>Night?night:day;
     internal static Color ink=>Palette[0];
     internal static Color muted=>Palette[1];
@@ -314,7 +316,7 @@ partial class Desk {
         jobs.DrawSubItem+=(_,e)=>{
             if(e.Item==null||e.SubItem==null)return;
             var rc=e.Bounds;
-            var fill=e.Item.Selected?mint:e.ItemIndex%2==0?paper:Night?Color.FromArgb(30,40,45):Color.White;
+            var fill=e.Item.Selected?mint:e.ItemIndex%2==0?paper:Night?Color.FromArgb(24,25,27):Color.White;
             using var brush=new SolidBrush(fill);
             e.Graphics.FillRectangle(brush,rc);
             if(e.ColumnIndex==2 && e.Item.Tag is Job j && tasks.TryGetValue(j.Hash,out var info) && Own(j,info) && info.progress>0 && info.progress<1){
