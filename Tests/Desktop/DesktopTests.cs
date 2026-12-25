@@ -1324,6 +1324,15 @@ partial class Desk{
                 for(int i=0;i<10;i++){CalendarView();Switch(true);Switch(false);}
                 Console.WriteLine($"30 page switches {sw.Elapsed.TotalMilliseconds:F1} ms (run {pass})");
             }
+            // A theme switch must not leave a window on screen whose Visible
+            // property says it is hidden: releasing WM_SETREDRAW shows a held
+            // window again, which painted the previous page's buttons over the
+            // current one.
+            foreach(var page in new[]{Page.Calendar,Page.Library,Page.Downloads}){
+                SelectPage(page);SetTheme(true);SetTheme(false);
+                DesktopTests.Check(OrphanCount(this)==0,"theme switch leaves no hidden window on screen @"+page);
+            }
+            Switch(false);
             DesktopTests.Check(Visible&&jobs.Visible&&!shelf.Visible&&!calendarPanel.Visible,"repeated navigation ends on queue");
         }finally{
             WindowState=FormWindowState.Normal;Application.DoEvents();ClientSize=start;WindowState=startState;Application.DoEvents();

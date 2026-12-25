@@ -96,18 +96,40 @@ partial class Desk {
     SoftButton appearance=null!;
     [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
     [DllImport("user32.dll")]static extern bool RedrawWindow(IntPtr window,IntPtr update,IntPtr clip,uint flags);
+    [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr window,int command);
+    [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr window);
     const uint RdwInvalidate=0x0001,RdwAllChildren=0x0080,RdwUpdateNow=0x0100,RdwFrame=0x0400;
-    const int WmSetRedraw=0x000B;
+    const int WmSetRedraw=0x000B,SwHide=0;
     // Hold or release the repaint for a whole control tree. Remapping every
     // control invalidates each one on its own, and re-theming a scrollable
     // control repaints it at once, so the compositor shows half-themed frames
     // while the switch is still running.
+    //
+    // A window that is not on screen must not be touched at all. WM_SETREDRAW
+    // with a non-zero wParam shows the window again, so holding and releasing
+    // a hidden control brings it back while its Visible property still says
+    // false, and the next repaint paints the old page over the current one.
     static void SetRedraw(Control root,bool on){
+        if(!root.Visible)return;
         if(root.IsHandleCreated)SendMessage(root.Handle,WmSetRedraw,on?1:0,IntPtr.Zero);
-        // Waking a hidden subtree makes its controls paint again, even though
-        // the page they belong to is not on screen. Only the visible part of
-        // the tree has to be held still.
-        if(root.Visible)foreach(Control child in root.Controls)SetRedraw(child,on);
+        foreach(Control child in root.Controls)SetRedraw(child,on);
+    }
+    // A control hidden while its repaint was held never got its
+    // ShowWindow(SW_HIDE), and releasing the repaint shows it again.
+    static void HideOrphans(Control root){
+        foreach(Control child in root.Controls){
+            if(!child.Visible&&child.IsHandleCreated&&IsWindowVisible(child.Handle))ShowWindow(child.Handle,SwHide);
+            HideOrphans(child);
+        }
+    }
+    // Windows still on screen although Visible says they are hidden.
+    internal static int OrphanCount(Control root){
+        int count=0;
+        foreach(Control child in root.Controls){
+            if(!child.Visible&&child.IsHandleCreated&&IsWindowVisible(child.Handle))count++;
+            count+=OrphanCount(child);
+        }
+        return count;
     }
     internal void SetTheme(bool dark,bool persist=false){
         if(Night!=dark){
@@ -135,6 +157,7 @@ partial class Desk {
                 FinishTheme(persist);
             }finally{
                 SetRedraw(this,true);
+                HideOrphans(this);
                 // Re-enabling redraw only lets the pending invalidations paint.
                 // Left to itself the window repaints control by control and the
                 // switch is seen as a flicker, so repaint it once, now.
