@@ -21,9 +21,11 @@ partial class Desk {
         string[] downloads=["仅下载最新集","选集下载…","仅此番下载计划…","下载全集…","外部下载…"];
         DesktopTests.Check(downloads.All(t=>TrayRenderer.Mark(t).Glyph=="~"),
             "every download entry draws the same arrow");
-        var shapes=downloads.Select(t=>{var m=TrayRenderer.Mark(t);return (m.Ink,m.Solid,m.Bars);}).ToArray();
+        DesktopTests.Check(downloads.All(t=>TrayRenderer.Mark(t).Ink==TrayRenderer.Tone.Amber),
+            "every download entry uses the same gold ink");
+        var shapes=downloads.Select(t=>{var m=TrayRenderer.Mark(t);return (m.Solid,m.Bars);}).ToArray();
         DesktopTests.Check(shapes.Distinct().Count()==shapes.Length,
-            "the download entries differ by colour and fill, not by shape");
+            "the download entries differ by fill and bar count, not by colour");
         DesktopTests.Check(TrayRenderer.Mark("追番并下最新集").Glyph=="\uE735"&&
             TrayRenderer.Mark("追番并选集…").Glyph=="\uE734"&&
             TrayRenderer.Mark("追番并下最新集").Ink==TrayRenderer.Mark("追番并选集…").Ink,

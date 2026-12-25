@@ -102,14 +102,10 @@ partial class Desk {
         readonly Color amber=night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10);
         readonly Color rose=Desk.pink;
         readonly Color quiet=Desk.muted;
-        readonly Color miku=night?Color.FromArgb(94,222,210):Color.FromArgb(57,197,187);
-        readonly Color sky=night?Color.FromArgb(104,190,238):Color.FromArgb(43,179,224);
-        readonly Color lilac=night?Color.FromArgb(178,158,232):Color.FromArgb(150,120,205);
-        readonly Color deep=night?Color.FromArgb(0,150,168):Color.FromArgb(0,120,132);
-        internal enum Tone { Accent, Amber, Rose, Quiet, Miku, Sky, Lilac, Deep }
-        // 同一族共用一个形状，族内用颜色与填充深浅区分。这与新番表那颗
-        // 收藏星的做法一致：实心与描边只是填充不同，图形是同一个。
-        // Glyph 为 ~ 表示手绘的统一下载箭头。
+        internal enum Tone { Accent, Amber, Rose, Quiet }
+        // 同一族共用一个形状，也共用一个颜色。族内只靠实心或描边、以及
+        // 图形细节区分。这与新番表那颗收藏星的做法一致：实心与描边只是
+        // 填充不同，图形是同一个。Glyph 为 ~ 表示手绘的统一下载箭头。
         internal readonly record struct MenuMark(string Glyph,Tone Ink,bool Solid=false,int Bars=0);
         internal static MenuMark Mark(string text){
             string key=string.Join(' ',text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries));
@@ -117,13 +113,14 @@ partial class Desk {
                 // 追番：一颗星星，实心与描边只是填充不同。
                 "追番并下最新集"=>new("\uE735",Tone.Amber,true),
                 "追番并选集…"=>new("\uE734",Tone.Amber),
-                // 下载：同一个箭头，条目之间靠颜色、实心描边与下面的短线区分。
-                "仅下载最新集"=>new("~",Tone.Miku,true,1),
-                "选集下载…"=>new("~",Tone.Sky,false,2),
-                "仅此番下载计划…"=>new("~",Tone.Lilac,true),
-                "下载全集…"=>new("~",Tone.Deep,false,2),
-                "外部下载…"=>new("~",Tone.Quiet,false),
-                "下载目录" or "打开下载目录"=>new("~",Tone.Deep,true),
+                // 下载：同一个箭头、同一个金色。条目之间只靠实心或描边、
+                // 以及下面那几道短线区分，不靠颜色。
+                "仅下载最新集"=>new("~",Tone.Amber,true,1),
+                "选集下载…"=>new("~",Tone.Amber,false,2),
+                "仅此番下载计划…"=>new("~",Tone.Amber,true),
+                "下载全集…"=>new("~",Tone.Amber,false,1),
+                "外部下载…"=>new("~",Tone.Amber,false),
+                "下载目录" or "打开下载目录"=>new("~",Tone.Amber,true,2),
                 // 其余按动作本身取图形。
                 "打开米库追番" or "打开窗口"=>new("\uE80F",Tone.Quiet),
                 "显示悬浮窗"=>new("\uE7B3",Tone.Accent),
@@ -150,10 +147,9 @@ partial class Desk {
                 _=>new("\uE8A7",Tone.Quiet)};
         }
         Color Ink(Tone tone)=>tone switch{
-            Tone.Amber=>amber,Tone.Rose=>rose,Tone.Quiet=>quiet,Tone.Miku=>miku,
-            Tone.Sky=>sky,Tone.Lilac=>lilac,Tone.Deep=>deep,_=>accent};
-        // 统一下载箭头。族内所有条目画的是同一个形状，只有颜色、实心或
-        // 描边、以及下面那几道短线不同。
+            Tone.Amber=>amber,Tone.Rose=>rose,Tone.Quiet=>quiet,_=>accent};
+        // 统一下载箭头。族内所有条目画的是同一个形状、同一个颜色，只有
+        // 实心或描边、以及下面那几道短线不同。
         static void DrawDownload(Graphics g,float cx,float cy,float em,Color ink,bool solid,int bars){
             float s=em/2f;
             using var pen=new Pen(ink,Math.Max(1f,em/11f)){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
