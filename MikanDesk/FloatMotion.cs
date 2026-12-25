@@ -66,7 +66,9 @@ sealed partial class FloatWindow {
             g.Clear(Color.Transparent);
             DrawMotion(g,cardLayer!,current.Card,current.Details,alignBottom,ClientSize.Height);
         }
-        if(!surface.Present(Handle,Location))throw new System.ComponentModel.Win32Exception();
+        // A refused present keeps the last good frame and the next tick tries
+        // again; throwing here froze the card in mid-transition.
+        surface.Present(Handle,Location);
     }
     static void Prepare(Graphics g,Size canvas,int height){
         g.SmoothingMode=SmoothingMode.AntiAlias;

@@ -386,6 +386,14 @@ partial class Desk {
     }
     void Stats(){
         SyncPageVisibility();
+        // A layered window can lose its picture or its place. Put it back and
+        // let the switch tell the truth instead of claiming a window that is
+        // not on screen.
+        if(ball!=null&&!quit){
+            if(prefs.Floating&&ball.Visible&&!ball.OnScreen)ball.Repair();
+            bool on=prefs.Floating&&ball.OnScreen;
+            if(floatButton.Checked!=on)floatButton.Checked=on;
+        }
         var list=state.Jobs.Values.Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToList();
         long rate=list.Sum(t=>t.dlspeed);
         speed.Text=rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";

@@ -136,6 +136,12 @@ sealed partial class FloatWindow : Form {
     static extern bool EnableWindow(IntPtr handle,bool enabled);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     internal static extern bool IsWindowEnabled(IntPtr handle);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    internal static extern bool IsWindowVisible(IntPtr handle);
+    // The window is meant to be on screen and really is.
+    internal bool OnScreen=>Visible&&IsHandleCreated&&IsWindowVisible(Handle);
+    // Put a window that lost its picture or its place back where it belongs.
+    internal void Repair(){if(!Visible||IsDisposed||Disposing)return;Arrange();}
     protected override void WndProc(ref Message m){
         // ShowDialog disables every top-level window on this thread. Restore only
         // this unowned overlay after the modal loop starts, never its owner.
@@ -285,11 +291,8 @@ sealed partial class FloatWindow : Form {
         base.OnMouseWheel(e);
         if(!morphing&&!mini&&expanded&&Pages>1){page=Math.Clamp(page-Math.Sign(e.Delta),0,Pages-1);Present();}
     }
-    protected override void OnMouseUp(MouseEventArgs e){
-        base.OnMouseUp(e);
-        if(e.Button!=MouseButtons.Left||!down)return;
-        bool click=!dragging&&InsideContent(e.Location)&&(pressed==Target(e.Location)||pressed==Hit.Body&&!dragReady);
-        var action=pressed;
+    // Commit a drag: keep the spot it was dropped on and put the window away.
+    void EndDrag(){
         if(dragging){
             Reanchor();
             try{
@@ -298,7 +301,25 @@ sealed partial class FloatWindow : Form {
                 finally{if(File.Exists(tmp))File.Delete(tmp);}
             }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
         }
-        pressed=Hit.Body;down=dragReady=dragging=false;Capture=false;Cursor=Cursors.Hand;
+        pressed=Hit.Body;down=dragReady=dragging=false;Cursor=Cursors.Hand;
+    }
+    // A lost capture ends the press. Without this the card stays in the
+    // dragging state, the throttled present never repaints it and UpdateStats
+    // keeps skipping Arrange, so a fast drag that loses the pointer leaves the
+    // window gone for good.
+    protected override void OnMouseCaptureChanged(EventArgs e){
+        base.OnMouseCaptureChanged(e);
+        if(Capture||!down)return;
+        EndDrag();
+        Present();
+    }
+    protected override void OnMouseUp(MouseEventArgs e){
+        base.OnMouseUp(e);
+        if(e.Button!=MouseButtons.Left||!down)return;
+        bool click=!dragging&&InsideContent(e.Location)&&(pressed==Target(e.Location)||pressed==Hit.Body&&!dragReady);
+        var action=pressed;
+        EndDrag();
+        Capture=false;
         // Every click branch repaints on its own, so a committed press must not
         // redraw here: the extra frame showed the hover pill again right before
         // the transition drew it without one.
