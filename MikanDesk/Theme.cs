@@ -375,6 +375,11 @@ partial class Desk {
         for(int i=0;i<filters.Count;i++){
             filters[i].Visible=!home&&!library;filters[i].BackColor=i==filter?mint:soft;filters[i].ForeColor=i==filter?accent:muted;filters[i].Font=i==filter?strong:Font;
         }
+        // The gaps between the four tabs belong to no control, so nothing ever
+        // repaints them and they kept whatever an earlier frame left there.
+        // Invalidating the whole band repaints the gaps with the page behind
+        // them, together with the tabs that sit on it.
+        if(filters.Count>0)Invalidate(new Rectangle(LogicalToDeviceUnits(213),LogicalToDeviceUnits(75),LogicalToDeviceUnits(82*filters.Count),LogicalToDeviceUnits(35)));
     }
     bool Match(Job j){
         string q=search.Text.Trim();
