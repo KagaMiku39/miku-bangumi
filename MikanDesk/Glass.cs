@@ -153,12 +153,15 @@ sealed class SoftButton:Control,IButtonControl {
         // a deep teal rather than white, which is what keeps the button from
         // reading as a glowing interface.
         bool primary=!Navigation&&Season<0&&fg==Color.White;
-        if(Danger){
-            // A destructive action wears the warning colour, not the brand one.
+        // A destructive action wears the warning colour, not the brand one.
+        // A disabled control wears the shared disabled fill instead: the pause
+        // button has to read as unavailable when there is nothing to pause.
+        bool danger=Danger&&Enabled;
+        if(danger){
             fg=Color.White;
             border=Focused&&ShowFocusCues?Color.White:Glass.Mix(Color.FromArgb(120,30,44),Color.Black,.2f);
         }
-        if(primary&&!Danger){
+        if(primary&&!danger){
             fg=Desk.BrandInk;
             border=Focused&&ShowFocusCues?Color.FromArgb(255,Desk.BrandInk):Glass.Mix(Desk.BrandInk,Desk.BrandA,.45f);
         }
@@ -174,7 +177,7 @@ sealed class SoftButton:Control,IButtonControl {
             var box=new Rectangle(pad,pad,Width-2*pad,Height-2*pad);
             using var shape=Glass.Round(box,U(10));using var fill=new SolidBrush(tone);g.FillPath(fill,shape);
             if(chosen||Focused&&ShowFocusCues){using var outline=new Pen(fg,ring);g.DrawPath(outline,shape);}
-        }else if(Danger){
+        }else if(danger){
             Glass.DangerPane(g,rc,U(10)-1,border,pressed?.22f:hot?.10f:0f);
         }else if(primary){
             Glass.BrandPane(g,rc,U(10)-1,border,pressed?.22f:hot?.10f:0f);
