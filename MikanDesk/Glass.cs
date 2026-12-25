@@ -270,6 +270,11 @@ sealed class SearchField:Panel {
             int h=edit.PreferredHeight;
             edit.Bounds=new Rectangle(U(35),(Height-h)/2,IsPrompt?1:Math.Max(1,Width-U(35)-U(edit.TextLength==0?61:36)),h);
             edit.BackColor=Desk.Night?Desk.soft:Color.White;
+            // The placeholder is painted by this field, so a re-align has to
+            // repaint it. A page switch changes the placeholder text and used
+            // to leave the previous page's words on screen until something
+            // else repainted the field.
+            Invalidate();
         }finally{arranging=false;}
     }
     protected override void OnLayout(LayoutEventArgs e){base.OnLayout(e);Align();}
