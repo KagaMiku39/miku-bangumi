@@ -47,7 +47,6 @@ partial class Desk {
             Font=face;
             if(highContrast){Region=null;Renderer=new ToolStripSystemRenderer();return;}
             ApplyPalette();
-            Opacity=.975;
         }
         void ApplyPalette(){
             bool night=Desk.Night;
@@ -56,6 +55,10 @@ partial class Desk {
             Renderer=new TrayRenderer(night);
             BackColor=night?Color.FromArgb(32,40,44):Color.FromArgb(246,251,251);
             ForeColor=night?Color.FromArgb(238,248,248):Color.FromArgb(26,48,56);
+            // The panel is a layered window, so the only translucency it can
+            // show is the window opacity. Everything drawn inside fades by the
+            // same factor, so the label keeps its contrast against the panel.
+            Opacity=Frost.Enabled?Frost.Surface:1;
         }
         protected override void OnOpening(CancelEventArgs e){
             base.OnOpening(e);
@@ -180,12 +183,29 @@ partial class Desk {
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){
             var r=e.ToolStrip.ClientRectangle;
             if(r.Width<2||r.Height<2)return;
+            // Frosted panel: a cool gradient, a fine grain and a sheen along
+            // the top edge that catches the light.
             using var brush=new LinearGradientBrush(r,
                 night?Color.FromArgb(34,42,46):Color.FromArgb(251,253,253),
                 night?Color.FromArgb(27,34,38):Color.FromArgb(233,244,244),70f);
             e.Graphics.FillRectangle(brush,r);
+            Frost.Grain(e.Graphics,r,night?5:6);
+            int sheen=Math.Max(1,r.Height/3);
+            using var light=new LinearGradientBrush(new Rectangle(r.X,r.Y,r.Width,sheen),
+                Color.FromArgb(night?26:64,Color.White),Color.FromArgb(0,Color.White),90f);
+            e.Graphics.FillRectangle(light,new Rectangle(r.X,r.Y,r.Width,sheen));
         }
-        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){}
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
+            if(e.ToolStrip is not { } strip)return;
+            var r=strip.ClientRectangle;
+            if(r.Width<2||r.Height<2)return;
+            // The hairline follows the rounded outline the panel is clipped to,
+            // so the edge reads as glass rather than as a flat sheet.
+            int U(int v)=>strip.LogicalToDeviceUnits(v);
+            using var path=Round(r,U(14));
+            using var pen=new Pen(night?Color.FromArgb(74,116,122):Color.FromArgb(96,178,180),1f);
+            e.Graphics.DrawPath(pen,path);
+        }
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){
             using var pen=new Pen(night?Color.FromArgb(78,92,96):Color.FromArgb(198,218,218));
             e.Graphics.DrawLine(pen,0,e.Item.Height/2,e.Item.Width,e.Item.Height/2);
