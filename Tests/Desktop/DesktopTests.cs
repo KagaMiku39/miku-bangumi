@@ -1451,8 +1451,8 @@ partial class Desk{
             while((bool)Field("morphing")!&&Environment.TickCount64<settle){Application.DoEvents();Thread.Sleep(8);}
             Application.DoEvents();
             DesktopTests.Check(!(bool)Field("mini")!&&(bool)Field("expanded")!&&
-                fw.Bounds==summaryAgain,
-                "展开详情 from the mini ball restores the card and shows the details drawer without moving the window");
+                fw.Bounds==summaryAgain&&Prop("ContentPx")>fw.LogicalToDeviceUnits(88),
+                "展开详情 from the mini ball restores the card, shows the details drawer and never moves the window");
             SnapshotFrame("mini-details");
         }finally{fw.Hide();}
     }
