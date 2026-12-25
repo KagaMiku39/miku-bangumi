@@ -25,6 +25,18 @@ partial class Desk {
             SetTheme(night);
             DesktopTests.Check(Night==night&&ink==ink0&&accent==accent0&&paper==paper0,
                 "switching back restores the same palette");
+            // A destructive button that cannot act has to read as unavailable.
+            // The pause button is red only while it can actually pause.
+            bool wasEnabled=pause.Enabled,wasDanger=pause.Danger;
+            try{
+                pause.Danger=true;pause.Enabled=false;pause.Invalidate();
+                using var shot=new Bitmap(pause.Width,pause.Height);
+                pause.DrawToBitmap(shot,new Rectangle(0,0,pause.Width,pause.Height));
+                var c=shot.GetPixel(pause.Width/2,3);
+                var fill=Glass.DisabledFill;
+                DesktopTests.Check(Math.Abs(c.R-fill.R)+Math.Abs(c.G-fill.G)+Math.Abs(c.B-fill.B)<40,
+                    "a disabled danger button uses the disabled fill, not the warning colour");
+            }finally{pause.Danger=wasDanger;pause.Enabled=wasEnabled;pause.Invalidate();}
         }finally{probe.Paint-=seen;probe.Hide();}
     }
 }
