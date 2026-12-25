@@ -121,7 +121,12 @@ partial class Desk {
                 SuspendLayout();Apply(this);ResumeLayout(true);
                 if(IsHandleCreated)Glass.Material(this);
                 calendarGrid.RefreshTiles();
+                // Both search fields repaint their inner text box from the
+                // palette. The theme switch only remaps colours that are
+                // already in the palette, and a text box sits on pure white in
+                // the day theme, so it would keep that white at night.
                 (calendarQuery.Parent as SearchField)?.Align();
+                (search.Parent as SearchField)?.Align();
                 ball?.RefreshTheme();
                 FinishTheme(persist);
             }finally{

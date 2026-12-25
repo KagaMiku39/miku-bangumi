@@ -202,7 +202,10 @@ partial class Desk {
             // The hairline follows the rounded outline the panel is clipped to,
             // so the edge reads as glass rather than as a flat sheet.
             int U(int v)=>strip.LogicalToDeviceUnits(v);
-            using var path=Round(r,U(14));
+            // The panel is clipped to this same outline, so a stroke drawn on
+            // it loses its outer half and reads as a faint ghost. Inset by one
+            // pixel and the whole stroke survives.
+            using var path=Round(new Rectangle(1,1,r.Width-2,r.Height-2),U(14));
             using var pen=new Pen(night?Color.FromArgb(52,55,58):Color.FromArgb(96,178,180),1f);
             e.Graphics.DrawPath(pen,path);
         }
