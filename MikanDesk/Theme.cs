@@ -89,6 +89,8 @@ partial class Desk {
     internal static Color GlowB=>Night?Color.FromArgb(104,190,238):Color.FromArgb(96,198,235);
     SoftButton appearance=null!;
     [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
+    [DllImport("user32.dll")]static extern bool RedrawWindow(IntPtr window,IntPtr update,IntPtr clip,uint flags);
+    const uint RdwInvalidate=0x0001,RdwAllChildren=0x0080,RdwUpdateNow=0x0100;
     const int WmSetRedraw=0x000B;
     // Hold or release the repaint for a whole control tree. Remapping every
     // control invalidates each one on its own, and re-theming a scrollable
@@ -120,7 +122,13 @@ partial class Desk {
                 (calendarQuery.Parent as SearchField)?.Align();
                 ball?.RefreshTheme();
                 FinishTheme(persist);
-            }finally{SetRedraw(this,true);}
+            }finally{
+                SetRedraw(this,true);
+                // Re-enabling redraw only lets the pending invalidations paint.
+                // Left to itself the window repaints control by control and the
+                // switch is seen as a flicker, so repaint it once, now.
+                if(IsHandleCreated)RedrawWindow(Handle,IntPtr.Zero,IntPtr.Zero,RdwInvalidate|RdwAllChildren|RdwUpdateNow);
+            }
         }else FinishTheme(persist);
         Invalidate(true);
     }
