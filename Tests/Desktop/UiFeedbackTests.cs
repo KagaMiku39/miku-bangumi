@@ -1,6 +1,9 @@
 using System.Reflection;
 
 partial class Desk {
+    // A button pane is a two-stop gradient around its fill, so a painted
+    // sample is never the exact colour. Compare with a small slack.
+    static bool NearFill(Color a,Color b)=>Math.Abs(a.R-b.R)<=8&&Math.Abs(a.G-b.G)<=8&&Math.Abs(a.B-b.B)<=8;
     internal void ExercisePickerFeedback(){
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
         ShowInTaskbar=false;Opacity=0;Show();Switch(true);Application.DoEvents();
@@ -11,17 +14,21 @@ partial class Desk {
         PickDay();Application.DoEvents();
         DesktopTests.Check(dayPopup?.Visible==true&&dayBox.BackColor==mint&&dayBox.ForeColor==accent,
             "open weekday picker highlights its trigger only while open");
+        // The weekday picker is now the same button panel as the quarter
+        // picker, so the rows are buttons and not native menu items.
         // Select by stable tag: on Wednesdays the label is "今天 · 周三", not "周三".
-        var chosen=dayPopup!.Items.OfType<ToolStripMenuItem>().Single(i=>i.Tag is int day&&day==3);
-        using(var menuShot=new Bitmap(dayPopup.Width,dayPopup.Height)){
-            dayPopup.DrawToBitmap(menuShot,dayPopup.ClientRectangle);
-            var active=dayPopup.Items.OfType<ToolStripMenuItem>().Single(i=>i.Checked);
-            var quiet=dayPopup.Items.OfType<ToolStripMenuItem>().First(i=>!i.Checked);
-            int x=active.Bounds.Right-dayPopup.LogicalToDeviceUnits(12);
-            var activePixel=menuShot.GetPixel(x,active.Bounds.Top+active.Height/2);
-            var quietPixel=menuShot.GetPixel(x,quiet.Bounds.Top+quiet.Height/2);
-            DesktopTests.Check(activePixel.ToArgb()==mint.ToArgb()&&quietPixel.ToArgb()!=activePixel.ToArgb(),
-                "expanded weekday menu keeps its checked row on the selected fill");
+        var host=dayPopup!.Items.OfType<ToolStripControlHost>().Single();
+        var buttons=host.Control!.Controls.OfType<SoftButton>().ToArray();
+        var chosen=buttons.Single(b=>b.Tag is int day&&day==3);
+        using(var menuShot=new Bitmap(host.Width,host.Height)){
+            host.Control.DrawToBitmap(menuShot,host.Control.ClientRectangle);
+            var active=buttons.Single(b=>b.BackColor==mint);
+            var quiet=buttons.First(b=>b.BackColor!=mint);
+            // Below the centred label, so the sample is fill and not ink.
+            var activePixel=menuShot.GetPixel(active.Left+active.Width/2,active.Bottom-LogicalToDeviceUnits(6));
+            var quietPixel=menuShot.GetPixel(quiet.Left+quiet.Width/2,quiet.Bottom-LogicalToDeviceUnits(6));
+            DesktopTests.Check(NearFill(activePixel,mint)&&!NearFill(quietPixel,activePixel),
+                "expanded weekday picker keeps its chosen button on the selected fill");
         }
         chosen.PerformClick();Application.DoEvents();
         DesktopTests.Check(shelfDay==3&&dayPopup==null&&dayBox.Text==DayText(3)+"  ▾"&&
