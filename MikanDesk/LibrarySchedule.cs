@@ -77,36 +77,35 @@ partial class Desk {
     void PickSeason(){
         if(!TogglePicker(seasonBox,seasonPopup))return;
         int year=shelfSeason==0?DateTime.Today.Year:shelfSeason/100;
-        int U(int value)=>LogicalToDeviceUnits(value);
-        var panel=new Panel{Size=new Size(U(242),U(181)),BackColor=paper,Font=Font};
-        var menu=seasonPopup=new ToolStripDropDown{Padding=Padding.Empty,BackColor=paper};
-        menu.Items.Add(new ToolStripControlHost(panel){Margin=Padding.Empty,Padding=Padding.Empty,AutoSize=false,Size=panel.Size});
-        void Choose(int key){menu.Close();SelectSeason(key);}
-        var yearText=Say(panel,"",U(64),U(10),U(114),U(34),true);
-        yearText.TextAlign=ContentAlignment.MiddleCenter;
-        SoftButton Button(string text,int x,int y,int w,Action action){
-            var b=Command(panel,text,U(x),U(y),U(w),action);b.Height=U(34);return b;
-        }
-        var previous=Button("‹",10,10,48,()=>{});
-        var nextYear=Button("›",184,10,48,()=>{});
-        var choices=new List<SoftButton>();
+        // The same plain dropdown as the weekday picker: a list of rows with a
+        // check mark, no custom grid and no frosted panel.
+        var menu=seasonPopup=new TrayStrip();
+        var all=new ToolStripMenuItem("全部季度"){Checked=shelfSeason==0};
+        all.Click+=(_,_)=>{menu.Close();SelectSeason(0);};
+        menu.Items.Add(all);
+        menu.Items.Add(new ToolStripSeparator());
+        var seasons=new ToolStripMenuItem[4];
         for(int i=0;i<4;i++){
             int month=1+i*3;
-            choices.Add(Button("冬春夏秋"[i]+"季",10+114*(i%2),52+42*(i/2),108,()=>Choose(year*100+month)));
+            var item=seasons[i]=new ToolStripMenuItem();
+            item.Click+=(_,_)=>{menu.Close();SelectSeason(year*100+month);};
+            menu.Items.Add(item);
         }
-        var allQuarters=Button("全部季度",10,136,222,()=>Choose(0));
-        void UpdateYear(){
-            yearText.Text=year+" 年";
-            previous.Enabled=year>2012;nextYear.Enabled=year<DateTime.Today.Year+1;
-            for(int i=0;i<choices.Count;i++){
-                bool on=year*100+1+3*i==shelfSeason;
-                choices[i].BackColor=on?mint:soft;choices[i].ForeColor=on?accent:ink;
-            }
-            bool allOn=shelfSeason==0;
-            allQuarters.BackColor=allOn?mint:soft;allQuarters.ForeColor=allOn?accent:ink;
-        }
+        menu.Items.Add(new ToolStripSeparator());
+        var previous=new ToolStripMenuItem();
+        var nextYear=new ToolStripMenuItem();
         previous.Click+=(_,_)=>{year--;UpdateYear();};
         nextYear.Click+=(_,_)=>{year++;UpdateYear();};
+        menu.Items.Add(previous);menu.Items.Add(nextYear);
+        void UpdateYear(){
+            for(int i=0;i<4;i++){
+                int month=1+i*3;
+                seasons[i].Text=$"{year} 年 {"冬春夏秋"[i]}季";
+                seasons[i].Checked=shelfSeason==year*100+month;
+            }
+            previous.Text=$"‹ {year-1} 年";nextYear.Text=$"{year+1} 年 ›";
+            previous.Enabled=year>2012;nextYear.Enabled=year<DateTime.Today.Year+1;
+        }
         UpdateYear();
         menu.Closed+=(_,e)=>{seasonPopup=null;PickerClosed(menu,seasonBox,e);};
         menu.Show(seasonBox,new Point(0,seasonBox.Height));

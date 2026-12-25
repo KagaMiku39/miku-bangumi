@@ -3,7 +3,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 
 partial class Desk {
-    // Hover and keyboard focus are overlays: neither may rebuild a cached card.
+    // Hover is an overlay: it must never rebuild a cached card.
     internal void ExerciseCalendarFeedback(){
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
         var grid=calendarGrid;
@@ -23,18 +23,15 @@ partial class Desk {
             int tiles=grid.TileCount;
             grid.Focus();Application.DoEvents();
             byte[] focused=Shot();
-            DesktopTests.Check(grid.Focused&&grid.TileCount==tiles&&!plain.SequenceEqual(focused),
-                "keyboard focus marks the current card without rebuilding tiles");
-            typeof(CalendarGrid).GetMethod("OnKeyDown",flags)!.Invoke(grid,[new KeyEventArgs(Keys.Right)]);
-            Application.DoEvents();
-            byte[] moved=Shot();
-            DesktopTests.Check(grid.TileCount==tiles&&!moved.SequenceEqual(focused),
-                "moving the keyboard focus keeps the cached tiles");
+            // There is no keyboard cursor any more, so taking focus must not
+            // mark a card and must not rebuild the cached tiles.
+            DesktopTests.Check(grid.Focused&&grid.TileCount==tiles&&plain.SequenceEqual(focused),
+                "taking focus marks no card and rebuilds no tiles");
             var card=grid.Card(1);
             typeof(CalendarGrid).GetMethod("OnMouseMove",flags)!.Invoke(grid,
                 [new MouseEventArgs(MouseButtons.None,0,card.Left+card.Width/2,card.Top+card.Height/2,0)]);
             byte[] hovered=Shot();
-            DesktopTests.Check(grid.TileCount==tiles&&!hovered.SequenceEqual(moved),
+            DesktopTests.Check(grid.TileCount==tiles&&!hovered.SequenceEqual(focused),
                 "hover marks the card under the pointer without rebuilding tiles");
             typeof(CalendarGrid).GetMethod("OnMouseLeave",flags)!.Invoke(grid,[EventArgs.Empty]);
             byte[] left=Shot();
@@ -44,8 +41,8 @@ partial class Desk {
             grid.LoadImages=load;grid.Bind(items);Hide();
         }
     }
-    // The focused card is marked with the accent ring, never with the pale
-    // muted one, so only the green frame is ever drawn over the artwork.
+    // The hovered card is marked with the accent ring, never with the pale
+    // muted one, so only the accent frame is ever drawn over the artwork.
     internal void ExerciseCalendarRingColor(){
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
         var grid=calendarGrid;
@@ -57,26 +54,26 @@ partial class Desk {
             grid.LoadImages=false;grid.Bind(rows);Application.DoEvents();
             var card=grid.Card(0);
             using var plain=new Bitmap(grid.Width,grid.Height,PixelFormat.Format32bppRgb);
-            using var focused=new Bitmap(grid.Width,grid.Height,PixelFormat.Format32bppRgb);
+            using var hovered=new Bitmap(grid.Width,grid.Height,PixelFormat.Format32bppRgb);
             typeof(CalendarGrid).GetMethod("OnMouseLeave",flags)!.Invoke(grid,[EventArgs.Empty]);
-            // SelectPage already focused the grid, so move focus away first:
-            // the baseline frame must be the unmarked card.
-            calendarQuery.Focus();Application.DoEvents();
+            Application.DoEvents();
             grid.DrawToBitmap(plain,grid.ClientRectangle);
-            grid.Focus();Application.DoEvents();
-            grid.DrawToBitmap(focused,grid.ClientRectangle);
+            typeof(CalendarGrid).GetMethod("OnMouseMove",flags)!.Invoke(grid,
+                [new MouseEventArgs(MouseButtons.None,0,card.Left+card.Width/2,card.Top+card.Height/2,0)]);
+            Application.DoEvents();
+            grid.DrawToBitmap(hovered,grid.ClientRectangle);
             // A one-pixel antialiased stroke never lands a pure colour, so read the
             // hue instead: the accent ring keeps red well below green and blue,
             // the muted ring does not.
             int changed=0,teal=0;
             for(int y=card.Top;y<card.Bottom;y++)for(int x=card.Left;x<card.Right;x++){
-                var before=plain.GetPixel(x,y);var after=focused.GetPixel(x,y);
+                var before=plain.GetPixel(x,y);var after=hovered.GetPixel(x,y);
                 if(before==after)continue;
                 changed++;
                 if(after.G>after.R+30&&after.B>after.R+30)teal++;
             }
             DesktopTests.Check(changed>0&&teal*10>=changed*6,
-                "keyboard focus marks the card with the accent ring and never with the muted one");
+                "hover marks the card with the accent ring and never with the muted one");
         }finally{
             grid.LoadImages=load;grid.Bind(items);Hide();
         }

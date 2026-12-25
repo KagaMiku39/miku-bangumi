@@ -272,7 +272,7 @@ partial class Desk{
         switchingPage=true;SuspendLayout();
         try{DisplayPage(page);pageReady=true;}
         finally{ResumeLayout(false);switchingPage=false;}
-        if(home){EnsureCalendar();calendarGrid.Focus();}
+        if(home)EnsureCalendar();
         else if(library)shelf.Focus();else jobs.Focus();
     }
     void DisplayPage(Page page){

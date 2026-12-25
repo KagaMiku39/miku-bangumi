@@ -20,7 +20,7 @@ sealed class CalendarGrid : ScrollableControl {
     internal static readonly string[] Week=["其他","周一","周二","周三","周四","周五","周六","周日"];
     internal int TileCount=>tiles.Count;
     internal int ImageCount=>images.Count;
-    int current,hover=-1;
+    int hover=-1;
     // A single click follows after a short delay; a double click cancels it and
     // opens the title instead, so the two gestures never fight.
     readonly System.Windows.Forms.Timer followDelay=new(){Interval=260};
@@ -34,7 +34,7 @@ sealed class CalendarGrid : ScrollableControl {
         followDelay.Tick+=(_,_)=>{followDelay.Stop();var row=followPending;followPending=null;if(row!=null&&Items.Contains(row))ToggleFollow?.Invoke(row);};
         AccessibleRole=AccessibleRole.List;
         SetStyle(ControlStyles.Selectable|ControlStyles.StandardDoubleClick,true);
-        AccessibleDescription="方向键选择，Enter 搜索 Bangumi，空格切换追番，Shift+F10 打开菜单";
+        AccessibleDescription="单击追番，双击打开标题，右键打开菜单";
     }
     internal Rectangle Card(int i)=>new(i%Columns*Cell+(Cell-LogicalToDeviceUnits(130))/2,
         i/Columns*Step+AutoScrollPosition.Y,LogicalToDeviceUnits(130),LogicalToDeviceUnits(202));
@@ -47,7 +47,7 @@ sealed class CalendarGrid : ScrollableControl {
         if(!seasonChanged&&rows.Count==Items.Count&&rows.Select((a,i)=>a.Id==Items[i].Id&&a.Cover==Items[i].Cover).All(x=>x)){
             Items=rows;Invalidate();return;
         }
-        Hover(-1);Items=rows;current=0;
+        Hover(-1);Items=rows;
         AutoScrollPosition=Point.Empty;MeasureGrid();Invalidate();
         ReleaseImages();
         // No search matches is a temporary filter, not a season change.
@@ -120,40 +120,10 @@ sealed class CalendarGrid : ScrollableControl {
         actions.Items.Add("Bangumi 搜索",null,(_,_)=>OpenTitle?.Invoke(row.Id));
         actions.Show(this,point);
     }
-    protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);DescribeCurrent();if(Items.Count>0)Invalidate(Card(current));}
-    protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Describe?.Invoke(null);if(Items.Count>0)Invalidate(Card(current));}
-    void SetCurrent(int i){
-        if(current==i)return;
-        int before=current;current=i;
-        if(before>=0&&before<Items.Count)Invalidate(Card(before));
-        if(i>=0&&i<Items.Count)Invalidate(Card(i));
-    }
-    void DescribeCurrent(){
-        if(Items.Count==0)return;
-        AccessibleName=Items[current].Name;Describe?.Invoke(AccessibleName);
-    }
-    protected override bool IsInputKey(Keys key)=>key is Keys.Left or Keys.Right or Keys.Up or Keys.Down or Keys.Home or Keys.End or Keys.PageUp or Keys.PageDown or Keys.Enter or Keys.Space||base.IsInputKey(key);
-    protected override void OnKeyDown(KeyEventArgs e){
-        base.OnKeyDown(e);
-        if(Items.Count==0)return;
-        if(e.KeyData==(Keys.Shift|Keys.F10)||e.KeyData==Keys.Apps){
-            e.SuppressKeyPress=true;ShowActions(Card(current).Location,current);return;
-        }
-        int page=Columns*Math.Max(1,ClientSize.Height/Step);
-        int next=e.KeyCode switch{
-            Keys.Left=>current-1,Keys.Right=>current+1,Keys.Up=>current-Columns,Keys.Down=>current+Columns,
-            Keys.Home=>0,Keys.End=>Items.Count-1,Keys.PageUp=>current-page,Keys.PageDown=>current+page,
-            Keys.Enter or Keys.Space=>current,_=>int.MinValue};
-        if(next==int.MinValue)return;
-        e.SuppressKeyPress=true;
-        if(e.KeyCode==Keys.Space){ToggleFollow?.Invoke(Items[current]);return;}
-        if(e.KeyCode==Keys.Enter){OpenTitle?.Invoke(Items[current].Id);return;}
-        SetCurrent(Math.Clamp(next,0,Items.Count-1));
-        var r=Card(current);
-        if(r.Top<0||r.Bottom>ClientSize.Height)
-            AutoScrollPosition=new Point(0,-AutoScrollPosition.Y+(r.Top<0?r.Top:r.Bottom-ClientSize.Height));
-        Hover(-1);DescribeCurrent();
-    }
+    // There is no keyboard cursor any more. A selection ring on a card that the
+    // pointer never asked for reads as a selected state, so the grid answers
+    // the pointer only: hover marks the card under it and nothing else is drawn.
+    protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Describe?.Invoke(null);}
     async Task Load(int i,Airing a){
         using var source=new CancellationTokenSource();
         pending.Add(a.Id,source);
@@ -169,16 +139,15 @@ sealed class CalendarGrid : ScrollableControl {
         finally{if(!source.IsCancellationRequested)pending.Remove(a.Id);}
     }
     bool HasTile(Airing a)=>tiles.ContainsKey(a.Id)&&painted.TryGetValue(a.Id,out var row)&&row==a;
-    // Hover and keyboard focus are overlays, so moving either one never rebuilds
-    // the cached card bitmap underneath. Both mark the card with the accent
-    // ring and differ only in stroke width, so no pale frame appears over the
-    // artwork; the wider stroke is the pointer, the thin one the keyboard.
-    void MarkCard(Graphics g,Rectangle rect,Airing a,bool hovered,bool focused){
+    // Hover is an overlay, so moving it never rebuilds the cached card bitmap
+    // underneath. It marks the card with the accent ring, never a pale frame
+    // over the artwork.
+    void MarkCard(Graphics g,Rectangle rect,Airing a){
         var state=g.Save();
         g.TranslateTransform(rect.X,rect.Y);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using var path=Poster.ArtOutline(this,rect.Size,images.GetValueOrDefault(a.Id)?.Size??Size.Empty);
-        using var pen=new Pen(Desk.accent,Math.Max(1,LogicalToDeviceUnits(hovered?2:1)));
+        using var pen=new Pen(Desk.accent,Math.Max(1,LogicalToDeviceUnits(2)));
         g.DrawPath(pen,path);
         g.Restore(state);
     }
@@ -201,7 +170,6 @@ sealed class CalendarGrid : ScrollableControl {
             var rect=Card(i);
             if(!rect.IntersectsWith(e.ClipRectangle))continue;
             var a=Items[i];
-            bool focus=Focused&&current==i;
             bool followed=IsFollowed?.Invoke(a)==true;
             bool ready=tiles.TryGetValue(a.Id,out var hit)&&hit.Followed==followed&&hit.Tile.Size==rect.Size
                 &&painted.TryGetValue(a.Id,out var source)&&source==a;
@@ -256,7 +224,7 @@ sealed class CalendarGrid : ScrollableControl {
                 else painted.Remove(a.Id);
             }
             e.Graphics.DrawImageUnscaled(hit.Tile,rect.Location);
-            if(hover==i||focus)MarkCard(e.Graphics,rect,a,hover==i,focus);
+            if(hover==i)MarkCard(e.Graphics,rect,a);
         }
         for(int i=Math.Max(first,stop);i<look;i++){
             var a=Items[i];

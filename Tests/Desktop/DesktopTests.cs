@@ -833,12 +833,10 @@ partial class Desk{
         GridEvent("OnMouseDoubleClick",new MouseEventArgs(MouseButtons.Left,2,card.X+5,card.Y+5,0));
         Thread.Sleep(350);Application.DoEvents();
         DesktopTests.Check(chosen==calendarGrid.Items[1].Id&&toggled==1,"double click opens details and cancels the pending follow");
-        GridEvent("OnKeyDown",new KeyEventArgs(Keys.Space));
-        DesktopTests.Check(toggled==2,"space toggles follow");
         GridEvent("OnMouseClick",new MouseEventArgs(MouseButtons.Right,1,card.X+5,card.Y+5,0));
         DesktopTests.Check(calendarGrid.actions.Visible&&calendarGrid.actions.Items[0].Text!.StartsWith("追番"),"right click offers follow");
         calendarGrid.actions.Items[0].PerformClick();calendarGrid.actions.Close();
-        DesktopTests.Check(toggled==3,"menu toggles follow once");
+        DesktopTests.Check(toggled==2,"menu toggles follow once");
         calendarGrid.OpenTitle=details;calendarGrid.ToggleFollow=toggle;
         var browser=OpenCalendarLink;
         string? urlOpened=null;
@@ -1013,10 +1011,10 @@ partial class Desk{
         DesktopTests.Check(dayPopup==null,"second weekday click closes");
         PickSeason();
         var dropdown=seasonPopup!;
-        var panelControl=((ToolStripControlHost)dropdown.Items[0]).Control;
-        var listButtons=panelControl.Controls.OfType<SoftButton>().ToArray();
-        DesktopTests.Check(dropdown.Visible&&listButtons.Length==7&&listButtons.All(b=>panelControl.ClientRectangle.Contains(b.Bounds)),"quarter popup fits");
-        listButtons.Single(b=>b.Text=="全部季度").PerformClick();
+        // The quarter picker is a plain dropdown now, so its rows are menu items.
+        var rows=dropdown.Items.OfType<ToolStripMenuItem>().ToArray();
+        DesktopTests.Check(dropdown.Visible&&rows.Length==7&&rows.All(i=>dropdown.ClientRectangle.Contains(i.Bounds)),"quarter popup fits");
+        rows.Single(i=>i.Text=="全部季度").PerformClick();
         IndexSeason(202607,[new("8000","春日来信","",2,""),new("8002","像风一样","",1,"")]);
         IndexSeason(202610,[new("8000","春日来信","",3,""),new("8001","城市的另一面","",2,"")]);
         SelectSeason(202607);
@@ -1071,13 +1069,13 @@ partial class Desk{
                 DesktopTests.Check(destination==null&&calendarInfo.Text.Contains("历季"),"Enter searches historical seasons in app");
                 box.Clear();
                 var keyFlags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
-                void Press(Keys key)=>typeof(CalendarGrid).GetMethod("OnKeyDown",keyFlags)!.Invoke(panel,[new KeyEventArgs(key)]);
+                // There is no keyboard cursor any more: a key press must not open
+                // a title, move a selection or scroll the grid.
                 string? opened=null;
                 panel.OpenTitle=id=>opened=id;
-                Press(Keys.End);Press(Keys.Enter);
-                DesktopTests.Check(opened==original.Last().Id&&panel.AutoScrollPosition.Y<0,"calendar keyboard reaches last ID");
-                Press(Keys.Home);
-                DesktopTests.Check(panel.AutoScrollPosition.Y==0,"calendar scroll home");
+                typeof(CalendarGrid).GetMethod("OnKeyDown",keyFlags)!.Invoke(panel,[new KeyEventArgs(Keys.End)]);
+                typeof(CalendarGrid).GetMethod("OnKeyDown",keyFlags)!.Invoke(panel,[new KeyEventArgs(Keys.Enter)]);
+                DesktopTests.Check(opened==null,"calendar takes no keyboard selection");
                 tuesday.PerformClick();
                 bool hidden=panel.Items.All(a=>a.Day==2);
                 all.PerformClick();
