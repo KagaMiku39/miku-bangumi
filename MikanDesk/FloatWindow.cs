@@ -182,28 +182,28 @@ sealed partial class FloatWindow : Form {
         if(ClientSize!=new Size(LogicalToDeviceUnits(W),WindowPx))ResizeCard();
         card=ConstrainCard(card,screen);
         Point top=WindowTop(card);
+        // Present at the new place first: the window and its picture move in
+        // one atomic step, so no frame can show the card at its old spot.
+        Present(top);
         if(Location!=top)Location=top;
-        Present();
     }
-    // Pick the nearer screen edge again, but only one the fixed window can
-    // actually fit against. Only a drop calls this, so the card can rest
-    // anywhere the details still have room to open.
+    // Pick the nearer screen edge again, so the details always open towards
+    // the middle of the screen. Only a drop calls this, and the card keeps
+    // the spot it was dropped on.
     void Reanchor(){
         var screen=Screen.FromRectangle(new Rectangle(card,new Size(Width,CardPx)));
         var area=screen.WorkingArea;
-        bool fitsBottom=card.Y>=area.Top+Reach;
-        bool fitsTop=card.Y<=area.Bottom-WindowPx;
-        alignBottom=fitsBottom&&(!fitsTop||area.Bottom-(card.Y+CardPx)<card.Y-area.Top);
+        alignBottom=area.Bottom-(card.Y+CardPx)<card.Y-area.Top;
         Arrange();
     }
-    // Only the visible card is kept inside the working area. The fixed-height
-    // window may reach past it, which is what lets the card sit anywhere.
+    // Only the visible card is kept inside the working area. The window is
+    // taller than the card, so it may reach past the screen edge; that is
+    // what lets the card rest anywhere and still keep the spot it was
+    // dropped on.
     Point ConstrainCard(Point p,Screen? screen=null){
         var r=(screen??Screen.FromRectangle(new Rectangle(p,new Size(Width,CardPx)))).WorkingArea;
-        int lo=alignBottom?r.Top+Reach:r.Top;
-        int hi=alignBottom?r.Bottom-CardPx:r.Bottom-WindowPx;
         return new(Math.Clamp(p.X,r.Left,Math.Max(r.Left,r.Right-Width)),
-                   Math.Clamp(p.Y,lo,Math.Max(lo,hi)));
+                   Math.Clamp(p.Y,r.Top,Math.Max(r.Top,r.Bottom-CardPx)));
     }
     Point WindowTop(Point p)=>alignBottom?new Point(p.X,p.Y-Reach):p;
     int Rows(int areaHeight)=>Math.Clamp(((int)(areaHeight/ScaleFactor)-ListTop-Footer)/Row,1,12);
@@ -421,13 +421,13 @@ sealed partial class FloatWindow : Form {
             Bar(g,17,y+25,W-34,3,ep.Progress);
         }
     }
-    void Present(){
+    void Present(Point? position=null){
         if(morphing||!IsHandleCreated||!Visible||Disposing||IsDisposed||ClientSize.IsEmpty)return;
         if(surface?.Frame.Size!=ClientSize){
             surface?.Dispose();surface=new LayeredSurface(ClientSize);
         }
         using(var g=Graphics.FromImage(surface.Frame))DrawFrame(g);
-        if(!surface.Present(Handle,Location))throw new System.ComponentModel.Win32Exception();
+        if(!surface.Present(Handle,position??Location))throw new System.ComponentModel.Win32Exception();
     }
     void DrawCard(Graphics g,int height,bool details){
         using var bg=new LinearGradientBrush(new Point(0,0),new Point(W,CardHeight),Skin.CardB,Skin.CardC){

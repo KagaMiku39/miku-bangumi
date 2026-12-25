@@ -3,6 +3,22 @@ using System.Reflection;
 using System.Security.Cryptography;
 
 partial class Desk {
+    // A card dropped anywhere keeps the spot it was dropped on. The window is
+    // taller than the card, so it may reach past the screen edge, but the card
+    // itself is never pushed back to a screen edge.
+    internal void ExerciseFloatKeepsPosition(){
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        using var fw=new FloatWindow(()=>{},()=>{});
+        fw.Show();Application.DoEvents();
+        var cardField=typeof(FloatWindow).GetField("card",flags)!;
+        var area=Screen.PrimaryScreen?.WorkingArea??SystemInformation.WorkingArea;
+        var spot=new Point(area.Left+area.Width/4,area.Top+area.Height/3);
+        cardField.SetValue(fw,spot);
+        typeof(FloatWindow).GetMethod("Arrange",flags)!.Invoke(fw,null);
+        var after=(Point)cardField.GetValue(fw)!;
+        DesktopTests.Check(after==spot,"a card parked in the middle of the screen keeps its spot");
+        fw.Hide();
+    }
     // The floating card follows the theme, answers a press with more than a
     // colour change, drops the press look while dragging, and skips its morph
     // when the system asks for reduced motion.
