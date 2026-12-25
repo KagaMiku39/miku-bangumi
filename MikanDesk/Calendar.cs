@@ -301,17 +301,21 @@ partial class Desk {
             int U(int v)=>LogicalToDeviceUnits(v);
             int w=f.ClientSize.Width,h=f.ClientSize.Height;
             if(w<U(460)||h<U(180))return;
-            previous.SetBounds(U(5),U(3),U(29),U(34));
-            years.SetBounds(U(35),U(3),U(57),U(34));
-            following.SetBounds(U(93),U(3),U(29),U(34));
+            // One row, one size: the year stepper, the season cards and the
+            // weekday cards all sit on the same line at the same height, so
+            // no card in the row reads as larger than its neighbours.
+            const int rowTop=2,rowHeight=38;
+            previous.SetBounds(U(5),U(rowTop),U(29),U(rowHeight));
+            years.SetBounds(U(35),U(rowTop),U(57),U(rowHeight));
+            following.SetBounds(U(93),U(rowTop),U(29),U(rowHeight));
             bool wrap=w<U(930);
             int step=wrap?U(91):Math.Clamp((w-U(540))/5,U(80),U(99));
-            for(int i=0;i<4;i++)quarters[i].SetBounds(U(134)+i*step,0,step-U(4),U(41));
+            for(int i=0;i<4;i++)quarters[i].SetBounds(U(134)+i*step,U(rowTop),step-U(4),U(rowHeight));
             int span=wrap?Math.Min(U(780),w-U(8)):Math.Min(U(660),w-U(155)-4*step);
             int start=wrap?U(4):w-span-U(6);
             int column=0;
             foreach(var button in days.Values)
-                button.SetBounds(start+span*column++/9,U(wrap?49:2),span/9-U(3),U(37));
+                button.SetBounds(start+span*column++/9,U(wrap?49:rowTop),span/9-U(3),U(rowHeight));
             int top=U(wrap?94:53);
             grid.SetBounds(0,top,w,h-top-U(mikan?40:0));
             siteButton.SetBounds(w-U(141),h-U(36),U(132),U(35));

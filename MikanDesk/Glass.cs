@@ -147,8 +147,13 @@ sealed class SoftButton:Control,IButtonControl {
             bool chosen=fg==Color.White;
             fg=Glass.Mix(tint,Desk.Night?Color.White:Color.Black,Desk.Night?.36f:.34f);
             var tone=Glass.Mix(Parent!.BackColor,tint,chosen?.25f:hot?.21f:.115f);
-            using var shape=Glass.Round(rc,U(10));using var fill=new SolidBrush(tone);g.FillPath(fill,shape);
-            if(chosen||Focused&&ShowFocusCues){using var ring=new Pen(fg,Math.Max(1,U(2)));g.DrawPath(ring,shape);}
+            // The selected ring is thicker than the other borders, so the
+            // shape has to sit further in or the outline is cut off by the
+            // control edge and the card looks larger than its slot.
+            int ring=Math.Max(1,U(2)),pad=ring/2+1;
+            var box=new Rectangle(pad,pad,Width-2*pad,Height-2*pad);
+            using var shape=Glass.Round(box,U(10));using var fill=new SolidBrush(tone);g.FillPath(fill,shape);
+            if(chosen||Focused&&ShowFocusCues){using var outline=new Pen(fg,ring);g.DrawPath(outline,shape);}
         }else if(primary){
             Glass.BrandPane(g,rc,U(10)-1,border,pressed?.22f:hot?.10f:0f);
         }else if(!Navigation&&(!Quiet||hot||pressed||Focused&&ShowFocusCues))Glass.Pane(g,rc,U(10)-1,Glass.Mix(bg,Color.White,Desk.Night||bg.GetBrightness()<.5f?.022f:.5f),Glass.Mix(bg,Color.Black,.015f),border);
