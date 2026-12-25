@@ -23,11 +23,11 @@ partial class Desk {
             DesktopTests.Check(alpha>120&&alpha<255,"the frosted body lets the backdrop through");
         }
 
-        // The menu is a layered window, so the window opacity is what makes it
-        // translucent. The renderer cannot contribute its own alpha.
+        // The menu is flat and opaque. A translucent panel reads as neither
+        // glass nor solid, and it picks up whatever colour the desktop behind
+        // it happens to be.
         using(var menu=new Desk.TrayStrip()){
-            DesktopTests.Check(Math.Abs(menu.Opacity-(Frost.Enabled?Frost.Surface:1))<.001,
-                "the menu follows the frosted opacity");
+            DesktopTests.Check(menu.Opacity==1,"the menu panel is fully opaque");
         }
 
         // The floating card is drawn into a layered surface, so its body may
@@ -57,17 +57,16 @@ partial class Desk {
             var band=shot.GetPixel(40,6);
             var body=shot.GetPixel(40,140);
             int diff=Math.Abs(band.R-body.R)+Math.Abs(band.G-body.G)+Math.Abs(band.B-body.B);
-            DesktopTests.Check(diff>=3,"the sheet caption band is tinted apart from its body");
+            DesktopTests.Check(diff<3,"the sheet caption is no longer a separate band");
         }
 
-        // The main window asks for the acrylic backdrop, so its title bar is
-        // frosted rather than flat.
+        // The title bar uses mica, the quieter of the two system backdrops.
         using var window=new Form{FormBorderStyle=FormBorderStyle.Sizable};
         Glass.Material(window);
         int backdrop=0;
         if(DwmGetWindowAttribute(window.Handle,38,ref backdrop,4)==0&&
             OperatingSystem.IsWindowsVersionAtLeast(10,0,22621))
-            DesktopTests.Check(backdrop==3,"the main window uses the acrylic backdrop");
+            DesktopTests.Check(backdrop==2,"the main window uses the mica backdrop");
     }
     [DllImport("dwmapi.dll")]static extern int DwmGetWindowAttribute(IntPtr window,int attr,ref int value,int bytes);
 }

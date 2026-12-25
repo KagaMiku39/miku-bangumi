@@ -58,10 +58,7 @@ static class Glass {
         int dark=Desk.Night?1:0;DwmSetWindowAttribute(form.Handle,20,ref dark,4);
         int rounded=2;DwmSetWindowAttribute(form.Handle,33,ref rounded,4);
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22621)){
-            // Acrylic rather than mica: the caption bar is frosted and lets
-            // the wallpaper through, which is the glass look this interface
-            // is after. The client area paints over it and stays opaque.
-            int backdrop=3;DwmSetWindowAttribute(form.Handle,38,ref backdrop,4);
+            int backdrop=2;DwmSetWindowAttribute(form.Handle,38,ref backdrop,4);
         }
     }
     public static void Fit(Form f,Size content){
@@ -276,13 +273,6 @@ partial class Desk {
         var r=new Rectangle(0,0,Math.Max(ClientSize.Width,U(MinWidth)),Math.Max(ClientSize.Height,U(MinHeight)));
         using var canvas=new SolidBrush(paper);
         g.FillRectangle(canvas,r);
-        // The top band of the content area is frosted, so the toolbar reads as
-        // its own surface above the list instead of floating on the page.
-        var band=new Rectangle(U(213),0,Math.Max(0,r.Width-U(22)-U(213)),U(65));
-        Frost.Band(g,band,
-            Night?Color.FromArgb(36,39,42):Color.FromArgb(255,255,255),
-            Night?Color.FromArgb(24,26,28):Color.FromArgb(238,247,247),
-            Night?140:160,Night?4:5);
         using var divider=new Pen(Glass.Mix(paper,muted,.24f),Math.Max(1,U(1)));
         using var strip=new SolidBrush(Night?Color.FromArgb(25,26,27):Glass.Mix(paper,soft,.75f));
         g.FillRectangle(strip,0,0,U(193),r.Height);

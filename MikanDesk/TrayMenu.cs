@@ -55,10 +55,9 @@ partial class Desk {
             Renderer=new TrayRenderer(night);
             BackColor=night?Color.FromArgb(30,31,33):Color.FromArgb(246,251,251);
             ForeColor=night?Color.FromArgb(238,248,248):Color.FromArgb(26,48,56);
-            // The panel is a layered window, so the only translucency it can
-            // show is the window opacity. Everything drawn inside fades by the
-            // same factor, so the label keeps its contrast against the panel.
-            Opacity=Frost.Enabled?Frost.Surface:1;
+            // Flat and opaque: a translucent panel reads as neither glass nor
+            // solid, and the backdrop tints it whatever colour the desktop is.
+            Opacity=1;
         }
         protected override void OnOpening(CancelEventArgs e){
             base.OnOpening(e);
@@ -183,17 +182,12 @@ partial class Desk {
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){
             var r=e.ToolStrip.ClientRectangle;
             if(r.Width<2||r.Height<2)return;
-            // Frosted panel: a cool gradient, a fine grain and a sheen along
-            // the top edge that catches the light.
+            // A flat panel. The gradient is kept so subtle it reads as one
+            // colour, with no grain and no sheen.
             using var brush=new LinearGradientBrush(r,
-                night?Color.FromArgb(34,36,39):Color.FromArgb(251,253,253),
-                night?Color.FromArgb(28,30,33):Color.FromArgb(233,244,244),70f);
+                night?Color.FromArgb(33,34,36):Color.FromArgb(251,253,253),
+                night?Color.FromArgb(29,30,32):Color.FromArgb(243,249,249),70f);
             e.Graphics.FillRectangle(brush,r);
-            Frost.Grain(e.Graphics,r,night?5:6);
-            int sheen=Math.Max(1,r.Height/3);
-            using var light=new LinearGradientBrush(new Rectangle(r.X,r.Y,r.Width,sheen),
-                Color.FromArgb(night?26:64,Color.White),Color.FromArgb(0,Color.White),90f);
-            e.Graphics.FillRectangle(light,new Rectangle(r.X,r.Y,r.Width,sheen));
         }
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
             if(e.ToolStrip is not { } strip)return;
