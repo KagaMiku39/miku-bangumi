@@ -430,13 +430,19 @@ sealed partial class FloatWindow : Form {
         if(!surface.Present(Handle,position??Location))throw new System.ComponentModel.Win32Exception();
     }
     void DrawCard(Graphics g,int height,bool details){
-        using var bg=new LinearGradientBrush(new Point(0,0),new Point(W,CardHeight),Skin.CardB,Skin.CardC){
-            InterpolationColors=new ColorBlend{Positions=[0,.55f,1],Colors=[Skin.CardA,Skin.CardB,Skin.CardC]},
+        // The card is drawn into a layered window, so its body may let the
+        // desktop through while the ink on top of it stays opaque and keeps
+        // its contrast.
+        Color Body(Color c)=>Frost.Enabled?Color.FromArgb(Frost.Body,c):c;
+        using var bg=new LinearGradientBrush(new Point(0,0),new Point(W,CardHeight),Body(Skin.CardB),Body(Skin.CardC)){
+            InterpolationColors=new ColorBlend{Positions=[0,.55f,1],Colors=[Body(Skin.CardA),Body(Skin.CardB),Body(Skin.CardC)]},
             WrapMode=WrapMode.TileFlipX
         };
         using var frame=Round(.65f,.65f,W-1.3f,height-1.3f,37);
         using var border=new Pen(Skin.Border,1.15f);
-        g.FillPath(bg,frame);g.DrawPath(border,frame);
+        g.FillPath(bg,frame);
+        Frost.Grain(g,frame,Frost.Enabled?6:0);
+        g.DrawPath(border,frame);
         DrawSummary(g);
         if(details)DrawDetails(g);
     }
