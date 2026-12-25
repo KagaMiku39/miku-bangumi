@@ -268,6 +268,13 @@ partial class Desk {
         var r=new Rectangle(0,0,Math.Max(ClientSize.Width,U(MinWidth)),Math.Max(ClientSize.Height,U(MinHeight)));
         using var canvas=new SolidBrush(paper);
         g.FillRectangle(canvas,r);
+        // The top band of the content area is frosted, so the toolbar reads as
+        // its own surface above the list instead of floating on the page.
+        var band=new Rectangle(U(213),0,Math.Max(0,r.Width-U(22)-U(213)),U(65));
+        Frost.Band(g,band,
+            Night?Color.FromArgb(44,60,66):Color.FromArgb(255,255,255),
+            Night?Color.FromArgb(28,40,44):Color.FromArgb(238,247,247),
+            Night?140:160,Night?4:5);
         using var divider=new Pen(Glass.Mix(paper,muted,.24f),Math.Max(1,U(1)));
         using var strip=new SolidBrush(Night?Color.FromArgb(30,40,45):Glass.Mix(paper,soft,.75f));
         g.FillRectangle(strip,0,0,U(193),r.Height);
