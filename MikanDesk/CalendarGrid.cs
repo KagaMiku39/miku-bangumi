@@ -21,12 +21,17 @@ sealed class CalendarGrid : ScrollableControl {
     internal int TileCount=>tiles.Count;
     internal int ImageCount=>images.Count;
     int current,hover=-1;
+    // A single click follows after a short delay; a double click cancels it and
+    // opens the title instead, so the two gestures never fight.
+    readonly System.Windows.Forms.Timer followDelay=new(){Interval=260};
+    Airing? followPending;
     int Step=>LogicalToDeviceUnits(208);
     int Usable=>Math.Max(1,Width-SystemInformation.VerticalScrollBarWidth);
     int Columns=>Math.Max(1,Usable/LogicalToDeviceUnits(140));
     int Cell=>Usable/Columns;
     public CalendarGrid(){
         DoubleBuffered=true;AutoScroll=true;TabStop=true;ResizeRedraw=true;
+        followDelay.Tick+=(_,_)=>{followDelay.Stop();var row=followPending;followPending=null;if(row!=null&&Items.Contains(row))ToggleFollow?.Invoke(row);};
         AccessibleRole=AccessibleRole.List;
         SetStyle(ControlStyles.Selectable|ControlStyles.StandardDoubleClick,true);
         AccessibleDescription="方向键选择，Enter 搜索 Bangumi，空格切换追番，Shift+F10 打开菜单";
@@ -61,7 +66,7 @@ sealed class CalendarGrid : ScrollableControl {
     }
     internal void RefreshTiles(){ReleaseTiles();Invalidate();}
     protected override void Dispose(bool disposing){
-        if(disposing){ReleaseImages();ReleaseTiles();actions.Dispose();mark?.Dispose();}
+        if(disposing){ReleaseImages();ReleaseTiles();actions.Dispose();mark?.Dispose();followDelay.Dispose();}
         base.Dispose(disposing);
     }
     int Hit(Point point){
@@ -90,14 +95,17 @@ sealed class CalendarGrid : ScrollableControl {
         // A pointer click must not move the keyboard cursor. Selecting on click
         // leaves a ring on the card, which reads as a selected state that the
         // pointer never asked for. The pointer acts on the card under it.
-        if(e.Button==MouseButtons.Right)ShowActions(e.Location,i);
+        if(e.Button==MouseButtons.Right){ShowActions(e.Location,i);return;}
+        if(e.Clicks==1){followDelay.Stop();followPending=Items[i];followDelay.Start();}
     }
     protected override void OnMouseDoubleClick(MouseEventArgs e){
         base.OnMouseDoubleClick(e);
+        followDelay.Stop();followPending=null;
         int i=Hit(e.Location);
         if(e.Button==MouseButtons.Left&&i>=0)OpenTitle?.Invoke(Items[i].Id);
     }
     void ShowActions(Point point,int index){
+        followDelay.Stop();followPending=null;
         var row=Items[index];
         actions.AccessibleName=row.Name;
         bool followed=IsFollowed?.Invoke(row)==true;
