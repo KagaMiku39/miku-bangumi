@@ -11,8 +11,8 @@ static class Glass {
         p.AddRoundedRectangle(r,new Size(q,q));return p;
     }
     // One disabled pair per theme, shared by buttons, switches and menu items.
-    internal static Color DisabledFill=>Desk.Night?Color.FromArgb(34,45,50):Color.FromArgb(228,238,238);
-    internal static Color DisabledInk=>Color.FromArgb(140,158,163);
+    internal static Color DisabledFill=>Desk.Night?Color.FromArgb(26,30,29):Color.FromArgb(228,238,234);
+    internal static Color DisabledInk=>Color.FromArgb(136,150,146);
     public static void Pane(Graphics g,Rectangle r,int radius,Color top,Color bottom,Color border){
         if(r.Width<2||r.Height<2)return;
         using var shape=Round(r,radius);
@@ -64,13 +64,19 @@ static class Glass {
             }else if(child.HasChildren)ScrollColors(child);
         }
     }
+    static int Ref(Color c)=>c.R|(c.G<<8)|(c.B<<16);
     public static void Material(Form form){
         ScrollColors(form);
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)||SystemInformation.HighContrast)return;
         int dark=Desk.Night?1:0;DwmSetWindowAttribute(form.Handle,20,ref dark,4);
         int rounded=2;DwmSetWindowAttribute(form.Handle,33,ref rounded,4);
+        // A solid caption colour at night. Mica is a tinted blur of the desktop,
+        // so above a near-black window it reads as a grey band and the caption
+        // buttons fade into it. -1 restores the system default for the day theme.
+        int caption=Desk.Night?Ref(Desk.paper):-1;DwmSetWindowAttribute(form.Handle,35,ref caption,4);
+        int text=Desk.Night?Ref(Desk.ink):-1;DwmSetWindowAttribute(form.Handle,36,ref text,4);
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22621)){
-            int backdrop=2;DwmSetWindowAttribute(form.Handle,38,ref backdrop,4);
+            int backdrop=Desk.Night?1:2;DwmSetWindowAttribute(form.Handle,38,ref backdrop,4);
         }
     }
     public static void Fit(Form f,Size content){
@@ -139,7 +145,7 @@ sealed class SoftButton:Control,IButtonControl {
         g.SmoothingMode=SmoothingMode.AntiAlias;
         var rc=new Rectangle(1,1,Width-2,Height-2);
         var bg=!Enabled?Glass.DisabledFill:pressed?Glass.Mix(BackColor,Color.Black,.15f):
-            hot?Glass.Mix(BackColor,Desk.Night||BackColor.GetBrightness()<.5f?Color.White:Color.FromArgb(81,199,200),.12f):BackColor;
+            hot?Glass.Mix(BackColor,Desk.Night||BackColor.GetBrightness()<.5f?Color.White:Color.FromArgb(81,199,150),.12f):BackColor;
         var fg=Enabled?ForeColor:Glass.DisabledInk;
         Color border=Glass.Mix(bg,Desk.Night?Color.White:Color.FromArgb(118,146,154),Desk.Night?.065f:.18f);
         if(Focused&&ShowFocusCues)border=Color.FromArgb(230,Desk.accent);
@@ -273,7 +279,7 @@ sealed class SearchField:Panel {
         var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
         var r=new Rectangle(1,1,Width-3,Height-3);
         var box=Desk.Night?Desk.soft:Color.White;
-        Glass.Pane(g,r,U(11),box,box,edit.Focused?accent:Desk.Night?Color.FromArgb(52,66,70):Color.FromArgb(204,222,222));
+        Glass.Pane(g,r,U(11),box,box,edit.Focused?accent:Desk.Night?Color.FromArgb(46,54,52):Color.FromArgb(204,224,216));
         Glass.Glyph(g,"\uE721",U(18),Height/2,U(15),edit.Focused?accent:text);
         if(edit.TextLength!=0)Glass.Glyph(g,"\uE711",Width-U(17),Height/2,U(12),text);
         else{
@@ -293,7 +299,7 @@ partial class Desk {
         using var canvas=new SolidBrush(paper);
         g.FillRectangle(canvas,r);
         using var divider=new Pen(Glass.Mix(paper,muted,.24f),Math.Max(1,U(1)));
-        using var strip=new SolidBrush(Night?Color.FromArgb(25,26,27):Glass.Mix(paper,soft,.75f));
+        using var strip=new SolidBrush(Night?Color.FromArgb(16,18,19):Glass.Mix(paper,soft,.75f));
         g.FillRectangle(strip,0,0,U(193),r.Height);
         g.DrawLine(divider,U(193),0,U(193),r.Height);
         int split=U(347)+Math.Min(0,r.Height-U(DesignHeight))*3/4+Math.Max(0,r.Height-U(DesignHeight))/3;

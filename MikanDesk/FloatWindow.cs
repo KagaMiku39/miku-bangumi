@@ -15,20 +15,20 @@ sealed partial class FloatWindow : Form {
     const int CardWidth=320,CardHeight=88,PanelWidth=320,Row=32,ListTop=172,Footer=10;
     // Built once per theme and reused by every frame; day is the original palette.
     static readonly FloatSkin daySkin=new(
-        Color.FromArgb(28,48,56),Color.FromArgb(98,124,131),Color.FromArgb(0,108,120),Color.FromArgb(186,52,96),
-        Color.FromArgb(234,248,248),Color.FromArgb(250,253,253),Color.FromArgb(223,244,242),Color.FromArgb(160,206,206),
-        Color.FromArgb(208,232,232),Color.FromArgb(0,132,138),Color.FromArgb(0,118,168),
+        Color.FromArgb(24,46,42),Color.FromArgb(86,112,106),Color.FromArgb(10,128,92),Color.FromArgb(186,52,96),
+        Color.FromArgb(238,250,246),Color.FromArgb(250,253,251),Color.FromArgb(228,246,240),Color.FromArgb(160,206,190),
+        Color.FromArgb(212,236,228),Color.FromArgb(10,128,92),Color.FromArgb(16,150,110),
         // Hover and press stay above 4.5:1 against the label at 12px.
-        Color.FromArgb(210,240,238),Color.FromArgb(196,234,232),Color.FromArgb(190,230,228),
-        Color.FromArgb(188,220,220),Color.FromArgb(145,255,255,255),Color.FromArgb(211,236,241),Color.White,Color.FromArgb(188,218,218),
-        Color.FromArgb(94,214,203),Color.FromArgb(96,198,235),Color.White,Color.FromArgb(57,197,187));
+        Color.FromArgb(214,242,232),Color.FromArgb(200,236,224),Color.FromArgb(194,232,218),
+        Color.FromArgb(188,222,208),Color.FromArgb(145,255,255,255),Color.FromArgb(216,240,232),Color.White,Color.FromArgb(192,224,212),
+        Color.FromArgb(94,214,160),Color.FromArgb(96,198,170),Color.White,Color.FromArgb(40,180,130));
     static readonly FloatSkin nightSkin=new(
-        Color.FromArgb(230,232,233),Color.FromArgb(138,143,146),Color.FromArgb(108,224,214),Color.FromArgb(255,150,190),
-        Color.FromArgb(24,26,28),Color.FromArgb(20,22,24),Color.FromArgb(26,28,31),Color.FromArgb(58,62,66),
-        Color.FromArgb(36,39,42),Color.FromArgb(70,214,200),Color.FromArgb(72,176,230),
-        Color.FromArgb(32,35,38),Color.FromArgb(40,44,48),Color.FromArgb(36,40,44),
-        Color.FromArgb(52,56,60),Color.FromArgb(20,255,255,255),Color.FromArgb(32,35,38),Color.FromArgb(44,48,52),Color.FromArgb(40,44,48),
-        Color.FromArgb(94,222,210),Color.FromArgb(104,190,238),Color.FromArgb(20,22,24),Color.FromArgb(108,224,214));
+        Color.FromArgb(245,248,247),Color.FromArgb(172,186,182),Color.FromArgb(96,232,170),Color.FromArgb(255,150,190),
+        Color.FromArgb(16,18,19),Color.FromArgb(11,12,13),Color.FromArgb(18,20,21),Color.FromArgb(52,58,56),
+        Color.FromArgb(30,34,33),Color.FromArgb(46,204,146),Color.FromArgb(96,232,170),
+        Color.FromArgb(26,30,29),Color.FromArgb(36,42,40),Color.FromArgb(30,35,33),
+        Color.FromArgb(46,52,50),Color.FromArgb(20,255,255,255),Color.FromArgb(26,30,29),Color.FromArgb(38,44,42),Color.FromArgb(32,37,35),
+        Color.FromArgb(72,222,160),Color.FromArgb(120,240,190),Color.FromArgb(12,13,14),Color.FromArgb(96,232,170));
     static FloatSkin Skin=>Desk.Night?nightSkin:daySkin;
     static Color ink=>Skin.Ink;
     static Color teal=>Skin.Teal;
@@ -433,7 +433,7 @@ sealed partial class FloatWindow : Form {
         // The card is drawn into a layered window, so its body may let the
         // desktop through while the ink on top of it stays opaque and keeps
         // its contrast.
-        Color Body(Color c)=>Frost.Enabled?Color.FromArgb(Frost.Body,c):c;
+        Color Body(Color c)=>Frost.Enabled&&!Desk.Night?Color.FromArgb(Frost.Body,c):c;
         using var bg=new LinearGradientBrush(new Point(0,0),new Point(W,CardHeight),Body(Skin.CardB),Body(Skin.CardC)){
             InterpolationColors=new ColorBlend{Positions=[0,.55f,1],Colors=[Body(Skin.CardA),Body(Skin.CardB),Body(Skin.CardC)]},
             WrapMode=WrapMode.TileFlipX

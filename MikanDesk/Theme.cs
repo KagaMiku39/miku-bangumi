@@ -61,42 +61,42 @@ sealed class QueueList:ListView{
 }
 partial class Desk {
     internal static bool Night {get;private set;}
-    // 初音未来配色：青绿主调、天蓝辅调、淡粉点缀，底色一律偏青而非冷灰。
-    static readonly Color[] day=[Color.FromArgb(28,48,56), Color.FromArgb(88,113,120), Color.FromArgb(0,120,204),
-        Color.FromArgb(214,236,250),Color.FromArgb(247,251,251),Color.FromArgb(0,102,190),
-        Color.FromArgb(186,52,96),Color.FromArgb(255,236,244),Color.FromArgb(234,243,243)];
-    // 夜间底色取自 VS Code Dark 2026 的表面层级：编辑区 #121314 最暗、
-    // 侧栏 #191A1B 略亮。中性近黑，不是带青的灰——带青的深色读作军绿。
-    static readonly Color[] night=[Color.FromArgb(230,232,233),Color.FromArgb(138,143,146),Color.FromArgb(72,168,240),
-        Color.FromArgb(24,40,60),Color.FromArgb(18,19,20),Color.FromArgb(120,190,255),
-        Color.FromArgb(255,150,190),Color.FromArgb(44,30,36),Color.FromArgb(30,31,33)];
+    // 初音未来配色：绿色主调、淡粉点缀。白天是带一点绿的浅底，夜间是近黑。
+    static readonly Color[] day=[Color.FromArgb(24,46,42), Color.FromArgb(86,112,106), Color.FromArgb(10,128,92),
+        Color.FromArgb(214,244,232),Color.FromArgb(247,251,250),Color.FromArgb(8,118,84),
+        Color.FromArgb(186,52,96),Color.FromArgb(255,236,244),Color.FromArgb(232,243,240)];
+    // 夜间是「亮黑」：页面接近纯黑，层级靠更亮的一档区分，文字与强调色
+    // 都取高亮值。灰底配灰字是之前「灰得一塌糊涂」的来源。
+    static readonly Color[] night=[Color.FromArgb(245,248,247),Color.FromArgb(172,186,182),Color.FromArgb(26,160,110),
+        Color.FromArgb(14,44,34),Color.FromArgb(9,10,11),Color.FromArgb(96,232,170),
+        Color.FromArgb(255,150,190),Color.FromArgb(48,24,34),Color.FromArgb(24,27,28)];
     static Color[] Palette=>Night?night:day;
     internal static Color ink=>Palette[0];
     internal static Color muted=>Palette[1];
     static Color aqua=>Palette[2];
     internal static Color mint=>Palette[3];
-    static Color paper=>Palette[4];
+    internal static Color paper=>Palette[4];
     internal static Color accent=>Palette[5];
     static Color pink=>Palette[6];
     static Color rose=>Palette[7];
     internal static Color soft=>Palette[8];
-    // 初音绿 → 天蓝。带字的主按钮用这对亮色配深墨青文字；进度条用深一档的
+    // 绿色主按钮。带字的主按钮用这对亮色配深墨绿文字；进度条用深一档的
     // 那一对，才能在浅底上留住 3:1 的对比。
-    internal static Color BrandA=>Night?Color.FromArgb(72,160,238):Color.FromArgb(52,144,230);
-    internal static Color BrandB=>Night?Color.FromArgb(72,176,230):Color.FromArgb(43,179,224);
-    internal static Color BrandInk=>Color.FromArgb(10,30,58);
+    internal static Color BrandA=>Night?Color.FromArgb(46,204,146):Color.FromArgb(40,170,126);
+    internal static Color BrandB=>Night?Color.FromArgb(96,232,170):Color.FromArgb(56,190,140);
+    internal static Color BrandInk=>Color.FromArgb(6,32,22);
     // 危险操作用的红。压在上面的白字在日间 5.1:1、夜间 4.6:1。
     internal static Color DangerA=>Night?Color.FromArgb(200,72,88):Color.FromArgb(198,58,74);
     internal static Color DangerB=>Night?Color.FromArgb(178,58,74):Color.FromArgb(176,44,60);
     internal static Color DangerInk=>Color.FromArgb(70,14,24);
-    internal static Color BarA=>Night?Color.FromArgb(72,160,238):Color.FromArgb(0,110,200);
-    internal static Color BarB=>Night?Color.FromArgb(72,176,230):Color.FromArgb(0,118,168);
-    internal static Color GlowA=>Night?Color.FromArgb(110,190,245):Color.FromArgb(100,180,240);
-    internal static Color GlowB=>Night?Color.FromArgb(104,190,238):Color.FromArgb(96,198,235);
+    internal static Color BarA=>Night?Color.FromArgb(46,204,146):Color.FromArgb(10,128,92);
+    internal static Color BarB=>Night?Color.FromArgb(96,232,170):Color.FromArgb(16,150,110);
+    internal static Color GlowA=>Night?Color.FromArgb(120,240,190):Color.FromArgb(120,210,170);
+    internal static Color GlowB=>Night?Color.FromArgb(150,245,205):Color.FromArgb(150,225,190);
     SoftButton appearance=null!;
     [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
     [DllImport("user32.dll")]static extern bool RedrawWindow(IntPtr window,IntPtr update,IntPtr clip,uint flags);
-    const uint RdwInvalidate=0x0001,RdwAllChildren=0x0080,RdwUpdateNow=0x0100;
+    const uint RdwInvalidate=0x0001,RdwAllChildren=0x0080,RdwUpdateNow=0x0100,RdwFrame=0x0400;
     const int WmSetRedraw=0x000B;
     // Hold or release the repaint for a whole control tree. Remapping every
     // control invalidates each one on its own, and re-theming a scrollable
@@ -138,7 +138,7 @@ partial class Desk {
                 // Re-enabling redraw only lets the pending invalidations paint.
                 // Left to itself the window repaints control by control and the
                 // switch is seen as a flicker, so repaint it once, now.
-                if(IsHandleCreated)RedrawWindow(Handle,IntPtr.Zero,IntPtr.Zero,RdwInvalidate|RdwAllChildren|RdwUpdateNow);
+                if(IsHandleCreated)RedrawWindow(Handle,IntPtr.Zero,IntPtr.Zero,RdwInvalidate|RdwAllChildren|RdwUpdateNow|RdwFrame);
             }
         }else FinishTheme(persist);
         Invalidate(true);

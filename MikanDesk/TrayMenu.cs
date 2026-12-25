@@ -97,13 +97,13 @@ partial class Desk {
     }
 
     sealed class TrayRenderer(bool night):ToolStripRenderer {
-        readonly Color accent=night?Color.FromArgb(120,190,255):Color.FromArgb(0,102,190);
+        readonly Color accent=night?Color.FromArgb(96,232,170):Color.FromArgb(8,118,84);
         readonly Color amber=night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10);
         readonly Color rose=Desk.pink;
         // A mid grey rather than the palette's muted ink: on a dark panel the
         // lighter grey reads as white next to the coloured marks.
         readonly Color quiet=night?Color.FromArgb(128,133,136):Desk.muted;
-        readonly Color sky=night?Color.FromArgb(104,190,238):Color.FromArgb(43,179,224);
+        readonly Color sky=night?Color.FromArgb(120,240,190):Color.FromArgb(16,150,110);
         internal enum Tone { Accent, Amber, Rose, Quiet, Sky }
         // 同一族共用一个形状，也共用一个颜色。族内只靠实心或描边、以及
         // 图形细节区分。这与新番表那颗收藏星的做法一致：实心与描边只是
