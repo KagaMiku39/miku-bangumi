@@ -68,6 +68,7 @@ partial class Desk:Form{
         bool resume=showResume=Paused&&!running&&HasDownloadWork();
         pause.Text=resume?"继续下载":"暂停下载";
         pause.Symbol=resume?"\uE768":"\uE769";
+        pause.Danger=!resume;
         bool canPause=running||DirectPlanStore.Data.Active;
         pause.Enabled=(resume||canPause)&&!working&&!busy;
         refresh.Enabled=!working&&!busy&&!directWorking&&!directPlanning;

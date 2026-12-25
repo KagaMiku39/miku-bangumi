@@ -53,7 +53,7 @@ partial class Desk {
             if(dark==night)return;
             dark=night;
             Renderer=new TrayRenderer(night);
-            BackColor=night?Color.FromArgb(30,31,33):Color.FromArgb(246,251,251);
+            BackColor=night?Desk.paper:Color.FromArgb(246,251,251);
             ForeColor=night?Color.FromArgb(238,248,248):Color.FromArgb(26,48,56);
             // Flat and opaque: a translucent panel reads as neither glass nor
             // solid, and the backdrop tints it whatever colour the desktop is.
@@ -97,7 +97,7 @@ partial class Desk {
     }
 
     sealed class TrayRenderer(bool night):ToolStripRenderer {
-        readonly Color accent=night?Color.FromArgb(96,224,208):Color.FromArgb(0,140,150);
+        readonly Color accent=night?Color.FromArgb(120,190,255):Color.FromArgb(0,102,190);
         readonly Color amber=night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10);
         readonly Color rose=Desk.pink;
         // A mid grey rather than the palette's muted ink: on a dark panel the
@@ -185,8 +185,8 @@ partial class Desk {
             // A flat panel. The gradient is kept so subtle it reads as one
             // colour, with no grain and no sheen.
             using var brush=new LinearGradientBrush(r,
-                night?Color.FromArgb(33,34,36):Color.FromArgb(251,253,253),
-                night?Color.FromArgb(29,30,32):Color.FromArgb(243,249,249),70f);
+                night?Desk.paper:Color.FromArgb(251,253,253),
+                night?Desk.paper:Color.FromArgb(243,249,249),70f);
             e.Graphics.FillRectangle(brush,r);
         }
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){

@@ -27,6 +27,18 @@ static class Glass {
     // The deeper pair, for progress bars that must stay legible on a pale row.
     public static LinearGradientBrush Bar(Rectangle r)=>new(r,Desk.BarA,Desk.BarB,0f);
     public static LinearGradientBrush Glow(Rectangle r)=>new(r,Desk.GlowA,Desk.GlowB,25f);
+    // The warning gradient, left to right. Callers own the returned brush.
+    public static LinearGradientBrush Danger(Rectangle r,float shade=0f)=>
+        new(r,Mix(Desk.DangerA,Desk.DangerInk,shade),Mix(Desk.DangerB,Desk.DangerInk,shade),25f);
+    // A filled pane in the warning gradient, for the one destructive action.
+    public static void DangerPane(Graphics g,Rectangle r,int radius,Color border,float shade=0f){
+        if(r.Width<2||r.Height<2)return;
+        using var shape=Round(r,radius);
+        using var brush=Danger(r,shade);
+        using var edge=new Pen(border,Math.Max(1f,g.DpiX/118));
+        g.FillPath(brush,shape);
+        if(border.A<255||SystemInformation.HighContrast)g.DrawPath(edge,shape);
+    }
     // A filled pane in the brand gradient, for the surfaces that carry white ink.
     public static void BrandPane(Graphics g,Rectangle r,int radius,Color border,float shade=0f){
         if(r.Width<2||r.Height<2)return;
@@ -74,7 +86,7 @@ static class Glass {
 }
 sealed class SoftButton:Control,IButtonControl {
     bool hot,pressed;
-    internal bool Navigation,Quiet;
+    internal bool Navigation,Quiet,Danger;
     internal int Season=-1;
     internal void ResetInteraction(){hot=pressed=false;Invalidate();}
     [System.ComponentModel.DefaultValue("")]
@@ -135,7 +147,12 @@ sealed class SoftButton:Control,IButtonControl {
         // a deep teal rather than white, which is what keeps the button from
         // reading as a glowing interface.
         bool primary=!Navigation&&Season<0&&fg==Color.White;
-        if(primary){
+        if(Danger){
+            // A destructive action wears the warning colour, not the brand one.
+            fg=Color.White;
+            border=Focused&&ShowFocusCues?Color.White:Glass.Mix(Color.FromArgb(120,30,44),Color.Black,.2f);
+        }
+        if(primary&&!Danger){
             fg=Desk.BrandInk;
             border=Focused&&ShowFocusCues?Color.FromArgb(255,Desk.BrandInk):Glass.Mix(Desk.BrandInk,Desk.BrandA,.45f);
         }
@@ -151,6 +168,8 @@ sealed class SoftButton:Control,IButtonControl {
             var box=new Rectangle(pad,pad,Width-2*pad,Height-2*pad);
             using var shape=Glass.Round(box,U(10));using var fill=new SolidBrush(tone);g.FillPath(fill,shape);
             if(chosen||Focused&&ShowFocusCues){using var outline=new Pen(fg,ring);g.DrawPath(outline,shape);}
+        }else if(Danger){
+            Glass.DangerPane(g,rc,U(10)-1,border,pressed?.22f:hot?.10f:0f);
         }else if(primary){
             Glass.BrandPane(g,rc,U(10)-1,border,pressed?.22f:hot?.10f:0f);
         }else if(!Navigation&&(!Quiet||hot||pressed||Focused&&ShowFocusCues))Glass.Pane(g,rc,U(10)-1,Glass.Mix(bg,Color.White,Desk.Night||bg.GetBrightness()<.5f?.022f:.5f),Glass.Mix(bg,Color.Black,.015f),border);
