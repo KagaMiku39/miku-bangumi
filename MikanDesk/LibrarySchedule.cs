@@ -77,39 +77,60 @@ partial class Desk {
     void PickSeason(){
         if(!TogglePicker(seasonBox,seasonPopup))return;
         int year=shelfSeason==0?DateTime.Today.Year:shelfSeason/100;
-        // The same plain dropdown as the weekday picker: a list of rows with a
-        // check mark, no custom grid and no frosted panel.
-        var menu=seasonPopup=new TrayStrip();
-        var all=new ToolStripMenuItem("全部季度"){Checked=shelfSeason==0};
-        all.Click+=(_,_)=>{menu.Close();SelectSeason(0);};
-        menu.Items.Add(all);
-        menu.Items.Add(new ToolStripSeparator());
-        var seasons=new ToolStripMenuItem[4];
+        int U(int value)=>LogicalToDeviceUnits(value);
+        // The button panel again: a year row, the four seasons and the
+        // all-quarters key. As a list of menu rows every entry wore a mark and
+        // the panel's own shape was lost.
+        var panel=new Panel{Size=new Size(U(242),U(181)),BackColor=paper,Font=Font};
+        var menu=seasonPopup=new PickerStrip();
+        menu.Items.Add(new ToolStripControlHost(panel){Margin=Padding.Empty,Padding=Padding.Empty,AutoSize=false,Size=panel.Size});
+        void Choose(int key){menu.Close();SelectSeason(key);}
+        var yearText=Say(panel,"",U(64),U(10),U(114),U(34),true);
+        yearText.TextAlign=ContentAlignment.MiddleCenter;
+        SoftButton Key(string text,int x,int y,int w,Action action){
+            var b=Command(panel,text,U(x),U(y),U(w),action);b.Height=U(34);return b;
+        }
+        var previous=Key("‹",10,10,48,()=>{});
+        var nextYear=Key("›",184,10,48,()=>{});
+        var choices=new List<SoftButton>();
         for(int i=0;i<4;i++){
             int month=1+i*3;
-            var item=seasons[i]=new ToolStripMenuItem();
-            item.Click+=(_,_)=>{menu.Close();SelectSeason(year*100+month);};
-            menu.Items.Add(item);
+            choices.Add(Key("冬春夏秋"[i]+"季",10+114*(i%2),52+42*(i/2),108,()=>Choose(year*100+month)));
         }
-        menu.Items.Add(new ToolStripSeparator());
-        var previous=new ToolStripMenuItem();
-        var nextYear=new ToolStripMenuItem();
+        var allQuarters=Key("全部季度",10,136,222,()=>Choose(0));
+        void UpdateYear(){
+            yearText.Text=year+" 年";
+            previous.Enabled=year>2012;nextYear.Enabled=year<DateTime.Today.Year+1;
+            for(int i=0;i<choices.Count;i++){
+                bool on=year*100+1+3*i==shelfSeason;
+                choices[i].BackColor=on?mint:soft;choices[i].ForeColor=on?accent:ink;
+            }
+            bool allOn=shelfSeason==0;
+            allQuarters.BackColor=allOn?mint:soft;allQuarters.ForeColor=allOn?accent:ink;
+        }
         previous.Click+=(_,_)=>{year--;UpdateYear();};
         nextYear.Click+=(_,_)=>{year++;UpdateYear();};
-        menu.Items.Add(previous);menu.Items.Add(nextYear);
-        void UpdateYear(){
-            for(int i=0;i<4;i++){
-                int month=1+i*3;
-                seasons[i].Text=$"{year} 年 {"冬春夏秋"[i]}季";
-                seasons[i].Checked=shelfSeason==year*100+month;
-            }
-            previous.Text=$"‹ {year-1} 年";nextYear.Text=$"{year+1} 年 ›";
-            previous.Enabled=year>2012;nextYear.Enabled=year<DateTime.Today.Year+1;
-        }
         UpdateYear();
         menu.Closed+=(_,e)=>{seasonPopup=null;PickerClosed(menu,seasonBox,e);};
         menu.Show(seasonBox,new Point(0,seasonBox.Height));
         MarkSeason();
+    }
+    // The quarter picker is a button panel again, so it needs its own shell: a
+    // plain dropdown has square corners and paints a stock border around it.
+    sealed class PickerStrip:ContextMenuStrip {
+        public PickerStrip(){
+            ShowImageMargin=false;ShowCheckMargin=false;Padding=Padding.Empty;
+            BackColor=Night?paper:Color.FromArgb(246,251,251);
+            ForeColor=Night?ink:Color.FromArgb(26,48,56);
+            Opacity=1;
+            Renderer=new TrayRenderer(Night);
+        }
+        protected override void OnSizeChanged(EventArgs e){
+            base.OnSizeChanged(e);
+            if(ClientSize.Width<2||ClientSize.Height<2)return;
+            using var outline=TrayRenderer.Round(ClientRectangle,LogicalToDeviceUnits(14));
+            var old=Region;Region=new Region(outline);old?.Dispose();
+        }
     }
     static string DayText(int day)=>day<0?"全部星期":
         (day==Weekday(DateTime.Today)?"今天 · ":"")+CalendarGrid.Week[day];

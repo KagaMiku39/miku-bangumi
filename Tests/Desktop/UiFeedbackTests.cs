@@ -70,26 +70,28 @@ partial class Desk {
             PickSeason();Application.DoEvents();
             DesktopTests.Check(seasonPopup?.Visible==true&&seasonBox.BackColor==mint&&seasonBox.ForeColor==accent,
                 "open quarter picker highlights its trigger only while open");
-            ToolStripMenuItem[] rows()=>seasonPopup!.Items.OfType<ToolStripMenuItem>().ToArray();
-            var all=rows().Single(i=>i.Text=="全部季度");
-            DesktopTests.Check(all.Checked&&rows().Where(i=>i!=all).All(i=>!i.Checked),
-                "expanded quarter picker checks 全部季度 when it is the active filter");
-            var autumn=rows().Single(i=>i.Text!.EndsWith("秋季"));
+            // The picker is a button panel again, so its state lives on the keys.
+            SoftButton[] keys()=>((Panel)((ToolStripControlHost)seasonPopup!.Items[0]).Control).Controls.OfType<SoftButton>().ToArray();
+            static bool On(SoftButton b)=>b.BackColor==mint&&b.ForeColor==accent;
+            var all=keys().Single(b=>b.Text=="全部季度");
+            DesktopTests.Check(On(all)&&keys().Where(b=>b!=all).All(b=>!On(b)),
+                "expanded quarter picker marks 全部季度 when it is the active filter");
+            var autumn=keys().Single(b=>b.Text=="秋季");
             autumn.PerformClick();Application.DoEvents();
             DesktopTests.Check(shelfSeason>0&&seasonPopup==null&&seasonBox.BackColor==soft&&seasonBox.ForeColor==ink,
                 "choosing a quarter commits it and closes the picker without leaving a selected-looking trigger");
             PickSeason();Application.DoEvents();
-            all=rows().Single(i=>i.Text=="全部季度");
-            autumn=rows().Single(i=>i.Text!.EndsWith("秋季"));
-            DesktopTests.Check(!all.Checked&&autumn.Checked,
-                "the chosen quarter row is checked and 全部季度 is not");
+            all=keys().Single(b=>b.Text=="全部季度");
+            autumn=keys().Single(b=>b.Text=="秋季");
+            DesktopTests.Check(!On(all)&&On(autumn),
+                "the chosen quarter key is marked and 全部季度 is not");
             all.PerformClick();Application.DoEvents();
             DesktopTests.Check(shelfSeason==0&&seasonBox.Text=="全部季度  ▾"&&seasonPopup==null&&
                 seasonBox.BackColor==soft,
                 "choosing 全部季度 restores the all-quarters filter and neutral closed trigger");
             PickSeason();Application.DoEvents();
-            all=rows().Single(i=>i.Text=="全部季度");
-            DesktopTests.Check(all.Checked,"reopened all-quarters picker shows 全部季度 selected again");
+            all=keys().Single(b=>b.Text=="全部季度");
+            DesktopTests.Check(On(all),"reopened all-quarters picker shows 全部季度 selected again");
         }finally{
             seasonPopup?.Close(ToolStripDropDownCloseReason.CloseCalled);Application.DoEvents();
             SelectSeason(0);Hide();

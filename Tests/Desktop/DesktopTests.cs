@@ -1012,10 +1012,12 @@ partial class Desk{
         DesktopTests.Check(dayPopup==null,"second weekday click closes");
         PickSeason();
         var dropdown=seasonPopup!;
-        // The quarter picker is a plain dropdown now, so its rows are menu items.
-        var rows=dropdown.Items.OfType<ToolStripMenuItem>().ToArray();
-        DesktopTests.Check(dropdown.Visible&&rows.Length==7&&rows.All(i=>dropdown.ClientRectangle.Contains(i.Bounds)),"quarter popup fits");
-        rows.Single(i=>i.Text=="全部季度").PerformClick();
+        // The quarter picker is a button panel again, so its keys are hosted
+        // controls rather than menu rows.
+        var quarterPanel=(Panel)((ToolStripControlHost)dropdown.Items[0]).Control;
+        var quarterKeys=quarterPanel.Controls.OfType<SoftButton>().ToArray();
+        DesktopTests.Check(dropdown.Visible&&quarterKeys.Length==7&&quarterKeys.All(b=>quarterPanel.ClientRectangle.Contains(b.Bounds)),"quarter popup fits");
+        quarterKeys.Single(b=>b.Text=="全部季度").PerformClick();
         IndexSeason(202607,[new("8000","春日来信","",2,""),new("8002","像风一样","",1,"")]);
         IndexSeason(202610,[new("8000","春日来信","",3,""),new("8001","城市的另一面","",2,"")]);
         SelectSeason(202607);
