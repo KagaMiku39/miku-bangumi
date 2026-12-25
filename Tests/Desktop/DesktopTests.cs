@@ -482,6 +482,7 @@ static partial class DesktopTests {
         desk.ExerciseCalendarRowHidden();
         desk.ExerciseThemeSwitch();
         desk.ExerciseFloatKeepsPosition();
+        desk.ExerciseFloatAnchor();
         desk.ExerciseCalendarRingColor();
         desk.ExerciseCalendarFeedback();
         desk.ExerciseSeasonPickerFeedback();

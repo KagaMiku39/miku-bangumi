@@ -167,6 +167,19 @@ sealed partial class FloatWindow : Form {
     internal static extern bool IsWindowEnabled(IntPtr handle);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     internal static extern bool IsWindowVisible(IntPtr handle);
+// The rectangle the system reports. UpdateLayeredWindow moves the window
+    // without refreshing the cached Location, so only this says where it is.
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct WinRect{public int left,top,right,bottom;}
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr window,out WinRect rect);
+    internal Rectangle RealBounds{
+        get{
+            if(!IsHandleCreated)return Rectangle.Empty;
+            GetWindowRect(Handle,out var r);
+            return new Rectangle(r.left,r.top,r.right-r.left,r.bottom-r.top);
+        }
+    }
     // The window is meant to be on screen and really is.
     internal bool OnScreen=>Visible&&IsHandleCreated&&IsWindowVisible(Handle);
     // Put a window that lost its picture or its place back where it belongs.
@@ -223,7 +236,6 @@ sealed partial class FloatWindow : Form {
         // Present at the new place first: the window and its picture move in
         // one atomic step, so no frame can show the card at its old spot.
         Present(top);
-        if(Location!=top)Location=top;
         Trace("arrange-end",Sample());
     }
     // Pick the nearer screen edge again, so the details always open towards
@@ -264,7 +276,9 @@ sealed partial class FloatWindow : Form {
     protected override void OnDpiChanged(DpiChangedEventArgs e){
         base.OnDpiChanged(e);
         Trace($"dpi-changed now={DeviceDpi}");
-        if(dragging)card=alignBottom?new Point(Location.X,Location.Y+Reach):Location;
+        // card is the authoritative position. The cached window position is not
+        // refreshed when UpdateLayeredWindow moves the window, so reading it
+        // here would put the card somewhere it was never dropped.
         Arrange();
     }
     protected override void OnFormClosing(FormClosingEventArgs e){
@@ -500,7 +514,10 @@ sealed partial class FloatWindow : Form {
         // A refused present must not take the drag down with it. The window
         // keeps its last good frame and the next paint tries again; throwing
         // here left the card blank for the rest of the drag.
-        var at=position??Location;
+        // Never the cached Location: UpdateLayeredWindow moves the window
+        // without refreshing it, so a release that re-presents at the cached
+        // value drags the card off screen and it never comes back.
+        var at=position??WindowTop(card);
         bool ok=surface.Present(Handle,at);
         Trace($"present at=({at.X},{at.Y}) ok={ok}");
         return ok;

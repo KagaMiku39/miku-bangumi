@@ -70,7 +70,7 @@ sealed partial class FloatWindow {
         }
         // A refused present keeps the last good frame and the next tick tries
         // again; throwing here froze the card in mid-transition.
-        bool ok=surface.Present(Handle,Location);
+        bool ok=surface.Present(Handle,WindowTop(card));
         Trace($"present-motion ok={ok}");
     }
     static void Prepare(Graphics g,Size canvas,int height){
