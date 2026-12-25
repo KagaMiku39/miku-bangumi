@@ -88,6 +88,15 @@ partial class Desk {
                 buttons[i].Navigation=true;
             }
         }
+        // Same glyphs and weight as Primary, but the ordinary button style:
+        // an unselected segment keeps its own fill instead of dropping to the
+        // page behind it, so every bar in one dialog reads the same way.
+        internal void Icons(Font strong,string[] icons){
+            for(int i=0;i<buttons.Count;i++){
+                buttons[i].Font=strong;
+                buttons[i].Symbol=icons[i];
+            }
+        }
         internal ChoiceBar(string name,int selected,params string[] options){
             AccessibleName=name;DoubleBuffered=true;
             foreach(var option in options){

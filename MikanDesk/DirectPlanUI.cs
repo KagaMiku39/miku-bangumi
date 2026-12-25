@@ -233,7 +233,7 @@ partial class Desk {
         list.SelectedIndexChanged+=(_,_)=>Buttons();
         scope.SelectedIndexChanged+=(_,_)=>RefreshList();
         direction.SelectedIndexChanged+=(_,_)=>list.Invalidate();
-        scope.Primary(strong,["\uE73A","\uE8A9"]);
+        scope.Icons(strong,["\uE73A","\uE8A9"]);
         RefreshList();
         var backfill=Put(f,new SwitchBox{Text="空闲补位（最多 8 项）",Checked=cfg.Backfill},24,396,345,30);
         void BackfillMode()=>backfill.Enabled=strategy.SelectedIndex==0;
