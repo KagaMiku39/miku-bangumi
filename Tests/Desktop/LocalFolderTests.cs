@@ -68,8 +68,13 @@ partial class Desk {
         for(int i=0;i<20;i++){poster.Picked=!poster.Picked;Snapshot();}
         DesktopTests.Check(first.SequenceEqual(Snapshot()),"20 selection toggles reproduce exact title, subtitle and border pixels");
         poster.Cover=null;
-        DesktopTests.Check(Poster.ArtBounds(new(0,0,200,300),new(400,200))==new Rectangle(0,100,200,100)
-            &&Poster.ArtBounds(new(0,0,200,300),new(100,300))==new Rectangle(50,0,100,300),"border fits both landscape and narrow cover");
+        // The artwork fills the slot and overflows it, so the caller's clip
+        // crops it to the same rectangle on every card. Fitting inside the
+        // slot instead gave each card its own art size and neighbours did not
+        // line up.
+        DesktopTests.Check(Poster.ArtBounds(new(0,0,200,300),new(400,200))==new Rectangle(-200,0,600,300)
+            &&Poster.ArtBounds(new(0,0,200,300),new(100,300))==new Rectangle(0,-150,200,600),
+            "artwork fills and overflows the slot for both landscape and narrow cover");
         Hide();
     }
 }

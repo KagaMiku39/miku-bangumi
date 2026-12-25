@@ -177,7 +177,7 @@ sealed class CalendarGrid : ScrollableControl {
         var state=g.Save();
         g.TranslateTransform(rect.X,rect.Y);
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        using var path=Poster.ArtOutline(this,rect.Size,images.GetValueOrDefault(a.Id)?.Size??Size.Empty);
+        using var path=Poster.ArtOutline(this,rect.Size);
         using var pen=new Pen(Desk.accent,Math.Max(1,LogicalToDeviceUnits(hovered?2:1)));
         g.DrawPath(pen,path);
         g.Restore(state);

@@ -824,17 +824,21 @@ partial class Desk{
             System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(calendarGrid,[args]);
         var card=calendarGrid.Card(1);
         GridEvent("OnMouseClick",new MouseEventArgs(MouseButtons.Left,1,card.X+5,card.Y+5,0));
-        DesktopTests.Check(chosen==null&&toggled==0,"single click selects only");
+        DesktopTests.Check(chosen==null&&toggled==0,"single click waits for the follow-delay window");
         Thread.Sleep(350);Application.DoEvents();
-        DesktopTests.Check(chosen==null&&toggled==0,"single click never toggles follow after the follow-delay window");
+        DesktopTests.Check(chosen==null&&toggled==1,"single click toggles follow after the follow-delay window");
+        // A double click has to cancel the pending follow, or the two gestures
+        // would both fire and the card would follow and open at once.
+        GridEvent("OnMouseClick",new MouseEventArgs(MouseButtons.Left,1,card.X+5,card.Y+5,0));
         GridEvent("OnMouseDoubleClick",new MouseEventArgs(MouseButtons.Left,2,card.X+5,card.Y+5,0));
-        DesktopTests.Check(chosen==calendarGrid.Items[1].Id&&toggled==0,"double click opens selected details only");
+        Thread.Sleep(350);Application.DoEvents();
+        DesktopTests.Check(chosen==calendarGrid.Items[1].Id&&toggled==1,"double click opens details and cancels the pending follow");
         GridEvent("OnKeyDown",new KeyEventArgs(Keys.Space));
-        DesktopTests.Check(toggled==1,"space toggles follow");
+        DesktopTests.Check(toggled==2,"space toggles follow");
         GridEvent("OnMouseClick",new MouseEventArgs(MouseButtons.Right,1,card.X+5,card.Y+5,0));
         DesktopTests.Check(calendarGrid.actions.Visible&&calendarGrid.actions.Items[0].Text!.StartsWith("追番"),"right click offers follow");
         calendarGrid.actions.Items[0].PerformClick();calendarGrid.actions.Close();
-        DesktopTests.Check(toggled==2,"menu toggles follow once");
+        DesktopTests.Check(toggled==3,"menu toggles follow once");
         calendarGrid.OpenTitle=details;calendarGrid.ToggleFollow=toggle;
         var browser=OpenCalendarLink;
         string? urlOpened=null;
