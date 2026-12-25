@@ -99,43 +99,77 @@ partial class Desk {
         readonly Color amber=night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10);
         readonly Color rose=Desk.pink;
         readonly Color quiet=Desk.muted;
-        internal enum Tone { Accent, Amber, Rose, Quiet }
-        // One glyph and one ink per entry, so two actions that both say
-        // "download" never share an icon. An empty glyph is drawn by hand.
-        // Unknown text keeps a neutral glyph.
-        internal static (string Glyph,Tone Ink) Mark(string text){
+        readonly Color miku=night?Color.FromArgb(94,222,210):Color.FromArgb(57,197,187);
+        readonly Color sky=night?Color.FromArgb(104,190,238):Color.FromArgb(43,179,224);
+        readonly Color lilac=night?Color.FromArgb(178,158,232):Color.FromArgb(150,120,205);
+        readonly Color deep=night?Color.FromArgb(0,150,168):Color.FromArgb(0,120,132);
+        internal enum Tone { Accent, Amber, Rose, Quiet, Miku, Sky, Lilac, Deep }
+        // 同一族共用一个形状，族内用颜色与填充深浅区分。这与新番表那颗
+        // 收藏星的做法一致：实心与描边只是填充不同，图形是同一个。
+        // Glyph 为 ~ 表示手绘的统一下载箭头。
+        internal readonly record struct MenuMark(string Glyph,Tone Ink,bool Solid=false,int Bars=0);
+        internal static MenuMark Mark(string text){
             string key=string.Join(' ',text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries));
             return key switch{
-                "打开米库追番" or "打开窗口"=>("\uE80F",Tone.Quiet),
-                "显示悬浮窗"=>("\uE7B3",Tone.Accent),
-                "隐藏悬浮窗"=>("\uED1A",Tone.Quiet),
-                "缩为小球"=>("\uE73F",Tone.Accent),
-                "展开悬浮窗"=>("\uE740",Tone.Accent),
-                "展开详情"=>("\uE70D",Tone.Accent),
-                "收起详情"=>("\uE70E",Tone.Accent),
-                "下载目录" or "打开目录" or "打开下载目录"=>("\uED25",Tone.Quiet),
-                "浏览文件夹"=>("\uE8B7",Tone.Quiet),
-                "修改下载路径…"=>("\uE74E",Tone.Quiet),
-                "扫描已有番剧"=>("\uE8FE",Tone.Quiet),
-                "添加磁链…"=>("\uE710",Tone.Accent),
-                "动漫花园"=>("\uE774",Tone.Accent),
-                "设置"=>("\uE713",Tone.Quiet),
-                "退出米库追番" or "退出"=>("\uE7E8",Tone.Rose),
-                "播放 Enter"=>("\uE768",Tone.Accent),
-                "继续所选"=>("\uE761",Tone.Accent),
-                "暂停所选"=>("\uE769",Tone.Quiet),
-                "外部下载…"=>("\uE8A7",Tone.Accent),
-                "换下载器…"=>("\uE8AB",Tone.Accent),
-                "复制原目录"=>("\uE8C8",Tone.Quiet),
-                "选集下载…"=>("\uE71D",Tone.Accent),
-                "仅此番下载计划…"=>("\uE787",Tone.Accent),
-                "下载全集…"=>("",Tone.Accent),
-                "取消追番"=>("\uE8F8",Tone.Rose),
-                "追番并下最新集"=>("\uE735",Tone.Amber),
-                "仅下载最新集"=>("\uE896",Tone.Accent),
-                "追番并选集…"=>("\uE728",Tone.Amber),
-                "Bangumi 搜索"=>("\uE721",Tone.Quiet),
-                _=>("\uE8A7",Tone.Quiet)};
+                // 追番：一颗星星，实心与描边只是填充不同。
+                "追番并下最新集"=>new("\uE735",Tone.Amber,true),
+                "追番并选集…"=>new("\uE734",Tone.Amber),
+                // 下载：同一个箭头，条目之间靠颜色、实心描边与下面的短线区分。
+                "仅下载最新集"=>new("~",Tone.Miku,true,1),
+                "选集下载…"=>new("~",Tone.Sky,false,2),
+                "仅此番下载计划…"=>new("~",Tone.Lilac,true),
+                "下载全集…"=>new("~",Tone.Deep,false,2),
+                "外部下载…"=>new("~",Tone.Quiet,false),
+                "下载目录" or "打开下载目录"=>new("~",Tone.Deep,true),
+                // 其余按动作本身取图形。
+                "打开米库追番" or "打开窗口"=>new("\uE80F",Tone.Quiet),
+                "显示悬浮窗"=>new("\uE7B3",Tone.Accent),
+                "隐藏悬浮窗"=>new("\uED1A",Tone.Quiet),
+                "缩为小球"=>new("\uE73F",Tone.Accent),
+                "展开悬浮窗"=>new("\uE740",Tone.Accent),
+                "展开详情"=>new("\uE70D",Tone.Accent),
+                "收起详情"=>new("\uE70E",Tone.Accent),
+                "打开目录"=>new("\uED25",Tone.Quiet),
+                "浏览文件夹"=>new("\uE8B7",Tone.Quiet),
+                "修改下载路径…"=>new("\uE8B7",Tone.Accent),
+                "扫描已有番剧"=>new("\uE8FE",Tone.Quiet),
+                "添加磁链…"=>new("\uE710",Tone.Accent),
+                "动漫花园"=>new("\uE774",Tone.Accent),
+                "设置"=>new("\uE713",Tone.Quiet),
+                "退出米库追番" or "退出"=>new("\uE7E8",Tone.Rose),
+                "播放 Enter"=>new("\uE768",Tone.Accent),
+                "继续所选"=>new("\uE761",Tone.Accent),
+                "暂停所选"=>new("\uE769",Tone.Quiet),
+                "换下载器…"=>new("\uE8AB",Tone.Accent),
+                "复制原目录"=>new("\uE8C8",Tone.Quiet),
+                "取消追番"=>new("\uE8F8",Tone.Rose),
+                "Bangumi 搜索"=>new("\uE721",Tone.Quiet),
+                _=>new("\uE8A7",Tone.Quiet)};
+        }
+        Color Ink(Tone tone)=>tone switch{
+            Tone.Amber=>amber,Tone.Rose=>rose,Tone.Quiet=>quiet,Tone.Miku=>miku,
+            Tone.Sky=>sky,Tone.Lilac=>lilac,Tone.Deep=>deep,_=>accent};
+        // 统一下载箭头。族内所有条目画的是同一个形状，只有颜色、实心或
+        // 描边、以及下面那几道短线不同。
+        static void DrawDownload(Graphics g,float cx,float cy,float em,Color ink,bool solid,int bars){
+            float s=em/2f;
+            using var pen=new Pen(ink,Math.Max(1f,em/11f)){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
+            if(solid){
+                using var thick=new Pen(ink,Math.Max(1.6f,em/6f)){StartCap=LineCap.Round};
+                g.DrawLine(thick,cx,cy-s*.86f,cx,cy-s*.1f);
+                using var brush=new SolidBrush(ink);
+                g.FillPolygon(brush,new PointF[]{new(cx-s*.46f,cy-s*.32f),new(cx+s*.46f,cy-s*.32f),new(cx,cy+s*.22f)});
+            }else{
+                g.DrawLine(pen,cx,cy-s*.86f,cx,cy-s*.08f);
+                g.DrawLines(pen,new PointF[]{new(cx-s*.4f,cy-s*.36f),new(cx,cy+s*.04f),new(cx+s*.4f,cy-s*.36f)});
+            }
+            float tray=cy+s*.62f;
+            if(bars==0)g.DrawLine(pen,cx-s*.56f,tray,cx+s*.56f,tray);
+            else if(bars==1)g.DrawLine(pen,cx-s*.3f,tray,cx+s*.3f,tray);
+            else{
+                g.DrawLine(pen,cx-s*.36f,tray,cx+s*.36f,tray);
+                g.DrawLine(pen,cx-s*.36f,tray+s*.26f,cx+s*.36f,tray+s*.26f);
+            }
         }
         public static GraphicsPath Round(Rectangle bounds,int r){
             var path=new GraphicsPath();
@@ -173,20 +207,13 @@ partial class Desk {
                 g.FillPath(fill,hot);
             }
             if(item.Tag is not (Choice or int)){
-                var (glyph,tone)=Mark(item.Text??"");
-                var tint=tone switch{Tone.Amber=>amber,Tone.Rose=>rose,Tone.Quiet=>quiet,_=>Desk.accent};
-                if(!item.Enabled)tint=Glass.DisabledInk;
-                if(glyph.Length==0){
-                    // The whole-season entry draws an arrow landing in a full tray.
-                    int cx=U(22),cy=item.Height/2;
-                    using var stroke=new Pen(tint,Math.Max(1f,U(1))){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round};
-                    g.DrawLine(stroke,cx,cy-U(7),cx,cy+U(1));
-                    g.DrawLines(stroke,new Point[]{new(cx-U(4),cy-U(2)),new(cx,cy+U(2)),new(cx+U(4),cy-U(2))});
-                    g.DrawLine(stroke,cx-U(7),cy+U(5),cx+U(7),cy+U(5));
-                    g.DrawLine(stroke,cx-U(5),cy+U(8),cx+U(5),cy+U(8));
+                var mark=Mark(item.Text??"");
+                var tint=item.Enabled?Ink(mark.Ink):Glass.DisabledInk;
+                if(mark.Glyph=="~"){
+                    DrawDownload(g,U(22),item.Height/2,U(15),tint,mark.Solid,mark.Bars);
                     return;
                 }
-                Glass.Glyph(g,glyph,U(22),item.Height/2,U(15),tint);
+                Glass.Glyph(g,mark.Glyph,U(22),item.Height/2,U(15),tint);
                 return;
             }
             float x=U(23),y=item.Height/2f,scale=strip.DeviceDpi/96f;

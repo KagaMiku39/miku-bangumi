@@ -1,6 +1,6 @@
 partial class Desk {
-    // Every menu entry carries its own glyph and its own ink, so two actions
-    // that both say "download" never look the same and no menu repeats an icon.
+    // 同一族共用一个形状，族内用颜色与填充深浅区分：下载条目都是同一个
+    // 箭头，追番条目都是同一颗收藏星，实心与描边只是填充不同。
     internal void ExerciseMenuMarks(){
         // Entries drawn as a radio dot are skipped: they share one mark on purpose.
         string[] radio=["自动","限速","全速","只追最新集"];
@@ -13,21 +13,24 @@ partial class Desk {
             ("floating",["打开米库追番","缩为小球","展开悬浮窗","展开详情","收起详情","隐藏悬浮窗","退出米库追番"]),
             ("local folder",["打开下载目录","修改下载路径…","扫描已有番剧"])};
         foreach(var (name,items) in menus){
-            var marks=items.Where(t=>!radio.Contains(t)).Select(t=>TrayRenderer.Mark(t).Glyph).ToArray();
-            DesktopTests.Check(marks.Length>0&&marks.Distinct().Count()==marks.Length,
-                $"the {name} menu gives every entry its own glyph");
+            var keys=items.Where(t=>!radio.Contains(t))
+                .Select(t=>{var m=TrayRenderer.Mark(t);return (m.Glyph,m.Ink,m.Solid,m.Bars);}).ToArray();
+            DesktopTests.Check(keys.Length>0&&keys.Distinct().Count()==keys.Length,
+                $"the {name} menu tells its entries apart");
         }
-        string[] downloads=["仅下载最新集","选集下载…","仅此番下载计划…","下载全集…","外部下载…","下载目录","打开下载目录"];
-        DesktopTests.Check(downloads.Select(t=>TrayRenderer.Mark(t).Glyph).Distinct().Count()>=6,
-            "the download entries are drawn with distinct icons");
-        DesktopTests.Check(TrayRenderer.Mark("下载全集…").Glyph.Length==0,
-            "the whole-season entry keeps its hand-drawn icon");
+        string[] downloads=["仅下载最新集","选集下载…","仅此番下载计划…","下载全集…","外部下载…"];
+        DesktopTests.Check(downloads.All(t=>TrayRenderer.Mark(t).Glyph=="~"),
+            "every download entry draws the same arrow");
+        var shapes=downloads.Select(t=>{var m=TrayRenderer.Mark(t);return (m.Ink,m.Solid,m.Bars);}).ToArray();
+        DesktopTests.Check(shapes.Distinct().Count()==shapes.Length,
+            "the download entries differ by colour and fill, not by shape");
+        DesktopTests.Check(TrayRenderer.Mark("追番并下最新集").Glyph=="\uE735"&&
+            TrayRenderer.Mark("追番并选集…").Glyph=="\uE734"&&
+            TrayRenderer.Mark("追番并下最新集").Ink==TrayRenderer.Mark("追番并选集…").Ink,
+            "the follow entries share one star and differ only in fill");
         DesktopTests.Check(TrayRenderer.Mark("取消追番").Ink==TrayRenderer.Tone.Rose&&
             TrayRenderer.Mark("退出").Ink==TrayRenderer.Tone.Rose,
             "the destructive entries carry the rose ink");
-        DesktopTests.Check(TrayRenderer.Mark("追番并下最新集").Ink==TrayRenderer.Tone.Amber&&
-            TrayRenderer.Mark("追番并选集…").Ink==TrayRenderer.Tone.Amber,
-            "the follow entries carry the amber ink");
         DesktopTests.Check(TrayRenderer.Mark("播放   Enter").Glyph==TrayRenderer.Mark("播放 Enter").Glyph&&
             TrayRenderer.Mark("播放   Enter").Glyph!="\uE8A7",
             "menu text is matched on its collapsed form");
