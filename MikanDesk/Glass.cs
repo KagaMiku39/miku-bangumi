@@ -58,7 +58,10 @@ static class Glass {
         int dark=Desk.Night?1:0;DwmSetWindowAttribute(form.Handle,20,ref dark,4);
         int rounded=2;DwmSetWindowAttribute(form.Handle,33,ref rounded,4);
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22621)){
-            int backdrop=2;DwmSetWindowAttribute(form.Handle,38,ref backdrop,4);
+            // Acrylic rather than mica: the caption bar is frosted and lets
+            // the wallpaper through, which is the glass look this interface
+            // is after. The client area paints over it and stays opaque.
+            int backdrop=3;DwmSetWindowAttribute(form.Handle,38,ref backdrop,4);
         }
     }
     public static void Fit(Form f,Size content){

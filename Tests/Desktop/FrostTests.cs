@@ -60,14 +60,14 @@ partial class Desk {
             DesktopTests.Check(diff>=3,"the sheet caption band is tinted apart from its body");
         }
 
-        // The main window asks the compositor for a backdrop, so its title
-        // bar is a material rather than a flat plate.
+        // The main window asks for the acrylic backdrop, so its title bar is
+        // frosted rather than flat.
         using var window=new Form{FormBorderStyle=FormBorderStyle.Sizable};
         Glass.Material(window);
         int backdrop=0;
         if(DwmGetWindowAttribute(window.Handle,38,ref backdrop,4)==0&&
             OperatingSystem.IsWindowsVersionAtLeast(10,0,22621))
-            DesktopTests.Check(backdrop!=0,"the main window asks the compositor for a backdrop");
+            DesktopTests.Check(backdrop==3,"the main window uses the acrylic backdrop");
     }
     [DllImport("dwmapi.dll")]static extern int DwmGetWindowAttribute(IntPtr window,int attr,ref int value,int bytes);
 }
