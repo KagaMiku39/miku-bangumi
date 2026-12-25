@@ -390,7 +390,8 @@ partial class Desk {
         // let the switch tell the truth instead of claiming a window that is
         // not on screen.
         if(ball!=null&&!quit){
-            if(prefs.Floating&&ball.Visible&&!ball.OnScreen)ball.Repair();
+            if(ball.Visible)ball.Trace("stats",ball.Sample());
+            if(prefs.Floating&&ball.Visible&&!ball.OnScreen){ball.Trace("stats-not-on-screen",ball.Sample());ball.Repair();}
             bool on=prefs.Floating&&ball.OnScreen;
             if(floatButton.Checked!=on)floatButton.Checked=on;
         }

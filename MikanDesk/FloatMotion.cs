@@ -17,10 +17,12 @@ sealed partial class FloatWindow {
     int DetailHeight=>ListTop+Row*Math.Min(capacity,Math.Max(1,active.Length))+Footer;
 
     void StopMorph(){
+        Trace("stop-morph");
         morph.Stop();morphing=false;
         cardLayer?.Dispose();cardLayer=null;
     }
     void ChangeGeometry(Pose before){
+        Trace($"change-geometry from={before.Card}/{before.Details}");
         if(!Visible||!IsHandleCreated||dragging){Arrange();return;}
         StopMorph();
         from=current=before;to=CurrentPose();
@@ -53,7 +55,7 @@ sealed partial class FloatWindow {
     void MorphTick(){
         if(!morphing||IsDisposed||Disposing||!Visible){StopMorph();return;}
         float t=(float)(Stopwatch.GetElapsedTime(morphStart).TotalMilliseconds/duration);
-        if(t>=1){Arrange();return;}
+        if(t>=1){Trace("morph-end");Arrange();return;}
         float p=t*t*(3-2*t);
         current=new(from.Card+(to.Card-from.Card)*p,from.Details+(to.Details-from.Details)*p);
         PresentMotion();
@@ -68,7 +70,8 @@ sealed partial class FloatWindow {
         }
         // A refused present keeps the last good frame and the next tick tries
         // again; throwing here froze the card in mid-transition.
-        surface.Present(Handle,Location);
+        bool ok=surface.Present(Handle,Location);
+        Trace($"present-motion ok={ok}");
     }
     static void Prepare(Graphics g,Size canvas,int height){
         g.SmoothingMode=SmoothingMode.AntiAlias;

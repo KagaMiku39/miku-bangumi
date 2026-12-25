@@ -79,6 +79,34 @@ sealed partial class FloatWindow : Form {
     Point origin,anchor;
     float ScaleFactor=>DeviceDpi/96f;
 
+// Diagnostics for the card that vanishes on a fast drag. Removed once the
+    // cause is known: every line is cheap, the file is append-only, and a
+    // failed write is swallowed so the card never breaks for the log's sake.
+    static StreamWriter? trace;
+    static int traceSeq;
+    internal static void Note(string line){
+        try{
+            trace??=new StreamWriter(Path.Combine(AppContext.BaseDirectory,"float-diagnostic.log"),true){AutoFlush=true};
+            trace.WriteLine($"{DateTime.Now:HH:mm:ss.fff} #{++traceSeq} {line}");
+        }catch(Exception){}
+    }
+    string State=>$"pos=({Location.X},{Location.Y}) card=({card.X},{card.Y}) client={ClientSize.Width}x{ClientSize.Height} "+
+        $"vis={Visible} onScreen={OnScreen} cap={Capture} down={down} drag={dragging} ready={dragReady} "+
+        $"morph={morphing} mini={mini} exp={expanded} bottom={alignBottom} sincePresent={Environment.TickCount64-dragPresentAt}";
+    internal void Trace(string what,string extra=""){
+        try{Note(what+" | "+State+(extra.Length>0?" | "+extra:""));}catch(Exception){}
+    }
+    // What the screen really shows under the card, so a lost picture can be
+    // told apart from a window that is simply not there any more.
+    internal string Sample(){
+        try{
+            int cx=card.X+Width/2,cy=card.Y+CardPx/2;
+            using var bmp=new Bitmap(1,1);
+            using(var g=Graphics.FromImage(bmp))g.CopyFromScreen(cx,cy,0,0,new Size(1,1));
+            var c=bmp.GetPixel(0,0);
+            return $"screen({cx},{cy})={c.R},{c.G},{c.B}";
+        }catch(Exception ex){return "screen=? "+ex.GetType().Name;}
+    }
     static Bitmap? LoadFace(string resource){
         using var input=typeof(FloatWindow).Assembly.GetManifestResourceStream(resource);
         if(input==null)return null;
@@ -127,6 +155,7 @@ sealed partial class FloatWindow : Form {
         }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
         card=start;
         Reanchor();
+        Trace("created");
     }
     protected override bool ShowWithoutActivation=>true;
     protected override CreateParams CreateParams{
@@ -141,7 +170,7 @@ sealed partial class FloatWindow : Form {
     // The window is meant to be on screen and really is.
     internal bool OnScreen=>Visible&&IsHandleCreated&&IsWindowVisible(Handle);
     // Put a window that lost its picture or its place back where it belongs.
-    internal void Repair(){if(!Visible||IsDisposed||Disposing)return;Arrange();}
+    internal void Repair(){if(!Visible||IsDisposed||Disposing)return;Trace("repair",Sample());Arrange();}
     protected override void WndProc(ref Message m){
         // ShowDialog disables every top-level window on this thread. Restore only
         // this unowned overlay after the modal loop starts, never its owner.
@@ -173,6 +202,7 @@ sealed partial class FloatWindow : Form {
     }
     void ResizeCard(){
         ClientSize=new Size(LogicalToDeviceUnits(W),WindowPx);
+        Trace($"resize-card -> {ClientSize.Width}x{ClientSize.Height}");
     }
     // The card is a layered window, so Invalidate() paints nothing. A theme
     // switch has to redraw the surface itself; mid-transition it settles first
@@ -182,6 +212,7 @@ sealed partial class FloatWindow : Form {
         if(morphing)Arrange();else Present();
     }
     void Arrange(){
+        Trace("arrange-begin");
         StopMorph();
         var screen=Screen.FromRectangle(new Rectangle(card,new Size(Width,CardPx)));
         capacity=Rows(screen.WorkingArea.Height);
@@ -193,6 +224,7 @@ sealed partial class FloatWindow : Form {
         // one atomic step, so no frame can show the card at its old spot.
         Present(top);
         if(Location!=top)Location=top;
+        Trace("arrange-end",Sample());
     }
     // Pick the nearer screen edge again, so the details always open towards
     // the middle of the screen. Only a drop calls this, and the card keeps
@@ -216,6 +248,7 @@ sealed partial class FloatWindow : Form {
     int Rows(int areaHeight)=>Math.Clamp(((int)(areaHeight/ScaleFactor)-ListTop-Footer)/Row,1,12);
     protected override void OnVisibleChanged(EventArgs e){
         base.OnVisibleChanged(e);
+        Trace($"visible-changed -> {Visible}");
         if(Visible)Arrange();else StopMorph();
     }
     void ToggleSize(){
@@ -230,6 +263,7 @@ sealed partial class FloatWindow : Form {
     }
     protected override void OnDpiChanged(DpiChangedEventArgs e){
         base.OnDpiChanged(e);
+        Trace($"dpi-changed now={DeviceDpi}");
         if(dragging)card=alignBottom?new Point(Location.X,Location.Y+Reach):Location;
         Arrange();
     }
@@ -260,6 +294,7 @@ sealed partial class FloatWindow : Form {
         down=true;
         dragReady=pressed==Hit.Body;
         origin=MousePosition;anchor=e.Location;dragging=false;Capture=true;
+        Trace($"mousedown hit={pressed}");
         Present();
     }
     protected override void OnMouseMove(MouseEventArgs e){
@@ -271,6 +306,7 @@ sealed partial class FloatWindow : Form {
         var p=MousePosition;
         if(!dragging&&Math.Abs(p.X-origin.X)+Math.Abs(p.Y-origin.Y)<LogicalToDeviceUnits(4))return;
         dragging=true;Cursor=Cursors.SizeAll;
+        Trace("drag-start",Sample());
         // The card follows the pointer freely here; the nearer screen edge is
         // chosen again when the drag ends.
         var area=Screen.FromPoint(p).WorkingArea;
@@ -302,6 +338,7 @@ sealed partial class FloatWindow : Form {
             }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
         }
         pressed=Hit.Body;down=dragReady=dragging=false;Cursor=Cursors.Hand;
+        Trace("end-drag",Sample());
     }
     // A lost capture ends the press. Without this the card stays in the
     // dragging state, the throttled present never repaints it and UpdateStats
@@ -310,14 +347,17 @@ sealed partial class FloatWindow : Form {
     protected override void OnMouseCaptureChanged(EventArgs e){
         base.OnMouseCaptureChanged(e);
         if(Capture||!down)return;
+        Trace("capture-lost",Sample());
         EndDrag();
         Present();
+        Trace("capture-lost-recovered",Sample());
     }
     protected override void OnMouseUp(MouseEventArgs e){
         base.OnMouseUp(e);
         if(e.Button!=MouseButtons.Left||!down)return;
         bool click=!dragging&&InsideContent(e.Location)&&(pressed==Target(e.Location)||pressed==Hit.Body&&!dragReady);
         var action=pressed;
+        Trace($"mouseup click={click} action={action}",Sample());
         EndDrag();
         Capture=false;
         // Every click branch repaints on its own, so a committed press must not
@@ -348,7 +388,7 @@ sealed partial class FloatWindow : Form {
         var next=Limit(progress);
         var list=downloading?.Select(item=>item with{Progress=Limit(item.Progress)}).ToArray()??[];
         string rate=Speed(bytesPerSecond);
-        if(Visible&&!dragging&&!morphing&&card!=ConstrainCard(card))Arrange();
+        if(Visible&&!dragging&&!morphing&&card!=ConstrainCard(card)){Trace("stats-constrain");Arrange();}
         if(this.done==done&&this.total==total&&rate==speed&&fraction==next&&active.SequenceEqual(list)&&packBar==pack&&seriesBar==series)return;
         bool resize=!mini&&expanded&&list.Length!=active.Length;
         bool faceChanged=(active.Length==0)!=(list.Length==0);
@@ -448,15 +488,22 @@ sealed partial class FloatWindow : Form {
         }
     }
     bool Present(Point? position=null){
-        if(morphing||!IsHandleCreated||!Visible||Disposing||IsDisposed||ClientSize.IsEmpty)return false;
+        if(morphing||!IsHandleCreated||!Visible||Disposing||IsDisposed||ClientSize.IsEmpty){
+            Trace($"present-skipped morph={morphing} handle={IsHandleCreated} empty={ClientSize.IsEmpty}");
+            return false;
+        }
         if(surface?.Frame.Size!=ClientSize){
             surface?.Dispose();surface=new LayeredSurface(ClientSize);
+            Trace("surface-rebuilt");
         }
         using(var g=Graphics.FromImage(surface.Frame))DrawFrame(g);
         // A refused present must not take the drag down with it. The window
         // keeps its last good frame and the next paint tries again; throwing
         // here left the card blank for the rest of the drag.
-        return surface.Present(Handle,position??Location);
+        var at=position??Location;
+        bool ok=surface.Present(Handle,at);
+        Trace($"present at=({at.X},{at.Y}) ok={ok}");
+        return ok;
     }
     void DrawCard(Graphics g,int height,bool details){
         // The card is drawn into a layered window, so its body may let the
