@@ -101,8 +101,11 @@ partial class Desk {
         readonly Color accent=night?Color.FromArgb(96,224,208):Color.FromArgb(0,140,150);
         readonly Color amber=night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10);
         readonly Color rose=Desk.pink;
-        readonly Color quiet=Desk.muted;
-        internal enum Tone { Accent, Amber, Rose, Quiet }
+        // A mid grey rather than the palette's muted ink: on a dark panel the
+        // lighter grey reads as white next to the coloured marks.
+        readonly Color quiet=night?Color.FromArgb(116,142,148):Desk.muted;
+        readonly Color sky=night?Color.FromArgb(104,190,238):Color.FromArgb(43,179,224);
+        internal enum Tone { Accent, Amber, Rose, Quiet, Sky }
         // 同一族共用一个形状，也共用一个颜色。族内只靠实心或描边、以及
         // 图形细节区分。这与新番表那颗收藏星的做法一致：实心与描边只是
         // 填充不同，图形是同一个。Glyph 为 ~ 表示手绘的统一下载箭头。
@@ -113,14 +116,15 @@ partial class Desk {
                 // 追番：一颗星星，实心与描边只是填充不同。
                 "追番并下最新集"=>new("\uE735",Tone.Amber,true),
                 "追番并选集…"=>new("\uE734",Tone.Amber),
-                // 下载：同一个箭头、同一个金色。条目之间只靠实心或描边、
-                // 以及下面那几道短线区分，不靠颜色。
-                "仅下载最新集"=>new("~",Tone.Amber,true,1),
-                "选集下载…"=>new("~",Tone.Amber,false,2),
-                "仅此番下载计划…"=>new("~",Tone.Amber,true),
-                "下载全集…"=>new("~",Tone.Amber,false,1),
-                "外部下载…"=>new("~",Tone.Amber,false),
-                "下载目录" or "打开下载目录"=>new("~",Tone.Amber,true,2),
+                // 下载：同一个箭头、同一个蓝色。条目之间只靠实心或描边、
+                // 以及下面那几道短线区分，不靠颜色。同一个菜单里出现的两条
+                // 下载条目，在这两个维度上都要不同，否则分不清。
+                "仅下载最新集"=>new("~",Tone.Sky,true,1),
+                "下载全集…"=>new("~",Tone.Sky,false,2),
+                "选集下载…"=>new("~",Tone.Sky,false),
+                "仅此番下载计划…"=>new("~",Tone.Sky,true,2),
+                "外部下载…"=>new("~",Tone.Sky,false,1),
+                "下载目录" or "打开下载目录"=>new("~",Tone.Sky,true),
                 // 其余按动作本身取图形。
                 "打开米库追番" or "打开窗口"=>new("\uE80F",Tone.Quiet),
                 "显示悬浮窗"=>new("\uE7B3",Tone.Accent),
@@ -147,7 +151,7 @@ partial class Desk {
                 _=>new("\uE8A7",Tone.Quiet)};
         }
         Color Ink(Tone tone)=>tone switch{
-            Tone.Amber=>amber,Tone.Rose=>rose,Tone.Quiet=>quiet,_=>accent};
+            Tone.Amber=>amber,Tone.Rose=>rose,Tone.Quiet=>quiet,Tone.Sky=>sky,_=>accent};
         // 统一下载箭头。族内所有条目画的是同一个形状、同一个颜色，只有
         // 实心或描边、以及下面那几道短线不同。
         static void DrawDownload(Graphics g,float cx,float cy,float em,Color ink,bool solid,int bars){

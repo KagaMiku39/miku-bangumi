@@ -21,8 +21,15 @@ partial class Desk {
         string[] downloads=["仅下载最新集","选集下载…","仅此番下载计划…","下载全集…","外部下载…"];
         DesktopTests.Check(downloads.All(t=>TrayRenderer.Mark(t).Glyph=="~"),
             "every download entry draws the same arrow");
-        DesktopTests.Check(downloads.All(t=>TrayRenderer.Mark(t).Ink==TrayRenderer.Tone.Amber),
-            "every download entry uses the same gold ink");
+        DesktopTests.Check(downloads.All(t=>TrayRenderer.Mark(t).Ink==TrayRenderer.Tone.Sky),
+            "every download entry uses the same blue ink");
+        // The two entries that share the calendar menu, and the two that share
+        // the cover menu, must differ in both dimensions or they read alike.
+        foreach(var pair in new[]{new[]{"仅下载最新集","下载全集…"},new[]{"选集下载…","仅此番下载计划…"}}){
+            var a=TrayRenderer.Mark(pair[0]);var b=TrayRenderer.Mark(pair[1]);
+            DesktopTests.Check(a.Solid!=b.Solid&&a.Bars!=b.Bars,
+                $"the {pair[0]} and {pair[1]} marks differ in fill and in bar count");
+        }
         var shapes=downloads.Select(t=>{var m=TrayRenderer.Mark(t);return (m.Solid,m.Bars);}).ToArray();
         DesktopTests.Check(shapes.Distinct().Count()==shapes.Length,
             "the download entries differ by fill and bar count, not by colour");
