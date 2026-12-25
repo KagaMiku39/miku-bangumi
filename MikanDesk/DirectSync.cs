@@ -235,7 +235,12 @@ partial class Desk {
                 // the original follow boundary past any missed episodes.
                 int known=state.Jobs.Values.Where(j=>IdOf(j.Key)==entry.Id&&j.Episode>entry.Baseline)
                     .Select(j=>j.Episode).DefaultIfEmpty(entry.Baseline).Max();
-                try{return await LookupEpisodes(entry,known,false);}
+                // The normal rolling query only sees recent rows; when episode 1
+                // is missing, use the existing backfill lookup so its older
+                // release can be offered to the automatic sync at all.
+                bool first=entry.Id==FirstEpisodeRepairSubscription&&
+                    NeedsFirstEpisode(entry,ep=>state.Jobs.ContainsKey(entry.Id+"-"+ep));
+                try{return await LookupEpisodes(entry,first?0:known,first);}
                 catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
             }
             foreach(var batch in due.Chunk(3)){
@@ -272,6 +277,14 @@ partial class Desk {
                             Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");
                         }else sub.LastError="";
                         var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
+                        // Targeted first-episode repair for the opted-in show
+                        // that was followed after episode 1 had already aired.
+                        // The other episodes keep their original sync boundary.
+                        bool repairFirst=sub.Id==FirstEpisodeRepairSubscription;
+                        if(repairFirst&&state.Jobs.ContainsKey(sub.Id+"-1"))sub.Dismissed.Add(1);
+                        var first=FirstEpisodeChoice(rows,sub,BestDirectRelease,
+                            ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep),repairFirst);
+                        if(first!=null&&chosen.All(r=>r.Episode!=1))chosen.Add(first);
                         // Never walk backwards if the index is partial or the latest episode was removed.
                         if(chosen.Count==0&&sub.IncludeCurrent&&sub.Baseline>0&&
                             !state.Jobs.Values.Any(j=>IdOf(j.Key)==sub.Id&&j.Episode>=sub.Baseline))
@@ -288,6 +301,9 @@ partial class Desk {
                             if(error.Length>0&&sub.LastError.Length==0&&DirectStore.All.GetValueOrDefault(sub.Id)==sub)sub.LastError=error;
                             if(state.Jobs.Count>before)addedHeads.Add(sub.Id+"-"+chosen.Max(r=>r.Episode));
                             added=state.Jobs.Count>before;
+                            // The repair is one-shot: explicit later removal is
+                            // not silently undone by the next timer sync.
+                            if(repairFirst&&state.Jobs.ContainsKey(sub.Id+"-1"))sub.Dismissed.Add(1);
                         }
                         else if(chosen.Count==0&&!DirectPlanStore.Data.Active)ConsiderBilingual(sub,rows,upgrades);
                         if(added){ScheduleExtras(sub.Id,rows.Max(r=>r.Episode));state.Save();Render();}
