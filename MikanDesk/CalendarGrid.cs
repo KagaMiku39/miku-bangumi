@@ -87,16 +87,18 @@ sealed class CalendarGrid : ScrollableControl {
         base.OnMouseClick(e);
         int i=Hit(e.Location);
         if(i<0||e.Button is not (MouseButtons.Left or MouseButtons.Right))return;
-        SetCurrent(i);Focus();DescribeCurrent();
-        if(e.Button==MouseButtons.Right)ShowActions(e.Location);
+        // A pointer click must not move the keyboard cursor. Selecting on click
+        // leaves a ring on the card, which reads as a selected state that the
+        // pointer never asked for. The pointer acts on the card under it.
+        if(e.Button==MouseButtons.Right)ShowActions(e.Location,i);
     }
     protected override void OnMouseDoubleClick(MouseEventArgs e){
         base.OnMouseDoubleClick(e);
         int i=Hit(e.Location);
-        if(e.Button==MouseButtons.Left&&i>=0&&i==current)OpenTitle?.Invoke(Items[i].Id);
+        if(e.Button==MouseButtons.Left&&i>=0)OpenTitle?.Invoke(Items[i].Id);
     }
-    void ShowActions(Point point){
-        var row=Items[current];
+    void ShowActions(Point point,int index){
+        var row=Items[index];
         actions.AccessibleName=row.Name;
         bool followed=IsFollowed?.Invoke(row)==true;
         while(actions.Items.Count>0)actions.Items[0].Dispose();
@@ -127,7 +129,7 @@ sealed class CalendarGrid : ScrollableControl {
         base.OnKeyDown(e);
         if(Items.Count==0)return;
         if(e.KeyData==(Keys.Shift|Keys.F10)||e.KeyData==Keys.Apps){
-            e.SuppressKeyPress=true;ShowActions(Card(current).Location);return;
+            e.SuppressKeyPress=true;ShowActions(Card(current).Location,current);return;
         }
         int page=Columns*Math.Max(1,ClientSize.Height/Step);
         int next=e.KeyCode switch{
