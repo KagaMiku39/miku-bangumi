@@ -7,6 +7,7 @@ class LibraryPrefs {
     bool recovered;
     public bool Dark {get;set;}
     public bool Floating {get;set;}=true;
+    public bool AutoSync {get;set;}=true;
     public bool MikanEnabled {get;set;}
     public bool Mirror {get;set;}
     public bool ManualNew {get;set;}=true;
@@ -167,7 +168,7 @@ sealed class Poster:Control{
 }
 partial class Desk{
     FloatWindow? ball;
-    SwitchBox floatButton=null!;
+    SwitchBox floatButton=null!,syncButton=null!;
     void ShowBall(bool value){
         prefs.Floating=value;prefs.Save();
         if(value){
@@ -218,6 +219,10 @@ partial class Desk{
     void BuildLibrary(){
         floatButton=Put(this,new SwitchBox{Text="悬浮窗",Checked=prefs.Floating,BackColor=paper,ForeColor=ink},17,556,159,36);
         floatButton.Click+=(_,_)=>ShowBall(floatButton.Checked);
+        // Sits above the 悬浮窗 switch, same size and style, because the top band
+        // has no room left. It only gates the clock's automatic paths.
+        syncButton=Put(this,new SwitchBox{Text="自动同步",Checked=prefs.AutoSync,BackColor=paper,ForeColor=ink},17,505,159,36);
+        syncButton.Click+=(_,_)=>{prefs.AutoSync=syncButton.Checked;prefs.Save();};
         Place(shelf,207,121,795,450);shelf.BackColor=paper;
         navigation.Add(Btn("新番表",14,73,165,CalendarView,icon:"\uE787"));
         navigation.Add(Btn("我的番剧",14,120,165,()=>Switch(true),icon:"\uE7F4"));

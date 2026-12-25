@@ -64,6 +64,10 @@ partial class Desk:Form{
         .Where(change=>change.Phase!=DirectSwitchPhase.Switched).Select(change=>change.NewJob))
         .Any(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&Active(t));
     bool showResume;
+    // The clock's automatic paths. The sidebar switch turns them off; the top
+    // 同步 button still runs one sync by hand.
+    bool AutoSyncDue=>prefs.AutoSync&&!switchRunning&&!busy&&!working&&DateTime.Now>=next;
+    bool DirectSyncDue=>prefs.AutoSync&&!switchRunning&&!busy&&!working&&!directWorking;
     void UpdateDownloadControls(){
         bool running=HasRunningDownloads();
         bool resume=showResume=Paused&&!running&&HasDownloadWork();
@@ -159,8 +163,8 @@ partial class Desk:Form{
             _=Adjust();
             if(busy)elapsed.Text=(DateTime.Now-started).ToString(@"mm\:ss");
             if(File.Exists("show.flag")){File.Delete("show.flag");Display();}
-            if(!switchRunning&&!busy && !working && Linked && DateTime.Now>=next)_=Run(false);
-            if(!switchRunning&&!busy&&!working&&!directWorking)_=SyncDirect();
+            if(AutoSyncDue&&Linked)_=Run(false);
+            if(DirectSyncDue)_=SyncDirect();
             if(!busy&&!working&&!directWorking&&!directPlanning&&!Paused)_=AdvanceDirectPlan();
             if(!working&&!directPlanning&&!updating&&DateTime.Now>=nextView&&
                 (DirectPlanStore.Data.Active||Visible||prefs.Floating||!Paused&&state.Jobs.Count>0))_=UpdateJobs();
