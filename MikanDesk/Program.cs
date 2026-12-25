@@ -43,7 +43,7 @@ partial class Desk:Form{
     readonly Dictionary<string,Series> pending=new();
     int rendered;
     void Place(Control c,int x,int y,int w,int h){c.SetBounds(x,y,w,h);Controls.Add(c);}
-    void LabelAt(string text,int x,int y,int w,int h)=>Place(new Label{Text=text,ForeColor=Color.FromArgb(69,81,96)},x,y,w,h);
+    void LabelAt(string text,int x,int y,int w,int h)=>Place(new Label{Text=text,ForeColor=Color.FromArgb(72,92,99)},x,y,w,h);
     SoftButton Btn(string text,int x,int y,int w,Action action,bool main=false,string icon=""){
         var b=new SoftButton{Text=text,Symbol=icon,BackColor=main?aqua:soft,ForeColor=main?Color.White:ink};
         b.Click+=(_,_)=>action();Place(b,x,y,w,35);return b;

@@ -142,7 +142,7 @@ sealed class Poster:Control{
             using var pen=new Pen(Picked?Desk.accent:Desk.muted,U(Picked?3:1));g.DrawPath(pen,path);
             if(Picked){
                 int cx=area.Right-U(18),cy=area.Top+U(18);
-                using var b=new SolidBrush(Color.Teal);g.FillEllipse(b,cx-U(11),cy-U(11),2*U(11),2*U(11));
+                using var b=new SolidBrush(Desk.accent);g.FillEllipse(b,cx-U(11),cy-U(11),2*U(11),2*U(11));
                 using var tick=new Pen(Color.White,U(2)){LineJoin=LineJoin.Round};
                 g.DrawLines(tick,new Point[]{new(cx-U(5),cy),new(cx-U(1),cy+U(4)),new(cx+U(5),cy-U(4))});
             }

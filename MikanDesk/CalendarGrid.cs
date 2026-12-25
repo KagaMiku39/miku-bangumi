@@ -209,7 +209,7 @@ sealed class CalendarGrid : ScrollableControl {
                     g.SmoothingMode=SmoothingMode.AntiAlias;
                     var badge=new Rectangle(LogicalToDeviceUnits(8),LogicalToDeviceUnits(8),LogicalToDeviceUnits(62),LogicalToDeviceUnits(25));
                     using var shape=new GraphicsPath();shape.AddRoundedRectangle(badge,new Size(LogicalToDeviceUnits(10),LogicalToDeviceUnits(10)));
-                    using var brush=new SolidBrush(Color.FromArgb(232,0,137,135));g.FillPath(brush,shape);
+                    using var brush=new SolidBrush(Color.FromArgb(200,60,120));g.FillPath(brush,shape);
                     using var font=new Font(Font.FontFamily,8.5f,FontStyle.Bold);
                     TextRenderer.DrawText(g,"✓ 已追",font,badge,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
                 }
@@ -232,7 +232,7 @@ sealed class CalendarGrid : ScrollableControl {
                         var spot=new Rectangle(rect.Width-d-gap,LogicalToDeviceUnits(5),d,d);
                         using var rim=new SolidBrush(Color.FromArgb(246,255,255,255));
                         g.FillEllipse(rim,spot);
-                        using var pen=new Pen(Color.FromArgb(0,145,143),ringWidth);
+                        using var pen=new Pen(Desk.accent,ringWidth);
                         g.DrawEllipse(pen,spot);
                         var inner=new Rectangle(spot.X+ringWidth+1,spot.Y+ringWidth+1,spot.Width-2*ringWidth-2,spot.Height-2*ringWidth-2);
                         using var texture=new TextureBrush(mark,WrapMode.Clamp);

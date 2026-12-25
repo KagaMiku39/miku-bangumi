@@ -54,8 +54,8 @@ partial class Desk {
             if(dark==night)return;
             dark=night;
             Renderer=new TrayRenderer(night);
-            BackColor=night?Color.FromArgb(33,33,34):Color.FromArgb(246,250,254);
-            ForeColor=night?Color.FromArgb(247,248,250):Color.FromArgb(32,49,68);
+            BackColor=night?Color.FromArgb(32,40,44):Color.FromArgb(246,251,251);
+            ForeColor=night?Color.FromArgb(238,248,248):Color.FromArgb(26,48,56);
         }
         protected override void OnOpening(CancelEventArgs e){
             base.OnOpening(e);
@@ -95,7 +95,7 @@ partial class Desk {
     }
 
     sealed class TrayRenderer(bool night):ToolStripRenderer {
-        readonly Color accent=night?Color.FromArgb(88,225,165):Color.FromArgb(0,151,91);
+        readonly Color accent=night?Color.FromArgb(96,224,208):Color.FromArgb(0,140,150);
         readonly Color amber=night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10);
         readonly Color rose=Desk.pink;
         readonly Color quiet=Desk.muted;
@@ -147,13 +147,13 @@ partial class Desk {
             var r=e.ToolStrip.ClientRectangle;
             if(r.Width<2||r.Height<2)return;
             using var brush=new LinearGradientBrush(r,
-                night?Color.FromArgb(37,38,40):Color.FromArgb(253,254,255),
-                night?Color.FromArgb(30,30,31):Color.FromArgb(237,245,250),70f);
+                night?Color.FromArgb(34,42,46):Color.FromArgb(251,253,253),
+                night?Color.FromArgb(27,34,38):Color.FromArgb(233,244,244),70f);
             e.Graphics.FillRectangle(brush,r);
         }
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){}
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){
-            using var pen=new Pen(night?Color.FromArgb(90,91,93):Color.FromArgb(202,215,225));
+            using var pen=new Pen(night?Color.FromArgb(78,92,96):Color.FromArgb(198,218,218));
             e.Graphics.DrawLine(pen,0,e.Item.Height/2,e.Item.Width,e.Item.Height/2);
         }
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
@@ -167,7 +167,7 @@ partial class Desk {
             if(item.Enabled&&(item.Selected||item.Pressed||checkedChoice)){
                 var r=new Rectangle(U(5),0,item.Width-U(10),item.Height);
                 var hotColor=Desk.mint;
-                var pressedColor=night?Color.FromArgb(79,85,94):Color.FromArgb(204,227,245);
+                var pressedColor=night?Color.FromArgb(66,82,88):Color.FromArgb(203,230,230);
                 using var fill=new SolidBrush(item.Pressed?pressedColor:hotColor);
                 using var hot=Round(r,U(7));
                 g.FillPath(fill,hot);
@@ -191,7 +191,7 @@ partial class Desk {
             }
             float x=U(23),y=item.Height/2f,scale=strip.DeviceDpi/96f;
             float radius=6.8f*scale;
-            var muted=night?Color.FromArgb(150,154,156):Color.FromArgb(132,149,164);
+            var muted=night?Color.FromArgb(146,168,172):Color.FromArgb(116,140,148);
             using var edge=new Pen(item.Checked?accent:muted,1.75f*scale);
             g.DrawEllipse(edge,x-radius,y-radius,2*radius,2*radius);
             if(!item.Checked)return;

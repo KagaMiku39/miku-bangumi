@@ -61,12 +61,13 @@ sealed class QueueList:ListView{
 }
 partial class Desk {
     internal static bool Night {get;private set;}
-    static readonly Color[] day=[Color.FromArgb(31,50,75), Color.FromArgb(89,108,129), Color.FromArgb(0,119,127),
-        Color.FromArgb(212,243,240),Color.FromArgb(246,249,253),Color.FromArgb(0,122,146),
-        Color.FromArgb(171,49,91),Color.FromArgb(255,234,242),Color.FromArgb(235,241,248)];
-    static readonly Color[] night=[Color.FromArgb(238,243,251),Color.FromArgb(164,177,196),Color.FromArgb(4,120,129),
-        Color.FromArgb(33,65,72),Color.FromArgb(26,29,38),Color.FromArgb(110,214,240),
-        Color.FromArgb(255,163,193),Color.FromArgb(66,42,58),Color.FromArgb(43,48,61)];
+    // 初音未来配色：青绿主调、天蓝辅调、淡粉点缀，底色一律偏青而非冷灰。
+    static readonly Color[] day=[Color.FromArgb(28,48,56), Color.FromArgb(88,113,120), Color.FromArgb(0,160,172),
+        Color.FromArgb(208,242,238),Color.FromArgb(247,251,251),Color.FromArgb(0,124,138),
+        Color.FromArgb(186,52,96),Color.FromArgb(255,236,244),Color.FromArgb(234,243,243)];
+    static readonly Color[] night=[Color.FromArgb(236,248,248),Color.FromArgb(156,182,187),Color.FromArgb(58,190,196),
+        Color.FromArgb(30,48,52),Color.FromArgb(24,32,36),Color.FromArgb(108,224,214),
+        Color.FromArgb(255,150,190),Color.FromArgb(64,34,48),Color.FromArgb(34,45,50)];
     static Color[] Palette=>Night?night:day;
     internal static Color ink=>Palette[0];
     internal static Color muted=>Palette[1];
@@ -77,12 +78,15 @@ partial class Desk {
     static Color pink=>Palette[6];
     static Color rose=>Palette[7];
     internal static Color soft=>Palette[8];
-    // 初音绿 → 蓝. The pair that carries white ink stays deep enough for a
-    // 4.5:1 contrast; the brighter pair is for graphics with no text on them.
-    internal static Color BrandA=>Night?Color.FromArgb(8,134,124):Color.FromArgb(0,132,120);
-    internal static Color BrandB=>Night?Color.FromArgb(12,114,180):Color.FromArgb(0,112,172);
-    internal static Color GlowA=>Night?Color.FromArgb(74,214,200):Color.FromArgb(57,197,187);
-    internal static Color GlowB=>Night?Color.FromArgb(88,168,246):Color.FromArgb(64,156,240);
+    // 初音绿 → 天蓝。带字的主按钮用这对亮色配深墨青文字；进度条用深一档的
+    // 那一对，才能在浅底上留住 3:1 的对比。
+    internal static Color BrandA=>Night?Color.FromArgb(70,214,200):Color.FromArgb(57,197,187);
+    internal static Color BrandB=>Night?Color.FromArgb(72,176,230):Color.FromArgb(43,179,224);
+    internal static Color BrandInk=>Color.FromArgb(16,58,66);
+    internal static Color BarA=>Night?Color.FromArgb(70,214,200):Color.FromArgb(0,132,138);
+    internal static Color BarB=>Night?Color.FromArgb(72,176,230):Color.FromArgb(0,118,168);
+    internal static Color GlowA=>Night?Color.FromArgb(94,222,210):Color.FromArgb(94,214,203);
+    internal static Color GlowB=>Night?Color.FromArgb(104,190,238):Color.FromArgb(96,198,235);
     SoftButton appearance=null!;
     [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
     const int WmSetRedraw=0x000B;
@@ -299,13 +303,13 @@ partial class Desk {
         jobs.DrawSubItem+=(_,e)=>{
             if(e.Item==null||e.SubItem==null)return;
             var rc=e.Bounds;
-            var fill=e.Item.Selected?mint:e.ItemIndex%2==0?paper:Night?Color.FromArgb(31,35,45):Color.White;
+            var fill=e.Item.Selected?mint:e.ItemIndex%2==0?paper:Night?Color.FromArgb(30,40,45):Color.White;
             using var brush=new SolidBrush(fill);
             e.Graphics.FillRectangle(brush,rc);
             if(e.ColumnIndex==2 && e.Item.Tag is Job j && tasks.TryGetValue(j.Hash,out var info) && Own(j,info) && info.progress>0 && info.progress<1){
                 int pad=LogicalToDeviceUnits(9);
                 var track=new Rectangle(rc.X+pad,rc.Bottom-LogicalToDeviceUnits(7),Math.Max(1,rc.Width-2*pad),LogicalToDeviceUnits(3));
-                using var light=new SolidBrush(soft);using var bar=Glass.Brand(track);
+                using var light=new SolidBrush(soft);using var bar=Glass.Bar(track);
                 e.Graphics.FillRectangle(light,track);track.Width=Math.Max(1,(int)(track.Width*info.progress));e.Graphics.FillRectangle(bar,track);
                 rc.Height-=LogicalToDeviceUnits(5);
             }

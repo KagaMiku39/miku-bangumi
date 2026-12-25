@@ -11,8 +11,8 @@ static class Glass {
         p.AddRoundedRectangle(r,new Size(q,q));return p;
     }
     // One disabled pair per theme, shared by buttons, switches and menu items.
-    internal static Color DisabledFill=>Desk.Night?Color.FromArgb(39,43,52):Color.FromArgb(230,235,241);
-    internal static Color DisabledInk=>Color.FromArgb(138,148,159);
+    internal static Color DisabledFill=>Desk.Night?Color.FromArgb(34,45,50):Color.FromArgb(228,238,238);
+    internal static Color DisabledInk=>Color.FromArgb(140,158,163);
     public static void Pane(Graphics g,Rectangle r,int radius,Color top,Color bottom,Color border){
         if(r.Width<2||r.Height<2)return;
         using var shape=Round(r,radius);
@@ -23,7 +23,9 @@ static class Glass {
     }
     // The brand gradient, left to right. Callers own the returned brush.
     public static LinearGradientBrush Brand(Rectangle r,float shade=0f)=>
-        new(r,Mix(Desk.BrandA,Color.Black,shade),Mix(Desk.BrandB,Color.Black,shade),25f);
+        new(r,Mix(Desk.BrandA,Desk.BrandInk,shade),Mix(Desk.BrandB,Desk.BrandInk,shade),25f);
+    // The deeper pair, for progress bars that must stay legible on a pale row.
+    public static LinearGradientBrush Bar(Rectangle r)=>new(r,Desk.BarA,Desk.BarB,0f);
     public static LinearGradientBrush Glow(Rectangle r)=>new(r,Desk.GlowA,Desk.GlowB,25f);
     // A filled pane in the brand gradient, for the surfaces that carry white ink.
     public static void BrandPane(Graphics g,Rectangle r,int radius,Color border,float shade=0f){
@@ -127,8 +129,16 @@ sealed class SoftButton:Control,IButtonControl {
         var bg=!Enabled?Glass.DisabledFill:pressed?Glass.Mix(BackColor,Color.Black,.15f):
             hot?Glass.Mix(BackColor,Desk.Night||BackColor.GetBrightness()<.5f?Color.White:Color.FromArgb(81,199,200),.12f):BackColor;
         var fg=Enabled?ForeColor:Glass.DisabledInk;
-        Color border=Glass.Mix(bg,Desk.Night?Color.White:Color.FromArgb(128,156,180),Desk.Night?.065f:.18f);
+        Color border=Glass.Mix(bg,Desk.Night?Color.White:Color.FromArgb(118,146,154),Desk.Night?.065f:.18f);
         if(Focused&&ShowFocusCues)border=Color.FromArgb(230,Desk.accent);
+        // The one filled surface carries the 初音绿 → 天蓝 gradient. Its ink is
+        // a deep teal rather than white, which is what keeps the button from
+        // reading as a glowing interface.
+        bool primary=!Navigation&&Season<0&&fg==Color.White;
+        if(primary){
+            fg=Desk.BrandInk;
+            border=Focused&&ShowFocusCues?Color.FromArgb(255,Desk.BrandInk):Glass.Mix(Desk.BrandInk,Desk.BrandA,.45f);
+        }
         if(Season>=0){
             Color tint=Season switch{0=>Color.FromArgb(77,168,236),1=>Color.FromArgb(230,106,146),2=>Color.FromArgb(224,170,38),_=>Color.FromArgb(233,131,47)};
             bool chosen=fg==Color.White;
@@ -136,10 +146,8 @@ sealed class SoftButton:Control,IButtonControl {
             var tone=Glass.Mix(Parent!.BackColor,tint,chosen?.25f:hot?.21f:.115f);
             using var shape=Glass.Round(rc,U(10));using var fill=new SolidBrush(tone);g.FillPath(fill,shape);
             if(chosen||Focused&&ShowFocusCues){using var ring=new Pen(fg,Math.Max(1,U(2)));g.DrawPath(ring,shape);}
-        }else if(!Navigation&&fg==Color.White){
-            // The primary action is the one filled surface, so it carries the
-            // 初音绿 → 蓝 gradient. Press and hover shade the gradient itself.
-            Glass.BrandPane(g,rc,U(10)-1,border,pressed?.15f:hot?.07f:0f);
+        }else if(primary){
+            Glass.BrandPane(g,rc,U(10)-1,border,pressed?.22f:hot?.10f:0f);
         }else if(!Navigation&&(!Quiet||hot||pressed||Focused&&ShowFocusCues))Glass.Pane(g,rc,U(10)-1,Glass.Mix(bg,Color.White,Desk.Night||bg.GetBrightness()<.5f?.022f:.5f),Glass.Mix(bg,Color.Black,.015f),border);
         if(Navigation){
             // A disabled navigation button answers neither hover nor press and
@@ -169,7 +177,7 @@ sealed class SoftButton:Control,IButtonControl {
         if(Symbol!=""){
             int w=TextRenderer.MeasureText(g,Text,Font,Size.Empty,flags).Width;
             if(Text.Length==0||w+U(26)<Width){
-                Glass.Glyph(g,Symbol,Text.Length==0?Width/2:(Width-w-U(7))/2,Height/2,U(15),!Enabled||fg==Color.White||Navigation?fg:Symbol=="\uE8F8"?ForeColor:Desk.accent);
+                Glass.Glyph(g,Symbol,Text.Length==0?Width/2:(Width-w-U(7))/2,Height/2,U(15),!Enabled||primary||fg==Color.White||Navigation?fg:Symbol=="\uE8F8"?ForeColor:Desk.accent);
                 rc.X+=U(21);rc.Width-=U(21);
             }
         }
@@ -241,7 +249,7 @@ sealed class SearchField:Panel {
         var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
         var r=new Rectangle(1,1,Width-3,Height-3);
         var box=Desk.Night?Desk.soft:Color.White;
-        Glass.Pane(g,r,U(11),box,box,edit.Focused?accent:Desk.Night?Color.FromArgb(67,71,84):Color.FromArgb(209,221,232));
+        Glass.Pane(g,r,U(11),box,box,edit.Focused?accent:Desk.Night?Color.FromArgb(52,66,70):Color.FromArgb(204,222,222));
         Glass.Glyph(g,"\uE721",U(18),Height/2,U(15),edit.Focused?accent:text);
         if(edit.TextLength!=0)Glass.Glyph(g,"\uE711",Width-U(17),Height/2,U(12),text);
         else{
@@ -261,7 +269,7 @@ partial class Desk {
         using var canvas=new SolidBrush(paper);
         g.FillRectangle(canvas,r);
         using var divider=new Pen(Glass.Mix(paper,muted,.24f),Math.Max(1,U(1)));
-        using var strip=new SolidBrush(Night?Color.FromArgb(31,39,50):Glass.Mix(paper,soft,.75f));
+        using var strip=new SolidBrush(Night?Color.FromArgb(30,40,45):Glass.Mix(paper,soft,.75f));
         g.FillRectangle(strip,0,0,U(193),r.Height);
         g.DrawLine(divider,U(193),0,U(193),r.Height);
         int split=U(347)+Math.Min(0,r.Height-U(DesignHeight))*3/4+Math.Max(0,r.Height-U(DesignHeight))/3;

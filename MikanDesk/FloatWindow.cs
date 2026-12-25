@@ -15,20 +15,20 @@ sealed partial class FloatWindow : Form {
     const int CardWidth=320,CardHeight=88,PanelWidth=320,Row=32,ListTop=172,Footer=10;
     // Built once per theme and reused by every frame; day is the original palette.
     static readonly FloatSkin daySkin=new(
-        Color.FromArgb(26,52,77),Color.FromArgb(69,102,126),Color.FromArgb(0,116,136),Color.FromArgb(193,59,105),
-        Color.FromArgb(232,245,255),Color.FromArgb(248,254,255),Color.FromArgb(222,249,245),Color.FromArgb(150,205,217),
-        Color.FromArgb(200,227,234),Color.FromArgb(0,132,120),Color.FromArgb(0,112,172),
-        // Hover and press stay above 4.5:1 against the teal label at 12px.
-        Color.FromArgb(210,244,244),Color.FromArgb(196,238,240),Color.FromArgb(190,236,238),
-        Color.FromArgb(188,225,231),Color.FromArgb(145,255,255,255),Color.FromArgb(211,236,241),Color.White,Color.FromArgb(188,222,230),
-        Color.FromArgb(57,197,187),Color.FromArgb(64,156,240),Color.White,Color.FromArgb(13,187,164));
+        Color.FromArgb(28,48,56),Color.FromArgb(98,124,131),Color.FromArgb(0,108,120),Color.FromArgb(186,52,96),
+        Color.FromArgb(234,248,248),Color.FromArgb(250,253,253),Color.FromArgb(223,244,242),Color.FromArgb(160,206,206),
+        Color.FromArgb(208,232,232),Color.FromArgb(0,132,138),Color.FromArgb(0,118,168),
+        // Hover and press stay above 4.5:1 against the label at 12px.
+        Color.FromArgb(210,240,238),Color.FromArgb(196,234,232),Color.FromArgb(190,230,228),
+        Color.FromArgb(188,220,220),Color.FromArgb(145,255,255,255),Color.FromArgb(211,236,241),Color.White,Color.FromArgb(188,218,218),
+        Color.FromArgb(94,214,203),Color.FromArgb(96,198,235),Color.White,Color.FromArgb(57,197,187));
     static readonly FloatSkin nightSkin=new(
-        Color.FromArgb(238,243,251),Color.FromArgb(164,177,196),Color.FromArgb(110,214,240),Color.FromArgb(255,163,193),
-        Color.FromArgb(33,40,54),Color.FromArgb(27,32,43),Color.FromArgb(23,42,49),Color.FromArgb(64,86,102),
-        Color.FromArgb(46,58,72),Color.FromArgb(74,214,200),Color.FromArgb(88,168,246),
-        Color.FromArgb(33,62,68),Color.FromArgb(43,86,90),Color.FromArgb(40,84,86),
-        Color.FromArgb(48,68,78),Color.FromArgb(20,255,255,255),Color.FromArgb(40,52,66),Color.FromArgb(60,76,94),Color.FromArgb(62,82,100),
-        Color.FromArgb(74,214,200),Color.FromArgb(88,168,246),Color.FromArgb(27,32,43),Color.FromArgb(110,214,240));
+        Color.FromArgb(236,248,248),Color.FromArgb(156,182,187),Color.FromArgb(108,224,214),Color.FromArgb(255,150,190),
+        Color.FromArgb(26,40,44),Color.FromArgb(22,33,37),Color.FromArgb(28,44,48),Color.FromArgb(66,104,106),
+        Color.FromArgb(40,58,62),Color.FromArgb(70,214,200),Color.FromArgb(72,176,230),
+        Color.FromArgb(30,52,56),Color.FromArgb(38,66,70),Color.FromArgb(34,60,64),
+        Color.FromArgb(58,84,88),Color.FromArgb(20,255,255,255),Color.FromArgb(34,52,58),Color.FromArgb(48,72,76),Color.FromArgb(44,66,72),
+        Color.FromArgb(94,222,210),Color.FromArgb(104,190,238),Color.FromArgb(22,33,37),Color.FromArgb(108,224,214));
     static FloatSkin Skin=>Desk.Night?nightSkin:daySkin;
     static Color ink=>Skin.Ink;
     static Color teal=>Skin.Teal;
