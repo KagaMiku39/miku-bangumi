@@ -75,6 +75,7 @@ sealed partial class FloatWindow : Form {
     enum Hit { None,Body,Close,Toggle,Prev,Next }
     Hit hover,pressed;
     bool dragging,dragReady;
+    long dragPresentAt;
     Point origin,anchor;
     float ScaleFactor=>DeviceDpi/96f;
 
@@ -272,6 +273,10 @@ sealed partial class FloatWindow : Form {
         card=new Point(Math.Clamp(want.X,area.Left,Math.Max(area.Left,area.Right-Width)),
                       Math.Clamp(want.Y,area.Top,Math.Max(area.Top,area.Bottom-CardPx)));
         Location=WindowTop(card);
+        // A layered window loses its picture when it is resized, and a drag can
+        // cross a monitor boundary and resize it. Repaint at a steady rate so
+        // the card never stays blank until the button is released.
+        if(Environment.TickCount64-dragPresentAt>=45){dragPresentAt=Environment.TickCount64;Present();}
     }
     protected override void OnMouseLeave(EventArgs e){
         base.OnMouseLeave(e);if(hover!=Hit.Body){hover=Hit.Body;Present();}
@@ -421,13 +426,16 @@ sealed partial class FloatWindow : Form {
             Bar(g,17,y+25,W-34,3,ep.Progress);
         }
     }
-    void Present(Point? position=null){
-        if(morphing||!IsHandleCreated||!Visible||Disposing||IsDisposed||ClientSize.IsEmpty)return;
+    bool Present(Point? position=null){
+        if(morphing||!IsHandleCreated||!Visible||Disposing||IsDisposed||ClientSize.IsEmpty)return false;
         if(surface?.Frame.Size!=ClientSize){
             surface?.Dispose();surface=new LayeredSurface(ClientSize);
         }
         using(var g=Graphics.FromImage(surface.Frame))DrawFrame(g);
-        if(!surface.Present(Handle,position??Location))throw new System.ComponentModel.Win32Exception();
+        // A refused present must not take the drag down with it. The window
+        // keeps its last good frame and the next paint tries again; throwing
+        // here left the card blank for the rest of the drag.
+        return surface.Present(Handle,position??Location);
     }
     void DrawCard(Graphics g,int height,bool details){
         // The card is drawn into a layered window, so its body may let the
