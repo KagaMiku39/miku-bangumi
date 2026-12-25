@@ -343,7 +343,26 @@ partial class Desk {
         r.Inflate(-LogicalToDeviceUnits(7),0);
         TextRenderer.DrawText(g,label,f,r,fg,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis);
     }
+    // Page visibility is asserted on every render, not only when the page
+    // changes. A control that is created or re-shown later would otherwise stay
+    // on screen over the page that is showing: the calendar's season and
+    // weekday row sits on the same band as the download list's filter tabs, the
+    // library's season and weekday pickers sit on that band too, and the two
+    // bottom action rows share one line, so a stale set reads as buttons drawn
+    // on top of each other.
+    void SyncPageVisibility(){
+        bool downloads=currentPage==Page.Downloads;
+        calendarQuery.Parent!.Visible=calendarInfo.Visible=calendarPanel.Visible=home;
+        foreach(var q in quarters)q.Visible=home;
+        foreach(var d in days.Values)d.Visible=home;
+        search.Parent!.Visible=!home;
+        summary.Visible=!home;priorityHint.Visible=downloads;jobs.Visible=downloads;
+        shelf.Visible=hints.Visible=seasonBox.Visible=library;
+        foreach(var b in shelfActions)b.Visible=library;
+        foreach(var b in jobActions)b.Visible=downloads;
+    }
     void Stats(){
+        SyncPageVisibility();
         var list=state.Jobs.Values.Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToList();
         long rate=list.Sum(t=>t.dlspeed);
         speed.Text=rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";
