@@ -97,13 +97,13 @@ partial class Desk {
     }
 
     sealed class TrayRenderer(bool night):ToolStripRenderer {
-        readonly Color accent=night?Color.FromArgb(96,232,170):Color.FromArgb(8,118,84);
+        readonly Color accent=night?Color.FromArgb(72,224,204):Color.FromArgb(8,112,102);
         readonly Color amber=night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10);
         readonly Color rose=Desk.pink;
         // A mid grey rather than the palette's muted ink: on a dark panel the
         // lighter grey reads as white next to the coloured marks.
         readonly Color quiet=night?Color.FromArgb(128,133,136):Desk.muted;
-        readonly Color sky=night?Color.FromArgb(120,240,190):Color.FromArgb(16,150,110);
+        readonly Color sky=night?Color.FromArgb(110,236,224):Color.FromArgb(16,142,128);
         internal enum Tone { Accent, Amber, Rose, Quiet, Sky }
         // 同一族共用一个形状，也共用一个颜色。族内只靠实心或描边、以及
         // 图形细节区分。这与新番表那颗收藏星的做法一致：实心与描边只是
@@ -123,30 +123,31 @@ partial class Desk {
                 "选集下载…"=>new("~",Tone.Sky,false),
                 "仅此番下载计划…"=>new("~",Tone.Sky,true,2),
                 "外部下载…"=>new("~",Tone.Sky,false,1),
-                "下载目录" or "打开下载目录"=>new("~",Tone.Sky,true),
+                // 打开目录类动作归入目录族：它打开的是文件夹，不是下载任务。
+                "下载目录" or "打开下载目录"=>new("\uED25",Tone.Accent),
                 // 其余按动作本身取图形。
-                "打开米库追番" or "打开窗口"=>new("\uE80F",Tone.Quiet),
+                "打开米库追番" or "打开窗口"=>new("\uE80F",Tone.Accent),
                 "显示悬浮窗"=>new("\uE7B3",Tone.Accent),
-                "隐藏悬浮窗"=>new("\uED1A",Tone.Quiet),
+                "隐藏悬浮窗"=>new("\uED1A",Tone.Accent),
                 "缩为小球"=>new("\uE73F",Tone.Accent),
                 "展开悬浮窗"=>new("\uE740",Tone.Accent),
                 "展开详情"=>new("\uE70D",Tone.Accent),
                 "收起详情"=>new("\uE70E",Tone.Accent),
-                "打开目录"=>new("\uED25",Tone.Quiet),
-                "浏览文件夹"=>new("\uE8B7",Tone.Quiet),
+                "打开目录"=>new("\uED25",Tone.Accent),
+                "浏览文件夹"=>new("\uE8B7",Tone.Accent),
                 "修改下载路径…"=>new("\uE8B7",Tone.Accent),
-                "扫描已有番剧"=>new("\uE8FE",Tone.Quiet),
+                "扫描已有番剧"=>new("\uE8FE",Tone.Accent),
                 "添加磁链…"=>new("\uE710",Tone.Accent),
                 "动漫花园"=>new("\uE774",Tone.Accent),
-                "设置"=>new("\uE713",Tone.Quiet),
+                "设置"=>new("\uE713",Tone.Accent),
                 "退出米库追番" or "退出"=>new("\uE7E8",Tone.Rose),
                 "播放 Enter"=>new("\uE768",Tone.Accent),
                 "继续所选"=>new("\uE761",Tone.Accent),
-                "暂停所选"=>new("\uE769",Tone.Quiet),
+                "暂停所选"=>new("\uE769",Tone.Rose),
                 "换下载器…"=>new("\uE8AB",Tone.Accent),
-                "复制原目录"=>new("\uE8C8",Tone.Quiet),
+                "复制原目录"=>new("\uE8C8",Tone.Accent),
                 "取消追番"=>new("\uE8F8",Tone.Rose),
-                "Bangumi 搜索"=>new("\uE721",Tone.Quiet),
+                "Bangumi 搜索"=>new("\uE721",Tone.Accent),
                 _=>new("\uE8A7",Tone.Quiet)};
         }
         Color Ink(Tone tone)=>tone switch{

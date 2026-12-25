@@ -62,13 +62,13 @@ sealed class QueueList:ListView{
 partial class Desk {
     internal static bool Night {get;private set;}
     // 初音未来配色：绿色主调、淡粉点缀。白天是带一点绿的浅底，夜间是近黑。
-    static readonly Color[] day=[Color.FromArgb(24,46,42), Color.FromArgb(86,112,106), Color.FromArgb(10,128,92),
-        Color.FromArgb(214,244,232),Color.FromArgb(247,251,250),Color.FromArgb(8,118,84),
-        Color.FromArgb(186,52,96),Color.FromArgb(255,236,244),Color.FromArgb(232,243,240)];
+    static readonly Color[] day=[Color.FromArgb(24,46,44), Color.FromArgb(84,110,106), Color.FromArgb(10,122,110),
+        Color.FromArgb(212,244,240),Color.FromArgb(247,251,250),Color.FromArgb(8,112,102),
+        Color.FromArgb(186,52,96),Color.FromArgb(255,236,244),Color.FromArgb(230,243,241)];
     // 夜间是「亮黑」：页面接近纯黑，层级靠更亮的一档区分，文字与强调色
     // 都取高亮值。灰底配灰字是之前「灰得一塌糊涂」的来源。
-    static readonly Color[] night=[Color.FromArgb(245,248,247),Color.FromArgb(172,186,182),Color.FromArgb(26,160,110),
-        Color.FromArgb(14,44,34),Color.FromArgb(9,10,11),Color.FromArgb(96,232,170),
+    static readonly Color[] night=[Color.FromArgb(245,248,247),Color.FromArgb(172,186,184),Color.FromArgb(22,152,138),
+        Color.FromArgb(12,40,38),Color.FromArgb(9,10,11),Color.FromArgb(72,224,204),
         Color.FromArgb(255,150,190),Color.FromArgb(48,24,34),Color.FromArgb(24,27,28)];
     static Color[] Palette=>Night?night:day;
     internal static Color ink=>Palette[0];
@@ -82,17 +82,17 @@ partial class Desk {
     internal static Color soft=>Palette[8];
     // 绿色主按钮。带字的主按钮用这对亮色配深墨绿文字；进度条用深一档的
     // 那一对，才能在浅底上留住 3:1 的对比。
-    internal static Color BrandA=>Night?Color.FromArgb(46,204,146):Color.FromArgb(40,170,126);
-    internal static Color BrandB=>Night?Color.FromArgb(96,232,170):Color.FromArgb(56,190,140);
-    internal static Color BrandInk=>Color.FromArgb(6,32,22);
+    internal static Color BrandA=>Night?Color.FromArgb(38,196,172):Color.FromArgb(34,162,146);
+    internal static Color BrandB=>Night?Color.FromArgb(72,224,204):Color.FromArgb(50,182,166);
+    internal static Color BrandInk=>Color.FromArgb(6,30,30);
     // 危险操作用的红。压在上面的白字在日间 5.1:1、夜间 4.6:1。
     internal static Color DangerA=>Night?Color.FromArgb(200,72,88):Color.FromArgb(198,58,74);
     internal static Color DangerB=>Night?Color.FromArgb(178,58,74):Color.FromArgb(176,44,60);
     internal static Color DangerInk=>Color.FromArgb(70,14,24);
-    internal static Color BarA=>Night?Color.FromArgb(46,204,146):Color.FromArgb(10,128,92);
-    internal static Color BarB=>Night?Color.FromArgb(96,232,170):Color.FromArgb(16,150,110);
-    internal static Color GlowA=>Night?Color.FromArgb(120,240,190):Color.FromArgb(120,210,170);
-    internal static Color GlowB=>Night?Color.FromArgb(150,245,205):Color.FromArgb(150,225,190);
+    internal static Color BarA=>Night?Color.FromArgb(38,196,172):Color.FromArgb(10,122,110);
+    internal static Color BarB=>Night?Color.FromArgb(72,224,204):Color.FromArgb(16,142,128);
+    internal static Color GlowA=>Night?Color.FromArgb(110,236,224):Color.FromArgb(110,214,200);
+    internal static Color GlowB=>Night?Color.FromArgb(150,246,238):Color.FromArgb(146,230,218);
     SoftButton appearance=null!;
     [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
     [DllImport("user32.dll")]static extern bool RedrawWindow(IntPtr window,IntPtr update,IntPtr clip,uint flags);

@@ -11,8 +11,8 @@ static class Glass {
         p.AddRoundedRectangle(r,new Size(q,q));return p;
     }
     // One disabled pair per theme, shared by buttons, switches and menu items.
-    internal static Color DisabledFill=>Desk.Night?Color.FromArgb(26,30,29):Color.FromArgb(228,238,234);
-    internal static Color DisabledInk=>Color.FromArgb(136,150,146);
+    internal static Color DisabledFill=>Desk.Night?Color.FromArgb(26,30,29):Color.FromArgb(228,238,235);
+    internal static Color DisabledInk=>Color.FromArgb(136,150,147);
     public static void Pane(Graphics g,Rectangle r,int radius,Color top,Color bottom,Color border){
         if(r.Width<2||r.Height<2)return;
         using var shape=Round(r,radius);
@@ -145,7 +145,7 @@ sealed class SoftButton:Control,IButtonControl {
         g.SmoothingMode=SmoothingMode.AntiAlias;
         var rc=new Rectangle(1,1,Width-2,Height-2);
         var bg=!Enabled?Glass.DisabledFill:pressed?Glass.Mix(BackColor,Color.Black,.15f):
-            hot?Glass.Mix(BackColor,Desk.Night||BackColor.GetBrightness()<.5f?Color.White:Color.FromArgb(81,199,150),.12f):BackColor;
+            hot?Glass.Mix(BackColor,Desk.Night||BackColor.GetBrightness()<.5f?Color.White:Color.FromArgb(81,199,180),.12f):BackColor;
         var fg=Enabled?ForeColor:Glass.DisabledInk;
         Color border=Glass.Mix(bg,Desk.Night?Color.White:Color.FromArgb(118,146,154),Desk.Night?.065f:.18f);
         if(Focused&&ShowFocusCues)border=Color.FromArgb(230,Desk.accent);
@@ -284,9 +284,12 @@ sealed class SearchField:Panel {
         var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
         var r=new Rectangle(1,1,Width-3,Height-3);
         var box=Desk.Night?Desk.soft:Color.White;
-        Glass.Pane(g,r,U(11),box,box,edit.Focused?accent:Desk.Night?Color.FromArgb(46,54,52):Color.FromArgb(204,224,216));
-        Glass.Glyph(g,"\uE721",U(18),Height/2,U(15),edit.Focused?accent:text);
-        if(edit.TextLength!=0)Glass.Glyph(g,"\uE711",Width-U(17),Height/2,U(12),text);
+        Glass.Pane(g,r,U(11),box,box,edit.Focused?accent:Desk.Night?Color.FromArgb(44,54,53):Color.FromArgb(204,224,216));
+        // The magnifier and the clear mark always wear the accent. Only the
+        // focused field used to be tinted, which made one search box look
+        // coloured and the next one grey.
+        Glass.Glyph(g,"\uE721",U(18),Height/2,U(15),accent);
+        if(edit.TextLength!=0)Glass.Glyph(g,"\uE711",Width-U(17),Height/2,U(12),accent);
         else{
             if(IsPrompt)TextRenderer.DrawText(g,edit.PlaceholderText,edit.Font,new Rectangle(U(36),0,Width-U(Width<U(180)?45:99),Height),text,TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
             if(Width<U(180))return;
