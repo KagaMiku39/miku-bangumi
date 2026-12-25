@@ -96,7 +96,10 @@ partial class Desk {
     // while the switch is still running.
     static void SetRedraw(Control root,bool on){
         if(root.IsHandleCreated)SendMessage(root.Handle,WmSetRedraw,on?1:0,IntPtr.Zero);
-        foreach(Control child in root.Controls)SetRedraw(child,on);
+        // Waking a hidden subtree makes its controls paint again, even though
+        // the page they belong to is not on screen. Only the visible part of
+        // the tree has to be held still.
+        if(root.Visible)foreach(Control child in root.Controls)SetRedraw(child,on);
     }
     internal void SetTheme(bool dark,bool persist=false){
         if(Night!=dark){

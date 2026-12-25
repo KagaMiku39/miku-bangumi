@@ -98,6 +98,10 @@ static class Seasons {
 partial class Desk {
     Action<string> OpenCalendarLink=Open;
     readonly Panel calendarPanel=new();
+    // The calendar's own top row shares its band with the download list's
+    // filter tabs, so the page switch has to put these buttons away itself.
+    internal readonly List<SoftButton> quarters=new();
+    internal readonly Dictionary<int,SoftButton> days=new();
     Label calendarInfo=null!;
     CalendarGrid calendarGrid=null!;
     TextBox calendarQuery=null!;
@@ -189,8 +193,6 @@ partial class Desk {
         grid.ChooseDownload=row=>_=DownloadFromCalendar(row,true,true);
         grid.DownloadAll=row=>_=DownloadFromCalendar(row,false,all:true);
         grid.OpenTitle=id=>{var row=grid.Items.FirstOrDefault(a=>a.Id==id);if(row!=null)Details(row);};
-        var quarters=new List<SoftButton>();
-        var days=new Dictionary<int,SoftButton>();
         CancellationTokenSource fetch=new();
         bool cached=false;
         void SelectTab(SoftButton b,bool on){b.Quiet=true;b.BackColor=on?aqua:soft;b.ForeColor=on?Color.White:ink;}

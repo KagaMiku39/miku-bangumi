@@ -283,6 +283,12 @@ partial class Desk{
             navigation[i].ForeColor=i==(int)page?Color.White:ink;
         }
         calendarQuery.Parent!.Visible=calendarInfo.Visible=calendarPanel.Visible=home;
+        // The calendar's season and weekday row sits on the same band as the
+        // download list's filter tabs. Hiding the panel alone is not enough:
+        // a theme switch wakes the hidden subtree and those buttons paint
+        // straight over the download list. Put them away explicitly.
+        foreach(var q in quarters)q.Visible=home;
+        foreach(var d in days.Values)d.Visible=home;
         search.Parent!.Visible=!home;
         summary.Visible=!home;priorityHint.Visible=downloads;jobs.Visible=downloads;shelf.Visible=hints.Visible=seasonBox.Visible=library;
         search.PlaceholderText=library?"搜索番剧":"搜索任务";

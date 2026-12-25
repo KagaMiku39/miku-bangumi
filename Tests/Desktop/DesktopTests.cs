@@ -479,6 +479,7 @@ static partial class DesktopTests {
         desk.ExercisePlanNaming();
         desk.ExerciseMenuMarks();
         desk.ExerciseFrost();
+        desk.ExerciseCalendarRowHidden();
         desk.ExerciseThemeSwitch();
         desk.ExerciseFloatKeepsPosition();
         desk.ExerciseCalendarRingColor();
