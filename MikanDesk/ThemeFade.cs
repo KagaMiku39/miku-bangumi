@@ -13,13 +13,14 @@ sealed class ThemeFade:Form {
     readonly Desk desk;
     readonly bool pageCover;
     int paperAlpha;
+    byte opacity=255;
     readonly Point offset;
     readonly FloatWindow? card;
     Bitmap? oldCard;
     protected override bool ShowWithoutActivation=>true;
     protected override CreateParams CreateParams{
         get{var cp=base.CreateParams;cp.ExStyle|=0x08000000|0x80|0x20;
-            if(pageCover)cp.ExStyle|=0x80000; // WS_EX_LAYERED
+            cp.ExStyle|=0x80000; // WS_EX_LAYERED
             return cp;}
     }
     ThemeFade(Desk owner,LayeredSurface image,Rectangle area,FloatWindow? ball,bool page){
@@ -28,7 +29,6 @@ sealed class ThemeFade:Form {
         offset=new Point(owner.Left-area.Left,owner.Top-area.Top);
         FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
         StartPosition=FormStartPosition.Manual;Bounds=area;
-        if(!page)Opacity=.999;
         SetStyle(ControlStyles.Opaque,true);
         timer.Tick+=(_,_)=>{
             double ms=elapsed.Elapsed.TotalMilliseconds;
@@ -41,24 +41,18 @@ sealed class ThemeFade:Form {
                     g.FillRectangle(brush,-offset.X,-offset.Y,Width,Height);
                 }
                 paperAlpha=next;
-                if(!PresentPage(255)){Stop(this,EventArgs.Empty);return;}
+                if(!PresentFrame(255)){Stop(this,EventArgs.Empty);return;}
                 if(paperAlpha<255)return;
             }
             double t=Math.Clamp(pageCover?(ms-65)/115:ms/210,0,1);
             if(t>=1){Stop(this,EventArgs.Empty);return;}
             double alpha=1-t*t*(3-2*t);
-            if(pageCover){
-                if(!PresentPage((byte)Math.Round(255*alpha)))Stop(this,EventArgs.Empty);
-                return;
-            }
-            Opacity=alpha;
-            card?.BlendTheme(oldCard,(float)Opacity);
+            opacity=(byte)Math.Round(255*alpha);
+            if(!PresentFrame(opacity)){Stop(this,EventArgs.Empty);return;}
+            card?.BlendTheme(oldCard,opacity/255f);
         };
     }
-    bool PresentPage(byte opacity)=>frame.PresentSnapshot(Handle,Bounds,new Point(-offset.X,-offset.Y),opacity);
-    protected override void OnPaint(PaintEventArgs e){
-        if(!pageCover)frame.CopyTo(e.Graphics,offset);
-    }
+    bool PresentFrame(byte alpha)=>frame.PresentSnapshot(Handle,Bounds,new Point(-offset.X,-offset.Y),alpha);
     void Stop(object? sender,EventArgs e){
         Dispose();
         if(card is {IsDisposed:false})card.RefreshTheme();
@@ -93,20 +87,22 @@ sealed class ThemeFade:Form {
             if(!image.CaptureWindow(owner.Handle))return null;
             if(owner.fade is {pageCover:false} previous&&!page){
                 using var g=Graphics.FromImage(image.Frame);
-                Blend(g,previous.frame.Frame,(float)previous.Opacity);
+                Blend(g,previous.frame.Frame,previous.opacity/255f);
             }
             layer=new ThemeFade(owner,image,bounds,ball,page);
             layer.oldCard=ball?.ThemeSnapshot();
-            // A newly shown opacity window can expose a white backing store before
-            // its first WM_PAINT. Submit the complete page while still hidden.
-            if(page){
-                layer.Owner=owner;
-                layer.TopMost=owner.TopMost;
-                if(!layer.PresentPage(255))return null;
-            }
+            // Submit the complete snapshot before Show, including the caption
+            // for theme changes. Form.Opacity would require a later WM_PAINT.
+            layer.Owner=owner;
+            // The owned theme window already stays above the desk. Forcing
+            // TopMost here can take focus from the active search edit.
+            if(page)layer.TopMost=owner.TopMost;
+            if(!layer.PresentFrame(255))return null;
             layer.Show(owner);
-            if(!page)layer.Update();
-            owner.fade?.Dispose();
+            // Page transitions do not animate the floating card. Finish any
+            // interrupted theme blend instead of leaving a partial palette.
+            if(page&&owner.fade is {pageCover:false} theme)theme.Stop(null,EventArgs.Empty);
+            else owner.fade?.Dispose();
             owner.fade=layer;
             owner.LocationChanged+=layer.Stop;owner.SizeChanged+=layer.Stop;owner.VisibleChanged+=layer.Stop;
             return layer;

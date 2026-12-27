@@ -7,6 +7,7 @@ partial class Desk {
     [DllImport("user32.dll")]static extern IntPtr GetDC(IntPtr window);
     [DllImport("user32.dll")]static extern int ReleaseDC(IntPtr window,IntPtr dc);
     [DllImport("gdi32.dll")]static extern bool StretchBlt(IntPtr dst,int x,int y,int w,int h,IntPtr src,int left,int top,int width,int height,uint op);
+    [DllImport("user32.dll")]static extern bool GetLayeredWindowAttributes(IntPtr window,out uint key,out byte alpha,out uint flags);
     internal void PreviewTheme(bool record,bool pages=false){
         Text="米库追番  ·  明暗切换验收（模拟数据，空格切换，Esc 退出）";
         for(int i=1;i<=54;i++){
@@ -58,19 +59,40 @@ partial class Desk {
             }
             for(int i=0;i<4;i++){
                 await Task.Delay(500);
+                var previous=fade;
                 var sw=Stopwatch.StartNew();
                 SetTheme(!Night,true);
                 Console.WriteLine($"switch {i}: {sw.ElapsedMilliseconds}ms");
+                DesktopTests.Check(previous==null||previous.IsDisposed,"previous transition released");
+                // Form.Opacity uses SetLayeredWindowAttributes, unlike a precomposed snapshot.
+                if(!Motion.Reduced()&&!SystemInformation.HighContrast)
+                    DesktopTests.Check(fade is {Visible:true} current&&current.Owner==this&&
+                        !GetLayeredWindowAttributes(current.Handle,out _,out _,out _),
+                        "theme shows a precomposed layered snapshot");
             }
             await capture;
-            search.Focus();
+            Activate();
+            DesktopTests.Check(search.Focus()&&search.Focused,"search focused before reversal");
             SetTheme(true,true);
+            DesktopTests.Check(search.Focused,"first switch keeps search focused");
             await Task.Delay(65);
             PostMessageW(search.Handle,0x0102,(IntPtr)'星',1);
             SetTheme(false,true);
             await Task.Delay(400);
-            DesktopTests.Check(search.Focused&&search.Text=="星"&&!Night&&fade==null&&OrphanCount(this)==0&&jobs.Items.Count==54,
-                "rapid reversal preserves input, theme, rows and visibility, releases overlay");
+            DesktopTests.Check(search.Focused,"rapid reversal retains search focus");
+            DesktopTests.Check(search.Text=="星","rapid reversal delivers queued input");
+            DesktopTests.Check(!Night&&fade==null&&OrphanCount(this)==0&&jobs.Items.Count==54,
+                "rapid reversal preserves theme, rows and visibility, releases overlay");
+            SetTheme(true,true);
+            var interrupted=fade;
+            SelectPage(Page.Library);
+            DesktopTests.Check(interrupted==null||interrupted.IsDisposed,"page change releases theme overlay");
+            var pageOverlay=fade;
+            SetTheme(false,true);
+            DesktopTests.Check(pageOverlay==null||pageOverlay.IsDisposed,"theme change releases page overlay");
+            await Task.Delay(400);
+            DesktopTests.Check(fade==null&&shelf.Visible&&!jobs.Visible&&OrphanCount(this)==0,
+                "interleaved transitions settle on library without stale controls");
             Close();
         };
         Application.Run(this);
