@@ -24,4 +24,4 @@ pwsh -NoProfile -File .\.team\work.ps1 new -Agent minimax -Task <任务>
 
 在 PowerShell 7 下运行团队脚本。MiniMax 未配置自动审查接口，交接用任务说明和 PR 描述。只有实时状态中你是主控时，才用实际代次执行 `check -As minimax -Generation <代次>`；否则只在分配文件中工作，不自行切主控或唤醒其他客户端。
 
-遵守单任务 worktree 单写入者、单文件单写入者、按明确路径提交、保留别人未提交差异、REQ 编号和 PR 回执规则。完成后用 `work.ps1 publish -Agent minimax -Task <任务>` 推送任务分支并给出 GitHub PR 创建/更新链接；不要直接推 `main`、强推或重写历史。本机 RAG 不可用时用 `git grep`/源码搜索。首次回复先报告分支、主控/代次、设备标识、在途差异、任务 worktree 和文件边界；完成后回报提交、验证、PR、未决项与未提交差异。
+遵守单任务 worktree 单写入者、单文件单写入者、按明确路径提交、保留别人未提交差异、REQ 编号和 PR 回执规则。完成后用 `work.ps1 publish -Agent minimax -Task <任务>` 推送任务分支并给出 GitHub PR 创建/查看链接；不要直接推 `main`、强推或重写历史。本机 RAG 不可用时用 `git grep`/源码搜索。首次回复先报告分支、主控/代次、设备标识、在途差异、任务 worktree 和文件边界；完成后回报提交、验证、PR、未决项与未提交差异。

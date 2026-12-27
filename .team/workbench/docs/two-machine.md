@@ -8,7 +8,7 @@
 2. **`main` 是整合基线**：规范主工作树始终停留在 `main` 并保持干净，用来同步基线、创建任务 worktree、查看状态，不直接堆业务改动。
 3. **一个任务一个分支 + 一个 worktree**：分支和工作树同名，格式 `<设备>-<端>-<任务>`，例如 `pc-a-dsh-req-030`。同一台电脑上的 DSH、Codex、MiniMax 可以各自处理不同任务，不再争用同一个文件工作树。
 4. **提交经 GitHub PR 合入**：任务分支先推送，再创建 PR；审查和测试通过后合入 `main`。另一台执行 `sync` 后才把新 `main` 作为基线。禁止强推、重写已推送历史或绕过 PR 直接推送 `main`。
-5. **协调在 GitHub 上留痕**：任务说明、回执、`control.json` 属于本机运行状态，不进 Git；跨设备分工用 GitHub Issue / PR 描述 / 审查记录说明任务编号、负责人、文件边界与依赖，需求台账条目随分支提交。
+5. **协调在 GitHub 上留痕**：新生成的任务说明、回执和 `control.json` 默认属于本机运行状态，不进 Git；跨设备分工用 GitHub Issue / PR 描述 / 审查记录说明任务编号、负责人、文件边界与依赖，需求台账条目随分支提交。仓库历史上仍跟踪 7 个旧任务/回执文件（见 [security.md](security.md)），不要把“新回执默认不同步”误解为这些历史文件也不可见。
 
 同机三端的主控记录仍按 `.team/README.md` 管理；它只约束本机，不是跨设备锁。两台设备之间靠独立 worktree、唯一分支名和 PR 顺序协调。
 
@@ -31,7 +31,7 @@ DSH/Codex/MiniMax 在各自界面打开规范仓库路径。任务开始时进�
 
 ## 日常开发流程
 
-以下命令都在规范仓库 `D:\agent\ai\software\miku-bangumi` 下执行。`work.ps1` 不会替你提交、还原或删除任何改动。
+以下命令都在规范仓库 `D:\agent\ai\software\miku-bangumi` 下执行；脚本可从任务 worktree 内调用，会通过 Git common-dir 定位规范仓库根。`work.ps1` 不会暂存/提交工作区里的业务改动，也不会还原或删除文件；只有 `sync -Agent ... -Task ...` 在分支分叉时会执行 `git merge --no-edit origin/main` 并生成合并提交。
 
 ```powershell
 # 1. 同步规范 main（要求主工作树干净；只会快进）
@@ -74,7 +74,7 @@ pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task req-030
 2. **小步提交、尽早推送分支**：分支名包含设备标识，远端不会同名碰撞；不要长期只在本地保留大量未推送提交。
 3. **整合只进 `main`**：通过 PR 合并，不在主工作树直接改业务文件。`main` 必须保持可构建；合并前在任务 worktree 验证。合并冲突在任务分支解决，不把冲突带进规范主工作树。
 4. **依赖顺序**：后一个任务若依赖前一个 PR，优先等它合并后从新 `origin/main` 开分支；不要从别人的未合并工作树复制文件。
-5. **任务文件不同步**：`.team/tasks`、`.team/handoff`、`.team/control.json` 是本机文件，GitHub 上不可见；需要对方看到的内容写进 Issue/PR 或已被版本控制的文档。跟踪的 `.team/requirements.md`、`AGENTS.md` 和本页随 PR 审阅。
+5. **新任务文件默认不同步**：新生成的 `.team/tasks`、`.team/handoff` 内容和 `.team/control.json` 默认不随 Git 同步；需要对方看到的内容写进 Issue/PR 或已被版本控制的文档。仓库仍跟踪 7 个历史任务/回执文件，会随 clone 出现，不要把新本机回执强行加入版本控制。跟踪的 `.team/requirements.md`、`AGENTS.md` 和本页随 PR 审阅。
 6. **硬性限制**：不直接 `git push origin main`、不 `git push --force`、不 `rebase` 已推送分支、不 `reset --hard` / `clean` / `stash` / `restore` 别人的现场、不 `git add .`、不 `git commit -a`。不改写历史，不把 `.git` 复制到另一台电脑。
 7. **建议的分支保护**：由仓库管理员在 GitHub 为 `main` 开启“Require a pull request before merging”等保护规则，把约定变成平台强制。仓库脚本不会自行修改 GitHub 设置；在开启前仍遵守上述 PR 流程。
 

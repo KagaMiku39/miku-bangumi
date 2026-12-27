@@ -36,7 +36,8 @@
 
 - 任务分支和工作树目录 `<设备>-<端>-<任务>` 含设备标识，避免两台电脑在远端同名冲突；工作树池在 `.agents/worktrees`，与规范 clone 共享对象库，但仓库根 `.gitignore` 和池内 `.gitignore` 都排除其内容。
 - 任务 worktree 内的未提交文件只存在本机；不通过网盘、聊天、压缩包或复制 `.git` 同步。要交给另一台，先形成任务分支提交并推送，再通过 GitHub PR 审查。
-- `.team/tasks`、`.team/handoff`、`control.json` 和 `flash-review.yml` 是本机运行信息；跨设备任务说明写进 GitHub Issue/PR 或受版本控制的文件。
+- 新生成的 `.team/tasks`、`.team/handoff` 内容以及 `control.json`、`flash-review.yml` 属于本机运行信息，默认不入 Git；跨设备任务说明写进 GitHub Issue/PR 或受版本控制的文件。
+- 历史例外：仓库当前仍跟踪 7 个旧任务/回执文件（`.team/tasks/{docs-02,login-01,net-03}.md`、`.team/handoff/{docs-02,installer-04,login-01,net-03}.md`），`.gitignore` 保留了 4 条旧白名单。它们会随 clone 同步，含旧机路径等历史本机信息但不含有效凭据；不要再把新本机回执强行加入版本控制，后续可在单独变更中评估是否从索引移除。
 
 ## 发布前自检
 

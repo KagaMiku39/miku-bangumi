@@ -9,7 +9,24 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($ProjectRoot)) {
-    $ProjectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
+    $scriptCheckout = Join-Path $PSScriptRoot '..\..\..'
+    $oldPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $commonLines = @(& git --no-pager -C $scriptCheckout rev-parse --path-format=absolute --git-common-dir 2>$null)
+        $commonCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $oldPreference
+    }
+    if ($commonCode -ne 0 -or $commonLines.Count -eq 0 -or [string]::IsNullOrWhiteSpace([string]$commonLines[-1])) {
+        throw "Cannot locate the canonical Git repository from: $scriptCheckout"
+    }
+    $commonDir = [IO.Path]::GetFullPath(([string]$commonLines[-1]).Trim())
+    $ProjectRoot = Split-Path -Parent $commonDir
+    if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot '.git'))) {
+        throw "Git common dir is not inside an expected repository: $commonDir"
+    }
 }
 if ([string]::IsNullOrWhiteSpace($AgentRoot)) {
     throw 'AgentRoot must not be empty.'

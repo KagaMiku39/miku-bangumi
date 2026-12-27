@@ -16,7 +16,7 @@ GPT / Codex、DSH、MiniMax 在每个本机规范仓库 `D:\agent\ai\software\mi
 
 ## 任务与回执
 
-- 本机任务说明放 `.team/tasks`，回执写 `.team/handoff` 同名文件；这些是本机运行状态，不进 Git，也不跨电脑同步。跨设备任务用 GitHub Issue/PR 或受版本控制的文档承载说明和验收。
+- 本机任务说明放 `.team/tasks`，回执写 `.team/handoff` 同名文件；新生成内容默认是本机运行状态，不进 Git，也不跨电脑同步；仓库历史仍跟踪 7 个旧任务/回执文件（见 `workbench/docs/security.md`）。跨设备任务用 GitHub Issue/PR 或受版本控制的文档承载说明和验收。
 - DSH 或 MiniMax 会话接收任务路径即可工作；主控用 `git worktree list`、各自的 `git status` 和 PR 差异核对边界。回执只是报告，不扩大授权；未收到回执先检查会话，避免重复发单。
 - `team.ps1 review` 仅供脱敏短片段只读审查，headless 登录尚未验证成功。桌面任务独立于脚本计数，本轮上限两次。不自动互调、充值或复制凭据。不要将数据库、配置、个人链接、缓存、视频、用户日志和发布目录提交到 Git。
 

@@ -7,7 +7,24 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($ProjectRoot)) {
-    $ProjectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..'))
+    $scriptCheckout = Join-Path $PSScriptRoot '..\..\..'
+    $oldPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $commonLines = @(& git --no-pager -C $scriptCheckout rev-parse --path-format=absolute --git-common-dir 2>$null)
+        $commonCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $oldPreference
+    }
+    if ($commonCode -ne 0 -or $commonLines.Count -eq 0 -or [string]::IsNullOrWhiteSpace([string]$commonLines[-1])) {
+        throw "Cannot locate the canonical Git repository from: $scriptCheckout"
+    }
+    $commonDir = [IO.Path]::GetFullPath(([string]$commonLines[-1]).Trim())
+    $ProjectRoot = Split-Path -Parent $commonDir
+    if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot '.git'))) {
+        throw "Git common dir is not inside an expected repository: $commonDir"
+    }
 }
 if ([string]::IsNullOrWhiteSpace($AgentRoot)) {
     throw 'AgentRoot must not be empty.'
@@ -58,7 +75,7 @@ Write-Host "AgentRoot:   $AgentRoot"
 Write-Host ''
 
 if ($PSVersionTable.PSVersion.Major -ge 7) {
-    Add-Result 'PASS' 'PowerShell' ("{0} (team.ps1 requires 7+)" -f $PSVersionTable.PSVersion.ToString())
+    Add-Result 'PASS' 'PowerShell' ("{0} (team.ps1 and work.ps1 require 7+)" -f $PSVersionTable.PSVersion.ToString())
 }
 else {
     Add-Result 'WARN' 'PowerShell' ("{0} found; install PowerShell 7 before running .team\team.ps1" -f $PSVersionTable.PSVersion.ToString())
@@ -67,7 +84,15 @@ else {
 $gitCommand = Get-Command git -ErrorAction SilentlyContinue
 $gitAvailable = $null -ne $gitCommand
 if ($gitAvailable) {
-    Add-Result 'PASS' 'git' ([string](& git --version))
+    $gitVersionText = [string](& git --version)
+    Add-Result 'PASS' 'git' $gitVersionText
+    if ($gitVersionText -match '(\d+)\.(\d+)') {
+        $gitMajor = [int]$Matches[1]
+        $gitMinor = [int]$Matches[2]
+        if ($gitMajor -lt 2 -or ($gitMajor -eq 2 -and $gitMinor -lt 31)) {
+            Add-Result 'WARN' 'Git version' 'Git 2.31+ is recommended for --path-format=absolute worktree root resolution'
+        }
+    }
 }
 else {
     Add-Result 'FAIL' 'git' 'git was not found on PATH'
@@ -278,13 +303,16 @@ else {
 $helper = ''
 $oldPreference = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
-$helper = @(& git config --global credential.helper 2>$null) -join ''
+if ($gitAvailable) {
+    $helperLines = @(& git config --show-origin --get-all credential.helper 2>$null | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $helper = ($helperLines | ForEach-Object { ([string]$_).Trim() -replace '\s+', ' ' }) -join '; '
+}
 $ErrorActionPreference = $oldPreference
 if (-not [string]::IsNullOrWhiteSpace($helper)) {
     Add-Result 'PASS' 'Git credential helper' $helper
 }
 else {
-    Add-Result 'WARN' 'Git credential helper' 'not configured globally; use Git Credential Manager for the private clone/push'
+    Add-Result 'WARN' 'Git credential helper' 'not configured in any scope; use Git Credential Manager for the private clone/push'
 }
 
 $ragScript = Join-Path $AgentRoot 'ai\projects\rag\search.ps1'

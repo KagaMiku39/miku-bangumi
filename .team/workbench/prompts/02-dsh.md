@@ -26,4 +26,4 @@ pwsh -NoProfile -File .\.team\work.ps1 new -Agent dsh -Task <任务>
 
 在 PowerShell 7 下运行团队脚本。只有你在本机实时状态中是主控时，才用实际代次执行 `check -As dsh -Generation <代次>`；否则只做分配给你的文件。不要自行切换主控或把另一台的 `control.json`、会话、插件本地修复搬过来。
 
-开发遵循单任务 worktree 单写入者、单文件单写入者、按明确路径提交、保留他人差异、REQ 编号和 PR 回执规则。完成后 `work.ps1 publish -Agent dsh -Task <任务>` 推送分支并给出 PR 创建/更新链接；不要直接推 `main`、强推、重写历史或使用 `git add .`。本机 RAG 不可用时用 `git grep`/源码搜索。首次写入前先报告当前分支、主控/代次、设备标识、在途差异、分配到的 worktree 和允许文件；完成后给出提交、验证、PR、未决项。
+开发遵循单任务 worktree 单写入者、单文件单写入者、按明确路径提交、保留他人差异、REQ 编号和 PR 回执规则。完成后 `work.ps1 publish -Agent dsh -Task <任务>` 推送分支并给出 PR 创建/查看链接；不要直接推 `main`、强推、重写历史或使用 `git add .`。本机 RAG 不可用时用 `git grep`/源码搜索。首次写入前先报告当前分支、主控/代次、设备标识、在途差异、分配到的 worktree 和允许文件；完成后给出提交、验证、PR、未决项。

@@ -5,7 +5,8 @@
 
 .DESCRIPTION
 规范主工作树始终留在 main。每个任务创建独立的分支和 worktree，提交后推送该分支并通过 GitHub PR 合入 main。
-此脚本不提交、不还原、不删除任何改动，也不会强制推送或改写历史。
+此脚本不暂存或提交工作区里的业务改动，不还原或删除任何改动，也不会强制推送或改写历史；
+`sync -Agent/-Task` 在分支分叉时会执行 `git merge --no-edit origin/main` 生成合并提交。
 #>
 [CmdletBinding()]
 param(
@@ -24,8 +25,31 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$RepoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $PoolRelative = '.agents/worktrees'
+
+function Resolve-CanonicalRoot {
+    $scriptCheckout = Split-Path -Parent $PSScriptRoot
+    $oldPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $commonLines = @(& git --no-pager -C $scriptCheckout rev-parse --path-format=absolute --git-common-dir 2>$null)
+        $code = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $oldPreference
+    }
+    if ($code -ne 0 -or $commonLines.Count -eq 0 -or [string]::IsNullOrWhiteSpace([string]$commonLines[-1])) {
+        throw "无法定位规范 Git 仓库：$scriptCheckout（请从仓库或任务 worktree 内运行脚本）。"
+    }
+    $commonDir = [IO.Path]::GetFullPath(([string]$commonLines[-1]).Trim())
+    $root = Split-Path -Parent $commonDir
+    if (-not (Test-Path -LiteralPath (Join-Path $root '.git'))) {
+        throw "Git common dir 不在预期位置：$commonDir（未找到规范仓库根）。"
+    }
+    return $root
+}
+
+$RepoRoot = Resolve-CanonicalRoot
 
 function Invoke-Git {
     param(
@@ -111,8 +135,16 @@ function Get-AheadBehind {
     [pscustomobject]@{ Behind = [int]$parts[0]; Ahead = [int]$parts[1] }
 }
 
+function Assert-OriginMain {
+    $result = Invoke-Git -Directory $RepoRoot -Arguments @('rev-parse', '--verify', '--quiet', 'origin/main^{commit}') -AllowFail
+    if ($result.Code -ne 0 -or [string]::IsNullOrWhiteSpace($result.Text)) {
+        throw '缺少 origin/main 提交。请检查 git remote -v、git fetch origin 以及远端默认分支；任务分支只能从 origin/main 创建。'
+    }
+}
+
 function Sync-Main {
     Invoke-Git -Directory $RepoRoot -Arguments @('fetch', '--prune', 'origin') | Out-Null
+    Assert-OriginMain
     $branch = Get-Branch -Directory $RepoRoot
     if ($branch -ne 'main') {
         throw "规范主工作树当前在 '$branch'，必须先由维护者切回 main；脚本不会自动切分支。"
@@ -164,7 +196,10 @@ function Show-Status {
         $changeText = if ($changes -eq 0) { '干净' } else { "$changes 项变更" }
         $ab = Get-AheadBehind -Directory $path
         $syncText = if ($null -eq $ab) { '无 origin/main 比较基线' } else { "领先 $($ab.Ahead)，落后 $($ab.Behind)" }
-        $managed = $path.StartsWith((Join-Path $RepoRoot $PoolRelative), [StringComparison]::OrdinalIgnoreCase)
+        $fullPath = [IO.Path]::GetFullPath($path)
+        $poolRoot = [IO.Path]::GetFullPath((Join-Path $RepoRoot $PoolRelative)).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+        $managed = ($fullPath.Length -gt ($poolRoot.Length + 1)) -and
+            $fullPath.StartsWith($poolRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
         $kind = if ($managed) { '任务 worktree' } else { '主工作树' }
         Write-Host ("[{0}] {1}  ({2}；{3}；{4} {5})" -f $entry.Branch, $path, $kind, $changeText, $syncText, $entry.Head.Substring(0, [Math]::Min(7, $entry.Head.Length)))
     }
@@ -253,6 +288,7 @@ switch ($Action) {
         Ensure-Clean -Directory $path -Label "任务 worktree $name"
 
         Invoke-Git -Directory $RepoRoot -Arguments @('fetch', '--prune', 'origin') | Out-Null
+        Assert-OriginMain
         $ab = Get-AheadBehind -Directory $path
         if ($null -eq $ab -or $ab.Ahead -le 0) {
             throw "分支 $name 还没有领先 origin/main 的提交，无需推送。请先在任务 worktree 提交明确路径的改动。"
@@ -264,7 +300,7 @@ switch ($Action) {
         Invoke-Git -Directory $path -Arguments @('push', '--set-upstream', 'origin', "refs/heads/$($name):refs/heads/$($name)") | Out-Null
         $remote = Invoke-Git -Directory $RepoRoot -Arguments @('remote', 'get-url', 'origin')
         $web = $null
-        $remoteUrl = $remote.Text.Trim()
+        $remoteUrl = $remote.Text.Trim().TrimEnd('/')
         if ($remoteUrl.EndsWith('.git', [StringComparison]::OrdinalIgnoreCase)) {
             $remoteUrl = $remoteUrl.Substring(0, $remoteUrl.Length - 4)
         }
@@ -301,6 +337,7 @@ switch ($Action) {
         if ($branch -ne $name) { throw "任务 worktree 当前分支是 '$branch'，不是约定的 '$name'；拒绝同步。" }
         Ensure-Clean -Directory $path -Label "任务 worktree $name"
         Invoke-Git -Directory $RepoRoot -Arguments @('fetch', '--prune', 'origin') | Out-Null
+        Assert-OriginMain
         $merge = Invoke-Git -Directory $path -Arguments @('merge', '--no-edit', 'origin/main') -AllowFail
         if ($merge.Code -ne 0) {
             throw "把 origin/main 合入 $name 时失败，可能发生了冲突。脚本没有丢弃任何一侧改动。`n$($merge.Text)`n请在该任务 worktree 中解决冲突后 git add <明确路径> && git commit，再重新运行 publish。"
