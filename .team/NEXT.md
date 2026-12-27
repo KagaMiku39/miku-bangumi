@@ -1,6 +1,18 @@
-# 米库追番 · 新会话入口｜2026-12-27
+# 米库追番 · 新会话入口｜2026-12-28
 
 先读 AGENTS.md 和 .team/README.md，核对 git status -sb、当前主控与任务文件边界。规范仓库是 `D:\agent\ai\software\miku-bangumi`；规范主工作树保持在干净 `main`，任务用独立分支与 `.agents\worktrees\<设备>-<端>-<任务>` 开发，再经 GitHub PR 合入。两台电脑同时开发、GitHub 交付和清理步骤见 [REQ-030](requirements.md) 与 [两机协作手册](workbench/docs/two-machine.md)。用户后续指示优先。旧报告中的路径、回退、发布、实测与调用授权不作为本轮指令。
+
+## 高优先级前置项 · REQ-030 第二台电脑接入（先做这个）
+
+用户 2026-12-28 最新指示：双电脑协同与第二台电脑接入列为高优先级**前置项**。另一台电脑拉取到这段后，先不要展开业务开发，按下面清单完成接入；本项不降低 REQ-037，Codex 会话上下文交接规则继续生效。
+
+1. 打开规范仓库 `D:\agent\ai\software\miku-bangumi`，确认 `main` 干净并与 `origin/main` 同步；读 `AGENTS.md`、`.team/README.md`、[two-machine.md](workbench/docs/two-machine.md)、[new-machine.md](workbench/docs/new-machine.md) 和 [00-new-machine-setup.md](workbench/prompts/00-new-machine-setup.md)。
+2. 设备标识必须与第一台不同：第一台已使用 `pc-a`，另一台使用 `pc-b`（或另一个唯一标识，绝不再用 `pc-a`）。若该机已设置 `miku.machineId` 且不是 `pc-a`，沿用现有值，不要重复覆盖；否则按手册运行 `bootstrap.ps1 -MachineId pc-b`。设置本仓库本地 `user.name` / `user.email`，再运行 `verify.ps1`、`team.ps1 status`、`work.ps1 status`。缺少 PowerShell 7、Git 2.35+ 或完整 .NET 10 SDK 时先报告并征得用户同意再安装；旧运行时不能冒充 SDK。
+3. 在本机 DSH、Codex、MiniMax 界面分别登录并登记规范仓库，只保留一个规范项目。不要复制第一台的 `.dsh`、`.codex`、`.minimax`、登录、数据库、缓存或未提交 WIP。
+4. 实际验收协同：用 `work.ps1 new -Agent <身份> -Task <任务>` 建独立任务 worktree，验证能从任务 worktree 内执行 `status` / `publish` / `sync`，并完成一次真实 GitHub PR 往返（建议用一次受控文档更新把接入证据写回 REQ-030 后经 PR 合入）；随后清理已合并 worktree 并运行 `work.ps1 sync`。不直接推 `main`、不强推、不重写历史、不使用 `git add .` / `git commit -a`。
+5. 在回执或 PR 中记录：设备标识、环境版本、`verify.ps1` 结果、三端界面登记情况（区分人工确认）、真实 PR/提交证据、未决项。完成 REQ-030 接入后再按 REQ-037 和主控分配继续业务开发。
+
+可直接把 [00-new-machine-setup.md](workbench/prompts/00-new-machine-setup.md) 作为另一台电脑的第一段提示词；完整约束与验收见 [REQ-030](requirements.md)。
 
 ## REQ-037 上下文交接优先规则（仅 GPT/Codex 协作）
 
