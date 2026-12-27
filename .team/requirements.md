@@ -180,11 +180,13 @@
 - 未决。B-M 负责 REQ-037 窗口内 60% 自动切换。两份代码 PR 修订后按新 head 重审。改派仍须经分工文档和本条目 PR。
 
 ## REQ-039 双机开工前 fetch 与 GitHub 协同检查点/终止信号
-**状态：pc-a 本机规则与第一份终止回执已发布；等待 pc-b 拉取后处理同一用户最后需求并写自己的 `pc-b.md`。** 用户 2026-12-28 明确：GPT 开始开发前必须 fetch 仓库，检查可能遗漏的更新需求；同一条最后需求同时发给两台设备时，要检查对方在 GitHub 上是否有更新，并互相发送终止消息确认协同是否处理/发送完毕。相关规则已 push 到 AGENTS、NEXT、05/06 自动续跑提示词与本条目。
+**状态：pc-b 已执行开工同步规则并确认收到 pc-a 终止消息。双机验收仍缺 pc-b 终止文件和 pc-a 回认。** 用户 2026-12-28 明确：GPT 开始开发前必须 fetch 仓库，检查可能遗漏的更新需求；同一条最后需求同时发给两台设备时，要检查对方在 GitHub 上是否有更新，并互相发送终止消息确认协同是否处理/发送完毕。相关规则已 push 到 AGENTS、NEXT、05/06 自动续跑提示词与本条目。
 
 - **强制 fetch**：每个 GPT/Codex 会话在开工、新的额度窗口/同角色接续、以及每条新 REQ 开始前，必须 `git fetch origin --prune` 并只在无 open PR 时 `work.ps1 sync`；重读最新 `.team/NEXT.md`、`.team/requirements.md`、REQ-038/REQ-039、分工表、05/06 提示词和最新协同检查点。可能有遗漏/更新的需求、改派或在途 PR；未核对最新 `origin/main` 不得凭旧上下文开写。
 - **检查点协议**：`.team/coordination/README.md`。每个跨机检查点在 `.team/coordination/checkpoints/<id>/` 下：发起方写 `request.md`，每台设备只写自己的 `pc-a.md` / `pc-b.md`，不互改。处理完成并通过 PR 合入后，本机文件写 `status: TERMINATED`、时间、main commit、PR/证据，作为给对方的 GitHub 终止消息。
 - **检查对方**：每次 fetch/开始/结束本轮时看最新检查点与对方文件；对方 `TERMINATED` 则在自己文件/回执写 `peer_ack` 并引用其 commit/PR；对方缺失/未完成就保留等待，下轮再查，不阻塞本 lane 已批准工作，不伪造对方完成。
 - **本次检查点**：`20261228-final-sync`；`request.md` 与 `pc-a.md` 已写，要求 pc-b 写 `pc-b.md` 并在自己的文件回执 `peer_ack` 引用本机。处理期间已检测到 pc-b 更新：PR #10（`5dfa5e4`，合入 main `8256b56`）接受了 REQ-038，并把 B-M 首项调为 REQ-037 窗口内 60% 自动切换；这些更新已保留/合并到本条目所在分支。截至 01:17 未见 `pc-b.md` 终止文件，继续等待 pc-b 按协议回复。
 - **定时就绪（pc-a 事实）**：Windows 计划任务 `Miku-Codex-Night-0120` 状态 Ready，下一次 2026-12-28 01:20 +08；另有 08:10 验收检查任务。`codex-night/night-status.json` 最近为 dryRunOk（dry-run）。是否就绪以本机任务实际运行与日志为准；本会话不修改这些计划任务。
-- **验收**：pc-a 与 pc-b 的检查点文件均为 `TERMINATED`，且彼此引用 commit/PR；两边需求角色确认最新规则已拉取执行。REQ-038 已由 pc-b 在 PR #10 接受；未决：pc-b 的 `pc-b.md` 终止回执与 REQ-039 接受确认。
+- **pc-b 核验（2026-12-28 07:37 +08，B-R）**：开工及接续 REQ-039 前已 fetch、核对在途 PR、重读分工与检查点。#15 经 A-R 审阅合入 `67e01ca` 后，规范 main 与需求工作树均同步到含 #16 的 `7e4099e`。已接受 REQ-039，`peer_ack` 指向 [pc-a 终止回执](coordination/checkpoints/20261228-final-sync/pc-a.md)（#11，`65ce034`）。
+- **批量运行证据**：计划任务 `MikuBangumi Night GPT (pc-b)` 为 Running。三个固定工作树均存在，B-R、B-M、B-H 分别已提交 #15、#16、#17。#16 的控制器仍待接线与实机验证，不能据此认定 60% 自动切换已生效。另一台设备拉取后仍需核对本机标识、主控、登录与调度，仓库同步不会复制这些状态。
+- **验收**：pc-a 与 pc-b 的检查点文件均为 `TERMINATED`，且彼此引用 commit/PR；两边需求角色确认最新规则已拉取执行。REQ-038 已由 pc-b 在 PR #10 接受；未决：pc-b 运维按检查点协议提交 `pc-b.md`，合入后由 pc-a 回认。台账记录不替代设备终止文件。
