@@ -54,7 +54,14 @@ partial class Desk:Form{
         if(Application.OpenForms.Cast<Form>().LastOrDefault(f=>f.Modal&&f.Visible) is {} dialog){
             dialog.Activate();return;
         }
-        Show();if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;Activate();EnsureCalendar();nextView=DateTime.MinValue;}
+        // Enabling the taskbar entry recreates the handle. Do it while hidden.
+        if(!Visible)ShowInTaskbar=true;
+        if(WindowState==FormWindowState.Minimized){
+            // Restore only after Show, or Windows can keep the minimized bounds.
+            ShowPainted(()=>{Show();WindowState=FormWindowState.Normal;});
+        }else Show();
+        Activate();EnsureCalendar();nextView=DateTime.MinValue;
+    }
     bool HasDownloadWork()=>DirectPlanStore.Data.Active||state.Jobs.Values.Any(j=>
         !j.Local&&!state.ExternalJobs.ContainsKey(j.Hash)&&
         (tasks.TryGetValue(j.Hash,out var t)?Own(j,t)&&t.progress<1&&t.state is not ("error" or "missingFiles"):
@@ -146,7 +153,7 @@ partial class Desk:Form{
             if(!quit && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}
             else{quit=true;RestoreUploadOnExit();tray.Visible=false;tray.Dispose();}
         };
-        Shown+=(_,_)=>{Glass.Material(this);FitWindow();if(silent)Hide();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}
+        Shown+=(_,_)=>{if(silent)Hide();else PrepareLayout();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}
         VisibleChanged+=(_,_)=>{if(Visible && WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;EnsureCalendar();}};
         Resize+=(_,_)=>{if(WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;ArrangeWindow();}};
         Covers.MikanEnabled=testing||prefs.MikanEnabled;Feed.PreferMirror=prefs.MikanEnabled&&prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
