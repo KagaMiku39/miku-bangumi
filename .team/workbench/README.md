@@ -51,6 +51,7 @@ pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task req-030
 | 路径 | 用途 |
 |---|---|
 | [docs/two-machine.md](docs/two-machine.md) | **两台电脑同时开发**：设备标识、任务 worktree、GitHub 分支/PR、冲突协调与清理 |
+| [docs/night-gpt-autocontinue.md](docs/night-gpt-autocontinue.md) | pc-b 夜间 GPT/Codex 自动续跑：额度重置唤醒、同角色接续会话、计划任务与启停 |
 | [docs/workstation-map.md](docs/workstation-map.md) | 本机目录、三端配置位置与工作区快照 |
 | [docs/collaboration.md](docs/collaboration.md) | 本机主控、任务与回执、文件归属与 PR 交付 |
 | [docs/new-machine.md](docs/new-machine.md) | 另一台 Windows 电脑的部署、登录、添加工作区与验收步骤 |
@@ -59,8 +60,11 @@ pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task req-030
 | [prompts/01-shared-continuation.md](prompts/01-shared-continuation.md) | 三端通用的日常接手提示词 |
 | [prompts/02-dsh.md](prompts/02-dsh.md) / [03-codex.md](prompts/03-codex.md) / [04-minimax.md](prompts/04-minimax.md) | 三端各自的配置提醒与接手提示词 |
 | [prompts/05-night-batch-gpt-continuation.md](prompts/05-night-batch-gpt-continuation.md) | 夜间批量续跑与双机协同：额度重置后自动启动需求/开发（中）/开发（高），按 REQ-037 交接并持续到额度耗尽 |
+| [prompts/06-night-gpt-role.md](prompts/06-night-gpt-role.md) | 自动续跑脚本发给三个 GPT/Codex 角色的夜间启动提示词模板 |
 | [scripts/bootstrap.ps1](scripts/bootstrap.ps1) | 幂等初始化：目录、junction、worktree 池、`control.json`、仓库本地 Git 配置、可选审查配置 |
 | [scripts/verify.ps1](scripts/verify.ps1) | 只读验收并输出仍需人工完成的登录/分组事项 |
+| [scripts/install-night-gpt.ps1](scripts/install-night-gpt.ps1) / [scripts/stop-night-gpt.ps1](scripts/stop-night-gpt.ps1) | 注册/启动/停止本机夜间自动续跑计划任务（状态与日志在 `.team/night-gpt/`） |
+| [scripts/night-gpt-continue.py](scripts/night-gpt-continue.py) | 通过 Codex 官方 App Server stdio 接口读取额度、创建接续会话并在每个额度窗口发送夜间提示词 |
 | [templates/control.json](templates/control.json) | 新电脑的主控初始状态，不携带旧电脑的调用与运行记录 |
 | [templates/flash-review.yml](templates/flash-review.yml) | 可选的 DSH 只读审查配置模板，不含凭据 |
 | [templates/codex-project-snippet.toml](templates/codex-project-snippet.toml) | Codex 项目信任项的参考片段；优先让界面自动写入 |
