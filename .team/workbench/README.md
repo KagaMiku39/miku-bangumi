@@ -8,37 +8,54 @@
 
 ## 一眼看懂
 
-- **一份源码**：`D:\agent\ai\software\miku-bangumi` 是唯一规范工作区，三端共享同一个工作树和 `main` 分支。
+- **每台电脑一份规范 clone**：`D:\agent\ai\software\miku-bangumi`，`main` 是整合基线并始终保持干净。
+- **任务独立隔离**：每个任务使用唯一分支和 `.agents\worktrees\<设备>-<端>-<任务>`；同机三端和两台电脑可以同时做不同任务。
+- **通过 GitHub 协作**：任务分支推送后开 PR，审查和测试通过再合入 `main`；另一台同步 `origin/main` 后继续。详见 [two-machine.md](docs/two-machine.md)。
 - **三种客户端**：DSH、Codex（当前界面及仓库内也称 GPT）、MiniMax。客户端名称可以不同，读完同一份仓库规则再开工。
-- **不复制账号状态**：GitHub、DSH、Codex/ChatGPT、MiniMax 的登录、令牌、会话数据库都只留在各自电脑。
-- **不带着未提交现场走**：新电脑拿到的是提交历史、分支、标签和本交接包；旧电脑上别人尚未提交的改动不会被擅自提交或推送。
+- **不复制本机状态**：GitHub、DSH、Codex/ChatGPT、MiniMax 的登录、令牌、会话数据库、缓存、任务/回执目录只留在各自电脑。
+- **不带着未提交现场走**：另一台电脑拿到的是提交历史、分支、标签和本交接包；未提交改动先由负责人在本机验证并推送任务分支，或明确导出补丁。
 
 ## 新电脑最短路径
 
-先安装 Git for Windows、PowerShell 7 和 .NET 10 SDK，并让三款 Agent 客户端可正常登录。然后在 PowerShell 7 中执行：
+先安装 Git for Windows（2.35+）、PowerShell 7 和 .NET 10 SDK，并让三款 Agent 客户端可正常登录。第一台电脑用 `pc-a`；第二台电脑使用唯一标识 `pc-b`（不能与第一台重复）。然后在 PowerShell 7 中执行：
 
 ```powershell
 git clone https://github.com/KagaMiku39/miku-bangumi.git "D:\agent\ai\software\miku-bangumi"
-pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\workbench\scripts\bootstrap.ps1"
-pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\workbench\scripts\verify.ps1"
+pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\workbench\scripts\bootstrap.ps1" -MachineId pc-b
+Set-Location "D:\agent\ai\software\miku-bangumi"
+git config --local user.name "你的名字"
+git config --local user.email "你的 GitHub 提交邮箱"
+pwsh -NoProfile -File ".\.team\workbench\scripts\verify.ps1"
 ```
 
-`bootstrap.ps1` 只创建目录、兼容用的目录联接（junction）、缺失的本地运行文件；它不修改应用数据库、不写登录凭据、不覆盖已有文件，也不执行任何 Git 写入。`verify.ps1` 只读检查并给出 `PASS / WARN / FAIL`。
+`bootstrap.ps1` 创建目录、兼容 junction、任务 worktree 池、缺失的本机运行文件和仓库本地 Git 配置（设备标识、长路径、`fetch.prune`、`pull.ff=only` 等）；它不修改应用数据库、不写登录凭据、不覆盖已有文件、不设置 `user.name/user.email`，也不执行任何 Git 分支写入。设备标识一旦设置不会被静默覆盖。`verify.ps1` 只读检查并给出 `PASS / WARN / FAIL`；`WARN` 要逐项处理或明确接受。
 
 之后按 [新电脑部署手册](docs/new-machine.md) 在 DSH、Codex、MiniMax 里分别添加/打开规范工作区。首次让 Agent 接手机器时，复制 [新电脑部署提示词](prompts/00-new-machine-setup.md)；开始日常开发时，复制 [共享接手提示词](prompts/01-shared-continuation.md)，或对应端的专用版本。
+
+## 任务 worktree 最短路径
+
+```powershell
+pwsh -NoProfile -File .\.team\work.ps1 sync
+pwsh -NoProfile -File .\.team\work.ps1 new -Agent dsh -Task req-030
+# 只在上一步输出的 .agents\worktrees\pc-b-dsh-req-030 中改动、测试、提交
+pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task req-030
+```
+
+`publish` 只推送任务分支，不会强推或改写历史；打开它打印的 GitHub Compare 链接创建 PR。DSH 可在脚本创建后用 `enter_worktree -Name pc-b-dsh-req-030` 进入；Codex/MiniMax 用绝对路径作为会话/命令工作目录，不再复制一份仓库。
 
 ## 文件导航
 
 | 路径 | 用途 |
 |---|---|
-| [docs/workstation-map.md](docs/workstation-map.md) | 2026-12-27 的本机目录、三端配置位置与分组实测 |
-| [docs/collaboration.md](docs/collaboration.md) | 同一工作树、`main`、主控、文件归属、REQ 与交接回执 |
+| [docs/two-machine.md](docs/two-machine.md) | **两台电脑同时开发**：设备标识、任务 worktree、GitHub 分支/PR、冲突协调与清理 |
+| [docs/workstation-map.md](docs/workstation-map.md) | 本机目录、三端配置位置与工作区快照 |
+| [docs/collaboration.md](docs/collaboration.md) | 本机主控、任务与回执、文件归属与 PR 交付 |
 | [docs/new-machine.md](docs/new-machine.md) | 另一台 Windows 电脑的部署、登录、添加工作区与验收步骤 |
 | [docs/security.md](docs/security.md) | 哪些数据绝不能复制或提交，以及私密仓库的边界 |
 | [prompts/00-new-machine-setup.md](prompts/00-new-machine-setup.md) | 交给任意 Agent 的部署/核验提示词 |
 | [prompts/01-shared-continuation.md](prompts/01-shared-continuation.md) | 三端通用的日常接手提示词 |
 | [prompts/02-dsh.md](prompts/02-dsh.md) / [03-codex.md](prompts/03-codex.md) / [04-minimax.md](prompts/04-minimax.md) | 三端各自的配置提醒与接手提示词 |
-| [scripts/bootstrap.ps1](scripts/bootstrap.ps1) | 幂等初始化：目录、junction、`control.json`、可选审查配置 |
+| [scripts/bootstrap.ps1](scripts/bootstrap.ps1) | 幂等初始化：目录、junction、worktree 池、`control.json`、仓库本地 Git 配置、可选审查配置 |
 | [scripts/verify.ps1](scripts/verify.ps1) | 只读验收并输出仍需人工完成的登录/分组事项 |
 | [templates/control.json](templates/control.json) | 新电脑的主控初始状态，不携带旧电脑的调用与运行记录 |
 | [templates/flash-review.yml](templates/flash-review.yml) | 可选的 DSH 只读审查配置模板，不含凭据 |
@@ -46,6 +63,7 @@ pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\workbench\scripts
 
 ## 边界提醒
 
-- 本交接包不携带别人尚未提交的 WIP；交接整理开始前，旧工作区已有 14 个已跟踪文件被修改、1 个新测试文件未跟踪，均保持原样。
-- [docs/workstation-map.md](docs/workstation-map.md) 记录的是 2026-12-27 的观察快照。应用升级后，数据库表和配置字段可能变化；以界面为准，不直接手改正在使用的数据库。
+- 本交接包不携带别人尚未提交的 WIP；历史交接时旧工作区已有未提交改动，均保持原样。跨机继续工作先让负责人在任务分支提交并推送。
+- [docs/workstation-map.md](docs/workstation-map.md) 记录本机观察快照。应用升级后数据库表和字段可能变化；以界面为准，不直接手改正在使用的数据库。
 - 本机检索（`D:\agent\ai\projects\rag`）是可选加速器，包含独立数据库和账号文件，不在本仓库中。未部署时用 `git grep`、PowerShell 或编辑器搜索，不把检索不可用当成开发阻塞。
+- 两台电脑的 `main` 整合由 GitHub PR 流程把关；本仓库已启用 `main` 分支保护（PR 必需、禁止强推/删除、管理员同样受限）。

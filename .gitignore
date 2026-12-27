@@ -1,5 +1,6 @@
 /*
 !/.gitignore
+!/.gitattributes
 !/MikanDesk/
 !/Tests/
 !/Tools/
@@ -29,6 +30,7 @@
 !/Installer/Notices/
 /.team/*
 !/.team/team.ps1
+!/.team/work.ps1
 !/.team/README.md
 !/.team/NEXT.md
 !/.team/requirements.md
@@ -44,6 +46,7 @@
 !/.team/workbench/**
 **/bin/
 **/obj/
+/.agents/
 !/Tests/SeasonAudit/*.cjs
 !/Tests/SeasonAudit/selftest/
 !/Tests/SeasonAudit/selftest/run.cjs
