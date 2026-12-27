@@ -27,8 +27,29 @@ internal static partial class Setup {
         }
         return data;
     }
-    static void Register(){
+    static void Register(Stack<Action> undo){
+        // Restore only values written by this installer, including their original types.
+        using(var prior=Registry.CurrentUser.OpenSubKey(Reg)){
+            if(prior!=null&&!String.Equals(Target,prior.GetValue("InstallLocation") as string,StringComparison.OrdinalIgnoreCase))
+                throw new IOException("卸载信息与当前目录不匹配。");
+            if(prior==null)undo.Push(delegate{
+                using(var k=Registry.CurrentUser.OpenSubKey(Reg))
+                    if(k==null||k.ValueCount!=0||k.SubKeyCount!=0)return;
+                Registry.CurrentUser.DeleteSubKey(Reg,false);
+            });
+        }
         using(var key=Registry.CurrentUser.CreateSubKey(Reg)){
+            foreach(var field in new[]{"InstallLocation","DisplayName","DisplayVersion","DisplayIcon","UninstallString","NoModify","NoRepair"}){
+                string name=field;
+                var old=key.GetValue(name,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
+                var kind=old==null?RegistryValueKind.Unknown:key.GetValueKind(name);
+                undo.Push(delegate{
+                    using(var k=Registry.CurrentUser.OpenSubKey(Reg,true)){
+                        if(old==null)k.DeleteValue(name,false);
+                        else k.SetValue(name,old,kind);
+                    }
+                });
+            }
             string command="\""+Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe")+
                 "\" -NoProfile -ExecutionPolicy Bypass -File \""+Path.Combine(Target,"Uninstall.ps1")+"\"";
             key.SetValue("InstallLocation",Target);
@@ -37,9 +58,27 @@ internal static partial class Setup {
             key.SetValue("DisplayIcon",Path.Combine(Target,AppFile));
             key.SetValue("UninstallString",command);
             key.SetValue("NoModify",1);key.SetValue("NoRepair",1);
+#if SANDBOX
+            if(File.Exists(@"C:\force-registration-rollback"))throw new IOException("Test registration rollback");
+#endif
         }
     }
-    private static void Commit(string root,bool desktop,bool startup){
+    static void PublishMetadata(string root,string name,string backup,List<string> saved,Stack<Action> undo){
+        var fresh=Path.Combine(root,name);
+        var path=Path.Combine(Target,name);
+        PlainFile(path);
+        if(File.Exists(path)){
+            Directory.CreateDirectory(backup);DirectoryOnly(backup);
+            var old=Path.Combine(backup,name);
+            File.Replace(fresh,path,old);saved.Add(old);
+            undo.Push(delegate{File.Replace(old,path,null);});
+        }else{
+            var digest=Hash(fresh);
+            File.Move(fresh,path);
+            undo.Push(delegate{if(File.Exists(path)&&Hash(path)==digest)File.Delete(path);});
+        }
+    }
+    private static void Commit(string root,string desktop,string startup,Action<Stack<Action>> register){
         Directory.CreateDirectory(Target);DirectoryOnly(Target);
         var manifest=Path.Combine(Target,Receipt);
         var owned=Owned(manifest);
@@ -50,8 +89,15 @@ internal static partial class Setup {
             var info=System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.Combine(Target,AppFile));
             Require((info.ProductName??"").Contains("MikuBangumi"));
         }
-        using(var key=Registry.CurrentUser.OpenSubKey(Reg)){
-            if(key!=null&&(!upgrade||!Target.Equals(key.GetValue("InstallLocation"))))throw new IOException("卸载信息与当前目录不匹配。");
+        bool changeLibrary=false;
+        if(!String.IsNullOrEmpty(AnimeTarget)){
+            var anime=CheckAnimePath(AnimeTarget);
+            CheckSeparate(Target,anime);
+            var pointer=Path.Combine(Target,"library.path");
+            PlainFile(pointer);
+            changeLibrary=!File.Exists(pointer)||File.ReadAllText(pointer).Trim()!=anime;
+            Directory.CreateDirectory(anime);DirectoryOnly(anime);
+            if(changeLibrary)File.WriteAllText(Path.Combine(root,"library.path"),anime,Utf8);
         }
         foreach(var part in new[]{"qb",@"qb\translations"}){
             var dir=Path.Combine(Target,part);
@@ -96,12 +142,14 @@ internal static partial class Setup {
             }
             foreach(var link in new[]{"Desktop","Startup"}){
                 bool auto=link=="Startup";
-                if(!(auto?startup:desktop))continue;
-                var known=auto?Environment.SpecialFolder.Startup:Environment.SpecialFolder.DesktopDirectory;
-                var path=Path.Combine(Environment.GetFolderPath(known),Product+".lnk");
-                if(Occupied(path))continue;
-                if(!Shortcut(known,auto))throw new IOException("无法创建快捷方式。");
-                var checksum=Hash(path);
+                var dir=auto?startup:desktop;
+                if(dir==null)continue;
+                var path=Path.Combine(dir,Product+".lnk");
+                if(Occupied(path)){
+                    if(!MatchesShortcut(path,auto))throw new IOException("快捷方式已被占用，未覆盖原文件。");
+                    continue;
+                }
+                var checksum=Shortcut(dir,auto);
                 owned[link]=checksum;
                 undo.Push(delegate{if(File.Exists(path)&&Hash(path)==checksum)File.Delete(path);});
             }
@@ -109,15 +157,9 @@ internal static partial class Setup {
             foreach(var item in owned)lines.Add(item.Value+" "+item.Key);
             var fresh=Path.Combine(root,Receipt);
             File.WriteAllLines(fresh,lines.ToArray(),Utf8);
-            if(upgrade){
-                Directory.CreateDirectory(backup);DirectoryOnly(backup);
-                var old=Path.Combine(backup,Receipt);
-                File.Replace(fresh,manifest,old);saved.Add(old);
-                undo.Push(delegate{File.Replace(old,manifest,null);});
-            }else{
-                File.Move(fresh,manifest);undo.Push(delegate{File.Delete(manifest);});
-            }
-            Register();
+            if(changeLibrary)PublishMetadata(root,"library.path",backup,saved,undo);
+            PublishMetadata(root,Receipt,backup,saved,undo);
+            register(undo);
         }catch{
             bool failed=false;
             while(undo.Count!=0)try{undo.Pop()();}catch{failed=true;}
