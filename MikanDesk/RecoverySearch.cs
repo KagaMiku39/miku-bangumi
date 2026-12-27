@@ -9,40 +9,54 @@ partial class Desk {
             .OrderByDescending(InitialUtility).FirstOrDefault();
     // A complete list of bare magnets can still be missing all healthy releases.
     // Cache the season query across episodes and restrict fallback to one episode.
-    static readonly ReleaseCache ExactFeeds=new(async (index,q)=>{
+    static readonly ReleaseCache ExactFeeds=CreateExactFeeds(NyaaReleases);
+    static ReleaseCache CreateExactFeeds(Func<AliasIndex,string,CancellationToken,Task<List<DirectRelease>>> read)=>new(async (index,q)=>{
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(6));
         try{
             await DirectGate!.WaitAsync(timeout.Token).ConfigureAwait(false);
-            try{return new(await NyaaReleases(index,q,timeout.Token).ConfigureAwait(false),"");}
+            try{return new(await read(index,q,timeout.Token).ConfigureAwait(false),"");}
             finally{DirectGate.Release();}
-        }catch(Exception e)when(e is HttpRequestException or IOException or OperationCanceledException or System.Xml.XmlException){
+        }catch(Exception e)when(e is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or System.Xml.XmlException){
             return new([],"备选检索失败");
         }
     },()=>Environment.TickCount64);
     static string SearchName(AliasIndex index,string query)=>index.Alternates(query)
         .FirstOrDefault(x=>Regex.IsMatch(x,@"[\u3040-\u30ff]"))??index.Alternate(query)??query;
-    static Task<SearchResult> SeasonSeeds(AliasIndex index,string query,CancellationToken token)=>
-        ExactFeeds.Get(index,SearchName(index,query)+" 1080p",token);
+    // On translated calendar titles a 12-character search can contain the
+    // very word that differs across translations. Reuse one season-wide RSS
+    // query; the returned titles still go through the full AliasIndex.
+    internal static string? TranslatedKeyword(AliasIndex index){
+        if(index.ForeignSubject is not {MatchedAlias:not null,NameCn:{Length:>=12} cn})return null;
+        return cn[..8].All(c=>c is >= '一' and <= '鿿')?cn[..8]:null;
+    }
+    static async Task<SearchResult> SeasonSeeds(AliasIndex index,string query,CancellationToken token,ReleaseCache feeds){
+        var primary=feeds.Get(index,SearchName(index,query)+" 1080p",token);
+        if(TranslatedKeyword(index) is not {} keyword||keyword==query)return await primary.ConfigureAwait(false);
+        var translated=feeds.Get(index,keyword,token);
+        return CombineSearch(await Task.WhenAll(primary,translated).ConfigureAwait(false));
+    }
+    static SearchResult CombineSearch(params SearchResult[] feeds)=>new(
+        MergeReleases(feeds.SelectMany(x=>x.Rows)),
+        string.Join("，",feeds.Select(x=>x.Error).Where(x=>x.Length>0).Distinct()));
     // The RSS feed is capped and ignores page numbers. A subtitle-specific
     // query reaches earlier episodes without relaxing any title or season checks.
     static async Task<SearchResult> SeasonCatalog(AliasIndex index,string query,bool backfill){
-        var recent=SeasonSeeds(index,query,CancellationToken.None);
+        var recent=SeasonSeeds(index,query,CancellationToken.None,ExactFeeds);
         if(!backfill)return await recent.ConfigureAwait(false);
         var chinese=ExactFeeds.Get(index,SearchName(index,query)+" 1080p CHS",CancellationToken.None);
         var rows=await Task.WhenAll(recent,chinese).ConfigureAwait(false);
-        return new(MergeReleases(rows.SelectMany(x=>x.Rows)),rows.All(x=>x.Rows.Count==0)?rows[0].Error:"");
+        return CombineSearch(rows);
     }
     internal static async Task<SearchResult> RecoveryCandidates(AliasIndex index,string query,Job job,CancellationToken token,Func<string,bool>? used=null){
-        var primary=await SeasonSeeds(index,query,token);
+        var primary=await SeasonSeeds(index,query,token,ExactFeeds);
         bool Has(SearchResult r)=>r.Rows.Any(row=>row.Episode==job.Episode&&row.Hash!=job.Hash&&row.Seeders>0&&row.Source=="NYAA"&&row.Score>=100&&used?.Invoke(row.Hash)!=true);
         if(Has(primary))return primary;
         var chinese=await ExactFeeds.Get(index,SearchName(index,query)+" 1080p CHS",token);
-        if(Has(chinese))return chinese;
+        if(Has(chinese))return CombineSearch(primary,chinese);
         var specific=await ExactFeeds.Get(index,$"{SearchName(index,query)} {job.Episode:00}",token);
-        if(Has(specific))return specific;
+        if(Has(specific))return CombineSearch(primary,chinese,specific);
         var fallback=await Releases.Find(index,query,job.Episode-1,token);
-        return new(MergeReleases(primary.Rows.Concat(chinese.Rows).Concat(specific.Rows).Concat(fallback.Rows)),
-            string.Join("，",new[]{primary.Error,specific.Error,fallback.Error}.Where(t=>t.Length>0).Distinct()));
+        return CombineSearch(primary,chinese,specific,fallback);
     }
 
     // A single episode plus creditless opening/ending extras, never a range.

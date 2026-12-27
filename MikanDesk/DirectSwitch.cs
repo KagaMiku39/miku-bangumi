@@ -3,6 +3,14 @@ partial class Desk {
     readonly WeakRun weakRun=new();
     readonly DirectSwitchWatch switchWatch=new();
     readonly Dictionary<string,long> nextSwitchCheck=new();
+    // Prefer untried metadata on later checks. Expire after the normal
+    // subscription refresh interval, and never blacklist network errors.
+    readonly Dictionary<string,long> invalidSeeds=new(StringComparer.OrdinalIgnoreCase);
+    bool InvalidSeed(string hash)=>invalidSeeds.TryGetValue(hash,out var until)&&until>Environment.TickCount64;
+    void RememberInvalidSeed(string hash){
+        if(invalidSeeds.Count>=256)invalidSeeds.Remove(invalidSeeds.MinBy(p=>p.Value).Key);
+        invalidSeeds[hash]=Environment.TickCount64+15*60*1000;
+    }
     DirectSwitchEngine? switchEngine;
     bool switchRunning;
     int switchEpoch;
@@ -15,6 +23,17 @@ partial class Desk {
         if(error is OperationCanceledException or TimeoutException)
             return (false,$"换源 · {job.Name} 第 {job.Episode} 集 · 检查超时，稍后复查");
         return (true,$"换源检查未完成 · {job.Name} 第 {job.Episode} 集 · "+error.GetType().Name);
+    }
+    // These counts describe parsed releases, not all posts on a site.
+    internal static string SwitchMiss(Job job,SearchResult result,Func<string,bool> used){
+        var same=result.Rows.Where(r=>r.Episode==job.Episode).ToArray();
+        var other=same.Where(r=>r.Source=="NYAA"&&!job.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase)).ToArray();
+        var seeded=other.Where(r=>r.Seeders>0).ToArray();
+        string reason=same.Length==0?"未匹配到同集":
+            other.Length==0?"无不同哈希的 NYAA 同集种子":
+            seeded.Length==0?"备选未报告做种":
+            seeded.All(r=>used(r.Hash))?"有种备选已占用或已试过":"原任务或备选未通过复核";
+        return (result.Error.Length>0?"部分检索未完成 · ":"")+$"同集 {same.Length} 条 · {reason}";
     }
     void ResetSwitchWatch(){
         switchEpoch++;switchWatch.Reset();weakRun.Reset();
@@ -112,15 +131,18 @@ partial class Desk {
                 var details=await ForeignSearch.Detail(subject.Id,budget.Token);
                 index=index.WithForeign(ForeignReleaseSearch.ReadNames(subject,details));
             }
-            var result=await RecoveryCandidates(index,sub?.Query??DirectQuery(job.Name),job,budget.Token,h=>SwitchEngine.Used(tasks.Values,h));
+            var result=await RecoveryCandidates(index,sub?.Query??DirectQuery(job.Name),job,budget.Token,
+                h=>InvalidSeed(h)||SwitchEngine.Used(tasks.Values,h));
             if(!Ready()||!tasks.TryGetValue(job.Hash,out var old))return;
             HashSet<string> rejected=new(StringComparer.OrdinalIgnoreCase);
             DirectRelease? Choose(Transfer t)=>DirectSwitchPolicy.Choose(job,t,index,result.Rows,speeds.Bonus,
-                h=>rejected.Contains(h)||SwitchEngine.Used(tasks.Values,h),
+                h=>rejected.Contains(h)||InvalidSeed(h)||SwitchEngine.Used(tasks.Values,h),
                 measuredTrial:true);
             var candidate=Choose(old);
             if(candidate==null){
-                Sync.Note($"换源 · {job.Name} 第 {job.Episode} 集 · 无可用同集备选，5 分钟后复查");
+                string reason=SwitchMiss(job,result,h=>SwitchEngine.Used(tasks.Values,h));
+                if(result.Rows.Any(r=>r.Episode==job.Episode&&InvalidSeed(r.Hash)))reason+=" · 已跳过近期校验失败的种子";
+                Sync.Note($"换源 · {job.Name} 第 {job.Episode} 集 · 无可用同集备选 · {reason}，5 分钟后复查");
                 return;
             }
             byte[] seed;
@@ -131,6 +153,8 @@ partial class Desk {
                     EpisodeFiles(candidate,meta.Files);
                     break;
                 }catch(Exception e)when(e is System.Net.Http.HttpRequestException or IOException or InvalidDataException){
+                    if(e is InvalidDataException)RememberInvalidSeed(candidate.Hash);
+                    Sync.Note($"换源 · {job.Name} 第 {job.Episode} 集 · 备选 {candidate.Hash[..8]} 种子读取或校验失败 · {e.GetType().Name}");
                     rejected.Add(candidate.Hash);
                     if(!Ready()||rejected.Count>=3||Choose(old) is not {} another)throw;
                     candidate=another;

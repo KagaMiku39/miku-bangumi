@@ -122,8 +122,12 @@ partial class Desk {
             if(focused!=null){
                 try{
                     var seeded=await focused.WaitAsync(TimeSpan.FromMilliseconds(backfill||result.Rows.Count==0?2800:650),budget.Token).ConfigureAwait(false);
-                    if(seeded.Rows.Count>0)result=new(MergeReleases(result.Rows.Concat(seeded.Rows)),result.Error);
-                }catch(Exception e)when(e is TimeoutException or OperationCanceledException&&!token.IsCancellationRequested){}
+                    result=CombineSearch(result,seeded);
+                }catch(Exception e)when(e is TimeoutException or OperationCanceledException&&!token.IsCancellationRequested){
+                    // An optional early return with current episodes is not a
+                    // source failure. A timed-out backfill/empty lookup is.
+                    if(backfill||result.Rows.Count==0)result=CombineSearch(result,new([],"补搜超时"));
+                }
             }
             result=await MergeSubtitles(result,subtitles,budget.Token).ConfigureAwait(false);
             if(!backfill||!ReleaseCache.HasGaps(result,after)||budget.IsCancellationRequested)return result;

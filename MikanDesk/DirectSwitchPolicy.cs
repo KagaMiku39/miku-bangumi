@@ -16,6 +16,7 @@ static class DirectSwitchPolicy {
     internal static bool Used(State state,IEnumerable<Transfer> tasks,string hash){
         bool Match(string other)=>hash.Equals(other,StringComparison.OrdinalIgnoreCase);
         return tasks.Any(t=>Match(t.hash))||state.Jobs.Values.Any(j=>Match(j.Hash))||
+            state.DirectAddIntents.Values.Any(i=>Match(i.Release.Hash))||
             state.ExternalJobs.Keys.Any(Match)||state.Replaced.Values.Any(j=>Match(j.Hash))||
             state.DirectSwitches.Values.Concat(state.PastTrials).Any(s=>Match(s.NewJob.Hash)||Match(s.OldJob.Hash));
     }

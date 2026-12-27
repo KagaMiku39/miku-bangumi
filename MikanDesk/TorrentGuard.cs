@@ -212,7 +212,9 @@ static class TorrentGuard {
         Require(data is {Length:>0 and <=MaxMetadata});
         var info=new Reader(data).Read().Get("info");
         var hash=Convert.ToHexStringLower(SHA1.HashData(data.AsSpan(info.Start,info.End-info.Start)));
-        return (hash,Inspect(data,hash).Files);
+        // Local metadata is used only by the selection dialog. The downloader
+        // independently rejects selecting an archive and verifies priorities.
+        return (hash,Inspect(data,hash,selective:true).Files);
     }
     public static (long Size,string[] Files) Inspect(byte[] data,string hash,bool test=false,bool selective=false){
         Require(data is { Length:>0 and <=MaxMetadata } && hash is {Length:40});

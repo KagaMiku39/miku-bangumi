@@ -34,7 +34,8 @@ partial class Desk {
             .OfType<DirectSubscription>().Where(s=>!sync||!state.Blocked.Contains(s.Id)).ToArray();
         async Task<SearchResult> Read(DirectSubscription s){
             if(prepared!=null&&ids.Length==1&&!backfill)return prepared;
-            try{return await LookupEpisodes(s,0,backfill);}
+            var lookup=sync?FollowLookup(s):(0,backfill);
+            try{return await LookupEpisodes(s,lookup.Item1,lookup.Item2);}
             catch(Exception ex){return new([],Sync.Explain(ex));}
         }
         int done=0;
@@ -54,18 +55,6 @@ partial class Desk {
         var selected=ChooseEpisodes(rows,best,latestOnly:latest);
         selected.RemoveAll(r=>exists(r.Episode)||skipRemoved&&(r.Episode<sub.Baseline||sub.Dismissed.Contains(r.Episode)));
         return selected;
-    }
-    // One-off, user-requested repair for the followed show whose first episode
-    // is missing. Only this subscription is opted in; no other show or older
-    // episode changes its automatic-sync boundary.
-    internal const string FirstEpisodeRepairSubscription="839940559";
-    internal static bool NeedsFirstEpisode(DirectSubscription sub,Func<int,bool> exists)=>
-        sub.Baseline>1&&!sub.Dismissed.Contains(1)&&!exists(1);
-    internal static DirectRelease? FirstEpisodeChoice(IEnumerable<DirectRelease> rows,DirectSubscription sub,
-        Func<IEnumerable<DirectRelease>,DirectRelease> best,Func<int,bool> exists,bool enabled){
-        if(!enabled||!NeedsFirstEpisode(sub,exists))return null;
-        var first=rows.Where(r=>r.Episode==1).ToArray();
-        return first.Length==0?null:best(first);
     }
     bool waitingForCheck;
     async Task DownloadDirectAvailable(string[] ids,bool all,bool choose=false,bool skipRemoved=false,DirectSubscription? single=null,SearchResult? prepared=null){
@@ -92,12 +81,34 @@ partial class Desk {
                 var (rows,error)=result;
                 if(IsDisposed||quit)return;
                 if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){note="追番已取消";continue;}
+                if(skipRemoved){
+                    sub.LastAttemptUtc=DateTime.UtcNow;
+                    sub.LastError=error;
+                    ObserveFollow(sub,rows);
+                    if(state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==id)){
+                        await ConnectForQueue();
+                        var previous=state.Jobs.Keys.ToHashSet();
+                        await ReconcileDirectAdds(sub,()=>IsDisposed||quit||working||DirectStore.All.GetValueOrDefault(id)!=sub);
+                        if(IsDisposed||quit)return;
+                        if(DirectStore.All.GetValueOrDefault(id)!=sub)continue;
+                        var recovered=state.Jobs.Keys.Where(k=>!previous.Contains(k)&&IdOf(k)==id).ToArray();
+                        if(recovered.Length>0){
+                            added+=recovered.Length;newHeads.AddRange(recovered);
+                            ScheduleExtras(id,KnownThrough(sub));state.Save();
+                        }
+                    }
+                    error=sub.LastError;
+                    if(error.Length>0)Sync.Note($"手动同步 · {sub.Title} · {error}");
+                }
                 if(rows.Count==0){
                     if(error.Length>0){failed++;note="检索失败，请稍后重试";}else{unavailable++;note="暂无可下载的剧集";}
                     continue;
                 }
                 bool Exists(int ep)=>state.Jobs.ContainsKey(id+"-"+ep);
-                var choices=ManualChoices(sub,rows,BestDirectRelease,!all&&!choose,skipRemoved,Exists);
+                var choices=skipRemoved&&sub.Baseline>=0
+                    ?FollowChoices(sub,rows).OrderByDescending(r=>r.Episode).ToList()
+                    :ManualChoices(sub,rows,BestDirectRelease,!all&&!choose,skipRemoved,Exists);
+                if(skipRemoved&&choices.Count==0&&error.Length>0){failed++;note=error;continue;}
                 if(skipRemoved&&rows.Max(r=>r.Episode)<sub.Baseline){unavailable++;note="暂未找到最新集";continue;}
                 if(skipRemoved&&choices.Count==0)ConsiderBilingual(sub,rows,upgrades);
                 int[] gaps=[];
@@ -123,12 +134,16 @@ partial class Desk {
                 catch(Exception ex){status.Text="下载器连接失败 · "+Sync.Explain(ex);return;}
                 int before=state.Jobs.Count;
                 sub.LastError="";
-                await AddDirectReleases(sub,choices,skipRemoved?JobOrigin.AutoFollow:JobOrigin.DirectSelection,detached:single!=null,userInitiated:true,alternatives:rows);
+                await AddDirectReleases(sub,choices,skipRemoved?JobOrigin.AutoFollow:JobOrigin.DirectSelection,detached:single!=null,userInitiated:true,alternatives:rows,reconciled:skipRemoved);
                 if(all||state.Jobs.Count>before){
                     ScheduleExtras(id,Math.Max(sub.Baseline,rows.Max(x=>x.Episode)));state.Save();
                 }
                 added+=state.Jobs.Count-before;
-                if(skipRemoved&&state.Jobs.Count>before)newHeads.Add(id+"-"+choices.Max(r=>r.Episode));
+                if(skipRemoved&&error.Length>0&&sub.LastError.Length==0)sub.LastError=error;
+                if(skipRemoved&&state.Jobs.Count>before){
+                    var head=choices.FirstOrDefault(r=>Exists(r.Episode));
+                    if(head!=null)newHeads.Add(id+"-"+head.Episode);
+                }
                 if(sub.LastError.Length>0){note=sub.LastError;failed++;}
                 else if(state.Jobs.Count==before)note="该资源已在列表中";
             }

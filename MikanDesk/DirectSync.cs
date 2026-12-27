@@ -20,6 +20,9 @@ class DirectSubscription {
     // Explicit episode selection must not enqueue an extra episode behind the picker.
     public bool IncludeCurrent {get;set;}=true;
     public int Baseline {get;set;}=-1;
+    // A partial index response must not move the most recent known episode
+    // backwards. This is separate from the user's original follow boundary.
+    public int LastSeenEpisode {get;set;}
     // Number of consecutive clean-but-empty index replies before accepting a
     // genuinely unreleased show as baseline 0. A transient empty response must
     // not silently turn old episodes into "new" episodes.
@@ -74,9 +77,6 @@ static class DirectStore {
         finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
 }
-record DirectRelease(string Source,string Title,string Hash,string TorrentUrl,string Magnet,int Episode,int Score,long Size,int Seeders=0,
-    bool Sidecar=false,bool CrossVersion=false,string? ExtraLabel=null);
-
 partial class Desk {
     static readonly HttpClient DirectHttp=CreateDirectHttp();
     static readonly PublicRssCache PublicFeeds=new(async url=>{
@@ -122,6 +122,7 @@ partial class Desk {
     internal static List<DirectRelease> ParseNyaa(AliasIndex index,byte[] data,string[]? foreignNames=null,bool extrasOnly=false){
         using var stream=new MemoryStream(data);using var reader=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=4*1024*1024});
         var doc=XDocument.Load(reader);var result=new List<DirectRelease>();
+        if(doc.Root?.Name!="rss")throw new InvalidDataException("未收到有效的 RSS");
         foreach(var item in doc.Descendants("item")){
             string title=item.Element("title")?.Value??"";
             var extra=ExtraTag(index,title);
@@ -213,8 +214,50 @@ partial class Desk {
     }
     bool checkingSubscriptions;
     bool initialFollowCheck=true;
+    internal static int FollowBoundary(DirectSubscription sub)=>sub.Baseline>0&&sub.IncludeCurrent?sub.Baseline-1:sub.Baseline;
+    bool PlanOwns(string id,int ep)=>DirectPlanStore.Data.Active&&DirectPlanStore.Data.Queue.Any(
+        p=>p.SubscriptionId==id&&p.Episode==ep&&!p.Failed);
+    bool Reserved(DirectSubscription sub,int ep){
+        string key=sub.Id+"-"+ep;
+        return sub.Dismissed.Contains(ep)||state.Jobs.ContainsKey(key)||state.DirectAddIntents.ContainsKey(key)||PlanOwns(sub.Id,ep);
+    }
+    int KnownThrough(DirectSubscription sub){
+        var fromJobs=state.Jobs.Values.Where(j=>j.Key==sub.Id+"-"+j.Episode).Select(j=>j.Episode);
+        var pending=state.DirectAddIntents.Values.Where(i=>i.SubscriptionId==sub.Id).Select(i=>i.Release.Episode);
+        // An ignore is a user preference, not evidence of a release.
+        return fromJobs.Concat(pending).Append(sub.LastSeenEpisode).Append(sub.Baseline)
+            .Where(n=>n is >0 and <1900).DefaultIfEmpty().Max();
+    }
+    (int After,bool Backfill) FollowLookup(DirectSubscription sub){
+        if(sub.Baseline<0)return (0,false);
+        int end=KnownThrough(sub);
+        if(prefs.LatestOnly.Contains(sub.Id))return (Math.Max(end,sub.Dismissed.DefaultIfEmpty().Max()),false);
+        int cursor=FollowBoundary(sub);
+        while(cursor<end&&Reserved(sub,cursor+1))cursor++;
+        // Only broaden the query once there is evidence of a later episode.
+        return cursor<end-1?(cursor,true):(Math.Max(sub.Baseline,cursor),false);
+    }
+    void ObserveFollow(DirectSubscription sub,List<DirectRelease> rows){
+        if(sub.Baseline<0)return;
+        sub.LastSeenEpisode=rows.Where(r=>r.Episode is >0 and <1900).Select(r=>r.Episode)
+            .Append(KnownThrough(sub)).Max();
+        if(prefs.LatestOnly.Contains(sub.Id)||sub.LastError.Length>0)return;
+        var returned=rows.Select(r=>r.Episode).ToHashSet();
+        int after=FollowBoundary(sub);
+        if(after>=sub.LastSeenEpisode)return;
+        var missing=Enumerable.Range(after+1,sub.LastSeenEpisode-after).Where(ep=>!returned.Contains(ep)&&!Reserved(sub,ep)).ToArray();
+        if(missing.Length>0)sub.LastError=$"暂未检出第 {EpisodeSpan(missing)} 集，稍后复查";
+    }
+    List<DirectRelease> FollowChoices(DirectSubscription sub,List<DirectRelease> rows){
+        bool latest=prefs.LatestOnly.Contains(sub.Id);
+        var chosen=ChooseEpisodes(rows,BestDirectRelease,FollowBoundary(sub),latest);
+        int known=KnownThrough(sub);
+        if(latest)known=Math.Max(known,sub.Dismissed.DefaultIfEmpty().Max());
+        chosen.RemoveAll(r=>Reserved(sub,r.Episode)||latest&&r.Episode<known);
+        return chosen;
+    }
     async Task SyncDirect(){
-        if(switchRunning||directWorking||directPlanning||busy||working)return;
+        if(!DirectSyncDue||directPlanning)return;
         if(DirectStore.All.Count==0)return;
         directWorking=true;
         try{
@@ -231,34 +274,31 @@ partial class Desk {
             // Overlap at most three independent reads, commit in follow order.
             // Baseline initialization and all queue mutations stay serialized.
             async Task<SearchResult> ReadDue(DirectSubscription entry){
-                // Refresh aliases beyond the newest known release, without moving
-                // the original follow boundary past any missed episodes.
-                int known=state.Jobs.Values.Where(j=>IdOf(j.Key)==entry.Id&&j.Episode>entry.Baseline)
-                    .Select(j=>j.Episode).DefaultIfEmpty(entry.Baseline).Max();
-                // The normal rolling query only sees recent rows; when episode 1
-                // is missing, use the existing backfill lookup so its older
-                // release can be offered to the automatic sync at all.
-                bool first=entry.Id==FirstEpisodeRepairSubscription&&
-                    NeedsFirstEpisode(entry,ep=>state.Jobs.ContainsKey(entry.Id+"-"+ep));
-                try{return await LookupEpisodes(entry,first?0:known,first);}
+                var lookup=FollowLookup(entry);
+                try{return await LookupEpisodes(entry,lookup.After,lookup.Backfill);}
                 catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
             }
             foreach(var batch in due.Chunk(3)){
+                if(!prefs.AutoSync)break;
                 var lookups=batch.Where(x=>x.Baseline>=0).ToDictionary(x=>x,ReadDue);
                 foreach(var sub in batch){
+                    if(!prefs.AutoSync)break;
                     if(IsDisposed||quit)return;
                     if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
                     SearchResult? prepared=null;
                     if(sub.Baseline<0){await EstablishDirectBaseline(sub,r=>prepared=r);if(sub.Baseline<=0||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;}
-                    sub.LastAttemptUtc=DateTime.UtcNow;
                     try{
                         var (rows,error)=prepared??await (lookups.GetValueOrDefault(sub)??ReadDue(sub));
                         if(IsDisposed||quit)return;
+                        if(!prefs.AutoSync)break;
                         if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
+                        sub.LastAttemptUtc=DateTime.UtcNow;
+                        sub.LastError=error;
+                        ObserveFollow(sub,rows);
                         if(state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id)){
                             await ConnectForQueue();
                             var beforeRecovery=state.Jobs.Keys.ToHashSet();
-                            await ReconcileDirectAdds(sub,()=>IsDisposed||quit||DirectStore.All.GetValueOrDefault(sub.Id)!=sub);
+                            await ReconcileDirectAdds(sub,()=>!prefs.AutoSync||IsDisposed||quit||DirectStore.All.GetValueOrDefault(sub.Id)!=sub);
                             if(IsDisposed||quit)return;
                             var recovered=state.Jobs.Keys.Where(k=>!beforeRecovery.Contains(k)).ToArray();
                             if(recovered.Length>0){
@@ -267,43 +307,23 @@ partial class Desk {
                                 ScheduleExtras(sub.Id,latest);state.Save();Render();
                             }
                         }
-                        if(rows.Count==0&&error.Length>0){sub.LastError=error;Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");continue;}
+                        if(!prefs.AutoSync)break;
                         // A partial reply (e.g. Mikan unavailable, NYAA only has the
                         // previous episode) must not be treated as a clean "up to date".
                         // Keep the error so the next check happens in two minutes, not
                         // fifteen, without replaying any download.
-                        if(error.Length>0){
-                            sub.LastError=error;
-                            Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");
-                        }else sub.LastError="";
-                        var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
-                        // Targeted first-episode repair for the opted-in show
-                        // that was followed after episode 1 had already aired.
-                        // The other episodes keep their original sync boundary.
-                        bool repairFirst=sub.Id==FirstEpisodeRepairSubscription;
-                        if(repairFirst&&state.Jobs.ContainsKey(sub.Id+"-1"))sub.Dismissed.Add(1);
-                        var first=FirstEpisodeChoice(rows,sub,BestDirectRelease,
-                            ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep),repairFirst);
-                        if(first!=null&&chosen.All(r=>r.Episode!=1))chosen.Add(first);
-                        // Never walk backwards if the index is partial or the latest episode was removed.
-                        if(chosen.Count==0&&sub.IncludeCurrent&&sub.Baseline>0&&
-                            !state.Jobs.Values.Any(j=>IdOf(j.Key)==sub.Id&&j.Episode>=sub.Baseline))
-                            chosen=ManualChoices(sub,rows,BestDirectRelease,true,true,ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep));
-                        chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
+                        if(sub.LastError.Length>0){
+                            Sync.Note($"追番检查 · {sub.Title} · {sub.LastError}，2 分钟后重试");
+                            if(rows.Count==0)continue;
+                        }
+                        var chosen=FollowChoices(sub,rows);
                         bool added=false;
                         if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
                             await ConnectForQueue();
                             int before=state.Jobs.Count;
                             await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow,alternatives:rows,reconciled:true);
-                            // A successful add must not erase a partial-source error:
-                            // it is the 2-minute retry signal for episodes the failed
-                            // source did not return in this same check.
-                            if(error.Length>0&&sub.LastError.Length==0&&DirectStore.All.GetValueOrDefault(sub.Id)==sub)sub.LastError=error;
-                            if(state.Jobs.Count>before)addedHeads.Add(sub.Id+"-"+chosen.Max(r=>r.Episode));
                             added=state.Jobs.Count>before;
-                            // The repair is one-shot: explicit later removal is
-                            // not silently undone by the next timer sync.
-                            if(repairFirst&&state.Jobs.ContainsKey(sub.Id+"-1"))sub.Dismissed.Add(1);
+                            if(added)addedHeads.Add(sub.Id+"-"+chosen.Where(r=>state.Jobs.ContainsKey(sub.Id+"-"+r.Episode)).Max(r=>r.Episode));
                         }
                         else if(chosen.Count==0&&!DirectPlanStore.Data.Active)ConsiderBilingual(sub,rows,upgrades);
                         if(added){ScheduleExtras(sub.Id,rows.Max(r=>r.Episode));state.Save();Render();}
@@ -315,7 +335,7 @@ partial class Desk {
             }
             DirectStore.Save();
             await PrioritizeSync(addedHeads);
-            await StageBilingual(upgrades);
+            if(prefs.AutoSync)await StageBilingual(upgrades);
         }catch(Exception ex){Sync.Note("直接订阅 · "+Sync.Explain(ex));}
         finally{
             directWorking=false;
@@ -358,23 +378,24 @@ partial class Desk {
             state.DirectAddIntents[intent.Key]=intent;
             throw;
         }
-        // Keep a batch failure visible until every pending intent of this show
-        // has been reconciled. A later successful episode must not hide an
-        // earlier one whose qB outcome is still uncertain.
-        if(!state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id))sub.LastError="";
+        // Errors belong to the whole check, including seed failures that
+        // happened before an intent could be written.
         YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);_=EnsureDirectCover(sub);
         Sync.Note($"直接订阅新增 · {sub.Title} 第 {r.Episode} 集 · {r.Title}");
     }
     async Task SendDirectAdd(DirectAddIntent intent,byte[]? seed,bool queuePaused){
         var r=intent.Release;
+        Transfer receipt;
         if(seed==null){
             await client.AddMagnet(CatalogMagnet(r),intent.Folder,r.Hash,queuePaused);
-            return;
-        }
-        if(EpisodeFiles(r,TorrentGuard.Inspect(seed,r.Hash,selective:true).Files) is {} selected){
+            receipt=await client.MagnetReceipt(r.Hash);
+        }else if(EpisodeFiles(r,TorrentGuard.Inspect(seed,r.Hash,selective:true).Files) is {} selected){
             await client.AddSelection(seed,intent.Folder,r.Hash,selected);
             if(intent.StartAfterAdd&&!PausedQueue)await client.Start(r.Hash);
-        }else await client.Add(seed,intent.Folder,r.Hash,stopped:queuePaused);
+            return;
+        }else receipt=await client.Add(seed,intent.Folder,r.Hash,stopped:queuePaused);
+        if(!SameDirectAddFolder(receipt.save_path,intent.Folder))
+            throw new InvalidDataException("同 hash 任务目录不一致，保留待核对记录");
     }
     async Task<bool> ReconcileDirectAdd(DirectSubscription sub,DirectAddIntent intent,Func<bool> interrupted){
         await directSubmission.WaitAsync();
@@ -394,10 +415,26 @@ partial class Desk {
                     throw new InvalidDataException("同 hash 任务目录不一致，保留待核对记录");
                 if(state.Jobs.Values.Any(j=>j.Key!=intent.Key&&j.Hash.Equals(intent.Release.Hash,StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidDataException("同 hash 已属于其他剧集，保留待核对记录");
-                if(intent.StartAfterAdd&&!PausedQueue)await client.Start(intent.Release.Hash);
+                if(intent.StartAfterAdd&&Paused&&(!intent.Manual||!intent.PausedAtRequest))return false;
+                if(intent.SeedBacked&&(intent.StartAfterAdd||intent.QueuePaused)){
+                    // An accepted upload can lose its response before the file
+                    // priorities are applied. Validate again before starting.
+                    var cached=await File.ReadAllBytesAsync(Downloader.Cache(intent.Release.Hash));
+                    var paths=TorrentGuard.Inspect(cached,intent.Release.Hash,selective:true).Files;
+                    if(EpisodeFiles(intent.Release,paths) is {} wanted)
+                        await client.RecoverSelection(cached,intent.Folder,intent.Release.Hash,wanted);
+                    if(interrupted()||state.DirectAddIntents.GetValueOrDefault(intent.Key)!=intent)return false;
+                }
+                if(intent.StartAfterAdd&&Stopped(task)){
+                    if(Paused&&(!intent.Manual||!intent.PausedAtRequest||PausedQueue))return false;
+                    await client.Start(intent.Release.Hash);
+                }
                 FinishDirectAdd(sub,intent);return true;
             }
             if(Paused&&(!intent.Manual||!intent.PausedAtRequest)||state.Blocked.Contains(sub.Id))return false;
+            if(intent.Origin==JobOrigin.AutoFollow&&(sub.Dismissed.Contains(intent.Release.Episode)||
+                intent.Release.Episode<=FollowBoundary(sub)||prefs.LatestOnly.Contains(sub.Id)&&intent.Release.Episode<KnownThrough(sub)))
+                return false;
             bool queuePaused=PausedQueue;
             byte[]? seed=null;
             if(intent.SeedBacked){
@@ -427,7 +464,8 @@ partial class Desk {
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
         bool manual=userInitiated||origin==JobOrigin.DirectSelection;
         bool pausedAtRequest=Paused;
-        bool Interrupted()=>working||Paused&&(!manual||!pausedAtRequest)||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
+        bool Interrupted()=>working||quit||IsDisposed||!manual&&origin==JobOrigin.AutoFollow&&!prefs.AutoSync||
+            Paused&&(!manual||!pausedAtRequest)||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
         async Task<SeedBatch.Result> ReadSeed(DirectRelease release){
             if(release.Source!="NYAA")return new(null,null);
             try{
@@ -438,8 +476,10 @@ partial class Desk {
                 return new(metadata,null);
             }catch(Exception error){return new(null,error);}
         }
-        if(!reconciled&&state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id))
+        if(!reconciled&&state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id)){
+            sub.LastError="";
             await ReconcileDirectAdds(sub,Interrupted);
+        }
         if(Interrupted())return;
         // A pending intent owns this episode until qB confirms or rejects its
         // original hash; never prefetch or add a replacement hash for it.
@@ -456,17 +496,21 @@ partial class Desk {
                     // Only retry before qB has seen a mutation. An ambiguous Add
                     // must never cause a second hash for a single episode.
                     var attempt=await read;
-                    if(attempt.Error!=null&&alternatives!=null&&!Interrupted()){
-                        var fallback=SeedFallback(r,alternatives,h=>DirectSwitchPolicy.Used(state,tasks.Values,h));
-                        if(fallback!=null){
-                            var other=await ReadSeed(fallback);
-                            if(other.Data!=null){
-                                Sync.Note($"种子读取失败 · {sub.Title} 第 {r.Episode} 集 · 改用已核验的同集种子");
-                                attempt=other;r=fallback;
-                            }
-                        }
+                    var tried=new HashSet<string>(StringComparer.OrdinalIgnoreCase){r.Hash};
+                    while(attempt.Error!=null&&alternatives!=null&&tried.Count<3&&!Interrupted()){
+                        if(attempt.Error is InvalidDataException)RememberInvalidSeed(r.Hash);
+                        bool Used(string h)=>tried.Contains(h)||DirectSwitchPolicy.Used(state,tasks.Values,h);
+                        var fallback=SeedFallback(r,alternatives,h=>Used(h)||InvalidSeed(h))??
+                            SeedFallback(r,alternatives,Used);
+                        if(fallback==null)break;
+                        tried.Add(fallback.Hash);
+                        r=fallback;
+                        attempt=await ReadSeed(r);
                     }
+                    if(attempt.Error is InvalidDataException)RememberInvalidSeed(r.Hash);
                     seed=attempt.Require();
+                    invalidSeeds.Remove(r.Hash);
+                    if(tried.Count>1)Sync.Note($"种子读取失败 · {sub.Title} 第 {r.Episode} 集 · 改用已核验的同集种子");
                 }
                 if(Interrupted())return;
                 await directSubmission.WaitAsync();
@@ -480,11 +524,7 @@ partial class Desk {
                         queuePaused,seed!=null,selected!=null&&!queuePaused);
                     state.DirectAddIntents[key]=intent;
                     state.Save();
-                    if(seed==null)await client.AddMagnet(CatalogMagnet(r),folder,r.Hash,queuePaused);
-                    else if(selected!=null){
-                        await client.AddSelection(seed,folder,r.Hash,selected);
-                        if(intent.StartAfterAdd&&!PausedQueue)await client.Start(r.Hash);
-                    }else await client.Add(seed,folder,r.Hash,stopped:queuePaused);
+                    await SendDirectAdd(intent,seed,queuePaused);
                     FinishDirectAdd(sub,intent);
                 }finally{directSubmission.Release();}
             }catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or ArgumentException){sub.LastError=Sync.Explain(ex);Sync.Note($"直接订阅添加待核对 · {sub.Title} 第 {r.Episode} 集 · {sub.LastError}");}

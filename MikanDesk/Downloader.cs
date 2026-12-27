@@ -102,6 +102,17 @@ class Downloader {
         if(text.Contains("Fails",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
         if(text.TrimStart().StartsWith('{')&&JsonSerializer.Deserialize<JsonElement>(text).TryGetProperty("failure_count",out var fail)&&fail.GetInt32()>0)throw new InvalidDataException();
     }
+    // A successful POST is not a receipt. Wait briefly for qB's read model,
+    // leaving subsequent recovery to the durable intent, never replaying here.
+    internal async Task<Transfer> MagnetReceipt(string hash){
+        string path="torrents/info?hashes="+Hashes([hash]);
+        foreach(int delay in new[]{0,100,300,600}){
+            if(delay>0)await pause(TimeSpan.FromMilliseconds(delay));
+            var rows=await Read<Transfer[]>(path);
+            if(rows?.FirstOrDefault(t=>hash.Equals(t.hash,StringComparison.OrdinalIgnoreCase)) is {} task)return task;
+        }
+        throw new IOException("尚未确认磁链任务");
+    }
     // Ask qB to stop at metadata. A preview never starts the payload. Only
     // remove the record if both the hash and our random preview directory match.
     internal async Task<byte[]> PreviewMagnet(string hash,string root,CancellationToken token){
@@ -109,7 +120,7 @@ class Downloader {
         var file=Cache(hash);
         if(File.Exists(file)&&new FileInfo(file).Length<6<<20&&!File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint)){
             var cached=await File.ReadAllBytesAsync(file,token);
-            TorrentGuard.Validate(cached,hash);
+            TorrentGuard.Inspect(cached,hash,selective:true);
             return cached;
         }
         await Connect();
@@ -128,7 +139,7 @@ class Downloader {
                 if(!Mine(t))throw new InvalidOperationException("该任务已存在");
                 if(t.state is not ("stoppedDL" or "pausedDL"))continue;
                 var bytes=await api.GetByteArrayAsync("torrents/export?hash="+hash,token);
-                TorrentGuard.Validate(bytes,hash);
+                TorrentGuard.Inspect(bytes,hash,selective:true);
                 return bytes;
             }
             throw new InvalidOperationException("读取磁链超时，请重试或打开种子");
@@ -234,12 +245,12 @@ class Downloader {
         throw new IOException("尚未确认续传数据的保存位置");
     }
     public static void Validate(byte[] data,string hash,bool test=false)=>TorrentGuard.Validate(data,hash,test);
-    public async Task Add(byte[] seed,string folder,string hash,bool test=false,bool stopped=false){
+    public async Task<Transfer> Add(byte[] seed,string folder,string hash,bool test=false,bool stopped=false){
         if(test)Validate(seed,hash,true);
         else StoreSeed(hash,seed);
-        await AddChecked(seed,folder,hash,test,stopped);
+        return await AddChecked(seed,folder,hash,test,stopped);
     }
-    async Task AddChecked(byte[] seed,string folder,string hash,bool test,bool stopped){
+    async Task<Transfer> AddChecked(byte[] seed,string folder,string hash,bool test,bool stopped){
         Directory.CreateDirectory(folder);
         using var resp=await SendMutation("torrents/add",()=>{
             var data=new MultipartFormDataContent();
@@ -258,39 +269,51 @@ class Downloader {
         for(int i=0;i<13;i++){
             await Task.Delay(i==0?60:i==1?140:420);
             var added=await Read<Transfer[]>(check);
-            if(added?.Any(t=>t.hash==hash)==true)return;
+            if(added?.FirstOrDefault(t=>hash.Equals(t.hash,StringComparison.OrdinalIgnoreCase)) is {} task)return task;
         }
         throw new IOException();
     }
     // Never run a collection until qB has acknowledged the exact set of wanted paths.
-    internal async Task AddSelection(byte[] seed,string folder,string hash,string[] selected){
+    internal Task AddSelection(byte[] seed,string folder,string hash,string[] selected)=>
+        ApplySelection(seed,folder,hash,selected,add:true);
+    internal Task RecoverSelection(byte[] seed,string folder,string hash,string[] selected)=>
+        ApplySelection(seed,folder,hash,selected,add:false);
+    async Task ApplySelection(byte[] seed,string folder,string hash,string[] selected,bool add){
         var all=TorrentGuard.Inspect(seed,hash,selective:true).Files.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var wanted=selected.ToHashSet(StringComparer.OrdinalIgnoreCase);
         if(wanted.Any(TorrentGuard.FontArchive)||wanted.Count==0||!wanted.IsSubsetOf(all))throw new InvalidDataException();
         async Task<Transfer?> Current()=> (await List()).SingleOrDefault(t=>t.hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
-        if(await Current()!=null)throw new InvalidOperationException("该合集已在下载列表中。");
-        CacheValidated(hash,seed);
-        await AddChecked(seed,folder,hash,false,true);
+        if(add){
+            if(await Current()!=null)throw new InvalidOperationException("该合集已在下载列表中。");
+            CacheValidated(hash,seed);
+            await AddChecked(seed,folder,hash,false,true);
+        }
         bool ours=false;
+        bool InFolder(Transfer t)=>Path.GetFullPath(t.save_path).TrimEnd('\\').Equals(Path.GetFullPath(folder).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase);
         try{
             var t=await Current();
-            if(t==null||!Path.GetFullPath(t.save_path).TrimEnd('\\').Equals(Path.GetFullPath(folder).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase))
+            if(t==null||!InFolder(t))
                 throw new IOException("无法确认合集目录。");
-            ours=true;
+            ours=add;
             async Task<JsonElement[]> Files()=>await Read<JsonElement[]>("torrents/files?hash="+Hashes([hash]))??[];
             static string Name(JsonElement row)=>row.GetProperty("name").GetString()!.Replace('\\','/').Normalize();
             var rows=await Files();
             if(rows.Length!=all.Count||!all.SetEquals(rows.Select(Name)))throw new InvalidDataException("合集文件列表不一致。");
-            var skip=rows.Where(x=>!wanted.Contains(Name(x))).Select(x=>x.GetProperty("index").GetInt32()).ToArray();
+            var skip=rows.Where(x=>!wanted.Contains(Name(x))&&x.GetProperty("priority").GetInt32()>0)
+                .Select(x=>x.GetProperty("index").GetInt32()).ToArray();
+            if(!add&&t.state is not ("stoppedDL" or "pausedDL")){
+                if(rows.All(x=>wanted.Contains(Name(x))==(x.GetProperty("priority").GetInt32()>0)))return;
+                throw new InvalidDataException("运行中任务的选集不一致，未更改任务");
+            }
             if(skip.Length>0)await Post("torrents/filePrio",new(){["hash"]=hash,["id"]=string.Join('|',skip),["priority"]="0"});
             for(int i=0;i<18;i++){
                 var check=await Files();
                 if(check.Length==all.Count&&all.SetEquals(check.Select(Name))&&
                     check.All(x=>wanted.Contains(Name(x))==(x.GetProperty("priority").GetInt32()>0))&&
-                    (await Current())?.state is "stoppedDL" or "pausedDL")return;
+                    await Current() is {state:"stoppedDL" or "pausedDL"} current&&InFolder(current))return;
                 await Task.Delay(150);
             }
-            throw new IOException("选集未生效，下载已取消。");
+            throw new IOException("选集未生效，未启动下载。");
         }catch{
             if(ours)await RemoveLinks([hash]);
             throw;

@@ -30,6 +30,8 @@ record DirectSwitch(Job OldJob,Job NewJob,DirectSwitchPhase Phase,DateTime Attem
     public bool AwaitingReceipt {get;init;}
     public bool Pending()=>Phase is DirectSwitchPhase.Prepared or DirectSwitchPhase.Submitted or DirectSwitchPhase.Verified;
 }
+record DirectRelease(string Source,string Title,string Hash,string TorrentUrl,string Magnet,int Episode,int Score,long Size,int Seeders=0,
+    bool Sidecar=false,bool CrossVersion=false,string? ExtraLabel=null);
 // Written before a qB add mutation. The episode stays owned by this exact hash
 // until a fresh qB list confirms it and the job is committed to Jobs.
 sealed record DirectAddIntent(string Key,string SubscriptionId,string Title,DirectRelease Release,string Folder,
@@ -73,10 +75,9 @@ class State {
             throw new InvalidDataException();
         var state=data.Deserialize<State>()??throw new InvalidDataException();
         state.ExtrasAfter??=new();state.PastTrials??=new();
-        state.DirectAddIntents??=new();
         state.AutomaticOrder??=new();state.EditionBackups??=new();
         if(state.PastTrials.Any(t=>t?.OldJob==null||t.NewJob==null||t.Attempt is <1 or >3||t.Pending()||BadSwitch(t))||
-            state.DirectAddIntents.Any(p=>p.Value?.Release==null||p.Key!=p.Value.Key||BadIntent(p.Value))||
+            state.DirectAddIntents==null||state.DirectAddIntents.Any(p=>p.Value?.Release==null||p.Key!=p.Value.Key||BadIntent(p.Value))||
             state.DirectSwitches==null||state.DirectSwitches.Any(p=>!Regex.IsMatch(p.Key,@"\A[0-9]{1,12}-[1-9][0-9]*\z")||
             p.Value?.OldJob?.Key!=p.Key||p.Value.AttemptUtc==default||p.Value.Attempt is <1 or >3||
             p.Value.NewJob?.Key!=p.Key||!Enum.IsDefined(p.Value.Phase)||

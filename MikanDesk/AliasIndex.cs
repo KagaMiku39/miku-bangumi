@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -230,6 +231,38 @@ sealed class AliasIndex {
         return true;
     }
     internal bool MatchesStem(string stem)=>MatchesStem(stem,Normalize(stem));
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern int LCMapStringEx(string locale,uint flags,string input,int length,
+        [Out] char[] output,int capacity,nint version,nint reserved,nint sort);
+    // Compare the whole verified Chinese title. The shortened lookup keyword
+    // and the publisher's romanization are never evidence of identity.
+    bool MatchesChineseEdition(string part){
+        if(ForeignSubject?.NameCn is not {Length:>=6} chinese)return false;
+        string expected=Key(Normalize(chinese));
+        if(expected.Length<6||expected.Any(c=>c is <'一' or >'鿿'))return false;
+        part=part.Trim().Trim('[',']','【','】').Trim();
+        if(Regex.IsMatch(part,@"\b(?:specials?|shorts?|recap|ova|oad|pv|cour|season|movie|film|part|spin[ -]?off|gaiden|(?:side|another)[ -]?story|extras?|final|ii|iii|iv)\b"))return false;
+        // Some releases enclose a long subtitle in paired tildes and then
+        // give a second title after '/'. Allow the attested translation
+        // variant, not arbitrary edits to the heading as well as a subtitle.
+        int split=part.IndexOf('~');
+        if(split>=0){
+            if(split<12||!part.EndsWith('~')||part.IndexOf('~',split+1)!=part.Length-1||
+                part.Length-split<10||Related.IsMatch(Compact(part[(split+1)..])))return false;
+            string heading=Key(part[..split]);
+            return heading==expected||ForeignSubject.MatchedAlias!=null&&
+                heading.Replace("魔法师","魔术师")==expected;
+        }
+        var latin=Regex.Match(part,@"\s+[a-z][a-z '.-]{3,118}[a-z]$");
+        if(latin.Success)part=part[..latin.Index];
+        string actual=Key(part);
+        if(expected.Length!=actual.Length||actual.Any(c=>c is <'一' or >'鿿'))return false;
+        if(expected==actual)return true;
+        const uint SimplifiedChinese=0x02000000;
+        var converted=new char[actual.Length];
+        return LCMapStringEx("zh-CN",SimplifiedChinese,actual,actual.Length,converted,converted.Length,0,0,0)==expected.Length&&
+            converted.AsSpan().SequenceEqual(expected);
+    }
     bool MatchesStem(string stem,string full){
         string s=Normalize(stem).Trim();
         int n=SeasonOf(full);
@@ -251,7 +284,8 @@ sealed class AliasIndex {
         bool Matches(string part){
             if(sequel&&!Sequel.IsMatch(part))return false;
             string key=Key(part);
-            return extraKeys.Contains(key)||keys.Any(k=>sequel?k==key&&k.Length>=3:Close(k,key));
+            return extraKeys.Contains(key)||keys.Any(k=>sequel?k==key&&k.Length>=3:Close(k,key))||
+                !sequel&&MatchesChineseEdition(part);
         }
         // A slash can also be part of the official name.
         return Matches(s)||s.IndexOfAny(['/','|'])>=0&&s.Split(['/','|']).Any(Matches);
