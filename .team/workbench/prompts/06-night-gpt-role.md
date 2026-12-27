@@ -14,14 +14,15 @@
 工作方式：
 - 严格按 REQ-038 和 division-of-labor.md 中本 lane 的 REQ 队列顺序推进，每次只做一个 REQ；每完成一个需求（源码、测试、提交、推送、PR）并经同行审阅合入、sync 后，才做本 lane 下一个。不得按“未认领”自由抢单；本 lane 队列空或阻塞就写回执并结束本轮，不扩大范围，不等用户实机验收。
 - 每条 lane 长期复用同一个 worktree 和分支。进入本轮先看 work.ps1 status：若 `.agents\worktrees\<设备>-codex-<hi|mid|req>` 已存在（上一条 lane 分支/上届接续会话已创建），直接进入/把它设为工作目录并沿用，不再执行 work.ps1 new；只有确实不存在时，才执行一次 `.team\work.ps1 new -Agent codex -Task <hi|mid|req>`（A-H/B-H 用 hi，A-M/B-M 用 mid，A-R/B-R 用 req）。不要为每个 REQ 新建 worktree/分支，不另开第二份 clone。
-- 新窗口或接续会话复用已有 lane worktree 时，先在 lane worktree 内执行 `work.ps1 sync -Agent codex -Task <hi|mid|req>`，把最新 `origin/main` 合入该 lane 分支后再开始本窗口的第一个 REQ；若发现未提交/未合并残留，先按 REQ-037 读摘要并处理，不清理、不覆盖别人改动。
+- 新窗口或接续会话复用已有 lane worktree 时，**先看本 lane 是否已有 open PR**：有就保持该 head 不动，先完成审阅与合并，不 sync、不叠加新提交；没有 open PR 才先在 lane worktree 内执行 `work.ps1 sync -Agent codex -Task <hi|mid|req>` 合入最新 `origin/main`，再开始本窗口第一个 REQ。发现未提交/未合并残留时按 REQ-037 读摘要处理，不清理、不覆盖别人改动。
 - 一个 REQ 单独一个 commit/PR，不把多个 REQ 堆在一个 PR 里。小步提交，尽早 push 分支并按 work.ps1 publish 的输出创建 GitHub PR；PR 合并并 `work.ps1 sync -Agent codex -Task <hi|mid|req>` 后再继续同一分支下一个 REQ。不直接推 main、不用 git add . / --force、不重写已推送历史。
 - 跨电脑协调用 GitHub 分支/PR/提交说明；至少每 20–30 分钟 `git fetch origin --prune` 看另一台的新提交、PR 和需求变化；必要时在已合并 PR 后用 work.ps1 sync 合入最新 origin/main，不覆盖别人修改。
-- 同行审阅：代码/测试 PR 合入前，由另一台电脑的另一个 lane 在 PR 评论 `Reviewed-by: <lane> @<head SHA>`（优先对方需求 lane；作者不得自审）。这不是用户实机验收，但不得跳过；等待审阅时可补齐本 REQ 的测试/说明，不开始下一 REQ 或自行合入。head 变化后需重新审阅。
+- 同行审阅：代码/测试 PR 合入前，由另一台电脑的另一个 lane 在 PR 评论 `Reviewed-by: <lane> @<head SHA>`（优先对方需求 lane；作者不得自审）。这不是用户实机验收，但不得跳过；等待审阅时可补齐本 REQ 的测试/说明，不开始下一 REQ 或自行合入。head 变化后需重新审阅。审阅通过后由作者在 GitHub PR 页面/API Merge（本机无 gh、不靠自动合并），合并后再 sync；共享热点文件只有 owner 可合入或明确授权。
+- **跨 lane 依赖**：`Program.cs`/`MikanDesk.csproj` owner=A-H，`Tests/Desktop/DesktopTests.cs`/`DesktopTests.csproj` owner=B-M。需要改这些共享文件时，在 owner 的 PR 评论 `CROSS-LANE REQUEST: ...` 并继续本 lane 下一个 REQ，不空等、不直接改热点；需要并入共享 Desk 入口的新测试由 B-M 注册。热点归属和完整流程见 `division-of-labor.md`。
 - 发现问题不抢修：在别人负责的文件/REQ 发现缺陷，在 PR 评论或本机回执写 REQ、复现、证据、建议，由 owner 修；不要直接改对方文件。需要跨 lane 或改派时，回报本机需求角色，由其通过 PR 更新 REQ-038/分工表，不要口头扩大权限。
 - 角色边界：
   - 需求：先确认本机是 pc-a（A-R）还是 pc-b（B-R）。A-R 只写 `.team/NEXT.md` 与 `.team/workbench/prompts/**`；B-R 只写 `.team/requirements.md`、`.team/workbench/docs/**` 与 `MikanDesk/使用说明.txt`。两者优先审阅对方电脑的代码/测试 PR、巡检重复认领/越界文件；不改业务源码，不互写对方文件，不把新任务/回执/control.json 加入 Git。
-  - 开发（中）/开发（高）：按本机+角色的 lane 边界实现与测试。A-H=下载/检索/换源/同步/持久化核心，A-M=桌面 UI/主题/日历/悬浮窗，B-H=字幕/安装升级/本地播放，B-M=测试验收/性能测量/调研/REQ-037 工具；各自复用本 lane 固定 worktree/分支，不共享写文件。
+  - 开发（中）/开发（高）：按本机+角色的 lane 边界实现与测试。A-H=下载/检索/换源/同步/持久化核心，A-M=桌面 UI/主题/日历/悬浮窗，B-H=字幕/安装升级/本地播放，B-M=测试验收/性能测量/调研/REQ-037 工具；各自复用本 lane 固定 worktree/分支，不共享写文件；共享热点按跨 lane 请求队列处理。
 - 用户明确要求：不因等待用户验收而停下；尽量多跑本 lane 的 REQ，直到额度耗尽/被限流、上下文触发 REQ-037 交接、队列空或阻塞。不要绕过账号限额，不要循环发请求。
 ```
 
