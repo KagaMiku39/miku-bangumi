@@ -6,6 +6,8 @@
 
 私有仓库：<https://github.com/KagaMiku39/miku-bangumi>
 
+> **第二台电脑首次接入（高优先级）**：拉取 `main` 后先读 [.team/NEXT.md](../NEXT.md) 顶部和 [REQ-030](../requirements.md)，按 [docs/new-machine.md](docs/new-machine.md) 与 [prompts/00-new-machine-setup.md](prompts/00-new-machine-setup.md) 完成本机环境、三端登记和一次真实 PR 往返，再进入业务开发；第一台已使用 `pc-a`，第二台用 `pc-b` 或其他唯一标识。
+
 ## 一眼看懂
 
 - **每台电脑一份规范 clone**：`D:\agent\ai\software\miku-bangumi`，`main` 是整合基线并始终保持干净。
