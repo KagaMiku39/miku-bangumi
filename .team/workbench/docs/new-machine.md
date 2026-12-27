@@ -7,7 +7,7 @@
 | 项目 | 要求 | 说明 |
 |---|---|---|
 | 系统 | Windows（项目目标为 `net10.0-windows` / WinForms） | 进程、路径和目录联接都按 Windows 设计 |
-| Git | Git for Windows + Git Credential Manager | 用于访问私有仓库并完成 PR；不需要复制另一台的 `.git-credentials` |
+| Git | Git for Windows 2.35+ + Git Credential Manager | 用于访问私有仓库并完成 PR；脚本的 common-dir 解析和 `zdiff3` 冲突样式需要较新 Git；不复制另一台的 `.git-credentials` |
 | PowerShell | PowerShell 7（`pwsh`） | `.team/team.ps1`、`.team/work.ps1` 要求 7.0；初始化脚本可用 5.1/7，但团队脚本必须 7 |
 | .NET | .NET 10 SDK | 所有产品/测试工程目标为 `net10.0` 或 `net10.0-windows`；只有 .NET 9 或旧运行时不满足构建要求 |
 | 编辑器/测试 | 项目当前所需的 IDE、Node 等按源码和测试说明 | 以仓库当前测试入口为准 |

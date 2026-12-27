@@ -25,7 +25,7 @@ git config --local user.email "你的 GitHub 提交邮箱"
 pwsh -NoProfile -File ".\.team\workbench\scripts\verify.ps1"
 ```
 
-第二台把 `-MachineId` 改为 `pc-b`。登录、令牌、应用数据库、会话、缓存和 `auth.json` 都各自建立；不复制另一台电脑的 `.git`、`.dsh`、`.codex` 或 `.minimax` 目录。需要工具链：PowerShell 7、Git、.NET 10 SDK（项目目标为 `net10.0` / `net10.0-windows`）。
+第二台把 `-MachineId` 改为 `pc-b`。登录、令牌、应用数据库、会话、缓存和 `auth.json` 都各自建立；不复制另一台电脑的 `.git`、`.dsh`、`.codex` 或 `.minimax` 目录。需要工具链：PowerShell 7、Git for Windows 2.35+（本机为 2.56；common-dir 解析和 `zdiff3` 冲突样式依赖较新 Git）、.NET 10 SDK（项目目标为 `net10.0` / `net10.0-windows`）。
 
 DSH/Codex/MiniMax 在各自界面打开规范仓库路径。任务开始时进入被分配的任务 worktree，见下文。
 
@@ -76,7 +76,7 @@ pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task req-030
 4. **依赖顺序**：后一个任务若依赖前一个 PR，优先等它合并后从新 `origin/main` 开分支；不要从别人的未合并工作树复制文件。
 5. **新任务文件默认不同步**：新生成的 `.team/tasks`、`.team/handoff` 内容和 `.team/control.json` 默认不随 Git 同步；需要对方看到的内容写进 Issue/PR 或已被版本控制的文档。仓库仍跟踪 7 个历史任务/回执文件，会随 clone 出现，不要把新本机回执强行加入版本控制。跟踪的 `.team/requirements.md`、`AGENTS.md` 和本页随 PR 审阅。
 6. **硬性限制**：不直接 `git push origin main`、不 `git push --force`、不 `rebase` 已推送分支、不 `reset --hard` / `clean` / `stash` / `restore` 别人的现场、不 `git add .`、不 `git commit -a`。不改写历史，不把 `.git` 复制到另一台电脑。
-7. **建议的分支保护**：由仓库管理员在 GitHub 为 `main` 开启“Require a pull request before merging”等保护规则，把约定变成平台强制。仓库脚本不会自行修改 GitHub 设置；在开启前仍遵守上述 PR 流程。
+7. **分支保护已启用**：仓库维护者于 2026-12-27 在 GitHub 为 `main` 开启“必须经 PR、禁止强推、禁止删除”等规则，并启用管理员同样受限与会话解决要求。它把 PR 流程变成平台强制；脚本本身不会修改 GitHub 设置。
 
 ## 收尾与清理
 

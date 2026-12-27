@@ -89,8 +89,8 @@ if ($gitAvailable) {
     if ($gitVersionText -match '(\d+)\.(\d+)') {
         $gitMajor = [int]$Matches[1]
         $gitMinor = [int]$Matches[2]
-        if ($gitMajor -lt 2 -or ($gitMajor -eq 2 -and $gitMinor -lt 31)) {
-            Add-Result 'WARN' 'Git version' 'Git 2.31+ is recommended for --path-format=absolute worktree root resolution'
+        if ($gitMajor -lt 2 -or ($gitMajor -eq 2 -and $gitMinor -lt 35)) {
+            Add-Result 'WARN' 'Git version' 'Git 2.35+ is recommended for common-dir root resolution and zdiff3 conflict style'
         }
     }
 }

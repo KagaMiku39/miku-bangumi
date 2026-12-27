@@ -17,7 +17,7 @@
 
 ## 新电脑最短路径
 
-先安装 Git for Windows、PowerShell 7 和 .NET 10 SDK，并让三款 Agent 客户端可正常登录。第一台电脑用 `pc-a`；第二台电脑使用唯一标识 `pc-b`（不能与第一台重复）。然后在 PowerShell 7 中执行：
+先安装 Git for Windows（2.35+）、PowerShell 7 和 .NET 10 SDK，并让三款 Agent 客户端可正常登录。第一台电脑用 `pc-a`；第二台电脑使用唯一标识 `pc-b`（不能与第一台重复）。然后在 PowerShell 7 中执行：
 
 ```powershell
 git clone https://github.com/KagaMiku39/miku-bangumi.git "D:\agent\ai\software\miku-bangumi"
@@ -66,4 +66,4 @@ pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task req-030
 - 本交接包不携带别人尚未提交的 WIP；历史交接时旧工作区已有未提交改动，均保持原样。跨机继续工作先让负责人在任务分支提交并推送。
 - [docs/workstation-map.md](docs/workstation-map.md) 记录本机观察快照。应用升级后数据库表和字段可能变化；以界面为准，不直接手改正在使用的数据库。
 - 本机检索（`D:\agent\ai\projects\rag`）是可选加速器，包含独立数据库和账号文件，不在本仓库中。未部署时用 `git grep`、PowerShell 或编辑器搜索，不把检索不可用当成开发阻塞。
-- 两台电脑的 `main` 整合由 GitHub PR 流程把关。仓库管理员可在 GitHub 为 `main` 开启 PR 必需和分支保护；脚本不会自动修改远端权限或规则。
+- 两台电脑的 `main` 整合由 GitHub PR 流程把关；本仓库已启用 `main` 分支保护（PR 必需、禁止强推/删除、管理员同样受限）。

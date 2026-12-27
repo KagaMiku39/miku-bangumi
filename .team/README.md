@@ -23,5 +23,5 @@ GPT / Codex、DSH、MiniMax 在每个本机规范仓库 `D:\agent\ai\software\mi
 ## 合并、发布与参考
 
 - 修改后按范围运行 `Tests/Desktop`、`Feed`、`LoginShortcut`、`Recycling`、`TorrentGuard`；PR 记录实际运行的测试与未决项。发布用全新输出目录，先核对实际进程和全局暂停，备份后只替换已审核程序文件；普通启动或 `--background` 不解除暂停，`--tray` 用于登录自启并会触发恢复，不能用于暂停状态的部署测试。
-- 由仓库管理员在 GitHub 为 `main` 开启 PR 必需和分支保护，可把流程变成平台强制；开启前仍按本文件执行。
+- 本仓库的 `main` 已启用 GitHub 分支保护：必须经 PR、禁止强推和删除，且对管理员同样生效。平台规则与本地脚本共同约束流程。
 - 参考 [Agentplane](https://github.com/composio-community/agentplane) 的共享目录和独立 worktree 选择、[Linux.do 的分工讨论](https://linux.do/t/topic/1773192) 和 [OpenAI 并行任务指南](https://developers.openai.com/api/docs/guides/responses-multi-agent)。
