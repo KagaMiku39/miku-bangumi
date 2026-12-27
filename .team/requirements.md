@@ -3,7 +3,7 @@
 项目原则 REQ-001 见 AGENTS.md。下列每节单独同步至 WeKnora。编号固定，后续追加，不按编号推断优先级。执行前核对当前代码，完成时在对应条目补提交、测试、用户复验与剩余边界。
 来源 G1 为早期 GPT，G2 为迁移会话，M 为 MiniMax，D1–D7 按用户给出的 DSH 顺序。冒号后数字为本地提取的用户消息序号，B/A 为 DSH 账本条目。完整映射仅在本机 .team/session-map.md。旧授权和转贴的方案不自动延续。
 
-> **当前夜间批次（用户 2026-12-28 00:18 更新，后续以 `.team/NEXT.md` 为准）**：先按 `.team/NEXT.md` 顶部执行夜间 GPT 批量续跑；**固定分工见下方 REQ-038 与 `division-of-labor.md`**，同机与跨机均不同时做同一 REQ。另一台电脑接入（REQ-030）的清单保留但今晚暂缓，不占夜间开发 lane。
+> **当前夜间批次（用户 2026-12-28 00:18 更新，后续以 `.team/NEXT.md` 为准）**：先按 `.team/NEXT.md` 顶部执行夜间 GPT 批量续跑；**固定分工见 REQ-038 与 `division-of-labor.md`**，同机与跨机均不同时做同一 REQ；**开工/每条新 REQ 前强制 fetch 及 GitHub 终止检查点见 REQ-039**。另一台电脑接入（REQ-030）的清单保留但今晚暂缓，不占夜间开发 lane。
 
 ## REQ-002 明暗切换流畅度与闪屏
 下一轮首项，待做。M:34,40,44,53,58,65–66。切换主题时标题栏、内容和浮层要协调过渡，避免硬闪、残影、标签重叠、隐藏按钮重现、列表错位和卡顿。已有 2e550ca 等修复仍需复验。参考开源动漫应用与 WinForms 实现，先记录基线，再用相同场景比较连续往返切换、切页和输入响应。保留下载与同步状态。查 Theme.cs、ThemeSwitchTests.cs。
@@ -164,3 +164,13 @@
 - 代码/测试 PR 合入前需另一台电脑、另一 lane 的同行审阅意见 `Reviewed-by: <lane> @<head SHA>`；同账号不能 GitHub Approve 时用 PR 评论留痕，作者不得自审，不等待用户实机验收但不得跳过同行审阅自行合入共享 `main`。审阅优先由双方需求 lane 承担。
 - 预算内验证：本 PR 对分工文档做本地链接检查与 `git diff --check`；对 lane/REQ 覆盖做静态核对（每个已存在产品 REQ 只出现于一个主责 lane）。第二台电脑接受后，在其首个 PR/回执记录“已接受 REQ-038 分工（日期/设备）”，并在此条目追加接受证据。
 - 未决：pc-b 需求确认接受；夜间批次按本表实际运行后的首次重复认领/冲突检查记录；若需调整，按分工文档流程走 PR。
+
+## REQ-039 双机开工前 fetch 与 GitHub 协同检查点/终止信号
+**状态：pc-a 本机规则与第一份终止回执已发布；等待 pc-b 拉取后处理同一用户最后需求并写自己的 `pc-b.md`。** 用户 2026-12-28 明确：GPT 开始开发前必须 fetch 仓库，检查可能遗漏的更新需求；同一条最后需求同时发给两台设备时，要检查对方在 GitHub 上是否有更新，并互相发送终止消息确认协同是否处理/发送完毕。相关规则已 push 到 AGENTS、NEXT、05/06 自动续跑提示词与本条目。
+
+- **强制 fetch**：每个 GPT/Codex 会话在开工、新的额度窗口/同角色接续、以及每条新 REQ 开始前，必须 `git fetch origin --prune` 并只在无 open PR 时 `work.ps1 sync`；重读最新 `.team/NEXT.md`、`.team/requirements.md`、REQ-038/REQ-039、分工表、05/06 提示词和最新协同检查点。可能有遗漏/更新的需求、改派或在途 PR；未核对最新 `origin/main` 不得凭旧上下文开写。
+- **检查点协议**：`.team/coordination/README.md`。每个跨机检查点在 `.team/coordination/checkpoints/<id>/` 下：发起方写 `request.md`，每台设备只写自己的 `pc-a.md` / `pc-b.md`，不互改。处理完成并通过 PR 合入后，本机文件写 `status: TERMINATED`、时间、main commit、PR/证据，作为给对方的 GitHub 终止消息。
+- **检查对方**：每次 fetch/开始/结束本轮时看最新检查点与对方文件；对方 `TERMINATED` 则在自己文件/回执写 `peer_ack` 并引用其 commit/PR；对方缺失/未完成就保留等待，下轮再查，不阻塞本 lane 已批准工作，不伪造对方完成。
+- **本次检查点**：`20261228-final-sync`；`request.md` 与 `pc-a.md` 已写，要求 pc-b 写 `pc-b.md` 并在自己的文件回执 `peer_ack` 引用本机。pc-a 已核对 2026-12-28 01:11 的 `origin/main=2d2bfd8`，当时未见 pc-b 对 REQ-038/039 的接受或新 PR（#2/#4 仍 open）；pc-b 有新提交后按上述协议更新并回复。
+- **定时就绪（pc-a 事实）**：Windows 计划任务 `Miku-Codex-Night-0120` 状态 Ready，下一次 2026-12-28 01:20 +08；另有 08:10 验收检查任务。`codex-night/night-status.json` 最近为 dryRunOk（dry-run）。是否就绪以本机任务实际运行与日志为准；本会话不修改这些计划任务。
+- **验收**：pc-a 与 pc-b 的检查点文件均为 `TERMINATED`，且彼此引用 commit/PR；两边需求角色确认最新规则已拉取执行。未决：pc-b 的 `pc-b.md` 与 REQ-038 接受回执。
