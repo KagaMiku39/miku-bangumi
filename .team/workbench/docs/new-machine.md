@@ -1,21 +1,21 @@
 # 另一台 Windows 电脑部署手册
 
-目标：新电脑上只有一个规范产品源码副本；DSH、Codex、MiniMax 都能在各自的界面里打开它，并遵循仓库内同一套协作规则。账号登录、界面权限和模型选择由新电脑重新建立。
+目标：新电脑上只有一份规范产品 clone；DSH、Codex、MiniMax 都能在各自界面打开它并遵循仓库内同一套规则；两台电脑可以用独立任务 worktree 同时开发，再通过 GitHub PR 合入 `main`。账号登录、界面权限和模型选择由新电脑重新建立。
 
 ## 0. 先准备
 
 | 项目 | 要求 | 说明 |
 |---|---|---|
 | 系统 | Windows（项目目标为 `net10.0-windows` / WinForms） | 进程、路径和目录联接都按 Windows 设计 |
-| Git | Git for Windows + Git Credential Manager | 用于访问私有仓库；不需要复制旧机 `.git-credentials` |
-| PowerShell | PowerShell 7（`pwsh`） | `.team/team.ps1` 明确要求 7.0；部署脚本可用 5.1/7，但团队脚本必须 7 |
-| .NET | .NET 10 SDK | 项目需要 `net10.0` / `net10.0-windows`；仅有 .NET 9 不够 |
-| 编辑器/测试 | 项目当前所需的 IDE、Node 等按源码和测试说明 | 交接时旧机有 Node 24，但以仓库当前测试入口为准 |
-| 网络 | 能访问 GitHub、各模型服务和 NuGet（按需） | 代理、镜像、VPN 在新机自行配置，不照抄旧机 |
+| Git | Git for Windows + Git Credential Manager | 用于访问私有仓库并完成 PR；不需要复制另一台的 `.git-credentials` |
+| PowerShell | PowerShell 7（`pwsh`） | `.team/team.ps1`、`.team/work.ps1` 要求 7.0；初始化脚本可用 5.1/7，但团队脚本必须 7 |
+| .NET | .NET 10 SDK | 所有产品/测试工程目标为 `net10.0` 或 `net10.0-windows`；只有 .NET 9 或旧运行时不满足构建要求 |
+| 编辑器/测试 | 项目当前所需的 IDE、Node 等按源码和测试说明 | 以仓库当前测试入口为准 |
+| 网络 | 能访问 GitHub、各模型服务和 NuGet（按需） | 代理、镜像、VPN 在新机自行配置，不照抄另一台 |
 | 应用 | DSH、Codex、MiniMax 桌面客户端 | 三个客户端分别登录新机上的有效账号 |
 | GitHub 权限 | 同一账号 `KagaMiku39`，或由仓库所有者添加为私密仓库协作者 | 私有仓库默认只有所有者和受邀协作者可见 |
 
-Windows 可用 `winget search` / `winget install` 或官网安装包安装 Git、PowerShell 7 和 .NET 10 SDK。安装后重开终端检查：
+Windows 可用 `winget search` / `winget install` 或官网安装包安装 Git、PowerShell 7 和 .NET 10 SDK。安装或缺工具需要系统权限时先征得用户同意；安装后重开终端检查：
 
 ```powershell
 git --version
@@ -23,7 +23,7 @@ pwsh --version
 dotnet --list-sdks
 ```
 
-`dotnet --list-sdks` 必须能看到 `10.x`。旧机交接时默认只有 9.0.315，且 PATH 上没有 `pwsh`；新机不要沿用这个状态。
+`dotnet --list-sdks` 必须能看到 `10.x`。只有 `dotnet --info` 中旧版 host 而没有 SDK 不算通过；不要改项目目标框架来迁就旧工具链。
 
 ## 1. 取回私有仓库
 
@@ -38,50 +38,64 @@ git branch --show-current
 git remote -v
 ```
 
-预期分支为 `main`，`origin` 指向上述 GitHub 私有仓库。首次访问时 Git Credential Manager 会打开浏览器或设备码登录；不要把令牌、密码、验证码发到聊天里。若目标目录已存在，先停下来检查它是什么，不要覆盖或 `git reset`。
+预期分支为 `main`，`origin` 指向上述 GitHub 私有仓库。首次访问时 Git Credential Manager 会打开浏览器或设备码登录；不要把令牌、密码、验证码发到聊天里。若目标目录已存在，先停下来检查它是什么，不要覆盖或 `git reset`。不直接拷贝另一台电脑的 `.git` 目录。
 
-如另一人需要访问：由 `KagaMiku39` 在 GitHub 仓库的 Settings → Collaborators 中添加；不要在文档或聊天中共享个人访问令牌。
+## 2. 重建本机目录骨架和设备标识
 
-## 2. 重建本机目录骨架
+在第一台电脑使用 `pc-a`；第二台使用 `pc-b` 或另一个唯一的 2–16 位小写字母/数字/连字符标识。不要两台都填 `pc-a`。
 
 ```powershell
-pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\workbench\scripts\bootstrap.ps1"
+pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\workbench\scripts\bootstrap.ps1" -MachineId pc-b
+git config --local user.name "你的名字"
+git config --local user.email "你的 GitHub 提交邮箱"
 ```
 
 脚本会：
 
 - 创建 `D:\agent\ai\projects`、`D:\agent\ai\software`、`D:\agent\ai\archives`、`D:\agent\codex`、`D:\agent\minimax`、`D:\agent\dsh`（已存在则保留）；
-- 在 `D:\agent\minimax\miku-bangumi-ui` 创建指向规范源码的 junction；若该路径已存在则只接受已指向同一规范源码的联接，否则报错停止；
-- 仅在 `.team\control.json` 缺失时创建新电脑的初始主控状态；不覆盖现有文件；
-- 仅在 `.team\flash-review.yml` 缺失时复制可选的 DSH 审查配置模板；
-- 不修改任何客户端数据库、登录状态或全局配置。
+- 在 `D:\agent\minimax\miku-bangumi-ui` 创建指向规范源码的 junction；若该路径已存在，只接受已指向同一规范源码的联接，否则报错停止；
+- 创建任务 worktree 池 `.agents\worktrees` 和其忽略文件；若 `.team\control.json`、`.team\flash-review.yml` 缺失则从脱敏模板创建，不覆盖已有文件；
+- 仅在本仓库 `.git/config` 设置 `miku.machineId`、长路径支持、`fetch.prune`、`pull.ff=only`、`push.autoSetupRemote`、`rerere` 等安全默认值；不改全局 Git 身份，不修改任何客户端数据库、登录状态或全局配置。
 
-如果 `D:\agent\minimax\miku-bangumi-ui` 已是普通目录或指向别处，脚本会停止，不会替你删除。先确认里面是否有用户数据，再人工处理。
+不要为了“重新开始”手工删除已存在的 `.git\config` 中的设备标识；如果脚本提示标识冲突，先确认这台电脑应使用哪个标识，再人工处理。若 `.team\control.json` 不存在，它只创建本机初始状态（`lead=codex`、代次 1、空运行表），这不是替用户任命主控。
 
 ## 3. 三端分别添加规范工作区
 
-先启动并登录三款应用，由应用自己完成初始化和数据库迁移。然后在界面里把 `D:\agent\ai\software\miku-bangumi` 添加/打开为项目或工作区；不要直接复制旧机数据库。
+先启动并登录三款应用，让应用自己完成初始化和数据库迁移。然后在界面里把 `D:\agent\ai\software\miku-bangumi` 添加/打开为项目或工作区；不要直接复制另一台电脑的数据库，不要手改应用 SQLite / `workspace.json`。
 
 | 客户端 | 操作 | 规范入口 | 不要做 |
 |---|---|---|---|
 | DSH | 登录后添加/打开工作区，指向规范路径 | 工作区标题可为 `米库追番（dsh, codex, minimax）` | 不手改 `.dsh\storages\workspace.json`；不把 `D:\agent\dsh` 当产品仓库 |
-| Codex | 在项目/文件夹界面添加规范路径并在首次提示时信任 | 只保留一个规范项目；旧机名称是 `米库追番` | 不重复添加同名同路径项目；不复制 `auth.json`、SQLite、会话缓存；不照搬旧代理/MCP/插件配置 |
+| Codex | 在项目/文件夹界面添加规范路径并在首次提示时信任 | 只保留一个规范项目 | 不重复添加同名同路径项目；不复制 `auth.json`、SQLite、会话缓存；不照搬另一台的代理/MCP/插件配置 |
 | MiniMax | 在应用内添加规范路径为工作区，并在该工作区新建会话 | 工作区标题可为 `米库追番 (dsh, codex, minimax)`；默认工作目录保持 `D:\agent\minimax` | 不把 `miku-bangumi-ui` junction 再登记为第二个项目；不复制 `config.yaml`、`auth`、`v2\sqlite`、`v2\sessions` |
 
 Codex 的参考信任片段在 [templates/codex-project-snippet.toml](../templates/codex-project-snippet.toml)。通常让 Codex 界面自动写入即可；如必须手改 `config.toml`，先退出应用、备份并只合并这一节，绝不整文件覆盖。
 
-三端都是先打开**规范源码路径**，再新建/接手会话。仓库内 `AGENTS.md`、`.team/README.md` 和 `.team/NEXT.md` 是共同上下文；若某个客户端没有自动读入，把下面提示词粘贴为第一条消息并要求它先读这些文件。
+三端都可以先打开规范路径再开始；**开发任务开始后，每个任务使用独立的同名分支和 worktree**（`.agents\worktrees\<设备>-<端>-<任务>`），不再让三端争抢同一个业务工作树：
+
+```powershell
+pwsh -NoProfile -File .\.team\work.ps1 new -Agent dsh -Task req-030
+# 只在该命令输出的路径内开发、测试、提交
+pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task req-030
+```
+
+- DSH 创建后可用 `enter_worktree -Name pc-b-dsh-req-030` 进入（worktree 池和分支名对齐 DSH 原生设置）。
+- Codex / MiniMax 把绝对任务路径作为会话或命令工作目录；不复制第二份仓库。
+- 详细步骤、PR 和清理方式见 [two-machine.md](two-machine.md)。
+
+仓库内 `AGENTS.md`、`.team/README.md`、`.team/NEXT.md` 是共同上下文；若某个客户端没有自动读入，把相应提示词粘贴为第一条消息并要求它先读这些文件。
 
 ## 4. 只读核验
 
 ```powershell
 pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\workbench\scripts\verify.ps1"
 pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\team.ps1" status
+pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\work.ps1" status
 ```
 
-第一项核对目录、Git、junction、主控初始文件、PowerShell 与 .NET 状态；第二项确认真实 `team.ps1` 能读取主控。脚本的 `WARN` 不等于失败，但应逐项处理或明确接受；`FAIL` 必须先修复。登录、界面工作区归属、模型可用性仍需人工在三端各确认。
+第一项核对目录、Git、junction、worktree 池、机器标识、Git 身份、主控模板、PowerShell 和 .NET 状态；后两项分别确认真实 `team.ps1` 能读取主控、`work.ps1` 能识别设备与工作树。脚本的 `WARN` 不等于失败，但应逐项处理或明确接受；`FAIL` 必须先修复。登录、界面工作区归属、模型可用性仍需人工在三端各确认。
 
-建议用隔离文档/测试做一次最小验证，例如让 Agent 只报告 `git status -sb`、当前主控和它读到的未提交文件；不要一上来部署安装版或操作真实下载任务。
+建议用隔离文档/测试做一次最小验证，例如让 Agent 只报告 `git status -sb`、当前主控、设备标识、分配到的 worktree 和未提交文件；不要一上来部署安装版或操作真实下载任务。
 
 ## 5. 给新电脑上的 Agent 第一段提示词
 
@@ -89,24 +103,24 @@ pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\team.ps1" status
 
 ## 6. 可选：重建本机检索
 
-旧机 `D:\agent\ai\projects\rag` 是本机 WeKnora Lite/中文向量索引，有独立安装、数据库、模型和登录材料。新机可以按该目录自己的说明另外部署；它不在本仓库里，也不是开工前提。未部署时：
+另一台的 `D:\agent\ai\projects\rag` 是本机 WeKnora Lite/中文向量索引，有独立安装、数据库、模型和登录材料。新机可以按该目录自己的说明另外部署；它不在本仓库里，也不是开工前提。未部署时：
 
 - 按 `AGENTS.md` 的精神，用 `git grep`、PowerShell 搜索、编辑器跳转定位需求/符号/调用；
 - 直接读 `.team/requirements.md` 和根 `AGENTS.md` 的编号条目；
 - 记录“索引未同步”，不阻塞代码开发，也不把无关项目收进米库索引。
 
-## 7. 旧电脑未提交现场怎么处理
+## 7. 两台电脑继续在途工作
 
-本次上传不包含别人尚未提交的修改。如果新电脑要继续旧机上的进行中工作：
-
-1. 先让旧机对应文件负责人完成验证并自行提交推送到协作分支，或明确同意把差异导出为补丁；
-2. 新机先同步 `main`，再按同一套文件归属规则应用，避免和已有提交冲突；
+1. 先让原电脑对应任务负责人完成验证，在任务 worktree 用明确路径提交并推送任务分支，创建或更新 GitHub PR；不要把未提交差异复制过去。
+2. 新电脑 `work.ps1 sync` 更新本机 `main`，再从 `origin/<任务分支>` 审阅，或等 PR 合入后从新 `main` 开自己的任务 worktree。
 3. 不直接拷贝正在运行的 `.git` 目录，不把二进制数据库或日志当作源码交接。
 
 ## 常见卡点
 
-- **`pwsh` 找不到 / `team.ps1` 报版本错误**：安装 PowerShell 7，重开终端，用 `pwsh` 执行；不要用 Windows PowerShell 5.1 强行跑团队脚本。
+- **`pwsh` 找不到 / 团队脚本报版本错误**：安装 PowerShell 7，重开终端，用 `pwsh` 执行；不要用 Windows PowerShell 5.1 强行跑团队脚本。
 - **`dotnet` 找不到 net10 目标**：安装 .NET 10 SDK 并重开终端；不要改项目目标框架迁就旧 SDK。
-- **`git clone` 要求登录或 404**：私有仓库对未认证用户也可能显示 404；先确认登录的是有权限的 GitHub 账号，或在浏览器确认仓库存在且私有可见。
-- **重复项目/路径显示不同**：先核对项目指向的真实路径和 junction；显示名、盘符大小写、全半角括号不代表两份源码。只保留一个规范入口。
+- **`git clone` 要求登录或 404**：私有仓库对未认证用户可能显示 404；先确认登录的是有权限的 GitHub 账号，或在浏览器确认仓库存在且私有可见。
+- **`miku.machineId` 未设置或两台重复**：每台用唯一标识；已设置后 `bootstrap.ps1` 不会覆盖，请联系维护者确认后处理。
+- **重复项目/路径显示不同**：先核对项目指向的真实路径和 junction；显示名、盘符大小写、全半角括号不代表两份源码。任务 worktree 不是第二份 clone，不要另克隆一份产品代码。
 - **Agent 仍提旧工作区或 RAG**：以新对话里的用户本轮指示、仓库当前规则为准；旧会话记录只是线索。RAG 缺失按上节降级。
+- **GitHub 推送被拒**：先 `git fetch origin`，在任务分支用 `work.ps1 sync` 合入最新 `origin/main` 后重试；不要强推或覆盖远端。

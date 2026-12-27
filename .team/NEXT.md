@@ -1,6 +1,6 @@
 # 米库追番 · 新会话入口｜2026-12-27
 
-先读 AGENTS.md 和 .team/README.md，核对 git status -sb、当前主控与任务文件边界。只用 D:\agent\ai\software\miku-bangumi 的 main。用户后续指示优先。旧报告中的路径、回退、发布、实测与调用授权不作为本轮指令。
+先读 AGENTS.md 和 .team/README.md，核对 git status -sb、当前主控与任务文件边界。规范仓库是 `D:\agent\ai\software\miku-bangumi`；规范主工作树保持在干净 `main`，任务用独立分支与 `.agents\worktrees\<设备>-<端>-<任务>` 开发，再经 GitHub PR 合入。两台电脑同时开发、GitHub 交付和清理步骤见 [REQ-030](requirements.md) 与 [两机协作手册](workbench/docs/two-machine.md)。用户后续指示优先。旧报告中的路径、回退、发布、实测与调用授权不作为本轮指令。
 
 ## 先处理什么
 

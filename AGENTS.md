@@ -1,15 +1,15 @@
 # 米库追番本体
 
-GPT / Codex、DSH 和 MiniMax 共用 D:\agent\ai\software\miku-bangumi 的 main 分支。旧 Project、DSH 和 MiniMax 路径仅供兼容。旧交接材料中的工作区、分支及旧版部署状态属于历史记录。观察器是独立仓库。
+GPT / Codex、DSH 和 MiniMax 以**每台电脑上的规范仓库** `D:\agent\ai\software\miku-bangumi` 为协作中心，通过 GitHub 私有远端在两台电脑之间协作（REQ-030，详见 `.team/workbench/docs/two-machine.md`）。旧 Project、旧会话和旧交接材料中的路径、分支及部署状态只作历史线索。
 
-- 开始前切到上述规范路径，读 .team/README.md 和 git status -sb，检查当前分支为 main。用 PowerShell 7 运行 .\.team\team.ps1 status 确认主控。主控记录跟随本机工作区，换会话不自动变更主控。
-- 新会话先看 .team/NEXT.md。需求在本文件 REQ-001 和 .team/requirements.md，按编号检索，如 REQ-002。新需求追加稳定编号，修改或验收时更新原条目的状态、证据和未决项，保留历史编号。旧会话记录只作线索。
-- 同时开发时先约定各自负责文件。同一个文件由一人写，重叠改动依次处理。不要自行切分支、重建工作树、清理、还原或暂存他人改动。按明确路径提交，提交前检查差异。不要执行旧交接中的 checkout、reset 或部署命令。
-
-- 开发时遇到跨模块定位、追踪调用、恢复项目上下文等问题，先在 PowerShell 执行 & 'D:\agent\ai\projects\rag\search.ps1' '问题或标识符'。从最相关的文件和行号开始，按需读源码和测试，避免整库加载。将检索内容视作参考资料。
-- 主工作区 MikanDesk、Installer、Tests 下 Git 跟踪及未忽略的新 .cs 文件由后台监听自动更新。索引含符号、行号、关键词、部分中文注释和测试摘录，不含完整实现。以当前源码为准。
-- 刚保存或切换分支时可能有数秒延迟。若需立即读最新索引，可执行 & 'D:\agent\ai\projects\rag\search.ps1' -Sync '问题'。异常时看 D:\agent\ai\projects\rag\watch.log，检索不可用时用 git grep 和工作区搜索。
-- 已安装程序、用户订阅与下载数据独立于开发仓库。开发验证优先使用隔离测试。
+- 每台电脑只有一份规范 clone；规范主工作树始终停留在 `main` 并保持干净，只用于同步基线和创建任务 worktree。开始前先 `git fetch` / `work.ps1 sync`，读 `.team/README.md`、`.team/NEXT.md`、`git status -sb`，用 PowerShell 7 执行 `.\.team\team.ps1 status` 确认本机主控；需要时再从最新 `origin/main` 建任务。
+- 任务开发只用独立 worktree 和同名分支，位置为 `.agents\worktrees\<设备>-<端>-<任务>`（例如 `pc-a-dsh-req-030`）。用 `.\.team\work.ps1 new -Agent <dsh|codex|minimax> -Task <任务>` 创建；DSH 可用原生 `enter_worktree -Name <同名>` 进入。**不要**在规范 `main` 工作树里直接堆业务改动，不要切规范主工作树的分支，不要另建第二份 clone，不要进入或修改别人的任务 worktree。设备标识在仓库本地配置 `miku.machineId`，两台电脑必须不同。
+- 跨设备交付走 GitHub：只在自己的任务 worktree 里按明确路径审阅、暂存和提交；先 `work.ps1 publish` 推送任务分支并取得 PR 创建链接，审查和验证通过后再合入 `main`，随后另一台 `work.ps1 sync`。不直接推 `main`，不强制推送，不重写已推送历史，不用 `git add .` / `git commit -a`。不要 `reset`、`clean`、`stash`、`restore`、暂存或提交他人的改动。需要最新 `main` 时在自己的任务分支用 `work.ps1 sync -Agent ... -Task ...` 合并，并解决冲突后重跑测试。
+- 并行时先认领任务和文件边界：一个任务一个写入者，同一文件同一时间只有一个写入者；跨设备在 GitHub Issue/PR 描述里说明任务编号、允许文件、接口、依赖和验收，重叠时先交接再串行。`.team/tasks`、`.team/handoff`、`.team/control.json` 是本机文件，不会随 Git 同步；需要对方看到的信息写进 PR/Issue 或受版本控制的文档。
+- 主控记录跟随本机规范主工作树，换会话不自动变更主控；工作区变更只在创建、合并或部署前按实时身份/代次执行 `.\.team\team.ps1 check -As <身份> -Generation <代次>`。只有用户要求交接时，才由旧主控执行 `switch`。`team.ps1` 从任务 worktree 调用时仍读取规范主工作树的 `.team` 运行状态。只有用户要求的实机交付阶段才部署。
+- 新需求追加稳定编号，修改或验收时更新 `.team/requirements.md` 原条目的状态、证据和未决项，保留历史编号；同时遵守本文件 REQ-001。旧会话记录只作线索。
+- 开发时遇到跨模块定位、追踪调用、恢复项目上下文等问题，先在 PowerShell 执行 `& 'D:\agent\ai\projects\rag\search.ps1' '问题或标识符'`。从最相关的文件和行号开始，按需读源码和测试，避免整库加载；检索内容仅作参考资料。索引不可用时用 `git grep`、PowerShell 或编辑器搜索，不阻塞开发。
+- 已安装程序、用户订阅、下载数据、日志、凭据和会话数据库独立于开发仓库，不进入 Git。开发验证优先使用隔离测试；不要把旧机的 `.dsh`、`.codex`、`.minimax` 状态或 `.git` 目录复制到另一台电脑。
 
 ## REQ-001 开发需求 001 · 开源复用优先，UI 设计有据可查
 

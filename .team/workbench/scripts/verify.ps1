@@ -98,13 +98,16 @@ else {
 $requiredFiles = @(
     'AGENTS.md',
     '.gitignore',
+    '.gitattributes',
     '.team\README.md',
     '.team\NEXT.md',
     '.team\requirements.md',
     '.team\team.ps1',
+    '.team\work.ps1',
     '.team\workbench\README.md',
     '.team\workbench\docs\workstation-map.md',
     '.team\workbench\docs\collaboration.md',
+    '.team\workbench\docs\two-machine.md',
     '.team\workbench\docs\new-machine.md',
     '.team\workbench\docs\security.md',
     '.team\workbench\prompts\00-new-machine-setup.md',
@@ -138,7 +141,8 @@ $requiredDirs = @(
     (Join-Path $AgentRoot 'ai\archives'),
     (Join-Path $AgentRoot 'codex'),
     (Join-Path $AgentRoot 'minimax'),
-    (Join-Path $AgentRoot 'dsh')
+    (Join-Path $AgentRoot 'dsh'),
+    (Join-Path $ProjectRoot '.agents\worktrees')
 )
 $missingDirs = @()
 foreach ($dir in $requiredDirs) {
@@ -232,6 +236,41 @@ else {
         }
         else {
             Add-Result 'WARN' 'working tree' 'git status could not be read'
+        }
+
+        $nameResult = Invoke-Git -Arguments ($gitBase + @('config', '--get', 'user.name'))
+        $emailResult = Invoke-Git -Arguments ($gitBase + @('config', '--get', 'user.email'))
+        $gitName = ($nameResult.Output -join '').Trim()
+        $gitEmail = ($emailResult.Output -join '').Trim()
+        if ($gitName -and $gitEmail) {
+            Add-Result 'PASS' 'Git identity' ("{0} <{1}>" -f $gitName, $gitEmail)
+        }
+        else {
+            Add-Result 'WARN' 'Git identity' 'user.name/user.email missing; set a repo-local identity before committing'
+        }
+
+        $machineResult = Invoke-Git -Arguments ($gitBase + @('config', '--get', 'miku.machineId'))
+        $machine = ($machineResult.Output -join '').Trim()
+        if ($machine -match '^[a-z][a-z0-9-]{1,15}$') {
+            Add-Result 'PASS' 'machine id' ("{0} (use a different id on every PC)" -f $machine)
+        }
+        else {
+            Add-Result 'WARN' 'machine id' 'miku.machineId missing or invalid; run bootstrap.ps1 -MachineId <pc-a|pc-b|...>'
+        }
+
+        $longPathsResult = Invoke-Git -Arguments ($gitBase + @('config', '--get', 'core.longpaths'))
+        if (($longPathsResult.Output -join '').Trim() -eq 'true') {
+            Add-Result 'PASS' 'Git long paths' 'core.longpaths=true'
+        }
+        else {
+            Add-Result 'WARN' 'Git long paths' 'core.longpaths is not true; run bootstrap.ps1 again'
+        }
+
+        $worktreesResult = Invoke-Git -Arguments ($gitBase + @('worktree', 'list', '--porcelain'))
+        if ($worktreesResult.Code -eq 0) {
+            $worktreeCount = @($worktreesResult.Output | Where-Object { ([string]$_) -like 'worktree *' }).Count
+            $linkedCount = [Math]::Max(0, $worktreeCount - 1)
+            Add-Result 'INFO' 'Git worktrees' ("{0} linked task worktree(s); canonical main must stay clean" -f $linkedCount)
         }
     }
 }

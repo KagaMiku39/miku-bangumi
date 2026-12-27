@@ -1,0 +1,20 @@
+* text=auto
+
+# Binary assets and large model/archive files must never undergo line-ending conversion.
+*.ico binary
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.gif binary
+*.webp binary
+*.wav binary
+*.mp3 binary
+*.flac binary
+*.mp4 binary
+*.mkv binary
+*.onnx binary
+*.dll binary
+*.exe binary
+*.zip binary
+*.7z binary
+*.pdf binary
