@@ -51,7 +51,7 @@
 
 工作方式：
 - **只做 REQ-038 分给本 lane 的 REQ**，按 `.team/requirements.md` 与 `division-of-labor.md` 的队列顺序批量推进；完成一个 REQ（源码、测试、提交、推送、PR）并等 PR 合入、sync 后才做本 lane 下一个。不得拿别的 lane 的 REQ，不按“未认领”自由抢单；本 lane 队列空或阻塞时写回执并结束，不等待用户实机验收。
-- 每条 lane 开始本轮时用 `.team/work.ps1 new -Agent codex -Task <hi|mid|req>` 创建一次固定 worktree/分支，之后本 lane 所有 REQ **复用同一 worktree/分支**；不每个 REQ 新建，不另开第二份 clone。一个 REQ 单独一个 commit/publish/PR，不把多个 REQ 堆在一个 PR 里；PR 合并并 `work.ps1 sync -Agent codex -Task <hi|mid|req>` 后再继续下一个。不直接推 main、不用 git add . / --force、不重写已推送历史。
+- 每条 lane 的固定 worktree/分支（`.agents\worktrees\<设备>-codex-<hi|mid|req>`）若不存在，才开始本轮时用 `.team/work.ps1 new -Agent codex -Task <hi|mid|req>` 创建一次；若已存在（上届或接续会话已创建），先用 `work.ps1 status` 找到并**直接复用**，不再执行 `new`。之后本 lane 所有 REQ 复用同一 worktree/分支；不每个 REQ 新建，不另开第二份 clone。一个 REQ 单独一个 commit/publish/PR，不把多个 REQ 堆在一个 PR 里；PR 合并并 `work.ps1 sync -Agent codex -Task <hi|mid|req>` 后再继续下一个。不直接推 main、不用 git add . / --force、不重写已推送历史。
 - 小步提交，尽早 push 分支并按 work.ps1 publish 的输出创建 PR；跨电脑协调用 GitHub 分支/PR/提交说明。至少每 20–30 分钟 `git fetch origin --prune`，看另一侧的新提交、PR 和需求变化；需要最新 main 时在已合并 PR 后 `work.ps1 sync`，不覆盖别人修改。
 - **同行审阅**：代码/测试 PR 合入前，由另一台电脑的另一个 lane 在 PR 评论 `Reviewed-by: <lane> @<head SHA>`（优先对方需求 lane；作者不得自审）。这不是用户实机验收，但不得跳过；等待审阅时可补齐本 REQ 的测试/说明，不开始下一 REQ 或自行合入。
 - 角色边界：
