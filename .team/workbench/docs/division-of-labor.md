@@ -1,6 +1,6 @@
 # 双设备 × 三路 GPT 固定分工（2026-12-28 夜间批次）
 
-状态：pc-a 已发布并生效；等待 pc-b 需求会话在拉取后的下一份 PR/回执中确认接受。本次 REQ-038 初始发布与审查修复由 A-OPS 在 pc-a 完成；合入后本文件/requirements/docs 归 B-R，NEXT/prompts 归 A-R。调整分工须由 pc-b 需求发起 PR 更新本文件与 [REQ-038](../../requirements.md)，pc-a 需求同步 [.team/NEXT.md](../../NEXT.md)；变更合入前按本表执行。本表不改变 [REQ-037](../../requirements.md) 的上下文 50%/60% 交接，也不改变夜间自动续跑。
+状态：pc-a 已发布并生效；**pc-b 已接受（2026-12-28 01:xx，pc-b DSH 按用户最新指示代记，B-R 夜间会话继承并在回执补签）**。本次 REQ-038 初始发布与审查修复由 A-OPS 在 pc-a 完成；合入后本文件/requirements/docs 归 B-R，NEXT/prompts 归 A-R。调整分工须由 pc-b 需求发起 PR 更新本文件与 [REQ-038](../../requirements.md)，pc-a 需求同步 [.team/NEXT.md](../../NEXT.md)；变更合入前按本表执行。本表不改变 [REQ-037](../../requirements.md) 的上下文 50%/60% 交接，也不改变夜间自动续跑；**用户 2026-12-28 01:10 指定 B-M 的今晚首项是 REQ-037 窗口内 60% 自动切换，已在下方 B-M 队列置顶**。
 
 ## 方案来源与本地化取舍
 
@@ -29,7 +29,7 @@
 | **A-H** | pc-a / `开发（高）` | `work.ps1 new -Agent codex -Task hi` → `pc-a-codex-hi` | REQ-010、REQ-011、REQ-012、REQ-013、REQ-014、REQ-015、REQ-016、REQ-018、REQ-019、REQ-020、REQ-022、REQ-023、REQ-025 | 下载/检索/换源核心：`MikanDesk/{AliasIndex,BangumiInfo,Bilingual,DirectPlan,DirectShadow,DirectSpeeds,DirectSwitch,DirectSwitchEngine,DirectSwitchFiles,DirectSwitchPolicy,DirectSync,Downloader,External,ExtraSources,Feed,ForeignSearch,GardenSource,ManualDownload,ManualEpisodes,MikanSource,PackOrder,PublicRssCache,QueuePriority,QueueRecovery,RecoverySearch,ReleaseSearch,SeasonExtras,SiteGate,SourceBrowser,SourceTrial,Sync,TorrentGuard,YucCalendar,YucFeed}.cs`；`Program.cs`、`MikanDesk.csproj`；`Tests/{Downloader,Feed,PublicRssCache,TorrentGuard,YucCalendar,SiteGate}/**`；本 lane 新建测试（共享 Desk 入口的注册请求 B-M 处理） | 012 → 010 → 016 → 013 → 011 → 014 → 019 → 018 → 020 → 023 → 025 → 022；REQ-015 等用户决定 |
 | **A-M** | pc-a / `开发（中）` | `-Task mid` → `pc-a-codex-mid` | REQ-002、REQ-003、REQ-004、REQ-005、REQ-006、REQ-007、REQ-008、REQ-009、REQ-017 | 桌面界面层：`MikanDesk/{Theme*,Calendar*,Float*,Library*,Cover*,Covers,Collections,AdaptiveSlots,DirectPlanUI,QueuePlanUI,Dialogs,SettingsUI,Sheet,Glass,Frost,LayeredSurface,Motion,Opening,WindowLayout,TrayMenu,SearchFocus}.cs`；其余源码归属见下表；对应 UI 测试（不改 `Tests/Desktop/DesktopTests.cs`，共享入口注册请求 B-M） | 002 → 003 → 004 → 005 → 008 → 009 → 007 → 017 → 006 |
 | **B-H** | pc-b / `开发（高）` | `-Task hi` → `pc-b-codex-hi` | REQ-021、REQ-024、REQ-027 | 字幕/安装升级/自启/本地播放：`Installer/**`、`Tools/SubtitleTiming/**`、`MikanDesk/{LoginShortcut,Upgrades,Recycling,SubtitleCatalog,SubtitleSources,SubtitleTiming,SubtitleUI,SpeechAlignment,FolderPlayback,Matroska,PlaybackMetadata}.cs`、`MikanDesk/Speech/**`、`MikanDesk/Speech.props`；`Tests/{Installer,LoginShortcut,Recycling}/**`、`Tests/Desktop/SubtitleTests.cs`；本 lane 新建测试（共享 Desk 入口注册请求 B-M） | 024 → 021 → 027 |
-| **B-M** | pc-b / `开发（中）` | `-Task mid` → `pc-b-codex-mid` | REQ-026、REQ-028、REQ-029、REQ-037（自动化实现部分） | 测试与验收工具：`Tests/Acceptance/**`、`Tests/Perf/**` 新建、`Tests/Desktop/DesktopTests.cs`、`Tests/Desktop/DesktopTests.csproj`、`.team/workbench/tools/**` 新建；REQ-037 只写新增工具/测试，不碰产品业务源码、Codex 数据库/配置 | 026 → 037 → 029 → 028（028 仅调研/原型，产品实现需用户批准） |
+| **B-M** | pc-b / `开发（中）` | `-Task mid` → `pc-b-codex-mid` | REQ-026、REQ-028、REQ-029、REQ-037（自动化实现部分） | 测试与验收工具：`Tests/Acceptance/**`、`Tests/Perf/**` 新建、`Tests/Desktop/DesktopTests.cs`、`Tests/Desktop/DesktopTests.csproj`、`.team/workbench/tools/**` 新建；REQ-037 只写新增工具/测试，不碰产品业务源码、Codex 数据库/配置 | **037（窗口内 60% 自动切换，最高优先）→ 026 → 029 → 028**（028 仅调研/原型，产品实现需用户批准） |
 | **A-R** | pc-a / `需求` | `-Task req` → `pc-a-codex-req` | 需求队列、优先级、夜间提示词、PR 分流 | 仅 `.team/NEXT.md`、`.team/workbench/prompts/**`；不改业务源码与 `.team/requirements.md` | 维护 NEXT/队列，优先审阅 pc-b PR，巡检重复认领 |
 | **B-R** | pc-b / `需求` | `-Task req` → `pc-b-codex-req` | 需求台账、验收证据、接受与改派 | 仅 `.team/requirements.md`、`.team/workbench/docs/**`、用户文档 `MikanDesk/使用说明.txt`；不改业务源码与 `.team/NEXT.md` | 确认接受 REQ-038，维护 REQ 状态/证据，优先审阅 pc-a PR |
 
@@ -94,6 +94,6 @@ pwsh -NoProfile -File .\.team\work.ps1 sync -Agent codex -Task hi
 ## 接受方式
 
 - pc-b 的夜间自动续跑脚本 `scripts/night-gpt-continue.py` 每个额度窗口会读取并发送 `prompts/06-night-gpt-role.md`；本 PR 已把固定 lane、复用已有 worktree、同行审阅写入 05/06 提示词模板，因此 pc-b 拉取后新窗口自动继承本表，不需要改脚本或计划任务。`REQ-030` 按 `.team/NEXT.md` 最新指示暂缓，不占夜间开发 lane。
-- pc-b 需求在拉取 `main` 后，于下一份 PR/回执写明“已接受 REQ-038 分工（日期/设备）”，并把接受证据写入 [REQ-038](../../requirements.md)。接受前先按本表执行。
+- **接受证据**：pc-b 已接受 REQ-038 分工（2026-12-28，pc-b）。pc-b DSH 按用户 01:10 最新指示拉取 main、代记接受并同步更新 B-M 首项为 REQ-037 窗口内 60% 自动切换；B-R 夜间会话在首份回执继承此状态。证据同步写入 [REQ-038](../../requirements.md)。
 - 若对某行有异议，在 PR 评论给出替代 REQ 与文件边界，由双方需求协调员通过 PR 发布变更；不要自行跨 lane 开工。
 - 本文件优先于旧提示词中“按任务任选未认领 REQ”的宽泛说法；REQ-037 的上下文交接与额度规则仍有效，夜间自动续跑不因本表中断。
