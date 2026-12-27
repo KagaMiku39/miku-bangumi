@@ -138,6 +138,7 @@ static partial class DesktopTests {
         var original=gardenRows.Single() with{Source="NYAA",Seeders=31};
         Check(Desk.MergeReleases([gardenRows[0],original]).Single()==original,"cross-provider duplicate keeps swarm metadata");
         RunPlanCases(original,t);
+        RunEp1RepairCases();
         List<string> sorted=["A","hidden","B","C"];
         Desk.MovePlanRow(sorted,["A","B","C"],0,2);
         Check(sorted.SequenceEqual(["B","hidden","C","A"]),"plan move keeps hidden slots");
@@ -457,6 +458,10 @@ static partial class DesktopTests {
         using var api=new HttpClient(manual){BaseAddress=new Uri("http://fake.invalid/")};
         using var empty=new Desk(new Downloader(api,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         empty.ExerciseCalendarDownloads(manual);
+        var ep1Poll=new PlanPoll{Queue=[]};
+        using var ep1Http=new HttpClient(ep1Poll){BaseAddress=new Uri("http://fake.invalid/")};
+        using var ep1Desk=new Desk(new Downloader(ep1Http,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
+        ep1Desk.ExerciseEp1Repair(ep1Poll);
         empty.ExerciseClients();
         empty.ExerciseLocalFolders();
         empty.ExerciseSourceBrowser();

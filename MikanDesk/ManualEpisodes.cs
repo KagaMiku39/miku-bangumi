@@ -55,6 +55,18 @@ partial class Desk {
         selected.RemoveAll(r=>exists(r.Episode)||skipRemoved&&(r.Episode<sub.Baseline||sub.Dismissed.Contains(r.Episode)));
         return selected;
     }
+    // One-off, user-requested repair for the followed show whose first episode
+    // is missing. Only this subscription is opted in; no other show or older
+    // episode changes its automatic-sync boundary.
+    internal const string FirstEpisodeRepairSubscription="839940559";
+    internal static bool NeedsFirstEpisode(DirectSubscription sub,Func<int,bool> exists)=>
+        sub.Baseline>1&&!sub.Dismissed.Contains(1)&&!exists(1);
+    internal static DirectRelease? FirstEpisodeChoice(IEnumerable<DirectRelease> rows,DirectSubscription sub,
+        Func<IEnumerable<DirectRelease>,DirectRelease> best,Func<int,bool> exists,bool enabled){
+        if(!enabled||!NeedsFirstEpisode(sub,exists))return null;
+        var first=rows.Where(r=>r.Episode==1).ToArray();
+        return first.Length==0?null:best(first);
+    }
     bool waitingForCheck;
     async Task DownloadDirectAvailable(string[] ids,bool all,bool choose=false,bool skipRemoved=false,DirectSubscription? single=null,SearchResult? prepared=null){
         if(ids.Length==0){status.Text="请先选择已追番剧";return;}
