@@ -44,6 +44,7 @@
 - 本地原有提交：`b0de399`（REQ-009 封面/分段显示等）、`8a8d1cd`（REQ-019、REQ-007 半集显示排序等）、`49d5a14`（Codex 项目分组自检文档）。
 - `eeac79f` 精确捕获主工作区 14 个已跟踪文件的修改：`.team/NEXT.md`、`.team/requirements.md`、`AGENTS.md`、`MikanDesk/AliasIndex.cs`、`MikanDesk/DirectSwitch.cs`、`MikanDesk/DirectSwitchPolicy.cs`、`MikanDesk/DirectSync.cs`、`MikanDesk/Downloader.cs`、`MikanDesk/Feed.cs`、`MikanDesk/ManualEpisodes.cs`、`MikanDesk/RecoverySearch.cs`、`MikanDesk/ReleaseSearch.cs`、`MikanDesk/TorrentGuard.cs`、`Tests/Desktop/Ep1RepairTests.cs`。
 - 另捕获 2 个未跟踪测试：`Tests/Desktop/DownloadReliabilityTests.cs`、`Tests/Desktop/FollowRangeTests.cs`。
+- 按用户“之前处理的那些全部推送”补充归档工作区 `.team/tasks/`、`.team/handoff/` 下全部 Markdown 任务单与交接/回执（含此前被本地忽略规则排除的历史文档）；未纳入明确要求不进 Git/RAG 的 `.team/session-map.md`、本地主控状态 `control.json`、Codex 数据库、备份、用户数据或凭据。
 - PR #4 相对当前 `main` 还显示 `b0de399`、`8a8d1cd`、`49d5a14` 带来的工作台文档、CalendarGrid、Dialogs、FloatWindow、Program、SourceBrowser、Theme、YucFeed 等源码及 CalendarCover/EpisodeDisplay/SourceBrowser 等测试改动；这些均是原在途工作，不是本会话新改。
 
 ## 验证结果
@@ -52,6 +53,7 @@
 - 规则检查：15 项文档断言全部通过，覆盖默认 50%/60%、不等压缩、同项目同角色自动切换、摘要必填项、本地/RAG 落盘、确认后旧会话停写、不循环、不自动换主控、不重置额度、命名示例、实现/验收方案、三路人工资序与额度重置时间。
 - 唯一性与旧值：最终 WIP 分支 `.team/requirements.md` 中 `## REQ-037` 标题恰好 1 个；旧的“建议已用 70%–80% 时提醒”不再存在；新版位于 REQ-036 后、REQ-038 前。
 - 快照一致性：主工作区 tracked diff 与 `eeac79f` 捕获补丁的 SHA-256 同为 `15A8A10AD0F90EC614A79CE51D05B7CA1CCCDE6EBDFAC57D6B027EB952248BA6`；23:52 复查仍一致。两个新增测试文件与主工作区哈希也一致。
+- 敏感信息预检：对 `.team/tasks/`、`.team/handoff/` 的本地 Markdown 用常见密码、API key、Bearer、私钥及 GitHub token 模式扫描，无命中；仍属于项目内部记录，仅存私有仓库，不作为公开分发材料。
 - Git 检查：快照、任务单与冲突解决的 `git diff --check` 通过；未发现冲突标记残留。
 - PR 状态：GitHub API 核对 #3 `merged=true`、HEAD `e261617`、merge `cecaaf0`；#4 `state=open`、`draft=true`、分支 `codex/wip-snapshot-1227`、基 `main`。远端分支头已可 `git ls-remote` 看到，最初为 `948055c`，随后任务单推进到 `9c575b6`，本回执再追加提交。
 - 主工作区保护：快照完成后先确认本地 main 仍为 `ahead 3, behind 2`，原有 14 个已跟踪修改与 2 个未跟踪测试均在。确认快照仍与主工作区一致后，仅将已合并的新版 `.team/requirements.md`、`.team/NEXT.md` 同步回本地 main 工作区供本机会话和 RAG 读取；这两个文件的相对旧版本差异仅为本次 REQ-037 更新，其他台账内容与源码/测试逐项保留。DSH 未在本地 main 暂存、提交、还原、清理或切换分支。PR #2 未修改。
