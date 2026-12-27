@@ -42,6 +42,13 @@ sealed class LayeredSurface : IDisposable {
             Frame=new Bitmap(size.Width,size.Height,4*size.Width,opaque?PixelFormat.Format32bppRgb:PixelFormat.Format32bppPArgb,pixels);
         }catch{Dispose();throw;}
     }
+    // PrintWindow supplies RGB pixels with no meaningful per-pixel alpha.
+    internal bool PresentSnapshot(IntPtr window,Rectangle area,Point start,byte opacity){
+        var position=area.Location;
+        var size=area.Size;
+        var blend=new Blend{opacity=opacity};
+        return UpdateLayeredWindow(window,IntPtr.Zero,ref position,ref size,dc,ref start,0,ref blend,2);
+    }
     internal bool Present(IntPtr window,Point position,int? visibleHeight=null){
         var start=Point.Empty;
         var size=Frame.Size;

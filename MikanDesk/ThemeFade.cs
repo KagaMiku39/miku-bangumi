@@ -18,34 +18,46 @@ sealed class ThemeFade:Form {
     Bitmap? oldCard;
     protected override bool ShowWithoutActivation=>true;
     protected override CreateParams CreateParams{
-        get{var cp=base.CreateParams;cp.ExStyle|=0x08000000|0x80|0x20;return cp;}
+        get{var cp=base.CreateParams;cp.ExStyle|=0x08000000|0x80|0x20;
+            if(pageCover)cp.ExStyle|=0x80000; // WS_EX_LAYERED
+            return cp;}
     }
     ThemeFade(Desk owner,LayeredSurface image,Rectangle area,FloatWindow? ball,bool page){
         pageCover=page;
         desk=owner;frame=image;card=ball;
         offset=new Point(owner.Left-area.Left,owner.Top-area.Top);
         FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
-        StartPosition=FormStartPosition.Manual;Bounds=area;Opacity=.999;
+        StartPosition=FormStartPosition.Manual;Bounds=area;
+        if(!page)Opacity=.999;
         SetStyle(ControlStyles.Opaque,true);
         timer.Tick+=(_,_)=>{
             double ms=elapsed.Elapsed.TotalMilliseconds;
             if(pageCover&&paperAlpha<255){
                 // Fade through paper so unrelated labels never crossfade.
-                paperAlpha=(int)Math.Min(255,ms*255/65);
-                Invalidate();Update();
+                int next=(int)Math.Min(255,ms*255/65);
+                // Composite only the additional paper needed since the previous tick.
+                using(var g=Graphics.FromImage(frame.Frame)){
+                    using var brush=new SolidBrush(Color.FromArgb((next-paperAlpha)*255/(255-paperAlpha),Desk.paper));
+                    g.FillRectangle(brush,-offset.X,-offset.Y,Width,Height);
+                }
+                paperAlpha=next;
+                if(!PresentPage(255)){Stop(this,EventArgs.Empty);return;}
                 if(paperAlpha<255)return;
             }
             double t=Math.Clamp(pageCover?(ms-65)/115:ms/210,0,1);
             if(t>=1){Stop(this,EventArgs.Empty);return;}
-            Opacity=1-t*t*(3-2*t);
+            double alpha=1-t*t*(3-2*t);
+            if(pageCover){
+                if(!PresentPage((byte)Math.Round(255*alpha)))Stop(this,EventArgs.Empty);
+                return;
+            }
+            Opacity=alpha;
             card?.BlendTheme(oldCard,(float)Opacity);
         };
     }
+    bool PresentPage(byte opacity)=>frame.PresentSnapshot(Handle,Bounds,new Point(-offset.X,-offset.Y),opacity);
     protected override void OnPaint(PaintEventArgs e){
-        if(paperAlpha<255)frame.CopyTo(e.Graphics,offset);
-        if(paperAlpha==0)return;
-        using var brush=new SolidBrush(Color.FromArgb(paperAlpha,Desk.paper));
-        e.Graphics.FillRectangle(brush,ClientRectangle);
+        if(!pageCover)frame.CopyTo(e.Graphics,offset);
     }
     void Stop(object? sender,EventArgs e){
         Dispose();
@@ -85,7 +97,15 @@ sealed class ThemeFade:Form {
             }
             layer=new ThemeFade(owner,image,bounds,ball,page);
             layer.oldCard=ball?.ThemeSnapshot();
-            layer.Show(owner);layer.Update();
+            // A newly shown opacity window can expose a white backing store before
+            // its first WM_PAINT. Submit the complete page while still hidden.
+            if(page){
+                layer.Owner=owner;
+                layer.TopMost=owner.TopMost;
+                if(!layer.PresentPage(255))return null;
+            }
+            layer.Show(owner);
+            if(!page)layer.Update();
             owner.fade?.Dispose();
             owner.fade=layer;
             owner.LocationChanged+=layer.Stop;owner.SizeChanged+=layer.Stop;owner.VisibleChanged+=layer.Stop;

@@ -46,9 +46,13 @@ partial class Desk {
             area.Height+=LogicalToDeviceUnits(28);
             var hwnd=Handle;
             Console.WriteLine($"capture {area}, jobs {jobs.Bounds}, dpi {DeviceDpi}");
-            var capture=Task.Run(()=>RecordTheme(hwnd,area,pages?6500:3900));
+            using var finished=new CancellationTokenSource();
+            var ready=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var capture=Task.Run(()=>RecordTheme(hwnd,area,pages?20000:3900,pages,ready,finished.Token));
             if(pages){
-                await ExercisePageFrames();
+                await Task.WhenAny(ready.Task,capture);
+                try{await ExercisePageFrames();}
+                finally{finished.Cancel();}
                 await capture;
                 Close();return;
             }
@@ -71,14 +75,18 @@ partial class Desk {
         };
         Application.Run(this);
     }
-    static void RecordTheme(IntPtr hwnd,Rectangle area,int duration){
-        var frames=new List<(long ms,Bitmap image)>();
+    static void RecordTheme(IntPtr hwnd,Rectangle area,int duration,bool pages,TaskCompletionSource ready,CancellationToken finished){
+        var frames=new List<long>();
+        using var frame=new Bitmap(area.Width/2,area.Height/2);
         var sw=Stopwatch.StartNew();
         var dc=GetDC(IntPtr.Zero);
         try{
-            while(sw.ElapsedMilliseconds<duration){
-                if(GetAncestor(WindowFromPoint(new Point(area.Left+30,area.Top+10)),2)!=hwnd)break;
-                var frame=new Bitmap(area.Width/2,area.Height/2);
+            while(sw.ElapsedMilliseconds<duration&&!finished.IsCancellationRequested){
+                var front=GetAncestor(WindowFromPoint(new Point(area.Left+30,area.Top+10)),2);
+                if(front!=hwnd){
+                    Console.WriteLine($"recording interrupted at {sw.ElapsedMilliseconds}ms expected={hwnd} actual={front}");
+                    break;
+                }
                 using(var g=Graphics.FromImage(frame)){
                     var target=g.GetHdc();
                     try{
@@ -86,11 +94,15 @@ partial class Desk {
                             throw new InvalidOperationException("Screen capture failed");
                     }finally{g.ReleaseHdc(target);}
                 }
-                frames.Add((sw.ElapsedMilliseconds,frame));
+                long stamp=sw.ElapsedMilliseconds;
+                frame.Save($"frame-{stamp:0000}.bmp",System.Drawing.Imaging.ImageFormat.Bmp);
+                frames.Add(stamp);
+                ready.TrySetResult();
                 Thread.Sleep(8);
             }
-            foreach(var frame in frames)frame.image.Save($"frame-{frame.ms:0000}.bmp",System.Drawing.Imaging.ImageFormat.Bmp);
+            if(pages)DesktopTests.Check(finished.IsCancellationRequested,"capture reached settled final page");
             Console.WriteLine($"recorded {frames.Count} frames");
-        }finally{ReleaseDC(IntPtr.Zero,dc);foreach(var frame in frames)frame.image.Dispose();}
+            if(pages)CheckDarkPageFrames(frames);
+        }finally{ReleaseDC(IntPtr.Zero,dc);}
     }
 }
