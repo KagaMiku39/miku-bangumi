@@ -1,6 +1,6 @@
 # 双设备 × 三路 GPT 固定分工（2026-12-28 夜间批次）
 
-状态：pc-a 已发布并生效；等待 pc-b 需求会话在拉取后的下一份 PR/回执中确认接受。调整分工须由 pc-b 需求发起 PR 更新本文件与 [REQ-038](../../requirements.md)，pc-a 需求同步 [.team/NEXT.md](../../NEXT.md)；变更合入前按本表执行。本表不改变 [REQ-037](../../requirements.md) 的上下文 50%/60% 交接，也不改变夜间自动续跑。
+状态：pc-a 已发布并生效；等待 pc-b 需求会话在拉取后的下一份 PR/回执中确认接受。本次 REQ-038 初始发布（含 NEXT、prompt 05 的规则接入）由 A-OPS 在 pc-a 完成；合入后本文件/requirements/docs 归 B-R，NEXT/prompts 归 A-R。调整分工须由 pc-b 需求发起 PR 更新本文件与 [REQ-038](../../requirements.md)，pc-a 需求同步 [.team/NEXT.md](../../NEXT.md)；变更合入前按本表执行。本表不改变 [REQ-037](../../requirements.md) 的上下文 50%/60% 交接，也不改变夜间自动续跑。
 
 ## 方案来源与本地化取舍
 
