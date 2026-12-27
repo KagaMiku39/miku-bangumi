@@ -23,6 +23,7 @@
 | 在途工作精确快照 | 分支 `codex/wip-snapshot-1227`，提交 `eeac79f`，基于本地 `main` `49d5a14` | [PR #4](https://github.com/KagaMiku39/miku-bangumi/pull/4)，draft/open，base `main` |
 | 合入最新规则 | 合并提交 `948055c`，合入 `origin/main` `cecaaf0` | 仅解决 `.team/requirements.md`、`.team/NEXT.md` 冲突；保留 WIP 其他内容 |
 | 任务单 | 提交 `9c575b6` | 登记用户补充与执行记录，已推送到 PR #4 |
+| 任务/交接全量归档 | 提交 `618b2b6` | 将工作区 `.team/tasks/`、`.team/handoff/` 全部 Markdown（含历史忽略文件）纳入 PR #4；本回执随后的说明性修订见分支头 |
 | 本回执 | 本文件在 PR #4 的后续提交中 | 本地主工作区 `.team/handoff/context-037.md` 同步保留 |
 
 独立工作树：
@@ -54,8 +55,8 @@
 - 唯一性与旧值：最终 WIP 分支 `.team/requirements.md` 中 `## REQ-037` 标题恰好 1 个；旧的“建议已用 70%–80% 时提醒”不再存在；新版位于 REQ-036 后、REQ-038 前。
 - 快照一致性：主工作区 tracked diff 与 `eeac79f` 捕获补丁的 SHA-256 同为 `15A8A10AD0F90EC614A79CE51D05B7CA1CCCDE6EBDFAC57D6B027EB952248BA6`；23:52 复查仍一致。两个新增测试文件与主工作区哈希也一致。
 - 敏感信息预检：对 `.team/tasks/`、`.team/handoff/` 的本地 Markdown 用常见密码、API key、Bearer、私钥及 GitHub token 模式扫描，无命中；仍属于项目内部记录，仅存私有仓库，不作为公开分发材料。
-- Git 检查：快照、任务单与冲突解决的 `git diff --check` 通过；未发现冲突标记残留。
-- PR 状态：GitHub API 核对 #3 `merged=true`、HEAD `e261617`、merge `cecaaf0`；#4 `state=open`、`draft=true`、分支 `codex/wip-snapshot-1227`、基 `main`。远端分支头已可 `git ls-remote` 看到，最初为 `948055c`，随后任务单推进到 `9c575b6`，本回执再追加提交。
+- Git 检查：快照、任务单、本回执及冲突解决的 `git diff --check` 通过，未发现冲突标记残留。批量归档历史任务/交接时保留原文件字节，其中若干旧文档自带 trailing whitespace，归档提交的 `git diff --check` 会报告这些既有空白警告；未为此改写历史内容。
+- PR 状态：GitHub API 核对 #3 `merged=true`、HEAD `e261617`、merge `cecaaf0`；#4 `state=open`、`draft=true`、分支 `codex/wip-snapshot-1227`、基 `main`。远端分支头已可 `git ls-remote` 看到，依次为 `948055c`（快照合并）→ `9c575b6`（任务单）→ `010efff`（回执）→ `618b2b6`（任务/交接全量归档），本回执最终说明性修订再接一个提交。
 - 主工作区保护：快照完成后先确认本地 main 仍为 `ahead 3, behind 2`，原有 14 个已跟踪修改与 2 个未跟踪测试均在。确认快照仍与主工作区一致后，仅将已合并的新版 `.team/requirements.md`、`.team/NEXT.md` 同步回本地 main 工作区供本机会话和 RAG 读取；这两个文件的相对旧版本差异仅为本次 REQ-037 更新，其他台账内容与源码/测试逐项保留。DSH 未在本地 main 暂存、提交、还原、清理或切换分支。PR #2 未修改。
 - RAG：在临时 PowerShell 7 执行 `search.ps1 -Sync 'REQ-037'` 返回 `182 files, 1 updated, 0 removed`；按 `REQ-037` 回查命中 `.team/requirements.md#REQ-037` 且显示新的 50%/60% 规则；语义查询“上下文 50% 60% 自动交接 新会话”也命中同一需求条。本机 RAG 当前以 `AGENTS.md`、`.team/requirements.md` 和 C# 源码为文档来源，本回执/任务单本身尚未被该脚本索引。
 - 未运行的验证：未运行 .NET 构建、单元/桌面回归、实机、Codex 自动切换或 RAG 新建索引验收。PR #4 是归档快照，不是“已修复/已通过”。
