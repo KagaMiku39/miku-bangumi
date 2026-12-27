@@ -30,6 +30,8 @@
 /.team/*
 !/.team/team.ps1
 !/.team/README.md
+!/.team/NEXT.md
+!/.team/requirements.md
 !/.team/tasks/
 !/.team/handoff/
 /.team/tasks/*

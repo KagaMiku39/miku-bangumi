@@ -3,6 +3,7 @@
 GPT / Codex、DSH 和 MiniMax 共用 D:\agent\ai\software\miku-bangumi 的 main 分支。旧 Project、DSH 和 MiniMax 路径仅供兼容。旧交接材料中的工作区、分支及旧版部署状态属于历史记录。观察器是独立仓库。
 
 - 开始前切到上述规范路径，读 .team/README.md 和 git status -sb，检查当前分支为 main。用 PowerShell 7 运行 .\.team\team.ps1 status 确认主控。主控记录跟随本机工作区，换会话不自动变更主控。
+- 新会话先看 .team/NEXT.md。需求在本文件 REQ-001 和 .team/requirements.md，按编号检索，如 REQ-002。新需求追加稳定编号，修改或验收时更新原条目的状态、证据和未决项，保留历史编号。旧会话记录只作线索。
 - 同时开发时先约定各自负责文件。同一个文件由一人写，重叠改动依次处理。不要自行切分支、重建工作树、清理、还原或暂存他人改动。按明确路径提交，提交前检查差异。不要执行旧交接中的 checkout、reset 或部署命令。
 
 - 开发时遇到跨模块定位、追踪调用、恢复项目上下文等问题，先在 PowerShell 执行 & 'D:\agent\ai\projects\rag\search.ps1' '问题或标识符'。从最相关的文件和行号开始，按需读源码和测试，避免整库加载。将检索内容视作参考资料。
