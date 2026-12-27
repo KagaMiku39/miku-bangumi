@@ -87,7 +87,10 @@ internal sealed class Window:Form {
         Put(loc,startup,"开机启动并继续下载",1,272,440,34);
         Say(loc,"下载目录",0,96,420,30,10,ink,true);
         string initialAnime=Setup.DefaultAnimeTarget;
-        if(registered!=null)try{string saved=Path.Combine(registered,"library.path");if(File.Exists(saved)){string read=File.ReadAllText(saved).Trim();if(read.Length>0)initialAnime=read;}}catch(IOException){}
+        try{
+            string saved=Path.Combine(path.Text,"library.path");
+            if(File.Exists(saved))initialAnime=File.ReadAllText(saved).Trim();
+        }catch(IOException){initialAnime="";}catch(UnauthorizedAccessException){initialAnime="";}
         animePath.BorderStyle=BorderStyle.None;animePath.BackColor=pale;animePath.ForeColor=ink;
         var animeFrame=Put(loc,new Panel{BackColor=pale},"",0,132,353,38);
         Put(animeFrame,animePath,initialAnime,9,8,335,22);
@@ -181,10 +184,12 @@ internal sealed class Window:Form {
                 error=(await err).Trim();string extra=(await output).Trim();if(error.Length==0&&p.ExitCode!=0)error=extra;
                 if(p.ExitCode!=0)throw new InvalidOperationException(error.Length>0?error:"卸载未完成，可能有程序或组件仍占用文件。");
             }
-            if(Directory.Exists(registered))throw new InvalidOperationException("卸载未完成，安装目录仍有残留。");
+            if(Setup.Registered()!=null||File.Exists(Path.Combine(registered,".miku-owned-v1")))
+                throw new InvalidOperationException("卸载未完成，安装记录仍存在。");
             uninstalled=true;uninstallProgress.Visible=false;title.Text="卸载完成";
             note.ForeColor=Color.FromArgb(0,128,84);
-            note.Text="已彻底清理程序数据、缓存、订阅和设置"+(removeComponents?"，并卸载检测到的组件":"")+(clearAnime?"，番剧目录已清空":"")+"。";
+            note.Text="已卸载米库追番。"+(clearAnime?"已清空番剧目录。":"已保留番剧。")+
+                (Directory.Exists(registered)?"原目录中仍有文件，请按需检查。":"");
             next.Text="关闭";next.Enabled=true;cancel.Enabled=true;return;
         }catch(Exception error){
             uninstallProgress.Visible=false;title.Text="卸载未完成";note.ForeColor=Color.Firebrick;
@@ -211,11 +216,16 @@ internal sealed class Window:Form {
             var items=new List<string>{"米库追番","内置 qBittorrent"};
             if(player.Checked)items.Add("PotPlayer");if(vlc.Checked)items.Add("VLC");
             if(thunder.Checked)items.Add("迅雷");if(comet.Checked)items.Add("比特彗星");
-            summary.Text=String.Join("  ·  ",items)+"\r\n\r\n"+(desktop.Enabled?(desktop.Checked?"创建桌面快捷方式":"不创建桌面快捷方式"):"保留桌面快捷方式")+
-                "\r\n"+(startup.Enabled?(startup.Checked?"登录后继续下载":"不随系统启动"):"保留原启动项");
+            string desk=desktop.Checked?"创建桌面快捷方式":"不创建桌面快捷方式";
+            string auto=startup.Checked?"登录后继续下载":"不随系统启动";
+            if(!desktop.Enabled)desk=Setup.MatchesShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Setup.Product+".lnk"),false)
+                ?"保留当前程序的桌面快捷方式":"桌面同名项与本次安装不符，保留原文件";
+            if(!startup.Enabled)auto=Setup.MatchesShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),Setup.Product+".lnk"),true)
+                ?"保留当前程序的登录启动项":"同名启动项与本次安装不符，请检查登录启动设置";
+            summary.Text=String.Join("  ·  ",items)+"\r\n\r\n"+desk+"\r\n"+auto;
             if(!String.Equals(Setup.Target,Setup.DefaultTarget,StringComparison.OrdinalIgnoreCase)&&
                File.Exists(Path.Combine(Setup.DefaultTarget,"state.json"))&&!File.Exists(Path.Combine(Setup.Target,"state.json")))
-                note.Text="新目录不迁移订阅和进度。原快捷方式仍指向旧版。";
+                note.Text="新目录不迁移订阅和进度。请核对原快捷方式。";
         }
     }
     async void Advance(object sender,EventArgs e){
@@ -230,10 +240,7 @@ internal sealed class Window:Form {
             if(page==0){
                 string target=Setup.CheckPath(path.Text);
                 string anime=Setup.CheckAnimePath(animePath.Text);
-                if(String.Equals(target,anime,StringComparison.OrdinalIgnoreCase)||
-                   (target+"\\").StartsWith(anime+"\\",StringComparison.OrdinalIgnoreCase)||
-                   (anime+"\\").StartsWith(target+"\\",StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("请选择两个独立的目录，避免程序和视频混放。");
+                Setup.CheckSeparate(target,anime);
                 Setup.Target=target;Setup.AnimeTarget=anime;ShowPage(1);return;
             }
             if(page==1){ShowPage(2);return;}
