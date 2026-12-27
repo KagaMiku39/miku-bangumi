@@ -312,7 +312,7 @@ switch ($Action) {
         }
         if ($web) {
             Write-Host "已推送分支：origin/$name（$($ab.Ahead) 个提交）"
-            Write-Host "打开链接创建 PR：$web/compare/main...$name?expand=1"
+            Write-Host ('打开链接创建 PR：{0}/compare/main...{1}?expand=1' -f $web, $name)
         }
         else {
             Write-Host "已推送分支：origin/$name（$($ab.Ahead) 个提交）"
