@@ -62,6 +62,7 @@ pwsh -NoProfile -File .\.team\work.ps1 sync -Agent codex -Task hi
 
 - 每个 REQ 单独提交、推送并开 PR；**一个 PR 只含一个 REQ**。PR 未合并前不要在同一 lane 分支叠加下一个 REQ 的提交。
 - 分支一旦建立并推送，不删除重建、不重命名、不强推。确认 PR 合并、已 `sync` 最新 `main` 后，下一 REQ 复用同一 worktree/分支。整批结束或用户停止后，才按 `two-machine.md` 清理。
+- 新窗口或同角色接续会话复用已有 lane worktree 时，先在 lane worktree 内执行 `work.ps1 sync -Agent codex -Task <hi|mid|req>`，把最新 `origin/main` 合入该 lane 分支后再开始本窗口的第一个 REQ；若发现未提交/未合并残留，先按 REQ-037 读取摘要处理，不清理、不覆盖别人改动。
 - **同行审阅**：代码/测试 PR 合入前至少有一条来自**另一台电脑的另一个 lane**的审阅意见，格式为 `Reviewed-by: <lane> @<完整或7位head SHA>`；两台电脑共用同一 GitHub 账号时无法用同账号 Approve，故以 PR 评论留痕，不得伪造；若另一台用不同账号，则同时用 GitHub Review。pc-a 的 PR 优先由 B-R 审阅，pc-b 的 PR 优先由 A-R 审阅；对应需求 lane 不可用时，由对方设备上未参与该 PR 的 lane 审阅。**作者不能审阅自己的 PR**；head 变化后需按新 head 重审。审阅人至少核对：REQ 与文件边界、禁止越界改动、测试证据、未决项。
 - 审阅不是用户实机验收。等待同行审阅期间该 lane 暂不开始下一 REQ，但可补本 REQ 的测试/说明；不要为了赶进度跳过审阅自行合并。`需求` lane 每次 20–30 分钟 fetch 后优先审阅 open PR，避免成为瓶颈。
 - 同一 REQ 发生重复认领：以先推送的 PR/分支为准；后开者停止写入并把自己的分支留给需求角色处理（不删除、不覆盖）。PR 与 `main` 冲突由 PR 作者在自己的任务 worktree 用 `work.ps1 sync` 解决，不把冲突带进主工作树。
