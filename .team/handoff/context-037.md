@@ -19,7 +19,7 @@
 
 | 交付 | 分支/提交 | 链接/状态 |
 | --- | --- | --- |
-| REQ-037 规则文档 | 分支 `pc-b-dsh-context-037-1227`，提交 `e261617`，基于 `origin/main` `7383d13` | [PR #3](https://github.com/KagaMiku39/miku-bangumi/pull/3)，已合并为 `cecaaf0`，当前 `origin/main` |
+| REQ-037 规则文档 | 分支 `pc-b-dsh-context-037-1227`，提交 `e261617`，基于 `origin/main` `7383d13` | [PR #3](https://github.com/KagaMiku39/miku-bangumi/pull/3)，已合并为 `cecaaf0`；最终核对时 `origin/main` 已由 PR #1 前进到 `9667017`，仍是其后继并包含新版 REQ-037/NEXT |
 | 在途工作精确快照 | 分支 `codex/wip-snapshot-1227`，提交 `eeac79f`，基于本地 `main` `49d5a14` | [PR #4](https://github.com/KagaMiku39/miku-bangumi/pull/4)，draft/open，base `main` |
 | 合入最新规则 | 合并提交 `948055c`，合入 `origin/main` `cecaaf0` | 仅解决 `.team/requirements.md`、`.team/NEXT.md` 冲突；保留 WIP 其他内容 |
 | 任务单 | 提交 `9c575b6` | 登记用户补充与执行记录，已推送到 PR #4 |
