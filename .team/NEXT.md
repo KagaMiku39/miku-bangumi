@@ -2,9 +2,19 @@
 
 先读 AGENTS.md 和 .team/README.md，核对 git status -sb、当前主控与任务文件边界。规范仓库是 `D:\agent\ai\software\miku-bangumi`；规范主工作树保持在干净 `main`，任务用独立分支与 `.agents\worktrees\<设备>-<端>-<任务>` 开发，再经 GitHub PR 合入。两台电脑同时开发、GitHub 交付和清理步骤见 [REQ-030](requirements.md) 与 [两机协作手册](workbench/docs/two-machine.md)。用户后续指示优先。旧报告中的路径、回退、发布、实测与调用授权不作为本轮指令。
 
-## 高优先级前置项 · REQ-030 第二台电脑接入（先做这个）
+## 今晚优先 · 夜间 GPT 批量续跑（2026-12-28 00:18 最新，覆盖下方 REQ-030 前置项与工作区整理）
 
-用户 2026-12-28 最新指示：双电脑协同与第二台电脑接入列为高优先级**前置项**。另一台电脑拉取到这段后，先不要展开业务开发，按下面清单完成接入；本项不降低 REQ-037，Codex 会话上下文交接规则继续生效。
+用户最新指示：**今晚先让两台电脑的 GPT 三路（`米库追番｜需求`、`开发（中）`、`开发（高）`）按各自额度重置自动启动并持续批量开发；工作区整理、Codex 项目分组、第二台电脑完整接入等全部后置，不阻塞今晚启动**（用户会之后再安排；下方 REQ-030 前置项暂不执行）。两台电脑通过 GitHub 的 `main`、分支、PR 与文档同步，**不需要用户手动转发提示词**。完整说明与启动提示见 [05-night-batch-gpt-continuation.md](workbench/prompts/05-night-batch-gpt-continuation.md)。
+
+- **另一台电脑（pc-b）**：`git fetch origin --prune` 后读本文件与上述提示词；本机 Codex 额度重置后（界面显示约 2026-12-28 04:11–04:16 Asia/Shanghai，以本机界面为准）1–2 分钟内同时启动三个会话，并设置**自动续跑**：之后每次额度用完，在下一次额度重置后自动继续使用，直到用户明确停止；DSH 只需一次性布置好，不必长期盯着。轮内额度耗尽或 REQ-037 交接时写回执，但不要永久停机等用户验收。
+- **pc-b 必须推送到 GitHub 给 pc-a**：本机准备好的启动提示词/自动化脚本、最新 `main`（经 PR）、需求与 `NEXT.md` 变更、任务分支与 PR（写清 REQ/允许文件/状态/测试证据），以及 pc-a 需要接续的缺口；不能只留在本地会话或 worktree。pc-a 会持续 fetch 并按 `origin/main` 与任务分支继续开发。禁止推送凭据、数据库、会话、缓存与未审阅私有内容。
+- **pc-a**：本地三个 Codex 会话已布置在 2026-12-28 01:20 启动；会自动 `git fetch origin --prune` 获取 pc-b 的更新并与另一侧协同。
+- **目录归属**：所有多 Agent 协作项目的源码、worktree、资料都在 `D:\agent\ai` 下；不要放到 `D:\agent` 根或 `D:\agent\codex`。
+- 本段优先级高于下文“高优先级前置项”和 REQ-030 的接入步骤；今晚完成后按用户后续安排再恢复。
+
+## 后续事项 · REQ-030 第二台电脑接入（今晚暂缓，等用户后续安排）
+
+用户 2026-12-28 00:03 曾要求把第二台电脑接入列为高优先级前置项；但 **00:18 的最新指示是今晚先跑 GPT 夜间批量续跑，接入与工作区整理后置**。以下清单保留作后续接入参考，**今晚不执行、不阻塞启动**；本项不降低 REQ-037，Codex 会话上下文交接规则继续生效。
 
 1. 打开规范仓库 `D:\agent\ai\software\miku-bangumi`，确认 `main` 干净并与 `origin/main` 同步；读 `AGENTS.md`、`.team/README.md`、[two-machine.md](workbench/docs/two-machine.md)、[new-machine.md](workbench/docs/new-machine.md) 和 [00-new-machine-setup.md](workbench/prompts/00-new-machine-setup.md)。
 2. 设备标识必须与第一台不同：第一台已使用 `pc-a`，另一台使用 `pc-b`（或另一个唯一标识，绝不再用 `pc-a`）。若该机已设置 `miku.machineId` 且不是 `pc-a`，沿用现有值，不要重复覆盖；否则按手册运行 `bootstrap.ps1 -MachineId pc-b`。设置本仓库本地 `user.name` / `user.email`，再运行 `verify.ps1`、`team.ps1 status`、`work.ps1 status`。缺少 PowerShell 7、Git 2.35+ 或完整 .NET 10 SDK 时先报告并征得用户同意再安装；旧运行时不能冒充 SDK。
@@ -12,7 +22,7 @@
 4. 实际验收协同：用 `work.ps1 new -Agent <身份> -Task <任务>` 建独立任务 worktree，验证能从任务 worktree 内执行 `status` / `publish` / `sync`，并完成一次真实 GitHub PR 往返（建议用一次受控文档更新把接入证据写回 REQ-030 后经 PR 合入）；随后清理已合并 worktree 并运行 `work.ps1 sync`。不直接推 `main`、不强推、不重写历史、不使用 `git add .` / `git commit -a`。
 5. 在回执或 PR 中记录：设备标识、环境版本、`verify.ps1` 结果、三端界面登记情况（区分人工确认）、真实 PR/提交证据、未决项。完成 REQ-030 接入后再按 REQ-037 和主控分配继续业务开发。
 
-可直接把 [00-new-machine-setup.md](workbench/prompts/00-new-machine-setup.md) 作为另一台电脑的第一段提示词；完整约束与验收见 [REQ-030](requirements.md)。
+后续接入时，可直接把 [00-new-machine-setup.md](workbench/prompts/00-new-machine-setup.md) 作为另一台电脑的第一段提示词；完整约束与验收见 [REQ-030](requirements.md)。今晚先按上方“今晚优先 · 夜间 GPT 批量续跑”执行。
 
 ## REQ-037 上下文交接优先规则（仅 GPT/Codex 协作）
 
