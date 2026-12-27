@@ -10,6 +10,9 @@ sealed class ThemeFade:Form {
     readonly System.Windows.Forms.Timer timer=new(){Interval=15};
     readonly Stopwatch elapsed=new();
     readonly LayeredSurface frame;
+    [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int width,int height,uint flags);
+    static readonly IntPtr HwndTopmost=new(-1);
+    const uint SwpNoSize=1,SwpNoMove=2,SwpNoActivate=0x10;
     readonly Desk desk;
     readonly bool pageCover;
     int paperAlpha;
@@ -94,11 +97,18 @@ sealed class ThemeFade:Form {
             // Submit the complete snapshot before Show, including the caption
             // for theme changes. Form.Opacity would require a later WM_PAINT.
             layer.Owner=owner;
-            // The owned theme window already stays above the desk. Forcing
-            // TopMost here can take focus from the active search edit.
             if(page)layer.TopMost=owner.TopMost;
             if(!layer.PresentFrame(255))return null;
             layer.Show(owner);
+            // A topmost desk can obscure its owned snapshot. Raise it after
+            // Show without activating it or taking the search caret.
+            if(!page&&owner.TopMost&&!SetWindowPos(layer.Handle,HwndTopmost,0,0,0,0,
+                SwpNoSize|SwpNoMove|SwpNoActivate)){
+                // Fall back to the normal synchronous repaint. The finally
+                // block releases this uncommitted layer and its snapshot.
+                owner.fade?.Dispose();
+                return null;
+            }
             // Page transitions do not animate the floating card. Finish any
             // interrupted theme blend instead of leaving a partial palette.
             if(page&&owner.fade is {pageCover:false} theme)theme.Stop(null,EventArgs.Empty);
