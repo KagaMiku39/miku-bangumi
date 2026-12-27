@@ -147,10 +147,27 @@ class Downloader {
     public Task Start(string hash)=>PauseSet([hash],false);
     public Task PauseSet(IEnumerable<string> hashes,bool stop)=>Post("torrents/"+(stop?"stop":"start"),new(){["hashes"]=Hashes(hashes)});
     public Task RemoveLinks(IEnumerable<string> hashes)=>Post("torrents/delete",new(){["hashes"]=Hashes(hashes),["deleteFiles"]="false"});
+    // Trial cutover needs the selected file's expected size as well as its
+    // name. Do not mistake one finished video in a partial selection for success.
+    internal async Task<(string Name,long Size)?> TrialVideo(string hash){
+        var files=await Read<JsonElement[]>("torrents/files?hash="+Hashes([hash]))??[];
+        (string Name,long Size)? video=null;
+        foreach(var file in files){
+            if(file.GetProperty("priority").GetInt32()<=0)continue;
+            if(file.GetProperty("progress").GetDouble()!=1)return null;
+            string name=file.GetProperty("name").GetString()!;
+            if(!VideoName(name))continue;
+            long size=file.GetProperty("size").GetInt64();
+            if(video!=null||size<=0)return null;
+            video=(name,size);
+        }
+        return video;
+    }
+    static bool VideoName(string name)=>Path.GetExtension(name).ToLowerInvariant() is ".mkv" or ".mp4" or ".webm" or ".m4v" or ".ts";
     internal async Task<string[]> CompletedVideos(string hash){
         var files=await Read<JsonElement[]>("torrents/files?hash="+Hashes([hash]))??[];
         return files.Where(x=>x.GetProperty("priority").GetInt32()>0&&x.GetProperty("progress").GetDouble()>=1)
-            .Select(x=>x.GetProperty("name").GetString()!).Where(x=>Path.GetExtension(x).ToLowerInvariant() is ".mkv" or ".mp4" or ".webm" or ".m4v" or ".ts").ToArray();
+            .Select(x=>x.GetProperty("name").GetString()!).Where(VideoName).ToArray();
     }
     public async Task<string[]> Files(string hash){
         var files=await Read<JsonElement[]>("torrents/files?hash="+Hashes([hash]));
@@ -188,7 +205,9 @@ class Downloader {
     }
     internal async Task<bool> UnrestrictedDownload(){
         var info=await Read<JsonElement>("transfer/info");
-        return info.TryGetProperty("dl_rate_limit",out var limit)&&limit.TryGetInt64(out long value)&&value==0;
+        if(!info.TryGetProperty("dl_rate_limit",out var limit)||!limit.TryGetInt64(out long value))
+            throw new InvalidDataException("无法确认下载限速");
+        return value==0;
     }
     public async Task SetProfile(Profile target){
         bool fast=target.Down==0;

@@ -84,6 +84,13 @@ sealed class DirectSwitchFiles(string journal){
         try{CheckTree(path);return !Directory.EnumerateFileSystemEntries(path).Any();}
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){return false;}
     }
+    internal static bool Complete(Job next,Transfer t,(string Name,long Size)? video){
+        if(video is not {} v||Path.IsPathRooted(v.Name)||v.Size<=0||v.Size>next.Size)return false;
+        string path=Path.GetFullPath(Path.Combine(next.Folder,v.Name));
+        if(!Isolated(next,t with{content_path=path})||!Overlaps(t.content_path,path))return false;
+        var file=new FileInfo(path);
+        return file.Exists&&file.Length==v.Size;
+    }
     internal static bool Isolated(Job next,Transfer t){
         CheckTree(next.Folder);
         if(!Same(t.save_path,next.Folder)||string.IsNullOrWhiteSpace(t.content_path))return false;

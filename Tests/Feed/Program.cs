@@ -230,9 +230,14 @@ class Tests {
         Throws<FolderConflictException>(()=>Folder(),"old job outside root rejected");
     }
     static void Backup(){
-        State s=new();s.Blocked.Add("10");s.Save();s.Blocked.Add("20");s.Save();
+        var release=new DirectRelease("NYAA","测试番 [11]",new('c',40),"","",11,300,1048576,5);
+        var intent=new DirectAddIntent("101-11","101","测试番",release,Library,JobOrigin.AutoFollow,false,false,false,true,false);
+        State s=new();
+        s.DirectAddIntents[intent.Key]=intent;
+        s.Blocked.Add("10");s.Save();s.Blocked.Add("20");s.Save();
         File.WriteAllText("state.json","{");
         var recovered=State.Read();Check(recovered.Blocked.SetEquals(["10"]),"backup recovers previous snapshot");
+        Check(recovered.DirectAddIntents[intent.Key]==intent,"backup preserves pending hash reservation for source trials");
         recovered.Save();Check(State.Read().Blocked.SetEquals(["10"])&&File.Exists("state.json.corrupt"),"corrupt file isolated");
     }
 }

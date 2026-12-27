@@ -3,6 +3,7 @@ partial class Desk {
     readonly WeakRun weakRun=new();
     readonly DirectSwitchWatch switchWatch=new();
     readonly Dictionary<string,long> nextSwitchCheck=new();
+    readonly SwitchSeedChecks switchSeeds=new(()=>Environment.TickCount64);
     DirectSwitchEngine? switchEngine;
     bool switchRunning;
     int switchEpoch;
@@ -16,8 +17,8 @@ partial class Desk {
             return (false,$"换源 · {job.Name} 第 {job.Episode} 集 · 检查超时，稍后复查");
         return (true,$"换源检查未完成 · {job.Name} 第 {job.Episode} 集 · "+error.GetType().Name);
     }
-    void ResetSwitchWatch(){
-        switchEpoch++;switchWatch.Reset();weakRun.Reset();
+    void ResetSwitchWatch(bool lostPoll=false){
+        switchEpoch++;switchWatch.Reset();weakRun.Reset();switchEngine?.InterruptSample(lostPoll);
     }
     bool SwitchAllowed(bool runningPlan=false)=>prefs.AutoSwitchWeakSource&&!quit&&!Disposing&&!IsDisposed&&!Paused&&
         !working&&!busy&&!directWorking&&!directPlanning&&!upgrading&&(runningPlan||!DirectPlanStore.Data.Active)&&
@@ -52,6 +53,7 @@ partial class Desk {
         try{
             bool valid=sampled&&unrestricted&&SwitchAllowed(true);
             if(!switchRunning&&state.DirectSwitches.Values.Any(c=>c.AwaitingReceipt))SwitchEngine.ObserveReceipts(Host.Root,tasks,valid);
+            if(!sampled){ResetSwitchWatch(lostPoll:true);return;}
             if(!valid&&!busy&&!directWorking)ResetSwitchWatch();
             long now=Environment.TickCount64;
             Job? ready=null;
@@ -72,10 +74,6 @@ partial class Desk {
             if(switchRunning||quit)return;
             var pending=state.DirectSwitches.Values.FirstOrDefault(s=>s.AwaitingReceipt&&tasks.ContainsKey(s.NewJob.Hash)&&tasks.ContainsKey(s.OldJob.Hash))
                 ??state.DirectSwitches.Values.FirstOrDefault(s=>s.Pending());
-            if(!sampled){
-                if(pending!=null)SwitchEngine.InterruptSample();
-                return;
-            }
             // The profile and startup sync may still be loading on the first poll.
             if(pending!=null&&(busy||working||directWorking||applied==null)&&!Paused)return;
             if(pending!=null||ready!=null)_=AdvanceSwitch(pending,ready,valid);
@@ -112,25 +110,34 @@ partial class Desk {
                 var details=await ForeignSearch.Detail(subject.Id,budget.Token);
                 index=index.WithForeign(ForeignReleaseSearch.ReadNames(subject,details));
             }
-            var result=await RecoveryCandidates(index,sub?.Query??DirectQuery(job.Name),job,budget.Token,h=>SwitchEngine.Used(tasks.Values,h));
-            if(!Ready()||!tasks.TryGetValue(job.Hash,out var old))return;
             HashSet<string> rejected=new(StringComparer.OrdinalIgnoreCase);
-            DirectRelease? Choose(Transfer t)=>DirectSwitchPolicy.Choose(job,t,index,result.Rows,speeds.Bonus,
-                h=>rejected.Contains(h)||SwitchEngine.Used(tasks.Values,h),
-                measuredTrial:true);
+            bool Unavailable(string hash)=>rejected.Contains(hash)||switchSeeds.Deferred(hash)||SwitchEngine.Used(tasks.Values,hash);
+            DirectRelease? Pick(Transfer t,IReadOnlyList<DirectRelease> rows)=>DirectSwitchPolicy.Choose(
+                job,t,index,rows,speeds.Bonus,Unavailable,measuredTrial:true);
+            var result=await RecoveryCandidates(index,sub?.Query??DirectQuery(job.Name),job,budget.Token,
+                rows=>!Ready()||!tasks.TryGetValue(job.Hash,out var current)||Pick(current,rows)!=null);
+            if(!Ready()||!tasks.TryGetValue(job.Hash,out var old))return;
+            if(result.Error.Length>0)Sync.Note($"换源 · {job.Name} 第 {job.Episode} 集 · 部分检索未完成");
+            DirectRelease? Choose(Transfer t)=>Pick(t,result.Rows);
             var candidate=Choose(old);
             if(candidate==null){
-                Sync.Note($"换源 · {job.Name} 第 {job.Episode} 集 · 无可用同集备选，5 分钟后复查");
+                var same=result.Rows.Where(r=>r.Episode==job.Episode).ToArray();
+                var other=same.Where(r=>r.Source=="NYAA"&&!job.Hash.Equals(r.Hash,StringComparison.OrdinalIgnoreCase)).ToArray();
+                string reason=same.Length==0?"未匹配到同集":other.Length==0?"没有其他同集 NYAA 种子":
+                    !other.Any(r=>r.Seeders>0)?"备选未报告做种":
+                    other.Any(r=>switchSeeds.Deferred(r.Hash))?"已跳过近期校验失败的种子":"备选已占用、已尝试或未通过复核";
+                Sync.Note($"换源 · {job.Name} 第 {job.Episode} 集 · {reason}，5 分钟后复查");
                 return;
             }
             byte[] seed;
             while(true){
                 try{
                     seed=await DirectHttp.GetByteArrayAsync(candidate.TorrentUrl,budget.Token);
-                    var meta=TorrentGuard.Inspect(seed,candidate.Hash,selective:true);
-                    EpisodeFiles(candidate,meta.Files);
+                    switchSeeds.Validate(candidate,seed);
                     break;
                 }catch(Exception e)when(e is System.Net.Http.HttpRequestException or IOException or InvalidDataException){
+                    string failure=switchSeeds.Deferred(candidate.Hash)?"种子校验失败，15 分钟后可重试":"种子读取失败";
+                    Sync.Note($"换源 · {job.Name} 第 {job.Episode} 集 · {candidate.Hash[..8]} {failure} · {e.GetType().Name}");
                     rejected.Add(candidate.Hash);
                     if(!Ready()||rejected.Count>=3||Choose(old) is not {} another)throw;
                     candidate=another;

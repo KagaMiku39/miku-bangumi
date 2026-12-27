@@ -202,13 +202,15 @@ partial class Desk:Form{
         }catch(Exception ex){retry=ex is not System.Net.Http.HttpRequestException{StatusCode:System.Net.HttpStatusCode.TooManyRequests};status.Text=stage+" · "+Sync.Explain(ex);Sync.Note(status.Text);}
         finally{busy=false;pending.Clear();elapsed.Text="";rss.Enabled=true;UpdateHead();next=DateTime.Now.AddMinutes(retry||status.Text.Contains("失败")?5:20);nextView=DateTime.MinValue;Render();}
     }
-    async Task<bool> CheckFullSpeed(){
+    // A failed read is not a user-imposed speed limit. Skip reconciliation
+    // until we have both an authenticated list and a known profile.
+    async Task<bool?> CheckFullSpeed(){
         if(Paused||applied?.Down!=0||DirectStore.All.Count==0&&!state.Jobs.Values.Any(SourceTrial.Supported))return false;
         try{return await client.UnrestrictedDownload();}
-        catch(Exception){ResetSwitchWatch();return false;}
+        catch(Exception){ResetSwitchWatch(lostPoll:true);return null;}
     }
     async Task UpdateJobs(){
-        updating=true;bool sampled=false,unrestricted=false;
+        updating=true;bool sampled=false;bool? unrestricted=null;
         try{if(state.Jobs.Count>0 && Downloader.Running()){
             unrestricted=await CheckFullSpeed();
             tasks=(await client.List()).ToDictionary(x=>x.hash);sampled=true;
@@ -225,11 +227,11 @@ partial class Desk:Form{
         if(sampled&&!busy&&!working){_=MatchFinished();_=CommitBilingual();_=FillExtras();}
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
-    void RefreshJobView(bool sampled,bool unrestricted=false,bool deferSwitch=false){
+    void RefreshJobView(bool sampled,bool? unrestricted=false,bool deferSwitch=false){
         // A single failed poll must not erase slow-task history or revoke slots.
         if(sampled){
             Tune();
-            if(!Paused&&applied?.Down==0&&unrestricted){
+            if(!Paused&&applied?.Down==0&&unrestricted==true){
                 var directJobs=state.Jobs.Values.Where(j=>SourceTrial.Supported(j)||DirectStore.All.ContainsKey(IdOf(j.Key))).ToArray();
                 speeds.Observe(directJobs,tasks);
                 shadow.Observe(directJobs,tasks);
@@ -239,7 +241,7 @@ partial class Desk:Form{
         }
         else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
         if(!sampled)speeds.Interrupt();
-        if(!deferSwitch)ObserveSwitches(sampled,unrestricted);
+        if(!deferSwitch)ObserveSwitches(sampled&&unrestricted.HasValue,unrestricted==true);
         viewChecked=true;Render();nextView=DateTime.Now.AddSeconds(Paused&&Visible?1.5:3);
     }
     async Task AdviseWeakSource(string hash){

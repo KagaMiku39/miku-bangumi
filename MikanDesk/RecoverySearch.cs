@@ -32,17 +32,29 @@ partial class Desk {
         var rows=await Task.WhenAll(recent,chinese).ConfigureAwait(false);
         return new(MergeReleases(rows.SelectMany(x=>x.Rows)),rows.All(x=>x.Rows.Count==0)?rows[0].Error:"");
     }
-    internal static async Task<SearchResult> RecoveryCandidates(AliasIndex index,string query,Job job,CancellationToken token,Func<string,bool>? used=null){
-        var primary=await SeasonSeeds(index,query,token);
-        bool Has(SearchResult r)=>r.Rows.Any(row=>row.Episode==job.Episode&&row.Hash!=job.Hash&&row.Seeders>0&&row.Source=="NYAA"&&row.Score>=100&&used?.Invoke(row.Hash)!=true);
-        if(Has(primary))return primary;
-        var chinese=await ExactFeeds.Get(index,SearchName(index,query)+" 1080p CHS",token);
-        if(Has(chinese))return chinese;
-        var specific=await ExactFeeds.Get(index,$"{SearchName(index,query)} {job.Episode:00}",token);
-        if(Has(specific))return specific;
-        var fallback=await Releases.Find(index,query,job.Episode-1,token);
-        return new(MergeReleases(primary.Rows.Concat(chinese.Rows).Concat(specific.Rows).Concat(fallback.Rows)),
-            string.Join("，",new[]{primary.Error,specific.Error,fallback.Error}.Where(t=>t.Length>0).Distinct()));
+    internal static Task<SearchResult> RecoveryCandidates(AliasIndex index,string query,Job job,CancellationToken token,
+        Func<IReadOnlyList<DirectRelease>,bool> stop){
+        string name=SearchName(index,query);
+        return SearchUntilCandidate(stop,token,
+            ()=>ExactFeeds.Get(index,name+" 1080p",token),
+            ()=>ExactFeeds.Get(index,name+" 1080p CHS",token),
+            ()=>ExactFeeds.Get(index,$"{name} {job.Episode:00}",token),
+            ()=>Releases.Find(index,query,job.Episode-1,token));
+    }
+    // Use the actual trial policy before short-circuiting. A seeded row for
+    // the wrong season or an already reserved hash must not hide later feeds.
+    internal static async Task<SearchResult> SearchUntilCandidate(Func<IReadOnlyList<DirectRelease>,bool> stop,
+        CancellationToken token,params Func<Task<SearchResult>>[] searches){
+        List<string> errors=[];
+        List<DirectRelease> rows=[];
+        foreach(var search in searches){
+            token.ThrowIfCancellationRequested();
+            var result=await search();
+            if(result.Error.Length>0)errors.Add(result.Error);
+            rows=MergeReleases(rows.Concat(result.Rows));
+            if(stop(rows))break;
+        }
+        return new(rows,string.Join("，",errors.Distinct()));
     }
 
     // A single episode plus creditless opening/ending extras, never a range.

@@ -16,6 +16,7 @@ static class DirectSwitchPolicy {
     internal static bool Used(State state,IEnumerable<Transfer> tasks,string hash){
         bool Match(string other)=>hash.Equals(other,StringComparison.OrdinalIgnoreCase);
         return tasks.Any(t=>Match(t.hash))||state.Jobs.Values.Any(j=>Match(j.Hash))||
+            state.DirectAddIntents.Values.Any(intent=>Match(intent.Release.Hash))||
             state.ExternalJobs.Keys.Any(Match)||state.Replaced.Values.Any(j=>Match(j.Hash))||
             state.DirectSwitches.Values.Concat(state.PastTrials).Any(s=>Match(s.NewJob.Hash)||Match(s.OldJob.Hash));
     }
@@ -43,6 +44,23 @@ static class DirectSwitchPolicy {
             !Original(r)&&r.Hash.Length==40&&r.Hash.All(char.IsAsciiHexDigit)&&
             index.Analyze(Desk.EpisodeTitle(r.Title))==(r.Episode,r.Score)&&(measuredTrial||Utility(r)>=baseline+MinimumGain)&&!used(r.Hash))
             .OrderByDescending(Utility).ThenByDescending(r=>r.Seeders).FirstOrDefault();
+    }
+}
+
+// Only a downloaded payload that failed local validation is quarantined.
+// A failed HTTP request, including a broken compressed stream, is retryable.
+sealed class SwitchSeedChecks(Func<long> clock){
+    readonly Dictionary<string,long> retryAt=new(StringComparer.OrdinalIgnoreCase);
+    internal bool Deferred(string hash)=>retryAt.TryGetValue(hash,out var until)&&clock()<until;
+    internal void Validate(DirectRelease release,byte[] seed){
+        try{
+            var meta=TorrentGuard.Inspect(seed,release.Hash,selective:true);
+            Desk.EpisodeFiles(release,meta.Files);
+        }catch(InvalidDataException){
+            if(retryAt.Count>=256)retryAt.Remove(retryAt.MinBy(pair=>pair.Value).Key);
+            retryAt[release.Hash]=clock()+15*60*1000;
+            throw;
+        }
     }
 }
 
