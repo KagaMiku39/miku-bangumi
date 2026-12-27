@@ -133,28 +133,37 @@ partial class Desk {
     }
     internal void SetTheme(bool dark,bool persist=false){
         if(Night!=dark){
+            var transition=persist?ThemeFade.Cover(this,ball):null;
             var old=Palette;
             Night=dark;
             Color Remap(Color c){var i=Array.IndexOf(old,c);return i<0?c:Palette[i];}
             void Apply(Control c){
-                var before=c.ForeColor;var bg=c.BackColor;
-                if(bg.A==255)c.BackColor=Remap(bg);
-                c.ForeColor=Remap(before);
-                foreach(Control child in c.Controls)Apply(child);
+                var fg=Remap(c.ForeColor);var bg=Remap(c.BackColor);
+                if(bg.A==255&&bg!=c.BackColor)c.BackColor=bg;
+                if(fg!=c.ForeColor)c.ForeColor=fg;
+                if(c.HasChildren)foreach(Control child in c.Controls)Apply(child);
             }
             SetRedraw(this,false);
             try{
-                SuspendLayout();Apply(this);ResumeLayout(true);
-                if(IsHandleCreated)Glass.Material(this);
+                SuspendLayout();
+                try{
+                    Apply(this);
+                    // ListView rows are not children. Keep the existing order,
+                    // selection and scroll position while updating their ink.
+                    foreach(ListViewItem row in jobs.Items){
+                        var color=Remap(row.ForeColor);
+                        if(color!=row.ForeColor)row.ForeColor=color;
+                    }
+                }finally{ResumeLayout(true);}
                 calendarGrid.RefreshTiles();
                 // Both search fields repaint their inner text box from the
                 // palette. The theme switch only remaps colours that are
                 // already in the palette, and a text box sits on pure white in
                 // the day theme, so it would keep that white at night.
                 (calendarQuery.Parent as SearchField)?.Align();
-                (search.Parent as SearchField)?.Align();
-                ball?.RefreshTheme();
-                FinishTheme(persist);
+                FinishTheme();
+                if(IsHandleCreated)Glass.Material(this);
+                if(transition==null)ball?.RefreshTheme();
             }finally{
                 SetRedraw(this,true);
                 HideOrphans(this);
@@ -162,15 +171,17 @@ partial class Desk {
                 // Left to itself the window repaints control by control and the
                 // switch is seen as a flicker, so repaint it once, now.
                 if(IsHandleCreated)RedrawWindow(Handle,IntPtr.Zero,IntPtr.Zero,RdwInvalidate|RdwAllChildren|RdwUpdateNow|RdwFrame);
+                transition?.Reveal();
             }
-        }else FinishTheme(persist);
-        Invalidate(true);
+        }else FinishTheme();
+        // Keep durable preference I/O outside the redraw hold. The synchronous
+        // RedrawWindow above has already committed the whole client area.
+        if(persist){prefs.Dark=Night;prefs.Save();}
     }
-    void FinishTheme(bool persist){
+    void FinishTheme(){
         appearance.Symbol=Night?"\uE706":"\uE708";
         appearance.AccessibleName=Night?"切换浅色":"切换深色";
         (search.Parent as SearchField)?.Align();
-        if(persist){prefs.Dark=Night;prefs.Save();Render();}
     }
     readonly Activity activity=new();
     ModeConfig config=ModeConfig.Load();

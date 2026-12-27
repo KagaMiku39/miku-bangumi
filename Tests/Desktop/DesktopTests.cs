@@ -109,7 +109,13 @@ static partial class DesktopTests {
         foreach(var ico in Directory.GetFiles(AppContext.BaseDirectory,"miku*.ico"))File.Copy(ico,Path.GetFileName(ico));
         Check(Host.ChooseRoot().EndsWith("Anime")&&Path.IsPathFullyQualified(Host.ChooseRoot()),"new Windows profile");
         File.WriteAllText("library.path",Path.Combine(root,"测试 路径","Anime"));
-        Host.Configure();Host.InitializeEngine();
+        Host.Configure();
+        if(args is ["--theme-record"] or ["--theme-preview"]){
+            using var preview=new Desk(false,true);
+            preview.PreviewTheme(args[0]=="--theme-record");
+            return;
+        }
+        Host.InitializeEngine();
         var port=Host.Port;Host.Configure();
         Check(Host.Root.StartsWith(root)&&Directory.Exists(Host.Root)&&port==Host.Port&&port>=1024,"isolated library and port");
         var ini=File.ReadAllText(@"qb\profile\qBittorrent\config\qBittorrent.ini");
@@ -1343,6 +1349,7 @@ partial class Desk{
                 SelectPage(page);SetTheme(true);SetTheme(false);
                 DesktopTests.Check(OrphanCount(this)==0,"theme switch leaves no hidden window on screen @"+page);
             }
+            ExerciseThemeFrames();
             Switch(false);
             DesktopTests.Check(Visible&&jobs.Visible&&!shelf.Visible&&!calendarPanel.Visible,"repeated navigation ends on queue");
         }finally{

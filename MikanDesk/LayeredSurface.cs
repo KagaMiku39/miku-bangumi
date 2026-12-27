@@ -22,7 +22,15 @@ sealed class LayeredSurface : IDisposable {
         IntPtr source,ref Point start,uint colorKey,ref Blend blend,uint flags);
     IntPtr dc,handle,old;
     internal Bitmap Frame {get;}
-    internal LayeredSurface(Size size){
+    [DllImport("user32.dll")]static extern bool PrintWindow(IntPtr hwnd,IntPtr target,uint flags);
+    [DllImport("gdi32.dll")]static extern bool BitBlt(IntPtr dst,int x,int y,int w,int h,IntPtr src,int left,int top,uint op);
+    internal bool CaptureWindow(IntPtr window)=>PrintWindow(window,dc,2);
+    internal void CopyTo(Graphics g,Point offset){
+        var target=g.GetHdc();
+        try{BitBlt(target,offset.X,offset.Y,Frame.Width,Frame.Height,dc,0,0,0x00CC0020);}
+        finally{g.ReleaseHdc(target);}
+    }
+    internal LayeredSurface(Size size,bool opaque=false){
         dc=CreateCompatibleDC(IntPtr.Zero);
         if(dc==IntPtr.Zero)throw new OutOfMemoryException();
         try{
@@ -31,7 +39,7 @@ sealed class LayeredSurface : IDisposable {
             if(handle==IntPtr.Zero)throw new OutOfMemoryException();
             old=SelectObject(dc,handle);
             if(old==IntPtr.Zero)throw new InvalidOperationException("无法创建悬浮窗画布");
-            Frame=new Bitmap(size.Width,size.Height,4*size.Width,PixelFormat.Format32bppPArgb,pixels);
+            Frame=new Bitmap(size.Width,size.Height,4*size.Width,opaque?PixelFormat.Format32bppRgb:PixelFormat.Format32bppPArgb,pixels);
         }catch{Dispose();throw;}
     }
     internal bool Present(IntPtr window,Point position){

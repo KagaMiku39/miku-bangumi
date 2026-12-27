@@ -1,4 +1,56 @@
 partial class Desk {
+    void ExerciseThemeFrames(){
+        int paints=0;
+        PaintEventHandler seen=(_,_)=>paints++;
+        Paint+=seen;
+        try{
+            foreach(var page in new[]{Page.Calendar,Page.Library,Page.Downloads}){
+                SelectPage(page);
+                Application.DoEvents();
+                var stateBefore=(PausedQueue,prefs.AutoSync,state.Jobs.Count,search.Text,calendarQuery.Text);
+                var rows=jobs.Items.Cast<ListViewItem>().ToArray();
+                var selected=jobs.SelectedIndices.Cast<int>().ToArray();
+                var times=new List<double>();
+                int extra=0;
+                for(int i=0;i<6;i++){
+                    bool dark=!Night;
+                    long start=System.Diagnostics.Stopwatch.GetTimestamp();
+                    SetTheme(dark,true);
+                    int committed=paints;
+                    Update();
+                    extra+=paints-committed;
+                    times.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    Application.DoEvents();
+                    DesktopTests.Check(Night==dark&&prefs.Dark==dark&&OrphanCount(this)==0,
+                        "persisted theme leaves no hidden windows visible @"+page);
+                    DesktopTests.Check(stateBefore==(PausedQueue,prefs.AutoSync,state.Jobs.Count,search.Text,calendarQuery.Text),
+                        "theme preserves queue, sync and queries @"+page);
+                }
+                DesktopTests.Check(extra==0,"no second pending form repaint after theme commit @"+page);
+                DesktopTests.Check(rows.SequenceEqual(jobs.Items.Cast<ListViewItem>())&&selected.SequenceEqual(jobs.SelectedIndices.Cast<int>()),
+                    "theme preserves list rows and selection @"+page);
+                times.Sort();
+                Console.WriteLine($"Theme {page} median={(times[2]+times[3])/2:F1}ms extra={extra}/6");
+            }
+        }finally{Paint-=seen;}
+
+        // Queue a character before the switch. It should reach the same edit
+        // after the frame is ready, with its caret and previous text intact.
+        string original=search.Text;
+        bool initial=Night;
+        try{
+            search.Focus();
+            search.Select(original.Length,0);
+            DesktopTests.Check(PostMessageW(search.Handle,0x0102,(IntPtr)'x',1),"queue search input during theme switch");
+            SetTheme(!initial,true);
+            Application.DoEvents();
+            DesktopTests.Check(search.Focused&&search.Text==original+"x"&&search.SelectionStart==original.Length+1,
+                "queued search input and caret survive a theme switch");
+        }finally{
+            search.Text=original;
+            SetTheme(initial,true);
+        }
+    }
     // A theme switch holds the repaint while the tree is remapped, and a round
     // trip through the other theme comes back to the same palette.
     internal void ExerciseThemeSwitch(){

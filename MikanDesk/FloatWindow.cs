@@ -501,7 +501,8 @@ sealed partial class FloatWindow : Form {
             Bar(g,17,y+25,W-34,3,ep.Progress);
         }
     }
-    bool Present(Point? position=null){
+    bool Present(Point? position=null)=>PresentFrame(position,null,0);
+    bool PresentFrame(Point? position,Bitmap? previous,float opacity){
         if(morphing||!IsHandleCreated||!Visible||Disposing||IsDisposed||ClientSize.IsEmpty){
             Trace($"present-skipped morph={morphing} handle={IsHandleCreated} empty={ClientSize.IsEmpty}");
             return false;
@@ -510,7 +511,15 @@ sealed partial class FloatWindow : Form {
             surface?.Dispose();surface=new LayeredSurface(ClientSize);
             Trace("surface-rebuilt");
         }
-        using(var g=Graphics.FromImage(surface.Frame))DrawFrame(g);
+        using(var g=Graphics.FromImage(surface.Frame)){
+            if(previous==null)DrawFrame(g);
+            else{
+                var state=g.Save();
+                DrawFrame(g);
+                g.Restore(state);
+                ThemeFade.Blend(g,previous,opacity);
+            }
+        }
         // A refused present must not take the drag down with it. The window
         // keeps its last good frame and the next paint tries again; throwing
         // here left the card blank for the rest of the drag.
