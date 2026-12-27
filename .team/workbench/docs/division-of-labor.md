@@ -1,6 +1,6 @@
 # 双设备 × 三路 GPT 固定分工（2026-12-28 夜间批次）
 
-状态：pc-a 已发布并生效；**pc-b 已接受（2026-12-28 01:xx，pc-b DSH 按用户最新指示代记，B-R 夜间会话继承并在回执补签）**。本次 REQ-038 初始发布与审查修复由 A-OPS 在 pc-a 完成；合入后本文件/requirements/docs 归 B-R，NEXT/prompts 归 A-R。调整分工须由 pc-b 需求发起 PR 更新本文件与 [REQ-038](../../requirements.md)，pc-a 需求同步 [.team/NEXT.md](../../NEXT.md)；变更合入前按本表执行。本表不改变 [REQ-037](../../requirements.md) 的上下文 50%/60% 交接，也不改变夜间自动续跑；**用户 2026-12-28 01:10 指定 B-M 的今晚首项是 REQ-037 窗口内 60% 自动切换，已在下方 B-M 队列置顶**。
+状态：pc-a 已发布并生效；**pc-b 已接受（2026-12-28 01:12，pc-b DSH 按用户最新指示代记，B-R 已于同日补签）**。本次 REQ-038 初始发布与审查修复由 A-OPS 在 pc-a 完成；合入后本文件/requirements/docs 归 B-R，NEXT/prompts 归 A-R。调整分工须由 pc-b 需求发起 PR 更新本文件与 [REQ-038](../../requirements.md)，pc-a 需求同步 [.team/NEXT.md](../../NEXT.md)；变更合入前按本表执行。本表不改变 [REQ-037](../../requirements.md) 的上下文 50%/60% 交接，也不改变夜间自动续跑；**用户 2026-12-28 01:10 指定 B-M 的今晚首项是 REQ-037 窗口内 60% 自动切换，已在下方 B-M 队列置顶**。
 
 ## 方案来源与本地化取舍
 
@@ -94,6 +94,6 @@ pwsh -NoProfile -File .\.team\work.ps1 sync -Agent codex -Task hi
 ## 接受方式
 
 - pc-b 的夜间自动续跑脚本 `scripts/night-gpt-continue.py` 每个额度窗口会读取并发送 `prompts/06-night-gpt-role.md`；本 PR 已把固定 lane、复用已有 worktree、同行审阅写入 05/06 提示词模板，因此 pc-b 拉取后新窗口自动继承本表，不需要改脚本或计划任务。`REQ-030` 按 `.team/NEXT.md` 最新指示暂缓，不占夜间开发 lane。
-- **接受证据**：pc-b 已接受 REQ-038 分工（2026-12-28，pc-b）。pc-b DSH 按用户 01:10 最新指示拉取 main、代记接受并同步更新 B-M 首项为 REQ-037 窗口内 60% 自动切换；B-R 夜间会话在首份回执继承此状态。证据同步写入 [REQ-038](../../requirements.md)。
+- **接受证据**：pc-b 已接受 REQ-038 分工（2026-12-28，pc-b）。pc-b DSH 按用户 01:10 最新指示拉取 main、代记接受并同步更新 B-M 首项为 REQ-037 窗口内 60% 自动切换；B-R 已补签接受，首次跨机审阅与文件核对见 [REQ-038](../../requirements.md)。
 - 若对某行有异议，在 PR 评论给出替代 REQ 与文件边界，由双方需求协调员通过 PR 发布变更；不要自行跨 lane 开工。
 - 本文件优先于旧提示词中“按任务任选未认领 REQ”的宽泛说法；REQ-037 的上下文交接与额度规则仍有效，夜间自动续跑不因本表中断。

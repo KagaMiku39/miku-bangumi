@@ -42,6 +42,10 @@ try{
     Invoke-MikuSetup 9
     Remove-Item -LiteralPath C:\force-rollback
     Confirm-MikuTest (!(Test-Path $app) -and !(Test-Path $reg) -and ((Get-Content "$local\setup-error.log" -Raw) -match 'Test rollback')) 'rollback after app replacement'
+    $null=New-Item -ItemType File -Path C:\force-registration-rollback
+    try{Invoke-MikuSetup 9}finally{Remove-Item -LiteralPath C:\force-registration-rollback}
+    Confirm-MikuTest (!(Test-Path $app) -and !(Test-Path $reg) -and !(Test-Path $link) -and !(Test-Path $auto) -and
+        !(Test-Path "$target\.miku-owned-v1") -and ((Get-Content "$local\setup-error.log" -Raw) -match 'Test registration rollback')) 'fresh registration rollback also removes both links and receipt'
     Invoke-MikuSetup 0
     Confirm-MikuTest (!(Test-Path $pot) -and !(Test-Path $alt) -and (Test-Path $app)) 'core only install requires no external player'
     $null=New-Item -ItemType File -Path C:\test-player -Force
@@ -54,6 +58,17 @@ try{
     Confirm-MikuTest ((Get-FileHash $qb).Hash -eq (Get-FileHash C:\Kit\clean\qb\qbittorrent.exe).Hash) 'isolated engine'
     Confirm-MikuTest ((Test-Path $link) -and (Test-Path $auto)) 'desktop and startup'
     $desktopShortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    $startupShortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($auto)
+    Confirm-MikuTest ($startupShortcut.TargetPath -eq $app -and $startupShortcut.Arguments -ceq '--tray' -and
+        $startupShortcut.WorkingDirectory -eq $target -and !$desktopShortcut.Arguments) 'login and desktop share one executable, only login resumes'
+    $version=[Diagnostics.FileVersionInfo]::GetVersionInfo($app).ProductVersion
+    Confirm-MikuTest ($version -and (Get-ItemProperty $reg).DisplayVersion -eq $version) 'installed version matches executable'
+    Set-ItemProperty -LiteralPath $reg -Name DisplayVersion -Value 'previous'
+    Remove-ItemProperty -LiteralPath $reg -Name NoRepair
+    $null=New-Item -ItemType File -Path C:\force-registration-rollback
+    try{Invoke-MikuSetup 9}finally{Remove-Item -LiteralPath C:\force-registration-rollback}
+    Confirm-MikuTest ((Get-ItemProperty $reg).DisplayVersion -eq 'previous' -and
+        'NoRepair' -notin (Get-Item $reg).GetValueNames() -and ((Get-Content "$local\setup-error.log" -Raw) -match 'Test registration rollback')) 'rollback restores old registry values and absence'
     Confirm-MikuTest ($desktopShortcut.TargetPath -eq $app -and ($desktopShortcut.IconLocation -replace ' *, *0$','') -eq "$target\miku-tray.ico") 'desktop uses the dedicated app icon'
     foreach($asset in $assets){Confirm-MikuTest (Test-Path -LiteralPath "$target\$asset") "installed resource $asset"}
     $qtime=(Get-Item $qb).LastWriteTimeUtc
@@ -77,6 +92,7 @@ try{
     Invoke-MikuSetup 0
     Confirm-MikuTest ((Get-FileHash "$target\state.json").Hash -eq $oldState -and (Get-FileHash "$target\library.json").Hash -eq $oldLibrary -and (Get-FileHash "$target\qb\profile\fixture").Hash -eq $oldProfile) 'in-place update keeps library and qB state byte-for-byte'
     $updated=[IO.File]::ReadAllLines($receiptPath)
+    Confirm-MikuTest ((Get-ItemProperty $reg).DisplayVersion -eq $version -and (Get-ItemProperty $reg).NoRepair -eq 1) 'retry registers actual installed version'
     foreach($asset in $newAssets){Confirm-MikuTest (@($updated | Where-Object {$_.EndsWith(" $asset")}).Count -eq 1) "upgrade records ownership of $asset"}
     Confirm-MikuTest (((Get-Item $qb).LastWriteTimeUtc -eq $qtime) -and ((Get-Item $pot).LastWriteTimeUtc -eq $before)) 'upgrade skips installed engines and player'
     [IO.File]::WriteAllText("$target\使用说明.txt",'custom')

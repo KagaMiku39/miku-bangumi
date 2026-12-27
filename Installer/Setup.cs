@@ -42,6 +42,8 @@ internal static partial class Setup {
         string prior=Registered();
         if(prior!=null&&!String.Equals(prior,p,StringComparison.OrdinalIgnoreCase))
             throw new IOException("已有安装记录，请在原位置更新，或先卸载后重新选择位置。");
+        if(prior!=null&&!File.Exists(Path.Combine(p,Receipt)))
+            throw new IOException("找不到原安装清单，无法核实要更新的文件。");
         if(Directory.Exists(p)&&Directory.GetFileSystemEntries(p).Length>0&&
            !File.Exists(Path.Combine(p,Receipt))&&!File.Exists(Path.Combine(p,AppFile))&&
            !(File.Exists(Path.Combine(p,"library.path"))&&File.Exists(Path.Combine(p,"state.json")))&&
@@ -63,7 +65,14 @@ internal static partial class Setup {
         if(new DriveInfo(Path.GetPathRoot(p)).DriveType!=DriveType.Fixed)throw new IOException("请选择本地固定磁盘。");
         for(var dir=new DirectoryInfo(p);dir!=null;dir=dir.Parent)
             if(Occupied(dir.FullName))DirectoryOnly(dir.FullName);
-        return p;
+        // Host.Configure expects this exact spelling, even on case-insensitive disks.
+        return Path.Combine(Path.GetDirectoryName(p),"Anime");
+    }
+    internal static void CheckSeparate(string target,string anime){
+        if(String.Equals(target,anime,StringComparison.OrdinalIgnoreCase)||
+           (target+"\\").StartsWith(anime+"\\",StringComparison.OrdinalIgnoreCase)||
+           (anime+"\\").StartsWith(target+"\\",StringComparison.OrdinalIgnoreCase))
+            throw new IOException("请选择两个独立的目录，避免程序和视频混放。");
     }
     private static readonly string[] Files = {
         AppFile, "使用说明.txt", "miku.jpg", "miku-float.jpg", "miku-ball.jpg", "miku-mini.jpg", "miku-tray.ico", "qb/qbittorrent.exe", "qb/qt.conf",
@@ -78,7 +87,8 @@ internal static partial class Setup {
         if(Environment.UserName!="WDAGUtilityAccount")return 8;
         if(args.Length==1&&args[0]=="--sandbox"){
             try{
-                Unpack(true,null,true,true);
+                Unpack(true,null,!Occupied(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),Product+".lnk")),
+                    !Occupied(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),Product+".lnk")));
                 if(File.Exists(@"C:\test-player"))Dependency.Player.Ensure();
                 if(File.Exists(@"C:\test-optional")){
                     var skipped=Optional(false,false,true,true);
@@ -195,6 +205,7 @@ internal static partial class Setup {
             if (File.Exists(path)) File.Delete(path);
         }
         File.Delete(Path.Combine(root,Receipt));
+        File.Delete(Path.Combine(root,"library.path"));
         if (Directory.Exists(translations)) Directory.Delete(translations,false);
         if (Directory.Exists(qb)) Directory.Delete(qb,false);
         Directory.Delete(root,false);
@@ -213,35 +224,39 @@ internal static partial class Setup {
                 if(File.Exists(Path.Combine(Target,AppFile))){
                     using(var check=new FileStream(Path.Combine(Target,AppFile),FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
                 }
-                Commit(root,desktop,startup);
-                if(!String.IsNullOrEmpty(AnimeTarget)){
-                    string anime=CheckAnimePath(AnimeTarget);
-                    Directory.CreateDirectory(anime);
-                    File.WriteAllText(Path.Combine(Target,"library.path"),anime);
-                }
+                Commit(root,desktop?Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory):null,
+                    startup?Environment.GetFolderPath(Environment.SpecialFolder.Startup):null,Register);
             }
         }finally{CleanStage(parent,root);}
     }
-    internal static bool Shortcut(Environment.SpecialFolder folder,bool startup) {
+    internal static bool MatchesShortcut(string link,bool startup) {
         try {
-            string dir = Environment.GetFolderPath(folder);
-            if (String.IsNullOrEmpty(dir)) return false;
-            string link = Path.Combine(dir,Product + ".lnk");
-            if (Occupied(link)) return false;
-            string temp = Path.Combine(dir, ".miku-link-" + Guid.NewGuid().ToString("N")+".lnk");
-            string app = Path.Combine(Target, AppFile);
-            try {
-                dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
-                dynamic shortcut = shell.CreateShortcut(temp);
-                shortcut.TargetPath = app;
-                shortcut.WorkingDirectory = Target;
-                shortcut.Description = Product;
-                shortcut.Arguments = startup ? "--tray" : "";
-                shortcut.IconLocation = (startup ? app : Path.Combine(Target,"miku-tray.ico")) + ",0";
-                shortcut.Save();
-                File.Move(temp,link);
-                return true;
-            } finally { if (File.Exists(temp)) File.Delete(temp); }
-        } catch { return false; }
+            PlainFile(link);
+            if(!File.Exists(link))return false;
+            dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+            dynamic shortcut=shell.CreateShortcut(link);
+            return String.Equals((string)shortcut.TargetPath,Path.Combine(Target,AppFile),StringComparison.OrdinalIgnoreCase)
+                &&String.Equals(((string)shortcut.Arguments??"").Trim(),startup?"--tray":"",StringComparison.Ordinal);
+        }catch{return false;}
+    }
+    private static string Shortcut(string dir,bool startup) {
+        if(String.IsNullOrEmpty(dir))throw new IOException("找不到快捷方式目录。");
+        string link = Path.Combine(dir,Product + ".lnk");
+        string temp = Path.Combine(dir, ".miku-link-" + Guid.NewGuid().ToString("N")+".lnk");
+        string app = Path.Combine(Target, AppFile);
+        try {
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+            dynamic shortcut = shell.CreateShortcut(temp);
+            shortcut.TargetPath = app;
+            shortcut.WorkingDirectory = Target;
+            shortcut.Description = Product;
+            shortcut.Arguments = startup ? "--tray" : "";
+            shortcut.IconLocation = (startup ? app : Path.Combine(Target,"miku-tray.ico")) + ",0";
+            shortcut.Save();
+            if(!MatchesShortcut(temp,startup))throw new IOException("快捷方式目标或启动参数不正确。");
+            var checksum=Hash(temp);
+            File.Move(temp,link);
+            return checksum;
+        } finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 }

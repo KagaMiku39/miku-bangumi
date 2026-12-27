@@ -38,18 +38,19 @@ function Get-MikuAnimeDirectory([string]$installDir){
         $raw=[IO.File]::ReadAllText($pointer).Trim()
         if($raw){return (Get-NormalizedDirectory $raw 'Anime directory')}
     }
-    if([IO.Directory]::Exists('D:\Anime') -and (Test-Path -LiteralPath (Join-Path $installDir 'state.json') -PathType Leaf)){return 'D:\Anime'}
-    $videos=[Environment]::GetFolderPath('MyVideos')
-    if([string]::IsNullOrWhiteSpace($videos)){$videos=Join-Path $env:USERPROFILE 'Videos'}
-    return [IO.Path]::GetFullPath((Join-Path $videos 'Anime'))
+    # Never infer a deletion target from a default location.
+    return $null
 }
 function Test-MikuAnimeDirectory([string]$dir,[string]$installDir){
     $dir=Get-NormalizedDirectory $dir 'Anime directory'
     if([IO.Path]::GetFileName($dir) -ine 'Anime'){throw "Refusing to clear a directory not named Anime: $dir"}
     if([string]::Equals($dir,$installDir,[StringComparison]::OrdinalIgnoreCase)){throw 'Refusing to clear the installation directory.'}
     if($installDir.StartsWith($dir+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Refusing to clear an ancestor of the installation directory.'}
+    if($dir.StartsWith($installDir+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Refusing to clear a directory inside the installation directory.'}
     if([IO.Directory]::Exists($dir)){
-        Assert-MikuPath $dir
+        for($parent=[IO.DirectoryInfo]::new($dir);$null -ne $parent;$parent=$parent.Parent){
+            Assert-MikuPath $parent.FullName
+        }
         $stack=[Collections.Generic.Stack[string]]::new()
         $stack.Push($dir)
         while($stack.Count -gt 0){
@@ -119,13 +120,14 @@ try{
     if($ClearAnime -or !$SandboxTest){
         try{
             $candidate=Get-MikuAnimeDirectory $homeDir
+            if($ClearAnime -and (!$candidate -or ![IO.Directory]::Exists($candidate))){throw '未找到已配置的番剧目录。'}
             if(!$Silent -and -not $ClearAnime -and [IO.Directory]::Exists($candidate)){
                 $answer=[Windows.Forms.MessageBox]::Show("是否同时清空番剧目录？`n`n$candidate`n`n将删除该目录内全部番剧、未完成文件和子目录，无法恢复。默认不清理。",'米库追番 · 卸载选项','YesNo','Warning',[Windows.Forms.MessageBoxDefaultButton]::Button2)
                 $ClearAnime=$answer -eq 'Yes'
             }
             if($ClearAnime){$animeDir=Test-MikuAnimeDirectory $candidate $homeDir}
         }catch{
-            $ClearAnime=$false
+            if($ClearAnime){throw}
             if(!$Silent -and !$SandboxTest){[void][Windows.Forms.MessageBox]::Show("无法清空番剧目录：$($_.Exception.Message)`n`n番剧文件未删除，将继续卸载程序本身。",'米库追番 · 卸载选项','OK','Warning')}
         }
     }
@@ -198,21 +200,14 @@ try{
                 if(Test-Path -LiteralPath $rawCommand.Trim('"') -PathType Leaf){$uninstaller=$rawCommand.Trim('"')}
                 else{$uninstaller=($rawCommand -replace '^"([^"]+)".*$','$1' -replace '^([^\s]+)\s.*$','$1').Trim('"')}
                 if(!(Test-Path -LiteralPath $uninstaller -PathType Leaf)){$failedComponents+=$component.Name;continue}
-                $folder=Split-Path -Parent $uninstaller
                 $p=Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -WindowStyle Hidden
+                if(!$p.WaitForExit(75000) -or $p.ExitCode -ne 0){$failedComponents+=$component.Name;continue}
+                # A vendor uninstaller can spawn a worker. Check registration, never delete its folder.
                 $limit=[DateTime]::UtcNow.AddSeconds(75)
-                while([DateTime]::UtcNow -lt $limit -and (Test-Path -LiteralPath $folder)){
+                while($component.Name -in @((Get-MikuComponents).Name)){
+                    if([DateTime]::UtcNow -ge $limit){$failedComponents+=$component.Name;break}
                     Start-Sleep -Milliseconds 400
                 }
-                # Some NSIS uninstallers finish after the launcher exits. Remove
-                # only a verified leftover application directory, never a root.
-                if(Test-Path -LiteralPath $folder){
-                    Start-Sleep -Seconds 2
-                    try{if((Get-Item -LiteralPath $folder -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Reparse point'}
-                        if((Split-Path -Leaf $folder) -in @('PotPlayer','Thunder','BitComet','Program')){Remove-Item -LiteralPath $folder -Recurse -Force}
-                    }catch{}
-                }
-                if(Test-Path -LiteralPath $folder){$failedComponents+=$component.Name}
             }catch{$failedComponents+=$component.Name}
         }
         if($failedComponents.Count -gt 0){throw ('米库追番已卸载，但以下组件未完成自动卸载，请在 Windows 应用设置中手动处理：'+($failedComponents -join '、'))}
