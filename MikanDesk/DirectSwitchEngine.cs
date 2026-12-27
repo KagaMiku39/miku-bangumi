@@ -133,6 +133,10 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
         var old=change.OldJob;var next=change.NewJob;
         if((!change.Pending()&&!change.AwaitingReceipt)||state.DirectSwitches.GetValueOrDefault(old.Key)!=change)return;
         bool local=live.Contains(old.Key);
+        // Completion reads share the comparison deadline. Only a successful
+        // poll below can grant an extension, never a failed read.
+        bool Expired(long now)=>DateTime.UtcNow-change.AttemptUtc>=TimeSpan.FromMinutes(3)&&
+            !(local&&now<recoveryUntil);
         try{
             var previous=list.SingleOrDefault(t=>Equal(t.hash,old.Hash));
             var current=list.SingleOrDefault(t=>Equal(t.hash,next.Hash));
@@ -154,7 +158,7 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
                     list=await client.List();
                 }catch(Exception ex)when(ex is System.Net.Http.HttpRequestException or TaskCanceledException or IOException){
                     InterruptSample();
-                    if(DateTime.UtcNow-change.AttemptUtc<TimeSpan.FromMinutes(3))return;
+                    if(!Expired(clock?.Invoke()??Environment.TickCount64))return;
                     throw;
                 }
                 if(state.DirectSwitches.GetValueOrDefault(old.Key)!=change)return;
@@ -226,7 +230,7 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
                 recoveryUntil??=now+SourceTrial.WindowMs+10000;
             missedPoll=false;
             if(!comparison.Wins(change,previous,current,now)){
-                if(age>=TimeSpan.FromMinutes(3)&&!(local&&now<recoveryUntil))
+                if(Expired(now))
                     await Keep("备选没有明显提速或无法更早完成");
                 return;
             }

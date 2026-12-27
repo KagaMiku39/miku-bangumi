@@ -6,6 +6,8 @@ using System.Text;
 // Synthetic listings only. No installed profile, qB process or remote feeds.
 static class SwitchRecoveryTests {
     const int Mi=1048576;
+    // Even after 184 seconds the completed trial must clear the 64 KiB/s gate.
+    const int VideoSize=16*Mi;
     static int passed;
     static void Check(bool value,string label){
         if(!value)throw new InvalidDataException(label);
@@ -19,6 +21,9 @@ static class SwitchRecoveryTests {
         foreach(string scenario in new[]{"success","zeroSeeds","weak","short","empty","unselected","multiple","incomplete","escape",
             "conflict","oldFinished","offline","restart","interrupted","queued","readLimit","reconnect","flapping","inconsistent"})
             await Trial(scenario);
+        foreach(string read in new[]{"files","info"})
+            foreach(string outcome in new[]{"recover","expire","noGrant"})
+                await Trial(outcome+"-"+read,read,outcome);
         Console.WriteLine($"Switch recovery tests passed {passed}");
     }
 
@@ -88,8 +93,14 @@ static class SwitchRecoveryTests {
     sealed class Qb(string scenario):HttpMessageHandler {
         internal List<Transfer> Rows=[];
         internal int Adds,Reads;
+        internal string? TimeoutPath;
+        internal int Timeouts;
         internal List<string> Stops=[];
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
+            if(request.RequestUri!.AbsolutePath==TimeoutPath){
+                Timeouts++;
+                throw new TaskCanceledException("completion read timed out");
+            }
             switch(request.RequestUri!.AbsolutePath){
                 case "/transfer/info":
                     if(scenario=="readLimit"&&Reads++==0)return new(){Content=JsonContent.Create(new{})};
@@ -106,7 +117,7 @@ static class SwitchRecoveryTests {
                     if(scenario=="oldFinished")Rows[0]=Rows[0] with{progress=1,amount_left=0,state="stoppedUP"};
                     var name=scenario=="escape"?"../old/keep.mkv":"a.mkv";
                     return new(){Content=JsonContent.Create(new[]{
-                        new{name,size=8*Mi,priority=scenario=="unselected"?0:1,progress=1d},
+                        new{name,size=VideoSize,priority=scenario=="unselected"?0:1,progress=1d},
                         new{name="b.mkv",size=Mi,priority=scenario=="multiple"?1:0,progress=1d},
                         new{name="s.ass",size=42,priority=scenario=="incomplete"?1:0,progress=0d}
                     })};
@@ -114,16 +125,16 @@ static class SwitchRecoveryTests {
             }
         }
     }
-    static async Task Trial(string scenario){
+    static async Task Trial(string scenario,string? timeoutRead=null,string? outcome=null){
         string root=Directory.CreateDirectory(scenario).FullName;
         string folder=Directory.CreateDirectory(Path.Combine(root,"old")).FullName;
         string original=Path.Combine(folder,"keep.mkv");
         File.WriteAllText(original,"keep");
         var old=new Job("303-3","月光旅人",3,"[Old] 月光旅人 [03][简][1080p]",new('a',40),folder,Size:Mi,Origin:JobOrigin.AutoFollow);
-        const string info="d6:lengthi8388608e4:name5:a.mkv12:piece lengthi8388608e6:pieces20:12345678901234567890e";
+        string info=$"d6:lengthi{VideoSize}e4:name5:a.mkv12:piece lengthi{VideoSize}e6:pieces20:12345678901234567890e";
         byte[] seed=Encoding.ASCII.GetBytes("d4:info"+info+"e");
         string hash=Convert.ToHexStringLower(SHA1.HashData(Encoding.ASCII.GetBytes(info)));
-        var row=new DirectRelease("NYAA","[New] 月光旅人 [03][简][1080p]",hash,"","",3,300,8*Mi,2);
+        var row=new DirectRelease("NYAA","[New] 月光旅人 [03][简][1080p]",hash,"","",3,300,VideoSize,2);
         var qb=new Qb(scenario);
         using var http=new HttpClient(qb){BaseAddress=new Uri("http://fake.invalid/")};
         var client=new Downloader(http,()=>true,()=>throw new Exception(),()=>throw new Exception(),_=>Task.CompletedTask,1);
@@ -149,13 +160,49 @@ static class SwitchRecoveryTests {
         await Submit();
         var change=state.DirectSwitches[old.Key];
         string video=Path.Combine(change.NewJob.Folder,"a.mkv");
-        using(var output=File.Create(video))output.SetLength(scenario switch{"short"=>8*Mi-1,"empty"=>0,_=>8*Mi});
-        var done=new Transfer(hash,"new","stoppedUP",1,0,video,change.NewJob.Folder,0,downloaded:8*Mi);
+        using(var output=File.Create(video))output.SetLength(scenario switch{"short"=>VideoSize-1,"empty"=>0,_=>VideoSize});
+        var done=new Transfer(hash,"new","stoppedUP",1,0,video,change.NewJob.Folder,0,downloaded:VideoSize);
         qb.Rows[1]=done;
         if(qb.Adds!=1||qb.Rows.Count!=2||qb.Stops.Count!=0||state.Jobs[old.Key]!=old||
             change.Phase!=DirectSwitchPhase.Submitted||change.Partial!=(scenario=="weak"))
             throw new Exception("invalid state before trial "+scenario);
         async Task Poll()=>await engine.Reconcile(root,change,await client.List(),()=>true);
+        if(timeoutRead!=null){
+            async Task At(int seconds,bool fail){
+                tick=seconds*1000L;
+                state.DirectSwitches[old.Key]=change=state.DirectSwitches[old.Key] with{AttemptUtc=DateTime.UtcNow.AddSeconds(-seconds)};
+                // Inject the failure only after the outer poll has supplied both rows.
+                qb.TimeoutPath=fail?"/torrents/"+timeoutRead:null;
+                await engine.Reconcile(root,change,qb.Rows.ToArray(),()=>true);
+            }
+            bool Preserved()=>qb.Adds==1&&qb.Stops.Count==0&&state.Jobs[old.Key]==old&&File.ReadAllText(original)=="keep";
+            qb.Rows[1]=done with{state="downloading",progress=.5,downloaded=VideoSize/2,amount_left=VideoSize/2};
+            if(outcome!="noGrant")engine.InterruptSample(lostPoll:true);
+            await At(175,false);
+            qb.Rows[1]=done;
+            await At(181,true);
+            var expected=outcome=="noGrant"?DirectSwitchPhase.Uncertain:DirectSwitchPhase.Submitted;
+            Check(qb.Timeouts==1&&Preserved()&&state.DirectSwitches[old.Key].Phase==expected,
+                scenario+" 181s completion read respects existing deadline");
+            if(outcome=="recover"){
+                await At(184,false);
+                Check(qb.Adds==1&&qb.Stops.SequenceEqual(["hashes="+old.Hash])&&state.Jobs[old.Key].Hash==hash&&
+                    State.Read().DirectSwitches[old.Key].Phase==DirectSwitchPhase.Switched&&File.ReadAllText(original)=="keep",
+                    scenario+" 184s verified once before old task stops");
+            }else{
+                if(outcome=="expire"){
+                    engine.InterruptSample(lostPoll:true);
+                    await At(214,true);
+                    Check(qb.Timeouts==2&&Preserved()&&state.DirectSwitches[old.Key].Pending(),scenario+" 214s still pending");
+                    await At(215,true);
+                }
+                await At(218,false);
+                Check(qb.Timeouts==(outcome=="expire"?3:1)&&Preserved()&&
+                    State.Read().DirectSwitches[old.Key].Phase==DirectSwitchPhase.Uncertain,
+                    scenario+" bounded exit without mutation or replay");
+            }
+            return;
+        }
         if(scenario is "reconnect" or "flapping" or "inconsistent"){
             bool resume=scenario=="reconnect";
             state.DirectSwitches[old.Key]=change=change with{AttemptUtc=DateTime.UtcNow.AddMinutes(-5)};
