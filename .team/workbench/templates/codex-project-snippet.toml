@@ -1,0 +1,6 @@
+# Optional reference only. Prefer letting the Codex UI add and trust the project.
+# If editing config.toml by hand: quit Codex, make a backup, and merge only this table.
+# Do not copy the source PC's whole config.toml (auth, proxy, MCP and model state differ).
+
+[projects.'d:\agent\ai\software\miku-bangumi']
+trust_level = "trusted"

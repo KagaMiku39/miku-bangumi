@@ -40,6 +40,8 @@
 !/.team/tasks/docs-02.md
 !/.team/handoff/login-01.md
 !/.team/handoff/docs-02.md
+!/.team/workbench/
+!/.team/workbench/**
 **/bin/
 **/obj/
 !/Tests/SeasonAudit/*.cjs
