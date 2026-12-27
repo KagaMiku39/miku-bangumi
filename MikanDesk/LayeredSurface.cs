@@ -42,9 +42,10 @@ sealed class LayeredSurface : IDisposable {
             Frame=new Bitmap(size.Width,size.Height,4*size.Width,opaque?PixelFormat.Format32bppRgb:PixelFormat.Format32bppPArgb,pixels);
         }catch{Dispose();throw;}
     }
-    internal bool Present(IntPtr window,Point position){
+    internal bool Present(IntPtr window,Point position,int? visibleHeight=null){
         var start=Point.Empty;
         var size=Frame.Size;
+        if(visibleHeight is int h)size.Height=Math.Clamp(h,1,size.Height);
         var blend=new Blend{opacity=255,alpha=1};
         return UpdateLayeredWindow(window,IntPtr.Zero,ref position,ref size,dc,ref start,0,ref blend,2);
     }

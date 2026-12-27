@@ -31,7 +31,6 @@ sealed partial class FloatWindow {
         var screen=Screen.FromRectangle(new Rectangle(card,new Size(Width,CardPx)));
         capacity=Rows(screen.WorkingArea.Height);
         page=Math.Clamp(page,0,Pages-1);
-        if(ClientSize!=new Size(LogicalToDeviceUnits(W),WindowPx))ResizeCard();
         bool details=from.Details>0||to.Details>0;
         int height=details?DetailHeight:CardHeight;
         var canvas=LogicalToDeviceUnits(new Size(W,height));
@@ -39,9 +38,7 @@ sealed partial class FloatWindow {
         // the animated transition would have ended instead of growing away
         // from the nearest screen edge.
         if(Motion.Reduced()){Arrange();return;}
-        // The window keeps its size and its place, so the compositor can never
-        // paint the previous picture at a new geometry. Only the content inside
-        // the fixed window changes.
+        // Cache the largest frame once and present only the visible rows.
         cardLayer=new Bitmap(canvas.Width,canvas.Height,PixelFormat.Format32bppPArgb);
         using(var g=Graphics.FromImage(cardLayer)){
             Prepare(g,canvas,height);
@@ -61,16 +58,16 @@ sealed partial class FloatWindow {
         PresentMotion();
     }
     void PresentMotion(){
-        if(surface?.Frame.Size!=ClientSize){
-            surface?.Dispose();surface=new LayeredSurface(ClientSize);
+        var layer=cardLayer!;
+        if(surface?.Frame.Size!=layer.Size){
+            surface?.Dispose();surface=new LayeredSurface(layer.Size);
         }
+        int visible=CardPx+(int)Math.Round((layer.Height-CardPx)*current.Details);
         using(var g=Graphics.FromImage(surface.Frame)){
             g.Clear(Color.Transparent);
-            DrawMotion(g,cardLayer!,current.Card,current.Details,alignBottom,ClientSize.Height);
+            DrawMotion(g,layer,current.Card,current.Details);
         }
-        // A refused present keeps the last good frame and the next tick tries
-        // again; throwing here froze the card in mid-transition.
-        bool ok=surface.Present(Handle,WindowTop(card));
+        bool ok=surface.Present(Handle,WindowTop(card,visible),visible);
         Trace($"present-motion ok={ok}");
     }
     static void Prepare(Graphics g,Size canvas,int height){
@@ -79,21 +76,17 @@ sealed partial class FloatWindow {
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         g.ScaleTransform(canvas.Width/(float)CardWidth,canvas.Height/(float)height);
     }
-    internal void DrawMotion(Graphics g,Bitmap layer,float card,float details,bool bottom,int windowHeight){
+    internal void DrawMotion(Graphics g,Bitmap layer,float card,float details){
         int header=LogicalToDeviceUnits(CardHeight);
         int visible=header+(int)Math.Round((layer.Height-header)*details);
-        // The card stays pinned to the window edge it was anchored to, so the
-        // details grow away from it without the window ever moving.
-        int y=bottom?windowHeight-visible:0;
         var state=g.Save();
-        g.SetClip(new Rectangle(0,y,layer.Width,visible));
+        g.SetClip(new Rectangle(0,0,layer.Width,visible));
         if(card>0){
             // Matrix33 is alpha. Matrix44 is the homogeneous coordinate.
             opacity.Matrix33=card*card*(3-2*card);
             fade.SetColorMatrix(opacity);
-            g.DrawImage(layer,new Rectangle(0,y,layer.Width,visible),0,0,layer.Width,visible,GraphicsUnit.Pixel,fade);
+            g.DrawImage(layer,new Rectangle(0,0,layer.Width,visible),0,0,layer.Width,visible,GraphicsUnit.Pixel,fade);
         }
-        g.TranslateTransform(0,y);
         Prepare(g,new Size(layer.Width,header),CardHeight);
         DrawFace(g,card);
         g.Restore(state);
@@ -118,7 +111,6 @@ sealed partial class FloatWindow {
     internal void DrawFrame(Graphics g,Size? surfaceSize=null){
         g.Clear(Color.Transparent);
         var size=surfaceSize??ClientSize;
-        g.TranslateTransform(0,alignBottom?size.Height-LogicalToDeviceUnits(H):0);
         Prepare(g,new Size(size.Width,LogicalToDeviceUnits(H)),H);
         if(!mini)DrawCard(g,H,expanded);
         DrawFace(g,mini?0:1);

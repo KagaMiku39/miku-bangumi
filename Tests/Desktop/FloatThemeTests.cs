@@ -3,9 +3,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 
 partial class Desk {
-    // A card dropped anywhere keeps the spot it was dropped on. The window is
-    // taller than the card, so it may reach past the screen edge, but the card
-    // itself is never pushed back to a screen edge.
+    // A card dropped anywhere keeps its position between updates.
     internal void ExerciseFloatKeepsPosition(){
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
         using var fw=new FloatWindow(()=>{},()=>{});
@@ -41,8 +39,7 @@ partial class Desk {
             if(save!=null)frame.Save(save,ImageFormat.Png);
             using var stream=new MemoryStream();frame.Save(stream,ImageFormat.Png);return SHA256.HashData(stream.ToArray());
         }
-        // The card is painted at the bottom of a fixed full-height window.
-        int CardY(int logicalY)=>(int)typeof(FloatWindow).GetProperty("ContentTop",flags)!.GetValue(fw)!+fw.LogicalToDeviceUnits(logicalY);
+        int CardY(int logicalY)=>fw.LogicalToDeviceUnits(logicalY);
         void Probe(string label){
             using var frame=new Bitmap(fw.ClientSize.Width,fw.ClientSize.Height,PixelFormat.Format32bppPArgb);
             using(var g=Graphics.FromImage(frame))fw.DrawFrame(g);

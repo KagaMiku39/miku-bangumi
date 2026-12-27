@@ -19,7 +19,12 @@ partial class Desk {
             bool sidebar=Parent is Desk;
             // Owner-drawn CheckBox skips its native background. Always repaint the
             // complete buffer, including the label and antialiased track corners.
-            g.Clear(sidebar?(Night?Color.FromArgb(20,24,23):Glass.Mix(paper,soft,.75f)):Parent?.BackColor??BackColor);
+            if(Parent is Desk desk){
+                var saved=g.Save();
+                g.TranslateTransform(-Left,-Top);
+                desk.DrawSurface(g);
+                g.Restore(saved);
+            }else g.Clear(Parent?.BackColor??BackColor);
             var box=new Rectangle(sidebar?Width-U(34):1,(Height-U(18))/2,U(32),U(18));
             var color=!Enabled?Glass.DisabledFill:Checked?aqua:Glass.Mix(soft,muted,.44f);
             // Hover is a low-emphasis tint on the track only; a disabled switch ignores it.

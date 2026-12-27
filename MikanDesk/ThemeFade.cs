@@ -116,7 +116,11 @@ partial class Desk {
     internal ThemeFade? fade;
 }
 sealed partial class FloatWindow {
-    internal Bitmap? ThemeSnapshot()=>Visible&&!morphing?surface?.Frame.Clone() as Bitmap:null;
+    internal Bitmap? ThemeSnapshot(){
+        if(!Visible||morphing||surface==null)return null;
+        // Keep the animation independent of the DIB backing the live window.
+        return new Bitmap(surface.Frame);
+    }
     internal void BlendTheme(Bitmap? old,float amount){
         if(old!=null&&old.Size==ClientSize)PresentFrame(null,old,amount);
     }

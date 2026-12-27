@@ -56,17 +56,14 @@ sealed partial class FloatWindow : Form {
     LayeredSurface? surface;
     readonly Desk.TrayStrip menu=new();
     int W=>CardWidth;
-    // The visible content height. The window itself keeps one fixed height so
-    // expanding the details never moves or resizes it.
+    // The native window is exactly as tall as the visible pixels. When
+    // opening upward, move its top edge instead of shifting pixels inside
+    // a full-height transparent window whose old hit area can persist.
     int H=>mini||!expanded?CardHeight:DetailHeight;
-    int MaxHeight=>ListTop+Row*capacity+Footer;
     int CardPx=>LogicalToDeviceUnits(CardHeight);
     int ContentPx=>LogicalToDeviceUnits(H);
-    int WindowPx=>LogicalToDeviceUnits(MaxHeight);
-    // How far the window reaches past the card when the card is pinned to the
-    // window bottom.
-    int Reach=>WindowPx-CardPx;
-    int ContentTop=>alignBottom?WindowPx-ContentPx:0;
+    int Reach=>ContentPx-CardPx;
+    Size FrameSize=>LogicalToDeviceUnits(new Size(W,H));
     int Pages=>Math.Max(1,(active.Length+capacity-1)/capacity);
     // Screen position of the collapsed card's top-left corner. This is what the
     // position file stores, so an existing file keeps the card where it was.
@@ -143,7 +140,7 @@ sealed partial class FloatWindow : Form {
             portrait=LoadFace("Miku.Idle.ico");
             downloadingPortrait=LoadFace("Miku.Active.ico");
         }
-        ResizeCard();
+        ClientSize=FrameSize;
         var area=Screen.PrimaryScreen?.WorkingArea??SystemInformation.WorkingArea;
         var start=new Point(area.Right-Width-LogicalToDeviceUnits(20),area.Bottom-CardPx-LogicalToDeviceUnits(32));
         try{
@@ -181,7 +178,10 @@ sealed partial class FloatWindow : Form {
         }
     }
     // The window is meant to be on screen and really is.
-    internal bool OnScreen=>Visible&&IsHandleCreated&&IsWindowVisible(Handle);
+    bool presented;
+    internal bool OnScreen=>Visible&&IsHandleCreated&&IsWindowVisible(Handle)&&
+        (morphing||dragging||presented&&RealBounds==new Rectangle(WindowTop(card),FrameSize)&&
+         RealBounds.IntersectsWith(Screen.FromPoint(card).WorkingArea));
     // Put a window that lost its picture or its place back where it belongs.
     internal void Repair(){if(!Visible||IsDisposed||Disposing)return;Trace("repair",Sample());Arrange();}
     protected override void WndProc(ref Message m){
@@ -198,9 +198,7 @@ sealed partial class FloatWindow : Form {
         if(m.Msg==0x0084&&!morphing){
             long lp=m.LParam.ToInt64();
             var p=PointToClient(new Point((short)(lp&0xffff),(short)((lp>>16)&0xffff)));
-            // The window is taller than the card. Everything the card does not
-            // paint is transparent to the pointer, so the window underneath
-            // keeps its clicks and the card never moves to make room.
+            // Let clicks outside the miniature avatar pass through.
             if(!InsideContent(p)){m.Result=new IntPtr(-1);return;}
         }
         base.WndProc(ref m);
@@ -212,10 +210,6 @@ sealed partial class FloatWindow : Form {
         p.AddArc(x+w-diameter,y+h-diameter,diameter,diameter,0,90);
         p.AddArc(x,y+h-diameter,diameter,diameter,90,90);
         p.CloseFigure();return p;
-    }
-    void ResizeCard(){
-        ClientSize=new Size(LogicalToDeviceUnits(W),WindowPx);
-        Trace($"resize-card -> {ClientSize.Width}x{ClientSize.Height}");
     }
     // The card is a layered window, so Invalidate() paints nothing. A theme
     // switch has to redraw the surface itself; mid-transition it settles first
@@ -230,7 +224,6 @@ sealed partial class FloatWindow : Form {
         var screen=Screen.FromRectangle(new Rectangle(card,new Size(Width,CardPx)));
         capacity=Rows(screen.WorkingArea.Height);
         page=Math.Clamp(page,0,Pages-1);
-        if(ClientSize!=new Size(LogicalToDeviceUnits(W),WindowPx))ResizeCard();
         card=ConstrainCard(card,screen);
         Point top=WindowTop(card);
         // Present at the new place first: the window and its picture move in
@@ -244,19 +237,25 @@ sealed partial class FloatWindow : Form {
     void Reanchor(){
         var screen=Screen.FromRectangle(new Rectangle(card,new Size(Width,CardPx)));
         var area=screen.WorkingArea;
-        alignBottom=area.Bottom-(card.Y+CardPx)<card.Y-area.Top;
+        // Changing the expansion direction must not move the panel on release.
+        var top=WindowTop(card);
+        alignBottom=area.Bottom-(top.Y+ContentPx)<top.Y-area.Top;
+        card=new Point(top.X,top.Y+(alignBottom?Reach:0));
         Arrange();
     }
-    // Only the visible card is kept inside the working area. The window is
-    // taller than the card, so it may reach past the screen edge; that is
-    // what lets the card rest anywhere and still keep the spot it was
-    // dropped on.
+    // Persist the compact card position independently of detail height.
     Point ConstrainCard(Point p,Screen? screen=null){
         var r=(screen??Screen.FromRectangle(new Rectangle(p,new Size(Width,CardPx)))).WorkingArea;
         return new(Math.Clamp(p.X,r.Left,Math.Max(r.Left,r.Right-Width)),
                    Math.Clamp(p.Y,r.Top,Math.Max(r.Top,r.Bottom-CardPx)));
     }
-    Point WindowTop(Point p)=>alignBottom?new Point(p.X,p.Y-Reach):p;
+    Point WindowTop(Point p)=>WindowTop(p,ContentPx);
+    Point WindowTop(Point p,int height){
+        if(height==CardPx)return p;
+        var area=Screen.FromRectangle(new Rectangle(p,new Size(Width,CardPx))).WorkingArea;
+        int y=alignBottom?p.Y+CardPx-height:p.Y;
+        return new Point(p.X,Math.Clamp(y,area.Top,Math.Max(area.Top,area.Bottom-height)));
+    }
     int Rows(int areaHeight)=>Math.Clamp(((int)(areaHeight/ScaleFactor)-ListTop-Footer)/Row,1,12);
     protected override void OnVisibleChanged(EventArgs e){
         base.OnVisibleChanged(e);
@@ -266,14 +265,18 @@ sealed partial class FloatWindow : Form {
             StopMorph();
             if(down)EndDrag();
             if(Capture)Capture=false;
+            ResetSurface();
         }
+    }
+    void ResetSurface(){
+        presented=false;
+        surface?.Dispose();
+        surface=null;
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern IntPtr WindowFromPoint(Point point);
     bool checkingRoute;
-    // After the card changes edges the OS may still route clicks to the
-    // transparent half of the old layered window. A successful present and
-    // WM_NCHITTEST alone do not prove that mouse messages reach this HWND.
+    // A successful present alone does not prove that mouse messages reach this HWND.
     void CheckPointerRoute(){
         if(checkingRoute||!Visible||!IsHandleCreated||Disposing)return;
         checkingRoute=true;
@@ -283,12 +286,13 @@ sealed partial class FloatWindow : Form {
                    !IsWindowEnabled(Handle)||menu.Visible)return;
                 var rect=RealBounds;
                 int x=rect.Left+(mini?LogicalToDeviceUnits(W-BallMargin-BallSize/2):Width/2);
-                int y=rect.Top+ContentTop+CardPx/2;
+                int y=rect.Top+CardPx/2;
                 if(WindowFromPoint(new Point(x,y))==Handle)return;
                 // Check a second point inside the opaque card. Only retry
                 // once per release/show, never on the progress polling path.
                 if(WindowFromPoint(new Point(x-CardPx/4,y))==Handle)return;
                 Trace("reset-stale-hit-surface");
+                ResetSurface();
                 RecreateHandle();
                 Arrange();
             }finally{checkingRoute=false;}
@@ -316,15 +320,15 @@ sealed partial class FloatWindow : Form {
         if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;hideBall();return;}
         base.OnFormClosing(e);
     }
-    bool InsideContent(Point p)=>mini?InsideBall(p):p.Y>=ContentTop&&p.Y<ContentTop+ContentPx;
+    bool InsideContent(Point p)=>mini?InsideBall(p):p.Y>=0&&p.Y<ContentPx;
     bool InsideBall(Point p){
-        float x=p.X/ScaleFactor,y=(p.Y-ContentTop)/ScaleFactor;
+        float x=p.X/ScaleFactor,y=p.Y/ScaleFactor;
         float cx=W-BallMargin-BallSize/2f,cy=H/2f,r=BallSize/2f;
         return (x-cx)*(x-cx)+(y-cy)*(y-cy)<=r*r;
     }
     Hit Target(Point p){
         if(mini)return InsideBall(p)?Hit.Body:Hit.None;
-        float x=p.X/ScaleFactor,y=(p.Y-ContentTop)/ScaleFactor;
+        float x=p.X/ScaleFactor,y=p.Y/ScaleFactor;
         if(x>=W-32&&y<=32)return Hit.Close;
         if(x>=W-106&&y>=50&&y<CardHeight)return Hit.Toggle;
         if(expanded&&Pages>1&&y>=CardHeight&&y<ListTop&&x>W-74)return x<W-40?Hit.Prev:Hit.Next;
@@ -333,7 +337,13 @@ sealed partial class FloatWindow : Form {
     protected override void OnMouseDown(MouseEventArgs e){
         base.OnMouseDown(e);
         if(e.Button!=MouseButtons.Left)return;
-        if(morphing){pressed=Hit.Body;down=true;dragReady=false;Capture=true;return;}
+        if(morphing){
+            // A new press takes precedence over the last animation.
+            Arrange();
+            anchor=PointToClient(MousePosition);
+            pressed=Hit.Body;down=dragReady=true;dragging=false;
+            origin=MousePosition;Capture=true;return;
+        }
         pressed=Target(e.Location);
         if(pressed==Hit.None){down=false;dragReady=false;return;}
         down=true;
@@ -539,15 +549,16 @@ sealed partial class FloatWindow : Form {
             Trace($"present-skipped morph={morphing} handle={IsHandleCreated} empty={ClientSize.IsEmpty}");
             return false;
         }
-        if(surface?.Frame.Size!=ClientSize){
-            surface?.Dispose();surface=new LayeredSurface(ClientSize);
+        var size=FrameSize;
+        if(surface?.Frame.Size!=size){
+            surface?.Dispose();surface=new LayeredSurface(size);
             Trace("surface-rebuilt");
         }
         using(var g=Graphics.FromImage(surface.Frame)){
-            if(previous==null)DrawFrame(g);
+            if(previous==null)DrawFrame(g,size);
             else{
                 var state=g.Save();
-                DrawFrame(g);
+                DrawFrame(g,size);
                 g.Restore(state);
                 ThemeFade.Blend(g,previous,opacity);
             }
@@ -555,11 +566,11 @@ sealed partial class FloatWindow : Form {
         // A refused present must not take the drag down with it. The window
         // keeps its last good frame and the next paint tries again; throwing
         // here left the card blank for the rest of the drag.
-        // Never the cached Location: UpdateLayeredWindow moves the window
-        // without refreshing it, so a release that re-presents at the cached
-        // value drags the card off screen and it never comes back.
+        // Present size and position atomically, then sync the WinForms cache.
         var at=position??WindowTop(card);
         bool ok=surface.Present(Handle,at);
+        presented=ok;
+        if(ok&&Bounds!=new Rectangle(at,size))UpdateBounds();
         Trace($"present at=({at.X},{at.Y}) ok={ok}");
         return ok;
     }

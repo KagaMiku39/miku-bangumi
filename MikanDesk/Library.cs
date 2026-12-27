@@ -170,14 +170,21 @@ partial class Desk{
     FloatWindow? ball;
     SwitchBox floatButton=null!,syncButton=null!;
     void ShowBall(bool value){
-        prefs.Floating=value;prefs.Save();
         if(value){
-            if(ball==null){
+            if(ball==null||ball.IsDisposed){
                 ball=new FloatWindow(Display,()=>ShowBall(false),exit:ExitMiku);
             }
-            ball.Show();nextView=DateTime.MinValue;
+            ball.Show();
+            if(!ball.OnScreen)ball.Repair();
+            if(!ball.OnScreen){
+                ball.Hide();
+                status.Text="悬浮窗显示失败，请重新开启";
+                value=false;
+            }
+            nextView=DateTime.MinValue;
         }else ball?.Hide();
         floatButton.Checked=value;
+        if(prefs.Floating!=value){prefs.Floating=value;prefs.Save();}
     }
     readonly LibraryPrefs prefs=LibraryPrefs.Read();
     readonly ShelfPanel shelf=new();

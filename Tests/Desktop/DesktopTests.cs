@@ -1001,6 +1001,17 @@ partial class Desk{
         if(b==appearance||b.Text=="新番表")pixels.Save((dark?"dark-":"light-")+(b==appearance?"theme":"calendar")+".png",ImageFormat.Png);
             }
             DesktopTests.Check(buttons.Length>8,"button pixels match surface "+dark);
+            foreach(var sidebarSwitch in new[]{floatButton,syncButton}){
+                bool original=sidebarSwitch.Checked;
+                foreach(bool on in new[]{true,false}){
+                    sidebarSwitch.Checked=on;
+                    using var pixels=new Bitmap(sidebarSwitch.Width,sidebarSwitch.Height);
+                    sidebarSwitch.DrawToBitmap(pixels,sidebarSwitch.ClientRectangle);
+                    foreach(int x in new[]{0,sidebarSwitch.Width-1})foreach(int y in new[]{0,sidebarSwitch.Height-1})
+                        DesktopTests.Check(pixels.GetPixel(x,y)==bg.GetPixel(sidebarSwitch.Left+x,sidebarSwitch.Top+y),"switch corner matches sidebar "+dark+" "+on);
+                }
+                sidebarSwitch.Checked=original;
+            }
             if(dark){
                 using var face=new Bitmap(art.Width,art.Height);
                 art.DrawToBitmap(face,art.ClientRectangle);
@@ -1376,9 +1387,7 @@ partial class Desk{
         var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
         object? Field(string name)=>typeof(FloatWindow).GetField(name,flags)!.GetValue(fw);
         int Prop(string name)=>(int)typeof(FloatWindow).GetProperty(name,flags)!.GetValue(fw)!;
-        // The card is painted at the bottom of a fixed full-height window, so
-        // every card coordinate the test uses has to be shifted by its top.
-        int CardY(int logicalY)=>Prop("ContentTop")+fw.LogicalToDeviceUnits(logicalY);
+        int CardY(int logicalY)=>fw.LogicalToDeviceUnits(logicalY);
         void Call(string name,params object?[] args)=>typeof(FloatWindow).GetMethod(name,flags)!.Invoke(fw,args);
         void SnapshotFrame(string name){
             using var frame=new Bitmap(fw.ClientSize.Width,fw.ClientSize.Height,PixelFormat.Format32bppPArgb);
@@ -1411,8 +1420,8 @@ partial class Desk{
         }
         try{
             DesktopTests.Check(!(bool)Field("mini")!&&!(bool)Field("expanded")!&&
-                fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(Prop("MaxHeight"))),
-                "float starts as the compact summary card inside its fixed full-height window");
+                fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),Prop("CardPx")),
+                "compact summary opens without a transparent vertical extension");
             SnapshotFrame("summary");
             var cardCanvas=new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(88));
             using(var layer=new Bitmap(cardCanvas.Width,cardCanvas.Height,PixelFormat.Format32bppPArgb))
@@ -1421,7 +1430,7 @@ partial class Desk{
                 bool stable=true;
                 for(int i=0;i<=24;i++){
                     float p=i/24f;
-                    g.Clear(Color.Transparent);fw.DrawMotion(g,layer,p,0,false,cardCanvas.Height);
+                    g.Clear(Color.Transparent);fw.DrawMotion(g,layer,p,0);
                     int cx=(int)Math.Round((276-235*p)*cardCanvas.Width/320);
                     stable&=frame.GetPixel(cx,cardCanvas.Height/2).A==255;
                     for(int x=0;x<cardCanvas.Width;x+=4)
@@ -1431,7 +1440,7 @@ partial class Desk{
             }
             var summaryRect=new Rectangle(fw.Location,fw.ClientSize);
             Click(160,40);
-            DesktopTests.Check((bool)Field("mini")!&&fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),fw.LogicalToDeviceUnits(Prop("MaxHeight"))),
+            DesktopTests.Check((bool)Field("mini")!&&fw.ClientSize==new Size(fw.LogicalToDeviceUnits(320),Prop("CardPx")),
                 "left click folds the summary into a 76px avatar ball on the fixed card canvas");
             DesktopTests.Check(fw.Bounds==summaryRect,
                 "collapsing keeps the exact window rectangle; only content moves");
@@ -1448,10 +1457,13 @@ partial class Desk{
             Click(276,44);
             DesktopTests.Check(!(bool)Field("mini")!&&!(bool)Field("expanded")!,"left click restores the previous summary state");
             DesktopTests.Check(fw.Bounds==summaryRect,"expanding back never resizes the floating window");
-            var summaryAgain=new Rectangle(fw.Location,fw.ClientSize);
+            var summaryAgain=fw.RealBounds;
+            bool Anchored()=>fw.RealBounds.Right==summaryAgain.Right&&
+                ((bool)Field("alignBottom")!?fw.RealBounds.Bottom==summaryAgain.Bottom:fw.RealBounds.Top==summaryAgain.Top)&&
+                fw.RealBounds.Height==Prop("ContentPx");
             Click(270,65);
             DesktopTests.Check(!(bool)Field("mini")! && (bool)Field("expanded")!,"details button expands the card");
-            DesktopTests.Check(fw.Right==summaryAgain.Right&&fw.Bottom==summaryAgain.Bottom,
+            DesktopTests.Check(Anchored(),
                 "details expansion also keeps the nearest screen-edge anchor");
             var rows=Enumerable.Range(1,20).Select(n=>new FloatEpisode("示例番剧",n,n/20.0,n*1024)).ToArray();
             fw.UpdateStats(0,20,.5,1048576,rows);Application.DoEvents();
@@ -1488,8 +1500,8 @@ partial class Desk{
             while((bool)Field("morphing")!&&Environment.TickCount64<settle){Application.DoEvents();Thread.Sleep(8);}
             Application.DoEvents();
             DesktopTests.Check(!(bool)Field("mini")!&&(bool)Field("expanded")!&&
-                fw.Bounds==summaryAgain&&Prop("ContentPx")>fw.LogicalToDeviceUnits(88),
-                "展开详情 from the mini ball restores the card, shows the details drawer and never moves the window");
+                Anchored()&&Prop("ContentPx")>fw.LogicalToDeviceUnits(88),
+                "展开详情 from the mini ball restores the card, shows the details drawer and keeps the anchored edge");
             SnapshotFrame("mini-details");
         }finally{fw.Hide();}
     }
