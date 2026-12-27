@@ -10,6 +10,7 @@
 - **pc-b 必须推送到 GitHub 给 pc-a**：本机准备好的启动提示词/自动化脚本、最新 `main`（经 PR）、需求与 `NEXT.md` 变更、任务分支与 PR（写清 REQ/允许文件/状态/测试证据），以及 pc-a 需要接续的缺口；不能只留在本地会话或 worktree。pc-a 会持续 fetch 并按 `origin/main` 与任务分支继续开发。禁止推送凭据、数据库、会话、缓存与未审阅私有内容。
 - **pc-a**：本地三个 Codex 会话已布置在 2026-12-28 01:20 启动；会自动 `git fetch origin --prune` 获取 pc-b 的更新并与另一侧协同。
 - **目录归属**：所有多 Agent 协作项目的源码、worktree、资料都在 `D:\agent\ai` 下；不要放到 `D:\agent` 根或 `D:\agent\codex`。
+- **固定分工已发布（REQ-038，立即执行）**：先读 [division-of-labor.md](workbench/docs/division-of-labor.md) 和 [REQ-038](requirements.md)。六个 GPT lane 各有唯一 REQ 与文件 owner：pc-a 开发（高）= 下载/检索/换源，pc-a 开发（中）= 桌面 UI/主题/日历/悬浮窗，pc-b 开发（高）= 字幕/安装升级/本地播放，pc-b 开发（中）= 测试验收/性能测量/独立调研/REQ-037 工具；pc-a 需求负责 NEXT/队列与提示词，pc-b 需求负责 requirements 台账/证据/接受与改派。每条 lane **长期复用同一个 worktree/分支**（`-Task hi` / `mid` / `req`），**一个 REQ 一个 PR**，完成当前 PR 并 sync 后再开下一个；不得抢别的 lane 的 REQ 或直接改其文件。代码 PR 合入前需另一台电脑另一 lane 留 `Reviewed-by` 审阅意见；不等待用户实机验收，但不得跳过同行审阅自行合并。分工调整只走 PR。
 - 本段优先级高于下文“高优先级前置项”和 REQ-030 的接入步骤；今晚完成后按用户后续安排再恢复。
 
 ## 后续事项 · REQ-030 第二台电脑接入（今晚暂缓，等用户后续安排）

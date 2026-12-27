@@ -1,6 +1,6 @@
 # 夜间 GPT/Codex 自动续跑（pc-b 本机部署说明）
 
-依据：[.team/NEXT.md](../../../NEXT.md) 顶部“今晚优先 · 夜间 GPT 批量续跑”和 [05-night-batch-gpt-continuation.md](../prompts/05-night-batch-gpt-continuation.md)。本机设备标识 `pc-b`，账号 Codex 额度重置以 App Server 的 `account/rateLimits/read` 实时读数为准（2026-12-28 00:53 读到约 `2026-12-28 04:11:48 Asia/Shanghai`）。
+依据：[.team/NEXT.md](../../NEXT.md) 顶部“今晚优先 · 夜间 GPT 批量续跑”和 [05-night-batch-gpt-continuation.md](../prompts/05-night-batch-gpt-continuation.md)。本机设备标识 `pc-b`，账号 Codex 额度重置以 App Server 的 `account/rateLimits/read` 实时读数为准（2026-12-28 00:53 读到约 `2026-12-28 04:11:48 Asia/Shanghai`）。
 
 ## 做了什么
 

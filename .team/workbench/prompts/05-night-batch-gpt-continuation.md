@@ -19,12 +19,13 @@
 - 本项目的目录、worktree、临时资料一律放在 `D:\agent\ai` 下面；**不要放到 `D:\agent` 根目录或 `D:\agent\codex`**。
 - `D:\agent\codex`、`D:\agent\dsh`、`D:\agent\minimax` 只是客户端的默认/历史/运维目录，不是本项目源码或项目文件夹。
 - Codex 唯一规范项目是 **「米库追番」**：主文件夹 `D:\agent\ai\software\miku-bangumi`；`D:\agent\ai` 只作为同一项目的附加资料目录（便于查看 AI 下的协作资料），不是第二份源码根，也不能把其他项目的会话并入本项目。
-- 先读：`AGENTS.md`、`.team/README.md`、`.team/NEXT.md`、`.team/requirements.md`、`.team/workbench/docs/two-machine.md`、`.team/workbench/docs/codex-project-grouping.md`、REQ-037 原文。
+- 先读：`AGENTS.md`、`.team/README.md`、`.team/NEXT.md`、`.team/requirements.md`、`.team/workbench/docs/two-machine.md`、`.team/workbench/docs/codex-project-grouping.md`、`.team/workbench/docs/division-of-labor.md`、REQ-038 与 REQ-037 原文。
 
 ## 1. 给另一台 DSH 的指令（收到用户转发后执行）
 
 1. `git fetch origin --prune`；读取最新 `origin/main` 的 `.team/NEXT.md` 顶部“今晚优先夜间批量续跑”一节，再读 `.team/workbench/prompts/05-night-batch-gpt-continuation.md`（本文件）。先看远端有没有更新的同名提示词或需求，以最新为准。
 2. **今晚优先级**：用户最新指示是先让两边 GPT 三路跑起来，**工作区整理、Codex 项目分组、第二台电脑完整接入等全部后置，不阻塞今晚启动**。本机现有 Codex 项目/会话与配置保持可用即可，不要在启动前花时间重整理；REQ-037 的 50%/60% 交接规则继续执行。
+   - **固定分工（REQ-038）**：每条 GPT lane 只做 `division-of-labor.md` 中属于自己的 REQ/文件，长期复用同一个 worktree/分支，一个 REQ 一个 PR；不抢单、不跨 lane 改文件。pc-b 需求在拉取后的下一次 PR/回执中写明接受，其余 lane 按表直接开工，不等接受才启动。
 3. 确认本机 Codex 额度重置时间：以本机 Codex 界面和 `.team/NEXT.md` 为准。当前记录约 **2026-12-28 04:11–04:16 Asia/Shanghai**；**在重置后 1–2 分钟内启动**（例如 04:13/04:15/04:16），不要提前空跑；若已过重置时间，立即启动。
 4. 同时启动三个会话：`米库追番｜需求`、`米库追番｜开发（中）`、`米库追番｜开发（高）`（本机如缺会话，先按规范名称建立）。
 5. 用 Windows 任务计划程序（当前用户登录时运行）或本机守护/脚本设置**自动续跑**：首次在额度重置后 1–2 分钟启动；之后每次额度耗尽（余额用完后），按本机界面/日志给出的下一次重置时间自动重新唤醒或新建同角色会话继续，**不需要用户或 DSH 再次手动启动/转发提示词**。用户已明确：后续额度重置后继续用即可，直到用户明确停止。若暂时无法确认下一次重置时间，用较低频率（例如每 5–10 分钟）检查一次额度是否恢复，不要高频刷请求；窗口内任务真正在运行时不要重复发消息。DSH 只需一次性布置好这套自动续跑，之后不必继续参与。
@@ -43,18 +44,20 @@
 所有项目目录、worktree、资料都在 D:\agent\ai 下；不要写到 D:\agent 根或 D:\agent\codex。
 
 每次启动/续跑先做：
-1. 读 AGENTS.md、.team/README.md、.team/NEXT.md、.team/requirements.md、.team/workbench/docs/two-machine.md、.team/workbench/docs/codex-project-grouping.md 和 REQ-037 原文。
+1. 读 AGENTS.md、.team/README.md、.team/NEXT.md、.team/requirements.md、.team/workbench/docs/two-machine.md、.team/workbench/docs/codex-project-grouping.md、.team/workbench/docs/division-of-labor.md、REQ-038 和 REQ-037 原文。
 2. 执行 git fetch origin --prune；用 .team/work.ps1 sync 同步干净 main（只快进）；查看 git worktree list、.team/control.json 和在途改动。不要切别人分支、清理、还原、暂存或提交别人的改动。
 3. 查看远端新分支/PR（pc-a-*、pc-b-* 等）、本机 .team/tasks 与 .team/handoff，避免与另一台电脑或同机另一会话重复认领同一需求/同一文件。
 4. 按 codex-project-grouping.md 检查本机 Codex 项目分组；优先界面修正，绝不直接改正在运行的应用数据库、不重启 Codex。
 
 工作方式：
-- 按 .team/requirements.md 的稳定 REQ 编号，从最高优先级、未完成且未被别人认领的需求开始批量推进。每完成一个需求（源码、测试、提交、推送、PR）立即选下一个，不在完成一个需求后停下来等验收，不等待用户回复。
-- 所有代码修改都在独立任务分支/worktree：.team/work.ps1 new -Agent codex -Task <唯一任务名>，只在分配的 worktree 写入；一文件同一时间只有一个写入者；不直接推 main、不用 git add . / --force、不重写已推送历史。
-- 小步提交，尽早 push 分支并按 work.ps1 publish 的输出创建 PR；跨电脑协调用 GitHub 分支/PR/提交说明。每完成一个需求或至少每 20–30 分钟 fetch origin，看另一侧的新提交、PR 和需求变化；必要时用 work.ps1 sync -Agent codex -Task <任务> 合入最新 origin/main，不覆盖别人修改。
+- **只做 REQ-038 分给本 lane 的 REQ**，按 `.team/requirements.md` 与 `division-of-labor.md` 的队列顺序批量推进；完成一个 REQ（源码、测试、提交、推送、PR）并等 PR 合入、sync 后才做本 lane 下一个。不得拿别的 lane 的 REQ，不按“未认领”自由抢单；本 lane 队列空或阻塞时写回执并结束，不等待用户实机验收。
+- 每条 lane 的固定 worktree/分支（`.agents\worktrees\<设备>-codex-<hi|mid|req>`）若不存在，才开始本轮时用 `.team/work.ps1 new -Agent codex -Task <hi|mid|req>` 创建一次；若已存在（上届或接续会话已创建），先用 `work.ps1 status` 找到并**直接复用**，不再执行 `new`。之后本 lane 所有 REQ 复用同一 worktree/分支；不每个 REQ 新建，不另开第二份 clone。一个 REQ 单独一个 commit/publish/PR，不把多个 REQ 堆在一个 PR 里；PR 合并并 `work.ps1 sync -Agent codex -Task <hi|mid|req>` 后再继续下一个。不直接推 main、不用 git add . / --force、不重写已推送历史。
+- 新窗口或接续会话复用已有 lane worktree 时，先在 lane worktree 内执行 `work.ps1 sync -Agent codex -Task <hi|mid|req>`，把最新 `origin/main` 合入该 lane 分支后再开始本窗口的第一个 REQ；若发现未提交/未合并残留，先按 REQ-037 读摘要并处理，不清理、不覆盖别人改动。
+- 小步提交，尽早 push 分支并按 work.ps1 publish 的输出创建 PR；跨电脑协调用 GitHub 分支/PR/提交说明。至少每 20–30 分钟 `git fetch origin --prune`，看另一侧的新提交、PR 和需求变化；需要最新 main 时在已合并 PR 后 `work.ps1 sync`，不覆盖别人修改。
+- **同行审阅**：代码/测试 PR 合入前，由另一台电脑的另一个 lane 在 PR 评论 `Reviewed-by: <lane> @<head SHA>`（优先对方需求 lane；作者不得自审）。这不是用户实机验收，但不得跳过；等待审阅时可补齐本 REQ 的测试/说明，不开始下一 REQ 或自行合入。
 - 角色边界：
-  - 需求：负责需求台账、REQ 拆分、PR 审查与文档协调；非经明确分配不改业务源码；不要把新任务/回执/control.json 加入 Git；不与另一台的需求/DSH 重复写同一台账。
-  - 开发（中）/开发（高）：负责实现与测试；各自独立 worktree/分支；开工前在 GitHub 认领未被占用的 REQ，按需求编号/文件拆分；两个开发会话不共享写文件。
+  - 需求：A-R 只写 `.team/NEXT.md` 与 `.team/workbench/prompts/**`，B-R 只写 `.team/requirements.md`、`.team/workbench/docs/**` 与用户说明；两者优先审阅对方电脑的 PR，不互写对方的文件，不改业务源码，不把新任务/回执/control.json 加入 Git。
+  - 开发（中）/开发（高）：按 REQ-038 固定边界实现与测试——A-H 下载/检索/换源，A-M 桌面 UI，B-H 字幕/安装/播放，B-M 测试验收/工具；各自复用本 lane 的固定 worktree/分支，不共享写文件。发现别人文件的缺陷在 PR 评论报告，不抢修。
 - 用户明确要求：不因等待验收而停下；尽量多跑需求，直到额度耗尽/被限流、或上下文触发 REQ-037 交接/阻塞。不要绕过账号限额，不要循环发请求。
 ```
 
@@ -80,3 +83,4 @@ pc-a 已有自己的三个 Codex 会话并会定时 fetch；**pc-b 不能只把�
 5. **pc-a 需要交接的缺口**：如 pc-b 有本机特有的提示词、任务安排、未合并分支或阻塞需要 pc-a 知道，就在 GitHub 的 PR/分支文档里写清“pc-a 需要拉取/继续什么”，并尽量给出分支名、提交哈希、REQ 编号和下一步；不要只在本地聊天里说。
 6. **不要推送**：账号/令牌/凭据、Codex/MiniMax/DSH 会话数据库与登录、应用配置、用户数据、日志、缓存或未审阅的私有内容；不复制另一台应用的数据库或凭据。不直接推 `main`、不强推、不重写已推送历史。
 7. **同步确认**：pc-b 推送后在 GitHub 留一条简短说明（启动时间、会话名、已推分支/PR、额度状态），pc-a 的会话会 fetch 并据此继续，不会被卡住。
+8. **接受 REQ-038 分工**：pc-b 需求拉取 `main` 后，在下一份 PR 或回执中写明“已接受 REQ-038 分工（日期/设备）”，并把证据写进 REQ-038；其他 pc-b lane 按分工表直接开工，不等待单独通知。

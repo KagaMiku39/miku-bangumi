@@ -2,7 +2,7 @@
 
 米库追番的私有开发仓库：Windows 桌面源码、需求台账与三端（DSH、Codex、MiniMax）共享协作规则都在这里。仓库为私密项目，不公开分发；账号、密钥、会话数据库、用户下载数据和本机检索索引不进入 Git。
 
-> **另一台电脑拉取后先做**：按 [.team/NEXT.md](.team/NEXT.md) 顶部和 [REQ-030](.team/requirements.md) 的高优先级清单完成本机接入（设备标识、环境校验、三端登记、一次真实 PR 往返），再开始业务开发。第一台已使用设备标识 `pc-a`，另一台请用 `pc-b` 或其他唯一标识。
+> **当前优先级以 [.team/NEXT.md](.team/NEXT.md) 顶部为准**：夜间批次按 [REQ-038](.team/requirements.md) 与 [双设备固定分工表](.team/workbench/docs/division-of-labor.md) 执行；REQ-030 的第二台电脑接入清单保留作后续，不阻塞今晚批次。
 
 ## 接手与换电脑
 
