@@ -69,6 +69,7 @@ pwsh -NoProfile -File .\.team\work.ps1 sync -Agent codex -Task hi
 
 ## 接受方式
 
+- pc-b 的夜间自动续跑脚本 `scripts/night-gpt-continue.py` 每个额度窗口会读取并发送 `prompts/06-night-gpt-role.md`；本 PR 已把固定 lane、复用已有 worktree、同行审阅写入 05/06 提示词模板，因此 pc-b 拉取后新窗口自动继承本表，不需要改脚本或计划任务。`REQ-030` 按 `.team/NEXT.md` 最新指示暂缓，不占夜间开发 lane。
 - pc-b 需求在拉取 `main` 后，于下一份 PR/回执写明“已接受 REQ-038 分工（日期/设备）”，并把接受证据写入 [REQ-038](../../requirements.md)。接受前先按本表执行。
 - 若对某行有异议，在 PR 评论给出替代 REQ 与文件边界，由双方需求协调员通过 PR 发布变更；不要自行跨 lane 开工。
 - 本文件优先于旧提示词中“按任务任选未认领 REQ”的宽泛说法；REQ-037 的上下文交接与额度规则仍有效，夜间自动续跑不因本表中断。
