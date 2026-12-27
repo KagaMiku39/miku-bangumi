@@ -156,7 +156,7 @@
 - 持久化与保密：关闭或重启旧会话后仅凭磁盘摘要、任务文件和 handoff 即可接续；用 RAG 按 REQ 编号与任务名回查命中，确认摘要明确区分已核实与待验证、不包含密钥/凭据/私人日志/完整会话。检查主工作树原有未提交改动和其他会话文件未被交接流程暂存、还原、提交或覆盖。
 
 ## REQ-038 双设备 × 中/高强度轨道分工与不重叠认领
-**状态：pc-a 已发布，立即生效；pc-b 已接受（2026-12-28 01:xx，pc-b DSH 按用户 01:10 最新指示代记，B-R 夜间会话继承并补签）。** 用户 2026-12-28 要求：两边同时定时/批量开发时，中强度、高强度会话与两台设备必须有明确分工，不能同时做同一需求或互相改冲突；要求先调研 GitHub/Linux.do 等公开实践，避免自行重复造轮子。完整责任表、文件 owner、分支/PR/同行审阅和接受方式见 [.team/workbench/docs/division-of-labor.md](workbench/docs/division-of-labor.md)。
+**状态：pc-a 已发布，立即生效；pc-b 已接受（2026-12-28 01:12，pc-b DSH 按用户 01:10 最新指示代记，B-R 已于同日补签）。** 用户 2026-12-28 要求：两边同时定时/批量开发时，中强度、高强度会话与两台设备必须有明确分工，不能同时做同一需求或互相改冲突；要求先调研 GitHub/Linux.do 等公开实践，避免自行重复造轮子。完整责任表、文件 owner、分支/PR/同行审阅和接受方式见 [.team/workbench/docs/division-of-labor.md](workbench/docs/division-of-labor.md)。
 
 ### 固定归属摘要
 - **pc-a 开发（高）A-H**：下载/检索/换源/同步/持久化核心，REQ-010–016、018–020、022–023、025；固定分支 `pc-a-codex-hi`。
@@ -171,8 +171,13 @@
 - 借鉴 Spec Kitty 的 Execution Lanes、Agentplane 的 branch_pr、Agent Concurrency 的“一 Agent 一工作树一分支一 PR”和 Linux.do 实践：**每条 lane 长期复用一个 worktree/分支，顺序完成本 lane 的 REQ；一个 REQ 单独一个 PR，不堆放多个 REQ；文件 owner 排他；不动态抢单，改派只通过本条目/分工文档 PR 生效。**
 - 代码/测试 PR 合入前需另一台电脑、另一 lane 的同行审阅意见 `Reviewed-by: <lane> @<head SHA>`；同账号不能 GitHub Approve 时用 PR 评论留痕，作者不得自审，不等待用户实机验收但不得跳过同行审阅自行合入共享 `main`。审阅优先由双方需求 lane 承担。
 - 预算内验证：本 PR 对分工文档做本地链接检查与 `git diff --check`；对 lane/REQ 覆盖做静态核对（每个已存在产品 REQ 只出现于一个主责 lane）。第二台电脑接受后，在其首个 PR/回执记录“已接受 REQ-038 分工（日期/设备）”，并在此条目追加接受证据。
-- **pc-b 接受证据（2026-12-28 01:xx）**：pc-b DSH 在用户 01:10 最新指示下已拉取最新 `origin/main`（含 REQ-038 分工），确认接受固定 lane/文件 owner/同行审阅规则；B-R 夜间需求会话继承并在首份回执补签。B-M 首项按用户指示改为 REQ-037 窗口内 60% 自动切换。以上同步写入 [division-of-labor.md](workbench/docs/division-of-labor.md)。
-- 未决：pc-b B-R 夜间会话回执补签接受；B-M 完成 REQ-037 窗口内 60% 自动切换并提交 PR；夜间批次按本表实际运行后的首次重复认领/冲突检查记录；若需调整，按分工文档流程走 PR。
+- **pc-b 接受证据（2026-12-28 01:12）**：pc-b DSH 在用户 01:10 最新指示下已拉取最新 `origin/main`（含 REQ-038 分工），确认接受固定 lane/文件 owner/同行审阅规则；B-R 已在固定分支 pc-b-codex-req 补签接受。B-M 首项按用户指示改为 REQ-037 窗口内 60% 自动切换。以上同步写入 [division-of-labor.md](workbench/docs/division-of-labor.md)。
+- **B-R 首次巡检（2026-12-28，pc-b）**。已接受 [#10](https://github.com/KagaMiku39/miku-bangumi/pull/10) 的分工，执行 [#11](https://github.com/KagaMiku39/miku-bangumi/pull/11) 的开工同步规则。基线 `65ce034`，本机 hi、mid、req 各有独立工作树。下列三个 pc-a 分支共 19 个文件，路径交集为空，未发现重复认领或越界。`Program.cs` 由 A-H 修改，共享 Desktop 测试入口未改。以下为当时的审阅记录，产品验收另计。
+  - [A-R #12 · b3cd31a](https://github.com/KagaMiku39/miku-bangumi/pull/12#issuecomment-8129492141) 的 9 项界面、12 项核心队列顺序符合分工，015 待决，审阅通过。
+  - [A-M #13 · 9ab7787](https://github.com/KagaMiku39/miku-bangumi/pull/13#issuecomment-8129491504) 的置顶场景有切换未采到中间帧，要求修订后重审。
+  - [A-H #14 · dc44e3e](https://github.com/KagaMiku39/miku-bangumi/pull/14#issuecomment-8129491818) 的完成态读取超时可能提前结束重连延长期，要求补组合回归并重审。
+- **归档核对**。[#4 的历史台账](https://github.com/KagaMiku39/miku-bangumi/blob/d958e69/.team/requirements.md) 中 030 是更新推送，038 是悬浮窗拖动，039 是下载分组排序。主线同号分别指双机协作、固定分工和同步检查点。归档 031–036 涉及通知、名称匹配、同步恢复、换源清理、空闲替换与联合验收，主线尚无对应编号。保留来源，待逐项核对是否已覆盖，未按归档号派单。
+- 未决。B-M 负责 REQ-037 窗口内 60% 自动切换。两份代码 PR 修订后按新 head 重审。改派仍须经分工文档和本条目 PR。
 
 ## REQ-039 双机开工前 fetch 与 GitHub 协同检查点/终止信号
 **状态：pc-a 本机规则与第一份终止回执已发布；等待 pc-b 拉取后处理同一用户最后需求并写自己的 `pc-b.md`。** 用户 2026-12-28 明确：GPT 开始开发前必须 fetch 仓库，检查可能遗漏的更新需求；同一条最后需求同时发给两台设备时，要检查对方在 GitHub 上是否有更新，并互相发送终止消息确认协同是否处理/发送完毕。相关规则已 push 到 AGENTS、NEXT、05/06 自动续跑提示词与本条目。
