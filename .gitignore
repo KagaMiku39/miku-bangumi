@@ -44,6 +44,8 @@
 !/.team/handoff/docs-02.md
 !/.team/workbench/
 !/.team/workbench/**
+!/.team/coordination/
+!/.team/coordination/**
 **/bin/
 **/obj/
 /.agents/

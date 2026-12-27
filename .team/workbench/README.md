@@ -52,6 +52,7 @@ pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task req-030
 |---|---|
 | [docs/two-machine.md](docs/two-machine.md) | **两台电脑同时开发**：设备标识、任务 worktree、GitHub 分支/PR、冲突协调与清理 |
 | [docs/division-of-labor.md](docs/division-of-labor.md) | **夜间固定分工**：六个 GPT lane 的 REQ/文件 owner、worktree 复用、跨机同行审阅与接受方式 |
+| [../coordination/README.md](../coordination/README.md) | **GitHub 协同检查点**：开工前 fetch、每台设备独立回执文件、`TERMINATED` 终止消息与互查 |
 | [docs/night-gpt-autocontinue.md](docs/night-gpt-autocontinue.md) | pc-b 夜间 GPT/Codex 自动续跑：额度重置唤醒、同角色接续会话、计划任务与启停 |
 | [docs/workstation-map.md](docs/workstation-map.md) | 本机目录、三端配置位置与工作区快照 |
 | [docs/collaboration.md](docs/collaboration.md) | 本机主控、任务与回执、文件归属与 PR 交付 |
