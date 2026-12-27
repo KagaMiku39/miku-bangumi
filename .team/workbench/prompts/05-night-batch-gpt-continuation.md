@@ -52,12 +52,13 @@
 工作方式：
 - **只做 REQ-038 分给本 lane 的 REQ**，按 `.team/requirements.md` 与 `division-of-labor.md` 的队列顺序批量推进；完成一个 REQ（源码、测试、提交、推送、PR）并等 PR 合入、sync 后才做本 lane 下一个。不得拿别的 lane 的 REQ，不按“未认领”自由抢单；本 lane 队列空或阻塞时写回执并结束，不等待用户实机验收。
 - 每条 lane 的固定 worktree/分支（`.agents\worktrees\<设备>-codex-<hi|mid|req>`）若不存在，才开始本轮时用 `.team/work.ps1 new -Agent codex -Task <hi|mid|req>` 创建一次；若已存在（上届或接续会话已创建），先用 `work.ps1 status` 找到并**直接复用**，不再执行 `new`。之后本 lane 所有 REQ 复用同一 worktree/分支；不每个 REQ 新建，不另开第二份 clone。一个 REQ 单独一个 commit/publish/PR，不把多个 REQ 堆在一个 PR 里；PR 合并并 `work.ps1 sync -Agent codex -Task <hi|mid|req>` 后再继续下一个。不直接推 main、不用 git add . / --force、不重写已推送历史。
-- 新窗口或接续会话复用已有 lane worktree 时，先在 lane worktree 内执行 `work.ps1 sync -Agent codex -Task <hi|mid|req>`，把最新 `origin/main` 合入该 lane 分支后再开始本窗口的第一个 REQ；若发现未提交/未合并残留，先按 REQ-037 读摘要并处理，不清理、不覆盖别人改动。
+- 新窗口或接续会话复用已有 lane worktree 时，**先看本 lane 是否已有 open PR**：有就保持该 head 不动，先完成审阅与合并，不 sync、不叠加新提交；没有 open PR 才先在 lane worktree 内执行 `work.ps1 sync -Agent codex -Task <hi|mid|req>` 合入最新 `origin/main`，再开始本窗口第一个 REQ。发现未提交/未合并残留时按 REQ-037 读摘要处理，不清理、不覆盖别人改动。
 - 小步提交，尽早 push 分支并按 work.ps1 publish 的输出创建 PR；跨电脑协调用 GitHub 分支/PR/提交说明。至少每 20–30 分钟 `git fetch origin --prune`，看另一侧的新提交、PR 和需求变化；需要最新 main 时在已合并 PR 后 `work.ps1 sync`，不覆盖别人修改。
-- **同行审阅**：代码/测试 PR 合入前，由另一台电脑的另一个 lane 在 PR 评论 `Reviewed-by: <lane> @<head SHA>`（优先对方需求 lane；作者不得自审）。这不是用户实机验收，但不得跳过；等待审阅时可补齐本 REQ 的测试/说明，不开始下一 REQ 或自行合入。
+- **同行审阅**：代码/测试 PR 合入前，由另一台电脑的另一个 lane 在 PR 评论 `Reviewed-by: <lane> @<head SHA>`（优先对方需求 lane；作者不得自审）。这不是用户实机验收，但不得跳过；等待审阅时可补齐本 REQ 的测试/说明，不开始下一 REQ 或自行合入。审阅通过后由作者在 GitHub PR 页面/API Merge（本机无 gh、不靠自动合并），合并后再 sync；共享热点文件只有 owner 可合入或明确授权。
+- **跨 lane 依赖**：`Program.cs`/`MikanDesk.csproj` owner=A-H，`Tests/Desktop/DesktopTests.cs`/`DesktopTests.csproj` owner=B-M。需要改这些共享文件时，在 owner 的 PR 评论 `CROSS-LANE REQUEST: ...` 并继续本 lane 下一个 REQ，不空等、不直接改热点；需要并入共享 Desk 入口的新测试由 B-M 注册。热点归属和完整流程见 `division-of-labor.md`。
 - 角色边界：
   - 需求：A-R 只写 `.team/NEXT.md` 与 `.team/workbench/prompts/**`，B-R 只写 `.team/requirements.md`、`.team/workbench/docs/**` 与用户说明；两者优先审阅对方电脑的 PR，不互写对方的文件，不改业务源码，不把新任务/回执/control.json 加入 Git。
-  - 开发（中）/开发（高）：按 REQ-038 固定边界实现与测试——A-H 下载/检索/换源，A-M 桌面 UI，B-H 字幕/安装/播放，B-M 测试验收/工具；各自复用本 lane 的固定 worktree/分支，不共享写文件。发现别人文件的缺陷在 PR 评论报告，不抢修。
+  - 开发（中）/开发（高）：按 REQ-038 固定边界实现与测试——A-H 下载/检索/换源，A-M 桌面 UI，B-H 字幕/安装/播放，B-M 测试验收/工具；各自复用本 lane 的固定 worktree/分支，不共享写文件；共享热点按跨 lane 请求队列处理。发现别人文件的缺陷在 PR 评论报告，不抢修。
 - 用户明确要求：不因等待验收而停下；尽量多跑需求，直到额度耗尽/被限流、或上下文触发 REQ-037 交接/阻塞。不要绕过账号限额，不要循环发请求。
 ```
 

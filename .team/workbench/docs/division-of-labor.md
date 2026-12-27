@@ -1,6 +1,6 @@
 # 双设备 × 三路 GPT 固定分工（2026-12-28 夜间批次）
 
-状态：pc-a 已发布并生效；等待 pc-b 需求会话在拉取后的下一份 PR/回执中确认接受。本次 REQ-038 初始发布（含 NEXT、prompt 05 的规则接入）由 A-OPS 在 pc-a 完成；合入后本文件/requirements/docs 归 B-R，NEXT/prompts 归 A-R。调整分工须由 pc-b 需求发起 PR 更新本文件与 [REQ-038](../../requirements.md)，pc-a 需求同步 [.team/NEXT.md](../../NEXT.md)；变更合入前按本表执行。本表不改变 [REQ-037](../../requirements.md) 的上下文 50%/60% 交接，也不改变夜间自动续跑。
+状态：pc-a 已发布并生效；等待 pc-b 需求会话在拉取后的下一份 PR/回执中确认接受。本次 REQ-038 初始发布与审查修复由 A-OPS 在 pc-a 完成；合入后本文件/requirements/docs 归 B-R，NEXT/prompts 归 A-R。调整分工须由 pc-b 需求发起 PR 更新本文件与 [REQ-038](../../requirements.md)，pc-a 需求同步 [.team/NEXT.md](../../NEXT.md)；变更合入前按本表执行。本表不改变 [REQ-037](../../requirements.md) 的上下文 50%/60% 交接，也不改变夜间自动续跑。
 
 ## 方案来源与本地化取舍
 
@@ -26,28 +26,47 @@
 
 | lane | 设备 / 会话 | 固定任务名 → 分支/worktree | 主责 REQ | 写入边界（示例外的未列文件按主模块归属，跨界按硬规则 3） | 首批顺序 |
 |---|---|---|---|---|---|
-| **A-H** | pc-a / `开发（高）` | `work.ps1 new -Agent codex -Task hi` → `pc-a-codex-hi` | REQ-010、REQ-011、REQ-012、REQ-013、REQ-014、REQ-015、REQ-016、REQ-018、REQ-019、REQ-020、REQ-022、REQ-023、REQ-025 | 下载/检索/换源核心：`MikanDesk/{AliasIndex,Bilingual,Direct*,Downloader,External,ExtraSources,Feed,ForeignSearch,ManualDownload,ManualEpisodes,MikanSource,PackOrder,PublicRssCache,QueuePriority,QueueRecovery,RecoverySearch,ReleaseSearch,SeasonExtras,SiteGate,SourceBrowser,SourceTrial,Sync,TorrentGuard,YucFeed}.cs`；`Program.cs`、`MikanDesk.csproj`；`Tests/{Downloader,Feed,PublicRssCache,TorrentGuard,YucCalendar,SiteGate}/**` 与本 lane 新建测试 | 012 → 010 → 016 → 013 → 011 → 014 → 019 → 018 → 020 → 023 → 025 → 022；REQ-015 等用户决定 |
-| **A-M** | pc-a / `开发（中）` | `-Task mid` → `pc-a-codex-mid` | REQ-002、REQ-003、REQ-004、REQ-005、REQ-006、REQ-007、REQ-008、REQ-009、REQ-017 | 桌面界面层：`Theme*`、`Calendar*`、`Float*`、`Library*`、`Cover*`、`Covers`、`Collections`、`AdaptiveSlots`、`DirectPlanUI`、`QueuePlanUI`、`Dialogs`、`SettingsUI`、`Sheet`、`Glass`、`Frost`、`LayeredSurface`、`Motion`、`Opening`、`WindowLayout`、`TrayMenu`、`SearchFocus` 及对应 UI 测试（不改 `Tests/Desktop/DesktopTests.cs`） | 002 → 003 → 004 → 005 → 008 → 009 → 007 → 017 → 006 |
-| **B-H** | pc-b / `开发（高）` | `-Task hi` → `pc-b-codex-hi` | REQ-021、REQ-024、REQ-027 | 字幕/安装升级/自启/本地播放：`Installer/**`、`Tools/SubtitleTiming/**`、`MikanDesk/{LoginShortcut,Upgrades,Recycling,SubtitleCatalog,SubtitleSources,SubtitleTiming,SubtitleUI,SpeechAlignment,FolderPlayback,Matroska,PlaybackMetadata}.cs`、`MikanDesk/Speech/**`；`Tests/{Installer,LoginShortcut,Recycling}/**`、`Tests/Desktop/SubtitleTests.cs` 与本 lane 新建测试 | 024 → 021 → 027 |
+| **A-H** | pc-a / `开发（高）` | `work.ps1 new -Agent codex -Task hi` → `pc-a-codex-hi` | REQ-010、REQ-011、REQ-012、REQ-013、REQ-014、REQ-015、REQ-016、REQ-018、REQ-019、REQ-020、REQ-022、REQ-023、REQ-025 | 下载/检索/换源核心：`MikanDesk/{AliasIndex,BangumiInfo,Bilingual,DirectPlan,DirectShadow,DirectSpeeds,DirectSwitch,DirectSwitchEngine,DirectSwitchFiles,DirectSwitchPolicy,DirectSync,Downloader,External,ExtraSources,Feed,ForeignSearch,GardenSource,ManualDownload,ManualEpisodes,MikanSource,PackOrder,PublicRssCache,QueuePriority,QueueRecovery,RecoverySearch,ReleaseSearch,SeasonExtras,SiteGate,SourceBrowser,SourceTrial,Sync,TorrentGuard,YucCalendar,YucFeed}.cs`；`Program.cs`、`MikanDesk.csproj`；`Tests/{Downloader,Feed,PublicRssCache,TorrentGuard,YucCalendar,SiteGate}/**`；本 lane 新建测试（共享 Desk 入口的注册请求 B-M 处理） | 012 → 010 → 016 → 013 → 011 → 014 → 019 → 018 → 020 → 023 → 025 → 022；REQ-015 等用户决定 |
+| **A-M** | pc-a / `开发（中）` | `-Task mid` → `pc-a-codex-mid` | REQ-002、REQ-003、REQ-004、REQ-005、REQ-006、REQ-007、REQ-008、REQ-009、REQ-017 | 桌面界面层：`MikanDesk/{Theme*,Calendar*,Float*,Library*,Cover*,Covers,Collections,AdaptiveSlots,DirectPlanUI,QueuePlanUI,Dialogs,SettingsUI,Sheet,Glass,Frost,LayeredSurface,Motion,Opening,WindowLayout,TrayMenu,SearchFocus}.cs`；其余源码归属见下表；对应 UI 测试（不改 `Tests/Desktop/DesktopTests.cs`，共享入口注册请求 B-M） | 002 → 003 → 004 → 005 → 008 → 009 → 007 → 017 → 006 |
+| **B-H** | pc-b / `开发（高）` | `-Task hi` → `pc-b-codex-hi` | REQ-021、REQ-024、REQ-027 | 字幕/安装升级/自启/本地播放：`Installer/**`、`Tools/SubtitleTiming/**`、`MikanDesk/{LoginShortcut,Upgrades,Recycling,SubtitleCatalog,SubtitleSources,SubtitleTiming,SubtitleUI,SpeechAlignment,FolderPlayback,Matroska,PlaybackMetadata}.cs`、`MikanDesk/Speech/**`、`MikanDesk/Speech.props`；`Tests/{Installer,LoginShortcut,Recycling}/**`、`Tests/Desktop/SubtitleTests.cs`；本 lane 新建测试（共享 Desk 入口注册请求 B-M） | 024 → 021 → 027 |
 | **B-M** | pc-b / `开发（中）` | `-Task mid` → `pc-b-codex-mid` | REQ-026、REQ-028、REQ-029、REQ-037（自动化实现部分） | 测试与验收工具：`Tests/Acceptance/**`、`Tests/Perf/**` 新建、`Tests/Desktop/DesktopTests.cs`、`Tests/Desktop/DesktopTests.csproj`、`.team/workbench/tools/**` 新建；REQ-037 只写新增工具/测试，不碰产品业务源码、Codex 数据库/配置 | 026 → 037 → 029 → 028（028 仅调研/原型，产品实现需用户批准） |
 | **A-R** | pc-a / `需求` | `-Task req` → `pc-a-codex-req` | 需求队列、优先级、夜间提示词、PR 分流 | 仅 `.team/NEXT.md`、`.team/workbench/prompts/**`；不改业务源码与 `.team/requirements.md` | 维护 NEXT/队列，优先审阅 pc-b PR，巡检重复认领 |
 | **B-R** | pc-b / `需求` | `-Task req` → `pc-b-codex-req` | 需求台账、验收证据、接受与改派 | 仅 `.team/requirements.md`、`.team/workbench/docs/**`、用户文档 `MikanDesk/使用说明.txt`；不改业务源码与 `.team/NEXT.md` | 确认接受 REQ-038，维护 REQ 状态/证据，优先审阅 pc-a PR |
 
-**A-OPS**（pc-a DSH 版本管理）不占夜间 GPT lane：负责 `AGENTS.md`、`.team/README.md`、`.team/work.ps1`、`.team/team.ps1`、`.team/workbench/scripts/**`、`.gitattributes`、`.gitignore`、根 `README.md` 和本文件初始发布；夜间 GPT 不改这些文件，需改动走 PR 交给 A-OPS。**pc-b 本机运维/DSH** 负责本机目录、Codex 项目分组与未来 REQ-030 接入，不写对方机器；REQ-030 按 `.team/NEXT.md` 最新指示暂缓。
+**A-OPS**（pc-a DSH 版本管理）不占夜间 GPT lane：负责 `AGENTS.md`、`.team/README.md`、`.team/work.ps1`、`.team/team.ps1`、`.team/workbench/scripts/**`、`.team/workbench/README.md`、`.team/workbench/templates/**`、`.gitattributes`、`.gitignore`、根 `README.md` 和本文件初始发布/修复；夜间 GPT 不改这些文件，需改动走 PR 交给 A-OPS。**pc-b 本机运维/DSH** 负责本机目录、Codex 项目分组与未来 REQ-030 接入，不写对方机器；REQ-030 按 `.team/NEXT.md` 最新指示暂缓。
+
+### 其余 `MikanDesk` 源文件的唯一归属（补全，无 owner 遗漏）
+
+| owner | 文件 |
+|---|---|
+| A-H | `BangumiInfo.cs`、`GardenSource.cs`、`YucCalendar.cs` |
+| A-M | `Actions.cs`、`ClearDownloads.cs`、`ClientHandoff.cs`、`HistorySearch.cs`、`Host.cs`、`IdleUpload.cs`、`Modes.cs`、`PosterSources.cs`、`RecentEpisodes.cs`、`SlotPolicy.cs`、`Unsubscribe.cs` |
+| B-H | `Speech.props` |
+
+`DirectPlanUI.cs` 只归 A-M（A-H 的清单不再使用会匹配它的 `Direct*` 通配）。
 
 ## 共享热点与测试文件归属
 
 | 文件 / 目录 | 唯一 owner | 其他 lane 的规则 |
 |---|---|---|
-| `MikanDesk/Program.cs`、`MikanDesk/MikanDesk.csproj` | A-H | UI/安装 lane 需要启动/配置改动时在 PR 评论请求，由 A-H 改 |
-| `Tests/Desktop/DesktopTests.cs`、`DesktopTests.csproj` | B-M | 其他 lane 新建自己的测试文件（正常独立入口）；需要共享测试入口时请求 B-M |
+| `MikanDesk/Program.cs`、`MikanDesk/MikanDesk.csproj` | A-H | 只有 A-H 写入；A-M/B-H 需要启动/配置接线时走下方“跨 lane 请求队列” |
+| `Tests/Desktop/DesktopTests.cs`、`DesktopTests.csproj` | B-M | 只有 B-M 写入。其他 lane 可新增本 lane 的新测试文件，但**需并入共享 `Desk`/DesktopTests 入口的测试必须由 B-M 注册**；跨 lane 请求按下表队列处理 |
 | `Tests/{Downloader,Feed,PublicRssCache,TorrentGuard,YucCalendar,SiteGate}/**` | A-H | 其他 lane 不改；B-M 可在新目录增加交叉验收 |
 | `Installer/**`、`Tools/SubtitleTiming/**`、`Tests/{Installer,LoginShortcut,Recycling}/**` | B-H | 其他 lane 不改 |
 | `.team/requirements.md` | B-R | 其他 lane 只在 PR/回执提交证据，由 B-R 汇总 |
 | `.team/NEXT.md`、`.team/workbench/prompts/**` | A-R | 其他 lane 只读；需要改提示词先向 A-R 提 PR 评论 |
 | `.team/workbench/docs/**` | B-R | 其他 lane 只读；提案放 PR 描述 |
-| `.team/work.ps1`、`team.ps1`、`.team/workbench/scripts/**`、`AGENTS.md`、`.team/README.md` | A-OPS | 夜间 GPT 不改；需要版本管理变更开 PR 说明 |
+| `.team/work.ps1`、`team.ps1`、`.team/workbench/scripts/**`、`.team/workbench/README.md`、`.team/workbench/templates/**`、`AGENTS.md`、`.team/README.md` | A-OPS | 夜间 GPT 不改；需要版本管理变更开 PR 说明 |
 | `MikanDesk/使用说明.txt` | B-R | B-H/A-M 提供事实，B-R 统一改写 |
+
+## 跨 lane 请求队列（共享 hotspot 依赖，避免互相等）
+
+`Program.cs`（A-H owner）和 `DesktopTests.cs`（B-M owner）是唯一可能被其他 lane 依赖的热点文件。需要改它们时不能用“顺手改一下”，按以下流程排期：
+
+1. 请求 lane 先在自己的 PR/工作树完成独立部分，另在 GitHub 的 owner 最新 PR 或 REQ 对应的 PR 中贴 `CROSS-LANE REQUEST: <id> | by <lane> | for REQ-xxx | target <file> | need <具体接线/注册/测试调用> | blocked-until <日期或 PR>`，并附最小 diff 建议与测试命令；同时把本 REQ 标为“等 owner 接线（blocked）”，**继续做本 lane 下一个 REQ**，不要停跑或直接改热点文件。
+2. Owner 在每个 20–30 分钟同步窗口先处理积压请求：仅由 owner 在自己的 lane 分支改 `Program.cs` / `DesktopTests.cs` 并提交/引用请求编号；完成时评论 owner PR/提交链接。若 owner 正在等自己 PR 的同行审阅，可按 20–30 分钟周期插入一个小型接线提交，不打断当前 PR 的已审 head；如需改 head 必须重审。
+3. 任何 lane 都不因等接线而停止本轮：队列空或整条 REQ 被阻塞就 `NIGHT_STOP: 阻塞` 并回报需求角色；需求角色可把等待中的 REQ 排到该 lane 队列后面，不跨 lane 抢单。
+4. 请求编号使用 `x-<设备>-<lane>-<req>-<序号>`；分配/完成记录随 PR 评论留存，B-R 在汇总 REQ 证据时引用。
 
 ## 工作树复用、PR 与同行审阅
 
@@ -61,11 +80,15 @@ pwsh -NoProfile -File .\.team\work.ps1 sync -Agent codex -Task hi
 ```
 
 - 每个 REQ 单独提交、推送并开 PR；**一个 PR 只含一个 REQ**。PR 未合并前不要在同一 lane 分支叠加下一个 REQ 的提交。
-- 分支一旦建立并推送，不删除重建、不重命名、不强推。确认 PR 合并、已 `sync` 最新 `main` 后，下一 REQ 复用同一 worktree/分支。整批结束或用户停止后，才按 `two-machine.md` 清理。
-- 新窗口或同角色接续会话复用已有 lane worktree 时，先在 lane worktree 内执行 `work.ps1 sync -Agent codex -Task <hi|mid|req>`，把最新 `origin/main` 合入该 lane 分支后再开始本窗口的第一个 REQ；若发现未提交/未合并残留，先按 REQ-037 读取摘要处理，不清理、不覆盖别人改动。
+- 批次内分支不删除重建、不重命名、不强推。确认 PR 合并、已 `sync` 最新 `main` 后，下一 REQ 复用同一 worktree/分支。
+- **接续/新窗口先查 PR**：用 `work.ps1 status` 找到本 lane worktree 后，先看本 lane 是否已有 open PR。**若有 open PR，保持该 head 不动**，先完成审阅与合并（同 lane 新会话可接管该 PR）；不要 `sync`、不要叠加新提交，否则审阅 SHA 失效。**若无 open PR**，才先在 lane worktree 内执行 `work.ps1 sync -Agent codex -Task <hi|mid|req>` 把最新 `origin/main` 合入，再开始本窗口第一个 REQ。发现未提交/未合并残留时按 REQ-037 读摘要处理，不清理、不覆盖别人改动。
+- **批次收尾与下一批**：所有 lane PR 均已合并、无 open PR 后（用户停止或整批完成时），才清理 lane worktree 以及**本地和远端** lane 分支：
+  `git -C <repo> worktree remove <lane-path>` → `git -C <repo> branch -d <lane-branch>` → `git -C <repo> push origin --delete <lane-branch>`（远端已不存在则跳过）→ `git -C <repo> worktree prune`。
+  下一批从最新 `origin/main` 重新 `work.ps1 new`；**只删本地 worktree 不删远端分支会使下一批 `new` 因同名分支被拒**，批次内则不要提前清理或删除 lane 分支。
 - **同行审阅**：代码/测试 PR 合入前至少有一条来自**另一台电脑的另一个 lane**的审阅意见，格式为 `Reviewed-by: <lane> @<完整或7位head SHA>`；两台电脑共用同一 GitHub 账号时无法用同账号 Approve，故以 PR 评论留痕，不得伪造；若另一台用不同账号，则同时用 GitHub Review。pc-a 的 PR 优先由 B-R 审阅，pc-b 的 PR 优先由 A-R 审阅；对应需求 lane 不可用时，由对方设备上未参与该 PR 的 lane 审阅。**作者不能审阅自己的 PR**；head 变化后需按新 head 重审。审阅人至少核对：REQ 与文件边界、禁止越界改动、测试证据、未决项。
+- **合并操作**：审阅通过后由 PR 作者（同 lane 接续会话可代；作者停跑时由审阅的需求 lane 代）在 GitHub PR 页面/API 点击 Merge 合入 `main`。本机 `gh` 不在 PATH、也不依赖自动合并；不得直接 push main。共享热点由 owner 合入或 owner 在 PR 评论明确授权。合并后作者 fetch + `work.ps1 sync -Agent codex -Task <hi|mid|req>` 再开下一 REQ。
 - 审阅不是用户实机验收。等待同行审阅期间该 lane 暂不开始下一 REQ，但可补本 REQ 的测试/说明；不要为了赶进度跳过审阅自行合并。`需求` lane 每次 20–30 分钟 fetch 后优先审阅 open PR，避免成为瓶颈。
-- 同一 REQ 发生重复认领：以先推送的 PR/分支为准；后开者停止写入并把自己的分支留给需求角色处理（不删除、不覆盖）。PR 与 `main` 冲突由 PR 作者在自己的任务 worktree 用 `work.ps1 sync` 解决，不把冲突带进主工作树。
+- 同一 REQ 发生重复认领：**按 REQ-038 预分配的 owner 为准**，不是“先推送者得”。非 owner 开的分支/PR 无效：停止写入、不得合并，由需求角色关闭/改派该 PR（不删除、不覆盖他人）；即使 owner 尚未推送，REQ 仍归 owner，需求协调员负责催办或正式走改派 PR。PR 与 `main` 冲突由 PR 作者在自己的 lane worktree 用 `work.ps1 sync` 解决，不把冲突带进主工作树。
 - 完成标准：REQ 的代码/文档、受影响测试、提交/PR、REQ 状态/证据完整（B-R 汇总），并清理已合并 worktree（整批保留的 lane worktree 除外）。
 
 ## 接受方式

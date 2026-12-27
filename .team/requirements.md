@@ -100,14 +100,14 @@
 - 隔离 bare 远端与两台模拟电脑的并行分支、模拟 PR 合并及双向同步自测全部通过；独立审查的 P1/P2 已修复并由复审关闭；PR #1 已合入。GitHub `main` 已启用必须 PR、禁止强推/删除、管理员同样受限和会话解决保护。
 - 客户端工作区/会话登记由另一 DSH 会话负责；`pc-a` 不需要从另一台复制任何本机运行状态。
 
-### 另一台电脑接入清单（拉取后先做，高优先级）
+### 另一台电脑接入清单（后续由用户恢复时执行；今晚暂缓，不占夜间 lane）
 1. **定位与阅读**：打开规范路径，确认 `git status -sb` 在干净的 `main` 且已获取最新 `origin/main`；读根 `AGENTS.md`、`.team/README.md`、`.team/NEXT.md` 本项、`.team/workbench/docs/two-machine.md`、`docs/new-machine.md` 和 `prompts/00-new-machine-setup.md`。
 2. **本机环境与设备标识**：确认 PowerShell 7、Git 2.35+ 和完整 .NET 10 SDK；缺失时按仓库规则先报告并征得用户同意再安装。设备标识须唯一且不能再是 `pc-a`；若该机已设置非 `pc-a` 的 `miku.machineId`，沿用现有值，否则用 `pc-b` 运行 `.team/workbench/scripts/bootstrap.ps1 -MachineId pc-b`。设置本仓库本地 `user.name` / `user.email`，运行 `verify.ps1`、`team.ps1 status`、`work.ps1 status`；`verify.ps1` 不得有 FAIL，WARN 逐项处理或明确接受。
 3. **三端登记**：在本机 DSH、Codex、MiniMax 界面分别登录，并把规范仓库添加/打开为唯一规范工作区；客户端工作区与会话登记由该机三端或指定 Agent 完成，不能靠复制另一台的 `.dsh`、`.codex`、`.minimax`、数据库、令牌、缓存或凭据；凭据/验证码不进聊天或 Git。
 4. **真实协同往返**：从最新 `origin/main` 用 `.team/work.ps1 new -Agent <身份> -Task <任务>` 创建任务 worktree，验证可从任务 worktree 执行 `status` / `publish` / `sync`；完成一次真实 PR 往返（建议用受控文档更新把接入证据写入本条目后经 PR 合入），随后清理已合并 worktree、运行 `work.ps1 sync`，确认本机 `main` 含最新合并提交。
 5. **留证并转后续**：在本机 `.team/handoff` 留回执并在 PR/本条目记录设备标识、环境版本、`verify` 结果、三端登记情况（区分人工确认）、真实 PR/提交证据和未决项；完成本项后再按 REQ-037 与主控分配开始业务开发。
 
-未决：第二台设备完整部署与一次真实 PR 往返的验收证据。完成前，本项保持高优先级。
+未决：第二台设备完整部署与一次真实 PR 往返的验收证据。接入仍重要，但按 `.team/NEXT.md` 最新指示今晚暂缓、不占夜间 lane；用户恢复接入后，本项仍为高优先级前置项。
 
 ## REQ-037 仅 GPT/Codex · 会话上下文用量、自动阈值与跨会话续接
 用户新增并补充，待实现与端到端验证。仅适用于 GPT/Codex 的项目协作，不改变 DSH、MiniMax 或米库追番产品行为。目标是在会话上下文接近本机模型窗口上限前，自动建立同项目、同角色的接续会话并切换过去继续任务；提醒、自动压缩或更换主控都不能替代交接。
