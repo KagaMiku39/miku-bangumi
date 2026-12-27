@@ -75,6 +75,18 @@ sealed class CalendarGrid : ScrollableControl {
         int i=(point.Y-AutoScrollPosition.Y)/Step*Columns+point.X/Cell;
         return i<Items.Count&&Card(i).Contains(point)?i:-1;
     }
+    internal static string EpisodeInfo(string raw,bool compact=false){
+        var match=System.Text.RegularExpressions.Regex.Match(raw,
+            @"\A\(全(\d{1,3})话(\?)?\)(?=\s|$)|\AP(\d{1,2})=(\d{1,3})话(?=\s|$)");
+        if(!match.Success)return raw;
+        string rest=raw[match.Length..];
+        if(match.Groups[3].Success){
+            string part=match.Groups[3].Value,count=match.Groups[4].Value;
+            return compact?$"第{part}部分 {count}集"+rest:$"第 {part} 部分 {count} 集 · 总集数待定"+rest;
+        }
+        string total=match.Groups[1].Value;
+        return (match.Groups[2].Success?"预计":"")+$"全{total}集"+rest;
+    }
     void Hover(int i){
         if(hover==i)return;
         int before=hover;
@@ -82,7 +94,10 @@ sealed class CalendarGrid : ScrollableControl {
         // Only the two affected cards repaint; the cached tiles stay untouched.
         if(before>=0&&before<Items.Count)Invalidate(Card(before));
         if(i>=0&&i<Items.Count)Invalidate(Card(i));
-        Describe?.Invoke(i<0?null:Items[i].Name);
+        if(i<0){Describe?.Invoke(null);return;}
+        var item=Items[i];
+        string details=EpisodeInfo(item.Updated);
+        Describe?.Invoke(details==item.Updated?item.Name:details+" · "+item.Name);
     }
     protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);Hover(Hit(e.Location));}
     protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);Hover(-1);}
@@ -117,6 +132,9 @@ sealed class CalendarGrid : ScrollableControl {
         actions.Items.Add("追番并选集…",null,(_,_)=>ChooseDownload?.Invoke(row));
         actions.Items.Add("下载全集…",null,(_,_)=>DownloadAll?.Invoke(row));
         actions.Items.Add(new ToolStripSeparator());
+        if(failed.Contains(row.Id))actions.Items.Add("重试封面",null,(_,_)=>{
+            if(index<Items.Count&&Items[index]==row&&failed.Remove(row.Id))Invalidate(Card(index));
+        });
         actions.Items.Add("Bangumi 搜索",null,(_,_)=>OpenTitle?.Invoke(row.Id));
         actions.Show(this,point);
     }
@@ -132,7 +150,7 @@ sealed class CalendarGrid : ScrollableControl {
                 ?await Covers.LoadYuc(a.Id,a.Cover,source.Token)
                 :await Covers.Load(a.Id,a.Cover,source.Token);
             if(source.IsCancellationRequested||IsDisposed){img?.Dispose();return;}
-            if(img==null){failed.Add(a.Id);return;}
+            if(img==null){failed.Add(a.Id);Invalidate(Card(i));return;}
             if(tiles.Remove(a.Id,out var old))old.Tile.Dispose();
             images[a.Id]=img;Invalidate(Card(i));
         }catch(OperationCanceledException){}
@@ -181,8 +199,14 @@ sealed class CalendarGrid : ScrollableControl {
                 tile.SetResolution(DeviceDpi,DeviceDpi);
                 using var g=Graphics.FromImage(tile);
                 g.Clear(BackColor);
-                var info=Week[a.Day]+(a.Updated==""?"":"  ·  "+a.Updated);
+                string schedule=EpisodeInfo(a.Updated,true);
+                var info=Week[a.Day]+(schedule==""?"":"  ·  "+schedule);
                 Poster.Draw(g,this,new Rectangle(Point.Empty,rect.Size),a.Name,info,images.GetValueOrDefault(a.Id),false,false,true);
+                if(LoadImages&&!images.ContainsKey(a.Id)){
+                    var message=a.Cover==""?"暂无封面":failed.Contains(a.Id)?"封面失败 · 右键重试":"封面加载中";
+                    var area=new Rectangle(0,rect.Height-LogicalToDeviceUnits(74),rect.Width,LogicalToDeviceUnits(22));
+                    TextRenderer.DrawText(g,message,Font,area,Desk.muted,TextFormatFlags.HorizontalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
+                }
                 if(followed){
                     g.SmoothingMode=SmoothingMode.AntiAlias;
                     var badge=new Rectangle(LogicalToDeviceUnits(8),LogicalToDeviceUnits(8),LogicalToDeviceUnits(62),LogicalToDeviceUnits(25));

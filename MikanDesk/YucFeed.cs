@@ -72,6 +72,12 @@ static class YucFeed {
         if(File.Exists(path)&&File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))throw new IOException();
         return path;
     }
+    internal static List<YucEntry> ParseSchedule(string html,int season){
+        // Older seasons use HTTP for the same CDN. Upgrade only this literal
+        // origin. The parser and Covers still validate the full HTTPS URL.
+        const string cdn="i0.hdslb.com/bfs/new_dyn/";
+        return YucCalendar.Parse(html.Replace("http://"+cdn,"https://"+cdn,StringComparison.Ordinal),season);
+    }
     static List<Airing> Join(int season,List<YucEntry> rows,List<Airing> mikan){
         var names=mikan.Select(x=>x.Name).ToArray();
         var result=new List<Airing>(rows.Count);
@@ -87,7 +93,7 @@ static class YucFeed {
         string path=CacheFile(season);
         List<YucEntry> cached=[];
         if(File.Exists(path)&&new FileInfo(path).Length is >0 and <4*1024*1024){
-            try{cached=YucCalendar.Parse(await File.ReadAllTextAsync(path,token),season);}catch(IOException){}catch(RegexMatchTimeoutException){}
+            try{cached=ParseSchedule(await File.ReadAllTextAsync(path,token),season);}catch(IOException){}catch(RegexMatchTimeoutException){}
         }
         async Task<List<Airing>> Index(){
             try{return (await Seasons.Read(season,token)).Item1;}catch(Exception ex) when(ex is IOException or HttpRequestException or InvalidDataException or OperationCanceledException){return [];}
@@ -100,7 +106,7 @@ static class YucFeed {
             try{
                 var bytes=await web.GetByteArrayAsync($"https://yuc.wiki/{season}/",token);
                 token.ThrowIfCancellationRequested();
-                var fetched=YucCalendar.Parse(Encoding.UTF8.GetString(bytes),season);
+                var fetched=ParseSchedule(Encoding.UTF8.GetString(bytes),season);
                 if(fetched.Count>0){
                     rows=fetched;offline=false;
                     if(withMikan)preview?.Invoke(Join(season,rows,[]));
