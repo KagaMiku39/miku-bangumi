@@ -7,7 +7,7 @@ partial class Desk {
     [DllImport("user32.dll")]static extern IntPtr GetDC(IntPtr window);
     [DllImport("user32.dll")]static extern int ReleaseDC(IntPtr window,IntPtr dc);
     [DllImport("gdi32.dll")]static extern bool StretchBlt(IntPtr dst,int x,int y,int w,int h,IntPtr src,int left,int top,int width,int height,uint op);
-    internal void PreviewTheme(bool record){
+    internal void PreviewTheme(bool record,bool pages=false){
         Text="米库追番  ·  明暗切换验收（模拟数据，空格切换，Esc 退出）";
         for(int i=1;i<=54;i++){
             string hash=i.ToString("x40");
@@ -16,9 +16,10 @@ partial class Desk {
             tasks[hash]=new Transfer(hash,job.Title,i==54?"downloading":"stoppedUP",
                 i==54?.56:1,i==54?3410000:0,"",Host.Root,i==54?100:0);
         }
-        Switch(false);
+        if(pages){SetTheme(true);Text="米库追番 · 三页切换验收（模拟数据）";}
+        else Switch(false);
         Render();
-        DesktopTests.Check(jobs.Items.Count==54&&tasks.Values.Count(t=>t.progress==1)==53,"54 simulated rows, one active");
+        DesktopTests.Check(state.Jobs.Count==54&&tasks.Values.Count(t=>t.progress==1)==53,"54 simulated rows, one active");
         KeyPreview=true;
         KeyDown+=(_,e)=>{
             if(e.KeyCode==Keys.Escape)Close();
@@ -35,13 +36,22 @@ partial class Desk {
         tick.Start();
         if(record)TopMost=true;
         if(record)Shown+=async(_,_)=>{
+            if(pages){
+                ClientSize=LogicalToDeviceUnits(new Size(MinWidth,MinHeight));
+                Location=new Point(Screen.FromControl(this).WorkingArea.Left+12,Top);
+            }
             await Task.Delay(650);
             var area=RectangleToScreen(ClientRectangle);
             area.Y-=LogicalToDeviceUnits(28);
             area.Height+=LogicalToDeviceUnits(28);
             var hwnd=Handle;
             Console.WriteLine($"capture {area}, jobs {jobs.Bounds}, dpi {DeviceDpi}");
-            var capture=Task.Run(()=>RecordTheme(hwnd,area));
+            var capture=Task.Run(()=>RecordTheme(hwnd,area,pages?6500:3900));
+            if(pages){
+                await ExercisePageFrames();
+                await capture;
+                Close();return;
+            }
             for(int i=0;i<4;i++){
                 await Task.Delay(500);
                 var sw=Stopwatch.StartNew();
@@ -61,12 +71,12 @@ partial class Desk {
         };
         Application.Run(this);
     }
-    static void RecordTheme(IntPtr hwnd,Rectangle area){
+    static void RecordTheme(IntPtr hwnd,Rectangle area,int duration){
         var frames=new List<(long ms,Bitmap image)>();
         var sw=Stopwatch.StartNew();
         var dc=GetDC(IntPtr.Zero);
         try{
-            while(sw.ElapsedMilliseconds<3900){
+            while(sw.ElapsedMilliseconds<duration){
                 if(GetAncestor(WindowFromPoint(new Point(area.Left+30,area.Top+10)),2)!=hwnd)break;
                 var frame=new Bitmap(area.Width/2,area.Height/2);
                 using(var g=Graphics.FromImage(frame)){

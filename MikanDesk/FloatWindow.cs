@@ -261,7 +261,38 @@ sealed partial class FloatWindow : Form {
     protected override void OnVisibleChanged(EventArgs e){
         base.OnVisibleChanged(e);
         Trace($"visible-changed -> {Visible}");
-        if(Visible)Arrange();else StopMorph();
+        if(Visible){Arrange();CheckPointerRoute();}
+        else{
+            StopMorph();
+            if(down)EndDrag();
+            if(Capture)Capture=false;
+        }
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr WindowFromPoint(Point point);
+    bool checkingRoute;
+    // After the card changes edges the OS may still route clicks to the
+    // transparent half of the old layered window. A successful present and
+    // WM_NCHITTEST alone do not prove that mouse messages reach this HWND.
+    void CheckPointerRoute(){
+        if(checkingRoute||!Visible||!IsHandleCreated||Disposing)return;
+        checkingRoute=true;
+        BeginInvoke((Action)(()=>{
+            try{
+                if(IsDisposed||Disposing||!OnScreen||down||Capture||morphing||!Enabled||
+                   !IsWindowEnabled(Handle)||menu.Visible)return;
+                var rect=RealBounds;
+                int x=rect.Left+(mini?LogicalToDeviceUnits(W-BallMargin-BallSize/2):Width/2);
+                int y=rect.Top+ContentTop+CardPx/2;
+                if(WindowFromPoint(new Point(x,y))==Handle)return;
+                // Check a second point inside the opaque card. Only retry
+                // once per release/show, never on the progress polling path.
+                if(WindowFromPoint(new Point(x-CardPx/4,y))==Handle)return;
+                Trace("reset-stale-hit-surface");
+                RecreateHandle();
+                Arrange();
+            }finally{checkingRoute=false;}
+        }));
     }
     void ToggleSize(){
         var before=CurrentPose();
@@ -319,8 +350,8 @@ sealed partial class FloatWindow : Form {
         if(!Capture||e.Button!=MouseButtons.Left||!dragReady)return;
         var p=MousePosition;
         if(!dragging&&Math.Abs(p.X-origin.X)+Math.Abs(p.Y-origin.Y)<LogicalToDeviceUnits(4))return;
+        if(!dragging)Trace("drag-start");
         dragging=true;Cursor=Cursors.SizeAll;
-        Trace("drag-start",Sample());
         // The card follows the pointer freely here; the nearer screen edge is
         // chosen again when the drag ends.
         var area=Screen.FromPoint(p).WorkingArea;
@@ -345,6 +376,7 @@ sealed partial class FloatWindow : Form {
     void EndDrag(){
         if(dragging){
             Reanchor();
+            CheckPointerRoute();
             try{
                 var tmp=positionPath+"."+Guid.NewGuid().ToString("N")+".tmp";
                 try{File.WriteAllText(tmp,$"{card.X},{card.Y}");File.Move(tmp,positionPath,true);}

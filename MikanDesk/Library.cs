@@ -269,39 +269,52 @@ partial class Desk{
     void CalendarView()=>SelectPage(Page.Calendar);
     void Switch(bool show)=>SelectPage(show?Page.Library:Page.Downloads);
     bool switchingPage;
-    // Each page buffers its own paint. Do not toggle WS_VISIBLE with
-    // WM_SETREDRAW or force every child to repaint on a tab change.
     bool pageReady;
     void SelectPage(Page page){
         if(switchingPage||pageReady&&page==currentPage)return;
-        switchingPage=true;SuspendLayout();
-        try{DisplayPage(page);pageReady=true;}
-        finally{ResumeLayout(false);switchingPage=false;}
-        if(home)EnsureCalendar();
-        else if(library)shelf.Focus();else jobs.Focus();
+        switchingPage=true;
+        ThemeFade? cover=null;
+        try{
+            if(pageReady)cover=ThemeFade.Cover(this,null,page:true);
+            SuspendLayout();
+            try{
+                if(pageReady)HideDepartingPage();
+                DisplayPage(page);
+                pageReady=true;
+            }finally{ResumeLayout(false);}
+            if(home)EnsureCalendar();
+            else if(library)shelf.Focus();else jobs.Focus();
+            if(cover!=null)RedrawWindow(Handle,IntPtr.Zero,IntPtr.Zero,RdwInvalidate|RdwAllChildren|RdwUpdateNow);
+        }finally{switchingPage=false;cover?.Reveal();}
+    }
+    // Native child windows can paint as soon as Visible changes, even inside
+    // SuspendLayout. Release each shared band before showing its new controls.
+    void HideDepartingPage(){
+        if(home){
+            calendarQuery.Parent!.Visible=calendarInfo.Visible=calendarPanel.Visible=false;
+            foreach(var q in quarters)q.Visible=false;
+            foreach(var day in days.Values)day.Visible=false;
+        }else if(library){
+            shelf.Visible=hints.Visible=seasonBox.Visible=false;
+            foreach(var b in shelfActions)b.Visible=false;
+        }else{
+            jobs.Visible=priorityHint.Visible=false;
+            foreach(var b in filters)b.Visible=false;
+            foreach(var b in jobActions)b.Visible=false;
+        }
     }
     void DisplayPage(Page page){
         currentPage=page;
-        bool downloads=page==Page.Downloads;
         for(int i=0;i<navigation.Count;i++){
             navigation[i].BackColor=i==(int)page?aqua:soft;
             navigation[i].ForeColor=i==(int)page?Color.White:ink;
         }
-        calendarQuery.Parent!.Visible=calendarInfo.Visible=calendarPanel.Visible=home;
-        // The calendar's season and weekday row sits on the same band as the
-        // download list's filter tabs. Hiding the panel alone is not enough:
-        // a theme switch wakes the hidden subtree and those buttons paint
-        // straight over the download list. Put them away explicitly.
-        foreach(var q in quarters)q.Visible=home;
-        foreach(var d in days.Values)d.Visible=home;
-        search.Parent!.Visible=!home;
-        summary.Visible=!home;priorityHint.Visible=downloads;jobs.Visible=downloads;shelf.Visible=hints.Visible=seasonBox.Visible=library;
         search.PlaceholderText=library?"搜索番剧":"搜索任务";
         (search.Parent as SearchField)?.Align();
-        foreach(var b in shelfActions)b.Visible=library;
-        foreach(var b in jobActions)b.Visible=downloads;
+        if(home)search.Parent!.Visible=summary.Visible=false;
+        SyncPageVisibility();
         filter=0;search.Clear();ArrangeWindow();UpdateHead();Render();
-        if(home)calendarGrid.Invalidate();else if(downloads)FitColumns();
+        if(home)calendarGrid.Invalidate();else if(page==Page.Downloads)FitColumns();
     }
     void ResizePosters(){
         if(shelf.Width<=0)return;

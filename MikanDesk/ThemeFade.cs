@@ -11,6 +11,8 @@ sealed class ThemeFade:Form {
     readonly Stopwatch elapsed=new();
     readonly LayeredSurface frame;
     readonly Desk desk;
+    readonly bool pageCover;
+    int paperAlpha;
     readonly Point offset;
     readonly FloatWindow? card;
     Bitmap? oldCard;
@@ -18,20 +20,33 @@ sealed class ThemeFade:Form {
     protected override CreateParams CreateParams{
         get{var cp=base.CreateParams;cp.ExStyle|=0x08000000|0x80|0x20;return cp;}
     }
-    ThemeFade(Desk owner,LayeredSurface image,Rectangle area,FloatWindow? ball){
+    ThemeFade(Desk owner,LayeredSurface image,Rectangle area,FloatWindow? ball,bool page){
+        pageCover=page;
         desk=owner;frame=image;card=ball;
         offset=new Point(owner.Left-area.Left,owner.Top-area.Top);
         FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;
         StartPosition=FormStartPosition.Manual;Bounds=area;Opacity=.999;
         SetStyle(ControlStyles.Opaque,true);
         timer.Tick+=(_,_)=>{
-            double t=Math.Min(1,elapsed.Elapsed.TotalMilliseconds/210);
+            double ms=elapsed.Elapsed.TotalMilliseconds;
+            if(pageCover&&paperAlpha<255){
+                // Fade through paper so unrelated labels never crossfade.
+                paperAlpha=(int)Math.Min(255,ms*255/65);
+                Invalidate();Update();
+                if(paperAlpha<255)return;
+            }
+            double t=Math.Clamp(pageCover?(ms-65)/115:ms/210,0,1);
             if(t>=1){Stop(this,EventArgs.Empty);return;}
             Opacity=1-t*t*(3-2*t);
             card?.BlendTheme(oldCard,(float)Opacity);
         };
     }
-    protected override void OnPaint(PaintEventArgs e)=>frame.CopyTo(e.Graphics,offset);
+    protected override void OnPaint(PaintEventArgs e){
+        if(paperAlpha<255)frame.CopyTo(e.Graphics,offset);
+        if(paperAlpha==0)return;
+        using var brush=new SolidBrush(Color.FromArgb(paperAlpha,Desk.paper));
+        e.Graphics.FillRectangle(brush,ClientRectangle);
+    }
     void Stop(object? sender,EventArgs e){
         Dispose();
         if(card is {IsDisposed:false})card.RefreshTheme();
@@ -46,24 +61,29 @@ sealed class ThemeFade:Form {
         }
         base.Dispose(disposing);
     }
-    internal static ThemeFade? Cover(Desk owner,FloatWindow? ball){
+    internal static ThemeFade? Cover(Desk owner,FloatWindow? ball,bool page=false){
         if(!owner.Visible||owner.Opacity<1||owner.WindowState==FormWindowState.Minimized||
            (long)owner.Width*owner.Height>16_000_000)return null;
         var bounds=owner.Bounds;
         // DWM returns a Win32 RECT, whose last two fields are right/bottom.
         if(DwmGetWindowAttribute(owner.Handle,9,out var r,16)==0)
             bounds=Rectangle.Intersect(bounds,Rectangle.FromLTRB(r.X,r.Y,r.Width,r.Height));
+        if(page){
+            var body=owner.RectangleToScreen(owner.ClientRectangle);
+            int left=body.Left+owner.LogicalToDeviceUnits(194);
+            bounds=Rectangle.Intersect(bounds,Rectangle.FromLTRB(left,body.Top+owner.LogicalToDeviceUnits(66),body.Right,body.Bottom));
+        }
         if(bounds.Width<=0||bounds.Height<=0)return null;
         LayeredSurface? image=null;
         ThemeFade? layer=null;
         try{
             image=new LayeredSurface(owner.Size,opaque:true);
             if(!image.CaptureWindow(owner.Handle))return null;
-            if(owner.fade is {} previous){
+            if(owner.fade is {pageCover:false} previous&&!page){
                 using var g=Graphics.FromImage(image.Frame);
                 Blend(g,previous.frame.Frame,(float)previous.Opacity);
             }
-            layer=new ThemeFade(owner,image,bounds,ball);
+            layer=new ThemeFade(owner,image,bounds,ball,page);
             layer.oldCard=ball?.ThemeSnapshot();
             layer.Show(owner);layer.Update();
             owner.fade?.Dispose();

@@ -110,9 +110,14 @@ static partial class DesktopTests {
         Check(Host.ChooseRoot().EndsWith("Anime")&&Path.IsPathFullyQualified(Host.ChooseRoot()),"new Windows profile");
         File.WriteAllText("library.path",Path.Combine(root,"测试 路径","Anime"));
         Host.Configure();
-        if(args is ["--theme-record"] or ["--theme-preview"]){
+        if(args is ["--drag-check"]){
+            using var deskProbe=new Desk(false,true);
+            deskProbe.CheckRepeatDrag();
+            return;
+        }
+        if(args is ["--theme-record"] or ["--theme-preview"] or ["--page-record"]){
             using var preview=new Desk(false,true);
-            preview.PreviewTheme(args[0]=="--theme-record");
+            preview.PreviewTheme(args[0]!="--theme-preview",args[0]=="--page-record");
             return;
         }
         Host.InitializeEngine();
