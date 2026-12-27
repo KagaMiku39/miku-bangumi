@@ -65,10 +65,18 @@ pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\workbench\scripts
 | 客户端 | 操作 | 规范入口 | 不要做 |
 |---|---|---|---|
 | DSH | 登录后添加/打开工作区，指向规范路径 | 工作区标题可为 `米库追番（dsh, codex, minimax）` | 不手改 `.dsh\storages\workspace.json`；不把 `D:\agent\dsh` 当产品仓库 |
-| Codex | 在项目/文件夹界面添加规范路径并在首次提示时信任 | 只保留一个规范项目；旧机名称是 `米库追番` | 不重复添加同名同路径项目；不复制 `auth.json`、SQLite、会话缓存；不照搬旧代理/MCP/插件配置 |
+| Codex | 在项目/文件夹界面添加规范路径并在首次提示时信任，再把 `D:\agent\ai` 添加为同一项目的附加文件夹 | 只保留一个规范项目；旧机名称是 `米库追番`，主文件夹为规范源码，附加文件夹为 `D:\agent\ai` | 不另建第二个叫 `miku-bangumi` 的项目；不重复添加同路径项目；不复制 `auth.json`、SQLite、会话缓存；不照搬旧代理/MCP/插件配置 |
 | MiniMax | 在应用内添加规范路径为工作区，并在该工作区新建会话 | 工作区标题可为 `米库追番 (dsh, codex, minimax)`；默认工作目录保持 `D:\agent\minimax` | 不把 `miku-bangumi-ui` junction 再登记为第二个项目；不复制 `config.yaml`、`auth`、`v2\sqlite`、`v2\sessions` |
 
 Codex 的参考信任片段在 [templates/codex-project-snippet.toml](../templates/codex-project-snippet.toml)。通常让 Codex 界面自动写入即可；如必须手改 `config.toml`，先退出应用、备份并只合并这一节，绝不整文件覆盖。
+
+### Codex 项目分组自检（开始开发前必做）
+
+每台电脑都先按 [codex-project-grouping.md](codex-project-grouping.md) 检查：只保留一个规范 Codex 项目（建议显示名 `米库追番`），主文件夹是 `D:\agent\ai\software\miku-bangumi`，附加文件夹是 `D:\agent\ai`；`米库追番｜需求`、`开发（中）`、`开发（高）` 等产品会话都在这个项目下，“最近”里没有它们。
+
+- `D:\agent\ai` 是项目资料总目录；真正放代码和 `AGENTS.md` 的主文件夹仍是规范源码路径。不要把主文件夹改成只有 `D:\agent\ai` 而丢掉源码规则发现。
+- 仓库名 `miku-bangumi` 不是要求再建一个同名的第二个 Codex 项目；重复项目是状态漂移，要合并/移除，不要保留。
+- 如果检查到重复项目、未归属会话、残留的 `D:\agent\codex` 或 Unity 根目录，先按该文档修正（优先界面操作，必要时备份并退出应用后修复本机数据库，需用户明确同意），再开始开发。
 
 三端都是先打开**规范源码路径**，再新建/接手会话。仓库内 `AGENTS.md`、`.team/README.md` 和 `.team/NEXT.md` 是共同上下文；若某个客户端没有自动读入，把下面提示词粘贴为第一条消息并要求它先读这些文件。
 

@@ -32,13 +32,13 @@ D:\agent\
 | 客户端 | 配置文件/规则入口 | 实际项目记录 | 规范入口 |
 |---|---|---|---|
 | DSH | `%USERPROFILE%\.dsh\AGENTS.md`；桌面 profile 在 `%USERPROFILE%\.dsh\profiles\desktop` | `%USERPROFILE%\.dsh\storages\workspace.json`（unit 版本 3） | 工作区 **米库追番（dsh, codex, minimax）** → `D:\agent\ai\software\miku-bangumi`；另有 **dsh** → `D:\agent\dsh` |
-| Codex | `%USERPROFILE%\.codex\AGENTS.md`、`%USERPROFILE%\.codex\config.toml` | `%USERPROFILE%\.codex\state_5.sqlite` 的 `projects`、`project_roots`、`threads` | 已有项目 **米库追番**；另有名为 **miku-bangumi** 的历史重复项目也指向同一路径。新电脑只建一个规范项目。 |
+| Codex | `%USERPROFILE%\.codex\AGENTS.md`、`%USERPROFILE%\.codex\config.toml` | `%USERPROFILE%\.codex\state_5.sqlite` 的 `projects`、`project_roots`、`threads`；界面状态在 `%USERPROFILE%\.codex\.codex-global-state.sqlite` | **一个规范项目 米库追番**：主文件夹 `D:\agent\ai\software\miku-bangumi`，附加文件夹 `D:\agent\ai`；`需求`、`开发（中）`、`开发（高）` 及历史导入会话都归在它下面。2026-12-27 已合并并移除旧的重复项目 `miku-bangumi`。 |
 | MiniMax | `%USERPROFILE%\.minimax\config.yaml`；`config.workingDirectory = D:\agent\minimax` | `%USERPROFILE%\.minimax\v2\sqlite\runtime-state.sqlite` 的 `local_runtime_projects`、`local_runtime_sessions` | 工作区 **米库追番 (dsh, codex, minimax)**（此处是半角括号）→ `D:\agent\ai\software\miku-bangumi`；另有默认项目 `D:\agent\minimax` |
 
 观察结论：
 
 1. **真正共享的是源码与规则**：三端都登记了规范源码路径；显示名称和括号全半角并不影响源码共享，路径才是关键。
-2. Codex 本机有两个项目条目指向同一目录，是历史重复。新电脑应按界面正常添加一次，不要为了“复制旧机”再制造一个重复项。
+2. Codex 本机在 2026-12-27 之前有两个项目条目指向同一目录，是历史重复；已合并为唯一的 `米库追番`。新电脑应按界面正常添加一次，不要为了“复制旧机”再制造一个重复的 `miku-bangumi` 项目。完整检查与修正流程见 [codex-project-grouping.md](codex-project-grouping.md)。
 3. MiniMax 的默认工作目录是 `D:\agent\minimax`，但产品开发会话使用它的规范项目工作区，而不是把 `D:\agent\minimax` 当产品根目录。`miku-bangumi-ui` 仅用于兼容旧的目录约定。
 4. DSH 的 `dsh` 工作区用于本机运维和交接整理，不是产品开发会话。
 
@@ -61,7 +61,7 @@ D:\agent\
 
 ### Codex
 
-- `config.toml` 中与会话分组最有用的记录是可选的 `[projects.'<规范路径>'] trust_level = "trusted"`。实测旧机的 `miku-bangumi` 和 `米库追番` 两个项目都指向规范路径。
+- `config.toml` 中与会话分组最有用的记录是可选的 `[projects.'<规范路径>'] trust_level = "trusted"`。界面项目和线程归属以 Codex 自己的状态库为准；每台电脑开工前按 [codex-project-grouping.md](codex-project-grouping.md) 先检查有没有重复项目、未归属线程或历史残留根目录，检测到就先修正。
 - 旧机配置还包括具体模型、推理强度、插件、MCP、本地代理、外观、音频等机器/账号状态；它们不是交接所需的最小配置，整文件复制会带入本机路径和偏好。
 - `auth.json`、`.env`、SQLite 状态库、会话目录、技能/插件缓存、登录信息不得复制。
 - `%USERPROFILE%\.codex\AGENTS.md` 旧机只记录了本机图片预览偏好；新机按需写自己的全局偏好，不要覆盖共享项目规则。

@@ -8,6 +8,8 @@
 - `.team/workbench/docs/collaboration.md`；
 - `.team/workbench/docs/workstation-map.md` 的 DSH 部分（只读当前工作区相关说明，不迁移旧机 `.dsh` 数据）。
 
+若本机也装有 Codex，接手前先按 `.team/workbench/docs/codex-project-grouping.md` 检查它的项目分组；发现重复项目、未归属产品会话或历史残留根目录时，先修正再开工。不要为此复制或提交任何客户端的数据库。
+
 执行前检查：
 
 ```powershell

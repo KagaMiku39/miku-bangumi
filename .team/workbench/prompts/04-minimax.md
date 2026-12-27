@@ -4,6 +4,8 @@
 
 先读仓库根 `AGENTS.md`、`.team/README.md`、`.team/NEXT.md` 和 `.team/workbench/docs/collaboration.md`。若当前 MiniMax 会话没有自动加载根目录规则，请以这些文件为准，不凭旧聊天摘要开工。不要复制旧机 `config.yaml`、`auth`、`v2\sqlite`、`v2\sessions`、缓存或内置 Agent 文件；模型、记忆、权限在新机自行设置。旧机的 `bypassPermissions` 等偏好不自动继承。
 
+若本机也装有 Codex，接手前先按 `.team/workbench/docs/codex-project-grouping.md` 检查它的项目分组；发现重复项目、未归属产品会话或历史残留根目录时，先修正再开工。不要为此复制或提交任何客户端的数据库。
+
 开始前执行：
 
 ```powershell
