@@ -6,7 +6,7 @@
 
 私有仓库：<https://github.com/KagaMiku39/miku-bangumi>
 
-> **第二台电脑首次接入（高优先级）**：拉取 `main` 后先读 [.team/NEXT.md](../NEXT.md) 顶部和 [REQ-030](../requirements.md)，按 [docs/new-machine.md](docs/new-machine.md) 与 [prompts/00-new-machine-setup.md](prompts/00-new-machine-setup.md) 完成本机环境、三端登记和一次真实 PR 往返，再进入业务开发；第一台已使用 `pc-a`，第二台用 `pc-b` 或其他唯一标识。
+> **当前夜间批次**：拉取 `main` 后先读 [.team/NEXT.md](../NEXT.md) 顶部、[REQ-038](../requirements.md) 和 [双设备固定分工表](docs/division-of-labor.md)。每条 GPT lane 只做分配给自己的 REQ 和文件，固定 worktree/分支、一个 REQ 一个 PR、跨机同行审阅，不抢单。REQ-030 的第二台电脑接入清单（按 [docs/new-machine.md](docs/new-machine.md) 与 [prompts/00-new-machine-setup.md](prompts/00-new-machine-setup.md)）保留作后续，今晚暂缓、不阻塞批次。
 
 ## 一眼看懂
 
@@ -51,6 +51,7 @@ pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task req-030
 | 路径 | 用途 |
 |---|---|
 | [docs/two-machine.md](docs/two-machine.md) | **两台电脑同时开发**：设备标识、任务 worktree、GitHub 分支/PR、冲突协调与清理 |
+| [docs/division-of-labor.md](docs/division-of-labor.md) | **夜间固定分工**：六个 GPT lane 的 REQ/文件 owner、worktree 复用、跨机同行审阅与接受方式 |
 | [docs/workstation-map.md](docs/workstation-map.md) | 本机目录、三端配置位置与工作区快照 |
 | [docs/collaboration.md](docs/collaboration.md) | 本机主控、任务与回执、文件归属与 PR 交付 |
 | [docs/new-machine.md](docs/new-machine.md) | 另一台 Windows 电脑的部署、登录、添加工作区与验收步骤 |
