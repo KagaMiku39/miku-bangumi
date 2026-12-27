@@ -2,6 +2,8 @@
 
 米库追番的私有开发仓库：Windows 桌面源码、需求台账与三端（DSH、Codex、MiniMax）共享协作规则都在这里。仓库为私密项目，不公开分发；账号、密钥、会话数据库、用户下载数据和本机检索索引不进入 Git。
 
+> **另一台电脑拉取后先做**：按 [.team/NEXT.md](.team/NEXT.md) 顶部和 [REQ-030](.team/requirements.md) 的高优先级清单完成本机接入（设备标识、环境校验、三端登记、一次真实 PR 往返），再开始业务开发。第一台已使用设备标识 `pc-a`，另一台请用 `pc-b` 或其他唯一标识。
+
 ## 接手与换电脑
 
 - **两台电脑同时开发**：[.team/workbench/docs/two-machine.md](.team/workbench/docs/two-machine.md) — 每台电脑一份独立 clone，任务用独立分支与 worktree，经 GitHub PR 合入 `main`。
