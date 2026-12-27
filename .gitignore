@@ -43,3 +43,5 @@
 !/Tests/SeasonAudit/*.cjs
 !/Tests/SeasonAudit/selftest/
 !/Tests/SeasonAudit/selftest/run.cjs
+
+!/AGENTS.md

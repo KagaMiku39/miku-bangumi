@@ -2,8 +2,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('status','switch','review','check','finish')][string]$Action='status',
-    [ValidateSet('codex','dsh')][string]$As,
-    [ValidateSet('codex','dsh')][string]$To,
+    [ValidateSet('codex','dsh','minimax')][string]$As,
+    [ValidateSet('codex','dsh','minimax')][string]$To,
     [int]$Generation,
     [ValidatePattern('^[a-z][a-z0-9-]{0,47}$')][string]$Task,
     [string]$Note
@@ -36,6 +36,7 @@ try{
         $state.runs[$Task].decision=$Note
         $state.last=$Note;Save-TeamState;return
     }
+    if($As -eq 'minimax'){throw 'MiniMax 交接请用任务说明与回执，未配置自动审查接口'}
     $worker=if($As -eq 'codex'){'dsh'}else{'codex'}
     $brief=Get-Content -LiteralPath "$PSScriptRoot\tasks\$Task.md" -Encoding utf8 -Raw
     if(!$brief.Trim() -or $brief.Length -gt 6000 -or $brief -match '(?i)(token=|authorization:|api[_-]?key\s*[:=]|sk-[a-zA-Z0-9]{16}|BEGIN PRIVATE KEY)'){throw '检查任务长度或敏感数据'}
