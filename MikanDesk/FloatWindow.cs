@@ -1,6 +1,8 @@
 using System.Drawing.Drawing2D;
 
-record FloatEpisode(string Name,int Episode,double Progress,long BytesPerSecond);
+record FloatEpisode(string Name,int Episode,double Progress,long BytesPerSecond,string? ExtraLabel=null){
+    internal string Caption=>ExtraLabel??$"第 {Episode} 集";
+}
 
 // Every colour the floating card paints, so day and night stay in one place.
 sealed record FloatSkin(Color Ink,Color Muted,Color Teal,Color Pink,
@@ -537,7 +539,7 @@ sealed partial class FloatWindow : Form {
             int y=ListTop+(i-start)*Row;
             if((i-start)%2==0)Pill(g,9,y,W-18,Row-1,Skin.Row);
             Label(g,ep.Name,caption,ink,17,y+13,W-224);
-            Label(g,$"第 {ep.Episode} 集",caption,teal,W-206,y+13,61,StringAlignment.Center);
+            Label(g,ep.Caption,caption,teal,W-206,y+13,61,StringAlignment.Center);
             Label(g,Percent(ep.Progress),ratio,teal,W-145,y+13,46,StringAlignment.Far);
             Label(g,Speed(ep.BytesPerSecond),small,muted,W-99,y+13,82,StringAlignment.Far);
             Bar(g,17,y+25,W-34,3,ep.Progress);

@@ -62,12 +62,22 @@ partial class Desk{
         Command(d,"恢复追踪",312,154,140,()=>{var id=ids[c.SelectedIndex];state.Blocked.Remove(id);prefs.Unsubscribed.Remove(id);state.Save();prefs.Save();d.Close();},true);
         ScaleDialog(d);d.ShowDialog();
     }
+    // Supplement tasks keep their original zero episode and unique key.
+    // Only the view interleaves a half episode with its numbered neighbours.
+    internal static (int Group,long Position,string Label) EpisodeDisplayOrder(int number,string? label){
+        if(label==null)return (0,2L*number,"");
+        if(label.Length is >=3 and <=5&&label.EndsWith(".5",StringComparison.Ordinal)&&
+           int.TryParse(label.AsSpan(0,label.Length-2),System.Globalization.NumberStyles.None,
+               System.Globalization.CultureInfo.InvariantCulture,out int whole))
+            return (0,2L*whole+1,label);
+        return (ExtraOrder(label),number,label);
+    }
     void OpenSelection(bool play,bool whole=false){
         var ids=library?(whole||picked.Count==0?shelf.Controls.OfType<Poster>().Select(p=>p.Id).ToArray():picked.ToArray())
             :Selected().Select(j=>IdOf(j.Key)).Distinct().ToArray();
         if(!library&&ids.Length==0)ids=Shows().Keys.ToArray();
         if(ids.Length==0){status.Text="当前没有可选番剧";return;}
-        var eps=Episodes().Where(e=>ids.Contains(e.Id)&&!state.Blocked.Contains(e.Id)&&(play||e.Job?.Local!=true)).OrderBy(e=>e.Name).ThenBy(e=>e.Number).ToList();
+        var eps=Episodes().Where(e=>ids.Contains(e.Id)&&!state.Blocked.Contains(e.Id)&&(play||e.Job?.Local!=true)).OrderBy(e=>e.Name).ThenBy(e=>EpisodeDisplayOrder(e.Number,e.Job?.ExtraLabel)).ToList();
         var waitingDirect=ids.Where(id=>DirectStore.All.ContainsKey(id)&&!Episodes().Any(e=>e.Id==id)).ToArray();
         if(waitingDirect.Length>0&&waitingDirect.Length==ids.Length){
             status.Text=play?"正在获取当前最新集…":"正在检索当前可下载的集数…";
@@ -97,7 +107,7 @@ partial class Desk{
         foreach(var e in eps){
             bool on=e.Job==null?whole||prefs.Requested.Contains(e.Key):
                 state.ExternalJobs.ContainsKey(e.Hash)||tasks.TryGetValue(e.Hash,out var t)&&(t.progress>=1||!Stopped(t))||prefs.Resume.Contains(e.Hash)||whole&&!Paused;
-            list.Items.Add(new ListViewItem(new[]{e.Name,e.Number.ToString("00"),Status(e),e.Title}){Tag=e,Checked=on});
+            list.Items.Add(new ListViewItem(new[]{e.Name,e.Job?.ExtraLabel??e.Number.ToString("00"),Status(e),e.Title}){Tag=e,Checked=on});
         }
         var rules=eps.GroupBy(x=>x.Id).ToDictionary(g=>g.Key,g=>new EpisodeRule(g.Max(x=>x.Number),prefs.LatestOnly.Contains(g.Key),prefs.Follow(g.Key)));
         bool Locked(Episode e)=>e.Job!=null?(Paused||rules[e.Id].Latest):rules[e.Id].Latest&&e.Number<rules[e.Id].Last;
@@ -195,7 +205,7 @@ partial class Desk{
                 if(MainReady(clip))items.Add(ep with{Job=clip,Title=Path.GetFileName(file)});
             }
         }
-        eps=items.OrderBy(e=>ExtraOrder(e.Job?.ExtraLabel)).ThenBy(e=>e.Number).ThenBy(e=>e.Job?.ExtraLabel).ToList();
+        eps=items.OrderBy(e=>EpisodeDisplayOrder(e.Number,e.Job?.ExtraLabel)).ToList();
         Put(f,new CoverCard{Cover=covers.GetValueOrDefault(first.Id)},22,24,177,249);
         Say(f,first.Name,22,280,181,80,true);
         int done=eps.Count(e=>e.Job?.Local==true||MainReady(e.Job)||tasks.GetValueOrDefault(e.Hash)?.progress>=1);

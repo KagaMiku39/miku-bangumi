@@ -1186,7 +1186,11 @@ partial class Desk{
         DesktopTests.Check(add[0].Left>priorityHint.Right&&add[0].Right<=jobs.Right+2
             &&search.Parent!.Right<refresh.Left&&pause.Right<sites.Left,"small window toolbar fits");
         Size=normalWindowSize;
-        foreach(var button in add.Append(sites)){
+        sites.PerformClick();
+        var siteDialog=OwnedForms.Single(w=>w.Visible&&!w.Modal&&w.Text==sites.Text);
+        DesktopTests.Check(FloatWindow.IsWindowEnabled(Handle),"opens 资源站 without blocking the toolbar");
+        siteDialog.Close();
+        foreach(var button in add){
             string? title=null;
             BeginInvoke((Action)(()=>{
                 var modal=OwnedForms.Single(w=>w.Visible&&w.Modal);

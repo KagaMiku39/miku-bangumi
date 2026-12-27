@@ -285,7 +285,7 @@ partial class Desk:Form{
         var movable=Movable(tasks);
         bool offline=tasks.Count==0&&viewChecked&&state.Jobs.Count>0&&!Downloader.Running();
         foreach(var j in state.Jobs.Values.Where(Match).OrderBy(j=>movable.Contains(j.Hash)?-1:Rank(j))
-            .ThenBy(j=>movable.Contains(j.Hash)?DisplayPriority(j.Hash):0).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
+            .ThenBy(j=>movable.Contains(j.Hash)?DisplayPriority(j.Hash):0).ThenBy(j=>j.Name).ThenBy(j=>EpisodeDisplayOrder(j.Episode,j.ExtraLabel))){
             string shownName=YucFeed.Name(IdOf(j.Key),j.Name);
             if(j.Origin==JobOrigin.Bilingual)shownName+=" · 双语升级";
             if(state.DirectSwitches.GetValueOrDefault(j.Key) is {} trial&&trial.Pending())

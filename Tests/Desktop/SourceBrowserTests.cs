@@ -1,10 +1,15 @@
 partial class Desk {
     internal void ExerciseSourceBrowser(){
-        bool inspected=false;
+        EpisodeDisplayTests.CheckOrder();
         ShowInTaskbar=false;Opacity=0;Show();
         try{
-            BeginInvoke((Action)(()=>{
-                var f=OwnedForms.Single(w=>w.Visible&&w.Modal&&w.Text=="资源站");
+            SourceBrowser(this);
+            Application.DoEvents();
+            var f=OwnedForms.Single(w=>w.Visible&&!w.Modal&&w.Text=="资源站");
+            DesktopTests.Check(FloatWindow.IsWindowEnabled(Handle),"main window stays enabled with resource sites");
+            SourceBrowser(this);
+            DesktopTests.Check(OwnedForms.Count(w=>w.Text=="资源站")==1&&sourceWindow==f,"reuse resource sites");
+            {
                 var buttons=f.Controls.OfType<SoftButton>().ToArray();
                 var close=buttons.Single(b=>b.Text=="关闭");
                 var sites=buttons.Where(b=>b.Text!="关闭").ToArray();
@@ -24,11 +29,13 @@ partial class Desk {
                 DesktopTests.Check(sites.Select(b=>b.Text).Distinct().Count()==sites.Length&&
                     sites.Select(b=>b.AccessibleDescription).Distinct().Count()==sites.Length,
                     "resource site names and fixed links are unique");
-                inspected=true;
-                f.Close();
-            }));
+                close.PerformClick();
+            }
+            DesktopTests.Check(f.IsDisposed&&sourceWindow==null,"resource sites released on close");
             SourceBrowser(this);
-            DesktopTests.Check(inspected,"resource site dialog inspected and closed");
+            var reopened=sourceWindow!;
+            Hide();
+            DesktopTests.Check(reopened.IsDisposed&&sourceWindow==null,"resource sites close with hidden owner");
         }finally{Hide();}
     }
 }

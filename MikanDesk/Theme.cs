@@ -148,6 +148,7 @@ partial class Desk {
                 SuspendLayout();
                 try{
                     Apply(this);
+                    if(sourceWindow is {IsDisposed:false} sites){Apply(sites);Glass.Material(sites);sites.Invalidate(true);}
                     // ListView rows are not children. Keep the existing order,
                     // selection and scroll position while updating their ink.
                     foreach(ListViewItem row in jobs.Items){
@@ -416,8 +417,8 @@ partial class Desk {
         if(ball?.Visible==true){
             var details=state.Jobs.Values.Where(j=>!j.Local&&
                 tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&t.progress<1&&t.state is "downloading" or "forcedDL" or "stalledDL")
-                .OrderBy(j=>tasks[j.Hash].state=="stalledDL").ThenBy(j=>j.Name).ThenBy(j=>j.Episode)
-                .Select(j=>new FloatEpisode(j.Name,j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed));
+                .OrderBy(j=>tasks[j.Hash].state=="stalledDL").ThenBy(j=>j.Name).ThenBy(j=>EpisodeDisplayOrder(j.Episode,j.ExtraLabel))
+                .Select(j=>new FloatEpisode(j.Name,j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed,j.ExtraLabel));
             var levels=PackOrder.Progress(state.Jobs.Values,tasks,Own);
             ball.UpdateStats(levels.Overall.Done,levels.Overall.Total,levels.Overall.Fraction,rate,details,levels.Pack,levels.Series);
         }
