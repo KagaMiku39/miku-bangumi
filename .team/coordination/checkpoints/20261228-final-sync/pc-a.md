@@ -5,7 +5,7 @@ status: TERMINATED
 started_at: 2026-12-28 01:12 +08:00
 finished_at: 2026-12-28 01:18 +08:00
 main_commit: 8256b56
-pr: <this PR>
+pr: https://github.com/KagaMiku39/miku-bangumi/pull/11
 evidence:
   - "Windows 计划任务 Miku-Codex-Night-0120 状态 Ready；next run 2026-12-28T01:20:00+08:00（另有 08:10 DSH 验收检查任务）"
   - "codex-night/night-status.json 于 2026-12-28 00:22 的最近状态为 dryRunOk（dryRun=true，三路线程已预创建）"
