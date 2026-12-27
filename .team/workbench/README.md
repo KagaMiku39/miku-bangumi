@@ -34,6 +34,7 @@ pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\workbench\scripts
 | [docs/workstation-map.md](docs/workstation-map.md) | 2026-12-27 的本机目录、三端配置位置与分组实测 |
 | [docs/collaboration.md](docs/collaboration.md) | 同一工作树、`main`、主控、文件归属、REQ 与交接回执 |
 | [docs/new-machine.md](docs/new-machine.md) | 另一台 Windows 电脑的部署、登录、添加工作区与验收步骤 |
+| [docs/codex-project-grouping.md](docs/codex-project-grouping.md) | 每台电脑开工前先检查的 Codex 项目分组：只保留一个规范项目、源文件夹与未归属线程的检查/修正 |
 | [docs/security.md](docs/security.md) | 哪些数据绝不能复制或提交，以及私密仓库的边界 |
 | [prompts/00-new-machine-setup.md](prompts/00-new-machine-setup.md) | 交给任意 Agent 的部署/核验提示词 |
 | [prompts/01-shared-continuation.md](prompts/01-shared-continuation.md) | 三端通用的日常接手提示词 |

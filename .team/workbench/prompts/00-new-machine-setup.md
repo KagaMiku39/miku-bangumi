@@ -12,7 +12,7 @@
 
 - 不执行 `git reset`、`git clean`、`git stash`、`git checkout -- .`、`git restore`、强制推送或重写历史。
 - 不提交、还原、暂存别人正在修改的文件；不要用 `git add .`。
-- 不直接编辑或复制 `~/.dsh/storages/workspace.json`、`~/.codex/state_5.sqlite`、`~/.minimax/v2/sqlite/runtime-state.sqlite`、任何认证/凭据文件或正在运行的应用缓存。
+- 不直接编辑或复制 `~/.dsh/storages/workspace.json`、`~/.codex/state_5.sqlite`、`~/.minimax/v2/sqlite/runtime-state.sqlite`、任何认证/凭据文件或正在运行的应用缓存。唯一例外：Codex 分组自检确需修复本机状态库时，按 `docs/codex-project-grouping.md` 先备份、完全退出 Codex、取得用户明确同意后再改；任何应用数据库都不得放入仓库或在电脑之间复制。
 - 不整文件复制或提交 `config.toml`、`config.yaml`、`AGENTS.md` 的旧机全局版本。只允许使用本仓库提供的脱敏模板；覆盖前需用户明确同意。
 - 缺少系统工具时先报告并征得用户同意再安装，不静默修改系统。
 
@@ -30,4 +30,5 @@
    `pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\team.ps1" status`
 6. 向用户列出仍需人工完成的三端事项：分别登录 DSH、Codex、MiniMax；在各自界面添加/打开规范路径并只保留一个规范项目；选择该账号可用的模型；GitHub 私有仓库登录。说明这些不能由脚本代替。
 7. 如本机没有 `D:\agent\ai\projects\rag\search.ps1`，把 RAG 标为可选缺失，改用 `git grep`/文件搜索，不阻塞开发，也不要把检索未同步说成源码缺失。
-8. 最后只回报：已通过的检查、警告/失败项、你实际执行的命令、用户还需手动做什么。不要宣称“三端已登录”或“项目已添加”，除非你从界面或用户处得到确认。部署完成后，提示用户用 `prompts/01-shared-continuation.md` 开始开发会话。
+8. **开工前先检查 Codex 项目分组**：按 `.team/workbench/docs/codex-project-grouping.md` 核对本机是否只有一个规范项目、主文件夹/附加文件夹是否正确、产品会话是否都在项目下。检查到重复的 `miku-bangumi` 项目、未归属线程或历史残留根目录时，先按该文档修正（优先界面；数据修复需备份、退出 Codex 和用户明确同意），修正后再进入开发。
+9. 最后只回报：已通过的检查、警告/失败项、你实际执行的命令、用户还需手动做什么。不要宣称“三端已登录”或“项目已添加”，除非你从界面或用户处得到确认。部署完成后，提示用户用 `prompts/01-shared-continuation.md` 开始开发会话。

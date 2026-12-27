@@ -106,6 +106,7 @@ $requiredFiles = @(
     '.team\workbench\docs\workstation-map.md',
     '.team\workbench\docs\collaboration.md',
     '.team\workbench\docs\new-machine.md',
+    '.team\workbench\docs\codex-project-grouping.md',
     '.team\workbench\docs\security.md',
     '.team\workbench\prompts\00-new-machine-setup.md',
     '.team\workbench\prompts\01-shared-continuation.md',
