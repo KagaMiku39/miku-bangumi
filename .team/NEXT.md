@@ -6,6 +6,8 @@
 
 排期先按 [Bug 优先级](../AGENTS.md) 核对数据安全、下载和正常使用故障。执行仍以合入队列为准，发现紧急问题按规则止损和调序。
 
+产品顺序见 [REQ-041 与多端播放规划](workbench/docs/remote-updates.md)。先保障现有追番、下载速度和播放，控制纯优化范围。改动安装路径、版本或持久化时保持升级兼容。进入 REQ-041 前核对基础验收，进入 REQ-042 前核对更新链路。缺失证据记录待验，阻断问题先按 REQ-040 调序。每次仍只做队首一项。
+
 1. 按 [AGENTS](../AGENTS.md) 同步并核对主控。先读 [接力手册](relay/README.md) 的预检段，查 GitHub 全部开放 PR 和 [队列](relay/queue.json)。确认旧写入者已停，读 [routing.json](relay/routing.json)，按[入口](relay/pilot.md)运行 `.team/relay/check.ps1 -Agent <本人>`。非 owner 报目标 App 即停，禁止跳项。
 2. 优先恢复唯一在途项（PR 描述含 MIKU-RELAY-V3）。否则按队列逐个查询 GitHub，已合并残留只按手册补收尾并停。已关闭未合并、无法核实、在途与队首不符、多个在途或意外分支均停下核对。无剩余项就报告空队列。禁止按编号、旧优先级或上次聊天猜测。
 3. 只读 [台账](requirements.md) 对应节和相关代码。限定文件、接口、依赖、验收。高风险先写短 spec。第一遍实现并测试，第二遍在同一会话按实际失败、边界与 diff 复核。两遍都不切档。确有阻塞时按[串行交接条件](relay/README.md#推理强度与串行交接)停止并记录。 Codex 负责的风险改动按 [DSH 只读审查](relay/review.md) 提供固定版本材料，技术复验由 Codex 完成。
