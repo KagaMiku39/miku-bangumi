@@ -92,10 +92,21 @@ partial class Desk {
                 "managing plain clicks multi-select cards");
             Click(Card("9502"));Application.DoEvents();
             DesktopTests.Check(picked.SetEquals(["9501","9503"]),"a second managing click toggles only that card off");
+            Click(Card("4598"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9501","9503","4598"]),"a local card can be selected with direct follows");
 
             search.Text="管理";Application.DoEvents();
             DesktopTests.Check(shelf.Controls.OfType<Poster>().Select(p=>p.Id).ToHashSet().SetEquals(["9501","9502","9503"])&&
-                picked.SetEquals(["9501","9503"])&&selectAllShelf.Text=="全选","search narrows management cards and keeps only visible selections");
+                picked.SetEquals(["9501","9503"])&&!picked.Contains("4598")&&selectAllShelf.Text=="全选",
+                "search narrows management cards and drops hidden selections");
+            SelectDay(1);Application.DoEvents();
+            DesktopTests.Check(shelf.Controls.OfType<Poster>().Select(p=>p.Id).ToHashSet().SetEquals(["9501"])&&
+                picked.SetEquals(["9501"])&&selectAllShelf.Text=="取消全选",
+                "weekday filter also drops hidden selections and recalculates select-all");
+            SelectDay(-1);Application.DoEvents();
+            Click(Card("9503"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9501","9503"])&&selectAllShelf.Text=="全选",
+                "restoring the weekday filter keeps only visible selections");
             selectAllShelf.PerformClick();Application.DoEvents();
             DesktopTests.Check(picked.SetEquals(["9501","9502","9503"])&&selectAllShelf.Text=="取消全选"&&!picked.Contains("4598")&&!picked.Contains("9504"),
                 "select-all covers only currently filtered cards");
@@ -111,7 +122,14 @@ partial class Desk {
             DesktopTests.Check(selectAllShelf.Text=="全选"&&picked.SetEquals(["9501"]),"clearing the filter keeps only visible selections");
             invertShelf.PerformClick();Application.DoEvents();
             DesktopTests.Check(picked.SetEquals(["9502","9503","9504","4598"]),"invert across the full shelf includes local and Mikan cards");
-            Click(Card("9503"));Click(Card("9504"));Click(Card("9501"));Application.DoEvents();
+            Click(Card("9502"));Click(Card("9503"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9504","4598"]),"only local and non-direct cards remain selected");
+            cancelSelected.PerformClick();Application.DoEvents();
+            DesktopTests.Check(DirectStore.All.Count==3&&state.Jobs.Count==4&&
+                status.Text=="未取消追番 · 1 部本地视频不是追番订阅；1 部不是直连追番，未处理。"&&
+                picked.SetEquals(["9504","4598"]),
+                "batch unsubscribe with only skipped cards reports both reasons without changing data");
+            Click(Card("9502"));Click(Card("9501"));Click(Card("9504"));Application.DoEvents();
             DesktopTests.Check(picked.SetEquals(["9501","9502","4598"]),"management selection can mix direct, local and Mikan cards");
             DesktopTests.Check(manageActions.All(b=>ClientRectangle.Contains(b.Bounds))&&
                 manageActions.Zip(manageActions.Skip(1),(a,b)=>!a.Bounds.IntersectsWith(b.Bounds)).All(x=>x)&&
@@ -126,6 +144,25 @@ partial class Desk {
                 !manageActions.Any(b=>b.Bounds.IntersectsWith(planButton.Bounds)||b.Bounds.IntersectsWith(manageButton.Bounds)||b.Bounds.IntersectsWith(shelfActions[2].Bounds)),
                 "management actions stay inside and non-overlapping at the minimum window size");
             ClientSize=originalSize;Application.DoEvents();
+
+            // A right-click single cancel inside batch mode must not discard the
+            // multi-selection when the user backs out of the dialog.
+            var singleMenu=Card("9501").ContextMenuStrip!;
+            singleMenu.Show(Card("9501"),new Point(0,0));Application.DoEvents();
+            var singleCancel=singleMenu.Items.OfType<ToolStripMenuItem>().Single(m=>m.Text=="取消追番");
+            bool singleVisible=singleCancel.Visible&&singleCancel.Enabled;
+            singleMenu.Close();Application.DoEvents();
+            DesktopTests.Check(singleVisible,"a direct card inside management mode keeps single unsubscribe in its context menu");
+            bool singleCancelled=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(f=>f.Visible&&f.Text=="取消追番");
+                singleCancelled=d.Controls.OfType<Label>().Any(l=>l.Text=="取消所选 1 部追番？");
+                d.Controls.OfType<SoftButton>().Single(b=>b.Text=="返回").PerformClick();
+            }));
+            singleCancel.PerformClick();
+            Application.DoEvents();
+            DesktopTests.Check(singleCancelled&&picked.SetEquals(["9501","9502","4598"])&&DirectStore.All.Count==3,
+                "a right-click single cancel inside management mode leaves the multi-selection untouched");
 
             int batchDialogs=0;bool batchChecked=false;
             BeginInvoke((Action)(()=>{
@@ -191,6 +228,19 @@ partial class Desk {
             manageButton.PerformClick();Application.DoEvents();
             Click(Card("9503"));Click(Card("9504"));Application.DoEvents();
             DesktopTests.Check(picked.SetEquals(["9503","9504"]),"management selection can mix direct and Mikan follows");
+            mikanMenu.Show(Card("9504"),new Point(0,0));Application.DoEvents();
+            var cancelMikanAgain=mikanMenu.Items.OfType<ToolStripMenuItem>().Single(m=>m.Text=="取消追番");
+            mikanMenu.Close();Application.DoEvents();
+            bool mikanManageDialog=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(f=>f.Visible&&f.Text=="退订");
+                mikanManageDialog=true;d.Close();
+            }));
+            cancelMikanAgain.PerformClick();
+            for(int i=0;i<200&&working;i++){Application.DoEvents();Thread.Sleep(10);}
+            Application.DoEvents();
+            DesktopTests.Check(mikanManageDialog&&picked.SetEquals(["9503","9504"])&&DirectStore.All.Count==1,
+                "a right-click Mikan unsubscribe inside management mode leaves the multi-selection untouched");
             bool skipDialog=false;
             BeginInvoke((Action)(()=>{
                 var d=OwnedForms.Single(f=>f.Visible&&f.Text=="取消追番");
@@ -204,7 +254,7 @@ partial class Desk {
             Application.DoEvents();
             DesktopTests.Check(skipDialog&&DirectStore.All.Count==0&&state.Jobs.Count==4&&state.Jobs.ContainsKey("9504-1")&&
                 picked.SetEquals(["9504"])&&
-                status.Text=="已取消 1 部追番 · 已有任务和文件保留 · 未处理：1 部蜜柑追番需在卡片右键菜单逐一取消。",
+                status.Text=="已取消 1 部追番 · 已有任务和文件保留 · 未处理：1 部非直连追番需在卡片右键菜单逐一取消。",
                 "batch unsubscribe skips Mikan follows with per-show guidance and keeps them selected");
 
             DirectStore.All["9505"]=new(){Id="9505",Title="回滚番",Baseline=1};
@@ -248,6 +298,21 @@ partial class Desk {
                     "a cleanup failure after saving reports partial success and keeps the pending intent for retry");
             }
 
+            Click(Card("9505"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9505"]),"wait fixture selects the pending direct follow");
+            bool waitDialog=false;
+            BeginInvoke((Action)(()=>{if(OwnedForms.Any(f=>f.Visible&&f.Text=="取消追番"))waitDialog=true;}));
+            directWorking=true;
+            cancelSelected.PerformClick();
+            DesktopTests.Check(status.Text=="正在刷新任务，请稍候…"&&!working,
+                "batch unsubscribe waits for task refresh before validating");
+            picked.Clear();picked.Add("9504");anchor=null;UpdateShelf();
+            directWorking=false;
+            for(int i=0;i<300&&status.Text!="追番列表已变化，请重新选择。";i++){Application.DoEvents();Thread.Sleep(10);}
+            Application.DoEvents();
+            DesktopTests.Check(!waitDialog&&status.Text=="追番列表已变化，请重新选择。"&&!working&&DirectStore.All.ContainsKey("9505"),
+                "a selection change while waiting cancels the batch request without opening a dialog");
+
             search.Text="管理";Application.DoEvents();
             DesktopTests.Check(shelf.Controls.OfType<Poster>().Count()==2&&managing,"search still narrows cards in management mode");
             Message escape=default;
@@ -270,6 +335,7 @@ partial class Desk {
             DesktopTests.Check(picked.SetEquals(["9505"])&&status.Text=="等待新集 · 右键可选集下载",
                 "exiting management restores normal card click behavior");
         }finally{
+            directWorking=false;
             if(managing){managing=false;manageButton.Text="批量管理";}
             picked.Clear();anchor=null;search.Clear();
             state.Jobs.Clear();foreach(var saved in savedJobs)state.Jobs[saved.Key]=saved.Value;

@@ -477,6 +477,7 @@ partial class Desk{
                     menu.Items.Add(planItem);
                     var separator=new ToolStripSeparator();menu.Items.Add(separator);
                     var cancel=menu.Items.Add("取消追番",null,(_,_)=>{
+                        if(managing){Unsubscribe(id);return;}
                         picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
                         if(picked.SetEquals([id]))Unsubscribe();
                     });
@@ -490,7 +491,15 @@ partial class Desk{
                         cancel.Enabled=unfollow&&!busy&&!working&&!directPlanning;
                     };
                     latest.Click+=(_,_)=>SetLatest(id,!prefs.LatestOnly.Contains(id));
-                    planItem.Click+=(_,_)=>{picked.Clear();picked.Add(id);UpdateShelf();PlanDownloads();};
+                    planItem.Click+=(_,_)=>{
+                        if(!managing){picked.Clear();picked.Add(id);UpdateShelf();PlanDownloads();return;}
+                        // "仅此番" must keep targeting the clicked card, but a
+                        // cancelled plan dialog must not discard the batch selection.
+                        var prior=picked.ToHashSet();var priorAnchor=anchor;
+                        picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
+                        try{PlanDownloads();}
+                        finally{picked.Clear();picked.UnionWith(prior);anchor=priorAnchor;UpdateShelf();}
+                    };
                 }else{
                     menu.Items.Add("浏览文件夹",null,(_,_)=>OpenPoster());
                     menu.Items.Add("打开目录",null,(_,_)=>{

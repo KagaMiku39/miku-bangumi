@@ -95,7 +95,8 @@ partial class Desk {
                 "manifest verification counts a record only when its own file moved");
 
             // A scanned folder is a library record, not a subscription: it must not enter
-            // the Mikan unsubscribe dialog, and the button is disabled for that selection.
+            // the Mikan unsubscribe dialog; the normal toolbar now exposes batch management
+            // instead of a single unsubscribe action.
             picked.Clear();picked.Add(idBoundary);UpdateShelf();
             DesktopTests.Check(!Shows().ContainsKey(idBoundary),"local folder card is not offered as a subscription");
             DesktopTests.Check(shelfActions[1].Text=="批量管理"&&!shelfActions.Any(b=>b.Text=="取消追番"),
