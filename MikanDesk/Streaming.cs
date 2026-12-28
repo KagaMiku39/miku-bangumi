@@ -821,8 +821,8 @@ sealed class StreamCoordinator : IDisposable {
                 var ready=await session.EvaluateAsync(CancellationToken.None);
                 if(!ready.Supported){
                     sessions.TryRemove(hash,out _);session.Close();
-                    await RestoreFlagsAsync(session);
-                    return new StreamStart(false,ready.Reason);
+                    bool rolled=await RestoreFlagsAsync(session);
+                    return new StreamStart(false,ready.Reason+(rolled?"":" · 下载策略未恢复，请在内置下载器中检查"));
                 }
                 await TryLaunchAsync(session);
                 if(!sessions.ContainsKey(hash)||session.Closed)
@@ -934,13 +934,19 @@ sealed class StreamCoordinator : IDisposable {
     internal async Task ShutdownAsync(){
         bool got=false;
         try{got=await gate.WaitAsync(TimeSpan.FromSeconds(3));}catch{}
+        if(!got){
+            note("退出时边看会话忙，下载策略可能未恢复，请在内置下载器中检查");
+            return;
+        }
         try{
             foreach(var s in sessions.Values.ToArray()){
                 sessions.TryRemove(s.Hash,out _);s.Close();
-                try{await RestoreFlagsAsync(s);}catch{}
+                bool restored=true;
+                try{restored=await RestoreFlagsAsync(s);}catch{restored=false;}
+                if(!restored)note("边看已结束 · 下载策略未恢复，请在内置下载器中检查");
             }
             server?.Dispose();server=null;
-        }finally{if(got)gate.Release();}
+        }finally{gate.Release();}
     }
     public void Dispose(){
         foreach(var s in sessions.Values.ToArray())s.Close();

@@ -50,7 +50,7 @@
 
 - 进入：记录 `seq_dl`、`f_l_piece_prio` 原值，只对原为 false 的项 toggle 到 true，并读回确认；只有实际发出过 toggle 才记为本次改动（进入瞬间用户已打开的不算）。任何一步失败则把这个会话已改的项恢复原值并放弃会话；恢复失败如实提示，不静默称已保留。
 - 退出：重读当前值；只恢复“本次改过、未观察到用户/其他程序改动且当前仍等于本次设置值”的项。轮询中一旦观察到值偏离本次设置（即使之后又被改回）也视为用户改动、不再恢复；当前已是别的值则保留。原本已开启的项从不改动。设置/恢复各有限次读回校验，避免 toggle 语义造成反转。
-- 完成时若播放器仍在读，先恢复本次策略，供流持续到播放器结束。应用正常退出时在后台线程执行会话关闭与恢复（避免 UI 同步上下文互等），HTTP 接受循环也不在 UI 上下文运行；进程被强杀/崩溃的残留不自动改 qB，记为限制与待验。损坏容器（如空 `mvhd`）探测失败时回落普通下载并清理会话/恢复策略。
+- 完成时若播放器仍在读，先恢复本次策略，供流持续到播放器结束。应用正常退出时在后台线程执行会话关闭与恢复（避免 UI 同步上下文互等），HTTP 接受循环也不在 UI 上下文运行；退出/回滚的恢复失败会写入同步记录，`ShutdownAsync` 取锁超时则记录并放弃并发恢复；进程被强杀/崩溃的残留不自动改 qB，记为限制与待验。损坏容器（如空 `mvhd`）探测失败时回落普通下载并清理会话/恢复策略。
 
 ## 验证计划
 
@@ -60,8 +60,8 @@
 
 ## 验证记录（2026-12-29，本机隔离）
 
-- 构建：worktree `pc-b-dsh-req-042`，`dotnet build MikanDesk/MikanDesk.csproj -c Release`、`Tests/Desktop/DesktopTests.csproj`、`Tests/Streaming/StreamingTests.csproj` 均 0 警告 0 错误。证据日志在本机忽略区 `.dsh/`（不入 Git）：`req042-final-build.log`、`req042-final-desktop.log`、`req042-final-stream.log`、`req042-final-downloader.log`、`req042-final-switch.log`、`req042-final-login.log`、`req042-lab5.log`、`req042-lab6.log`；早期探索轮 `req042-lab2.log`、`req042-lab3.log`、`req042-lab4.log` 为旧测试集（128/128/130 项）留档，最终计数以 lab5/lab6 为准。
-- Desktop：**1496** 项通过 = main 基线 1476（cc54851）+ 本次 20 项（`Tests/Desktop/StreamingDeskTests.cs`，替身 qB + 真实回环 HTTP + `PreviewPlayback`，不启动真实播放器）。覆盖：未完成任务进入边看；只切换两个下载策略且不发 add/start/stop；列表「正在缓冲」；就绪后自动启动回环 URL；列表「可播放」；右键菜单「退出边看」；退出后恢复本次策略；状态栏提示；全局暂停拒绝进入且不改策略；外部任务不进入；不支持容器保留普通下载且不改 qB 策略；OP/ED 补充任务、双语候选、待替换升级不进入；系统默认播放器不进入；`Host.PlayStream` 传 URL 并附带已有字幕参数；应用退出路径（`ShutdownStreamsForExit`，真实 WinForms 同步上下文）在 3 秒内恢复策略并关闭会话。
+- 构建：worktree `pc-b-dsh-req-042`，`dotnet build MikanDesk/MikanDesk.csproj -c Release`、`Tests/Desktop/DesktopTests.csproj`、`Tests/Streaming/StreamingTests.csproj` 均 0 警告 0 错误。证据日志在本机忽略区 `.dsh/`（不入 Git）：`req042-final-build.log`、`req042-final-desktop.log`、`req042-final-stream.log`、`req042-final-downloader.log`、`req042-final-switch.log`、`req042-final-login.log`、`req042-lab5.log`、`req042-lab6.log`、`req042-lab7.log`；早期探索轮 `req042-lab2.log`、`req042-lab3.log`、`req042-lab4.log` 为旧测试集（128/128/130 项）留档，最终计数以 lab5/lab6 为准。
+- Desktop：**1496** 项通过 = main 基线 1476（cc54851）+ 本次 20 项（`Tests/Desktop/StreamingDeskTests.cs`，替身 qB + 真实回环 HTTP + `PreviewPlayback`，不启动真实播放器；退出回归显式安装 `WindowsFormsSynchronizationContext`，使阻塞等待真实面对 UI 上下文）。覆盖：未完成任务进入边看；只切换两个下载策略且不发 add/start/stop；列表「正在缓冲」；就绪后自动启动回环 URL；列表「可播放」；右键菜单「退出边看」；退出后恢复本次策略；状态栏提示；全局暂停拒绝进入且不改策略；外部任务不进入；不支持容器保留普通下载且不改 qB 策略；OP/ED 补充任务、双语候选、待替换升级不进入；系统默认播放器不进入；`Host.PlayStream` 传 URL 并附带已有字幕参数；应用退出路径（`ShutdownStreamsForExit`，真实 WinForms 同步上下文）在 3 秒内恢复策略并关闭会话。
 - 独立流式测试 `Tests/Streaming`（不接真实 qB 的 **131** 项）：MKV/WebM、MP4 前置/尾部 moov、TS 的容器头/索引/连续前缀判定；空 `mvhd` 损坏 MP4 不抛异常并回落普通下载；预分配大小、整体百分比和 state=1 不算可读；多文件偏移与共享分片；目标缓冲按码率估计与边界；HTTP 206/200/416/HEAD/404/405、Range、开放结尾逐块验证、未下片段等待、state=1 不读、暂停与恢复、客户端关闭释放等待、`!qB`→最终名与库内移动、令牌；未完成时优先 `!qB` 而非同名旧最终文件、完成后优先最终文件；协调器的策略进入/退出、只恢复用户未再改动的项（观察到用户关掉又开回也视为用户改动、不恢复）、暂停/排队不恢复、完成后改名继续供流、目录移出库退出、播放器进程退出、播放器启动失败不报已开始并恢复、应用关闭恢复。
 - 真实 qB 隔离实验（`--lab`，最终 head 两轮各 **135** 项 = 131 非实验 + 4 项实验断言全部通过；`req042-lab5.log`、`req042-lab6.log`）：临时 profile、仅回环、DHT/PeX/LSD 关闭、私有合成种子、本地 webseed 限速 3 MiB/s 共享、2 MiB/s 的 HTTP 读取器模拟播放；主片 16 MiB 合成 MKV、同盘另一任务 8 MiB。
 
@@ -72,7 +72,7 @@
   | 2 | 普通下载 | 13242 ms | 10155 ms | 13242 ms | 7188 ms | 1.43 MiB/s | 0 | 通过 | 0 / — |
   | 2 | 边下边看 | 10255 ms | 10258 ms | 13233 ms | 7230 ms | 1.40 MiB/s | 0 | 通过 | 2 / 已恢复 |
 
-  说明：普通下载按既有行为只在完成后播放，故首帧等待取完成时刻；边下边看两轮在完成前约 3.0 秒开始供流，2 MiB/s 读取无 >250 ms 等待；另一任务约 7.2 s 两种模式相近（早期探索轮曾同时出现 7.2/10.2 s），未观察到稳定影响差异；主片均速样本为下载中 `dlspeed>0` 的均值，不是峰值；qB 检查/连接启动开销约 6 秒两模式均含；两轮完整性通过、进入后两项策略为真且结束恢复。
+  最终 head 另跑 `req042-lab7.log`（135 项）：普通首帧 13208 ms、探测可播 10165 ms、主任务 13208 ms、另一任务 7185 ms、均速 1.41 MiB/s；边看首帧 10206 ms、主任务 13273 ms、另一任务 7217 ms、均速 1.41 MiB/s、卡顿 0、播放读完 18223 ms；完整性通过、策略已恢复。说明：普通下载按既有行为只在完成后播放，故首帧等待取完成时刻；边下边看两轮在完成前约 3.0 秒开始供流，2 MiB/s 读取无 >250 ms 等待；另一任务约 7.2 s 两种模式相近（早期探索轮曾同时出现 7.2/10.2 s），未观察到稳定影响差异；主片均速样本为下载中 `dlspeed>0` 的均值，不是峰值；qB 检查/连接启动开销约 6 秒两模式均含；两轮完整性通过、进入后两项策略为真且结束恢复。
 - qB 版本：实验实际使用本机已装 **qBittorrent 5.3.2**（`C:\Program Files\qBittorrent\qbittorrent.exe`，独立临时 profile）。嵌入式 5.3.1 与应用正在运行的内置 qB 为同一二进制；观察到本机已有运行中的 5.3.1 实例时，另起 5.3.1 临时实例会立即退出——本次未停止用户正在运行的内置 qB（不改用户任务/现场），故 **5.3.1 实机实验未完成**；`pieceStates`/`seq_dl`/`f_l_piece_prio` 语义在 5.3.2 上实测，5.3.1 只按 WebUI API 5.0+ 文档与 fake qB 单测覆盖。实验期间未改用户 qB 任务、目录、配置与账号。另在 5.3.2 上观察到 `app/setPreferences` 立即读回尚未生效（实验改用 INI 限速，未改产品 `SetProfile`）；5.3.1 既有 `SetProfile` 本项未重验。
 - 未验证/限制：真实 PotPlayer/VLC 的窗口首帧、拖动、断网、完成改名/移动、字幕挂载未实机；真实 tracker/peer 片源、MP4 尾部 moov 真实文件、多文件合集、安装版与原生长路径播放未测；边看只覆盖本次进程内正常退出路径，强制结束/崩溃后 qB 顺序与首尾片标志可能保留；`pieceStates` 读取缓存约 150 ms，期间其他程序强制重校验存在短暂竞态；用户把开关关掉又开回恰好落在两次轮询之间无法区分（一旦观察到偏离即不再恢复）；「系统默认」与未检测到可用播放器不进入边看；真实播放器 HTTP/Range 兼容与字幕挂载仍待实测。
 

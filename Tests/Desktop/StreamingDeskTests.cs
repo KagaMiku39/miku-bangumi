@@ -145,7 +145,12 @@ partial class Desk {
             var arm=desk.Play(hash);StreamPump(arm);
             DesktopTests.Check(arm.GetAwaiter().GetResult()&&qb.Seq&&qb.First&&desk.Streams.Has(hash),"REQ-042 session armed before the exit test");
             var exitWatch=Stopwatch.StartNew();
-            desk.ShutdownStreamsForExit();
+            // DoEvents above uninstalls WindowsFormsSynchronizationContext; install
+            // it explicitly so the blocking Wait really faces the UI context.
+            var previousContext=SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+            try{desk.ShutdownStreamsForExit();}
+            finally{SynchronizationContext.SetSynchronizationContext(previousContext);}
             exitWatch.Stop();
             DesktopTests.Check(!qb.Seq&&!qb.First,"REQ-042 FormClosing restores the streaming flags on the real UI path");
             DesktopTests.Check(exitWatch.ElapsedMilliseconds<3000,"REQ-042 FormClosing does not block on the sync-context timeout");
