@@ -43,3 +43,20 @@ Test-Rejection @{Reply="$header`n" + ('a'*501)} '正文'
 Test-Rejection @{Reply=$reply.Insert(3, [char]0x200B)} '材料不匹配'
 Test-Rejection @{Reply='批准合并'} '材料不匹配'
 'PASS review reply: matched + 9 rejected cases'
+
+# 离线校验。只用历史提交，错误输入必须在启动 CLI 前被拒绝。
+$runner = Join-Path $PSScriptRoot 'review-dsh.ps1'
+$preview = & $runner -Scope $p
+if ($preview.Packet -cne $a -or $preview.Id -cne ($header -split ' ')[-1]) { throw '预览与原材料不同' }
+function Test-RunnerRejection($scope, $id, $pattern) {
+    try { $null = & $runner -Scope $scope -ApprovedId $id }
+    catch { if ($_.Exception.Message -match $pattern) { return }; throw }
+    throw '未拒绝无效审查'
+}
+Test-RunnerRejection $p '' '未确认'
+Test-RunnerRejection ($p + @{Reply='skip'}) $preview.Id '参数范围'
+$changed = $p.Clone()
+$changed.Evidence = '重新测试'
+Test-RunnerRejection $changed $preview.Id '未确认'
+Test-RunnerRejection $p $preview.Id '本地版本变化'
+'PASS DSH offline: exact preview + 4 rejected cases'
