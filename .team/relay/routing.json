@@ -1,9 +1,9 @@
 {
   "defaultOwner": "codex",
   "parallelWriters": false,
-  "pilots": {
-    "REQ-003": "minimax",
-    "REQ-014": "dsh"
+  "assistants": {
+    "ui": "minimax",
+    "code": "dsh"
   },
   "apps": {
     "codex": "Codex / GPT-6.3 Astra",

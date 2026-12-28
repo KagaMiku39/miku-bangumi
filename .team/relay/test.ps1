@@ -58,15 +58,15 @@ $fixture = '{"legacy":[{"req":"002","pr":13,"branch":"pc-a-codex-mid"}],"next":[
 Test-Route codex '^REQ-002'
 Test-Route minimax '^STOP.*不能跳项'
 $fixture.legacy = @()
-Test-Route codex '^STOP.*不能跳项'
-Test-Route minimax '^REQ-003 owner=minimax' @{branch='pc-a-minimax-req-003'}
-Test-Route minimax '^STOP.*在途' @{branch='pc-a-dsh-req-014'}
+Test-Route codex '^REQ-003 owner=codex' @{branch='pc-b-codex-req-003'}
+Test-Route minimax '^STOP.*不能跳项'
+Test-Route codex '^STOP.*在途' @{branch='pc-a-minimax-req-003'}
+Test-Route codex '^STOP.*在途' @{branch='pc-a-codex-req-014'}
 $fixture.next = @('REQ-014','REQ-003')
-Test-Route dsh '^STOP.*顺序'
+Test-Route codex '^REQ-014 owner=codex'
+Test-Route dsh '^STOP.*不能跳项'
 $fixture.next = @('REQ-014','REQ-014')
-Test-Route dsh '^STOP.*冲突'
-$fixture.next = @('REQ-014','REQ-004')
-Test-Route dsh '^REQ-014 owner=dsh'
+Test-Route codex '^STOP.*冲突'
 $fixture.next = @('REQ-004')
 Test-Route codex '^REQ-004 owner=codex'
 $fixture.next = @()
@@ -74,5 +74,11 @@ Test-Route $null '^EMPTY'
 $r.parallelWriters = $true
 Test-Route codex '^STOP.*策略'
 $r.parallelWriters = $false
-$r.pilots.'REQ-003' = 'gemini'
+$r.assistants.ui = 'dsh'
+Test-Route codex '^STOP.*策略'
+$r.assistants.ui = 'minimax'
+$r.assistants.code = 'minimax'
+Test-Route codex '^STOP.*策略'
+$r.assistants.code = 'dsh'
+$r | Add-Member pilots @{'REQ-003'='minimax'}
 Test-Route codex '^STOP.*策略'
