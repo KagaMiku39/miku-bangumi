@@ -140,7 +140,12 @@ internal static partial class Setup {
 static class InstallerTestRunner {
     [STAThread]
     static int Main(){
-        try{Setup.TransactionTests.Run(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'));return 0;}
+        try{
+            var root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+            Setup.TransactionTests.Run(root);
+            Setup.AppUpdateTests.Run(root);
+            return 0;
+        }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
 }
