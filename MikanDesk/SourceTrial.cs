@@ -1,6 +1,7 @@
 // Speeds here are bytes per second. Tracker counts are used only for discovery.
 sealed class SourceTrial {
     internal const int PartialSeconds=180;
+    internal const int WindowMs=30000;
     internal static bool Supported(Job j)=>!j.Local&&j.MainVideo==null&&j.Episode>0&&j.Origin is
         JobOrigin.AutoFollow or JobOrigin.DirectSelection or JobOrigin.ManualPlan or JobOrigin.Backfill;
     internal static bool Running(Transfer? t)=>t is {progress:>=0 and <1,dl_limit:0 or -1,
@@ -26,19 +27,22 @@ sealed class SourceTrial {
     internal bool Wins(DirectSwitch change,Transfer old,Transfer next,long now){
         if(last>=0&&(now-last>10000||now<last||old.downloaded<oldBytes||next.downloaded<newBytes))Reset();
         last=now;oldBytes=old.downloaded;newBytes=next.downloaded;
-        if(next.downloaded==0||next.state is not ("downloading" or "stalledDL" or "forcedDL" or "stoppedUP" or "uploading" or "stalledUP" or "queuedUP" or "pausedUP")){
+        bool done=next.progress==1&&next.amount_left==0;
+        bool downloading=next.state is "downloading" or "stalledDL" or "forcedDL";
+        bool seeding=next.state is "stoppedUP" or "uploading" or "stalledUP" or "queuedUP" or "pausedUP";
+        bool partial=next.progress is >=0 and <1&&next.amount_left>0;
+        if(next.downloaded<=0||!(downloading&&(partial||done)||seeding&&done)){
             Reset();return false;
         }
         samples.Enqueue((now,oldBytes,newBytes));
-        while(samples.Count>1&&samples.ElementAt(1).Time<=now-30000)samples.Dequeue();
+        while(samples.Count>1&&samples.ElementAt(1).Time<=now-WindowMs)samples.Dequeue();
         var first=samples.Peek();
         long ms=now-first.Time;
-        bool done=next.progress==1&&next.amount_left==0;
-        if(ms<30000&&!done)return false;
-        if(!done&&(next.amount_left<=0||next.state=="stalledDL"))return false;
+        if(ms<WindowMs&&!done)return false;
+        if(!done&&next.state=="stalledDL")return false;
         // A completed torrent may finish between polls. Use a conservative
         // lower bound from submission when there is no full measurement window.
-        long newRate=ms<30000?(long)(next.downloaded/Math.Max(1,(DateTime.UtcNow-change.AttemptUtc).TotalSeconds)):
+        long newRate=ms<WindowMs?(long)(next.downloaded/Math.Max(1,(DateTime.UtcNow-change.AttemptUtc).TotalSeconds)):
             (long)((newBytes-first.New)*1000d/ms);
         long oldRate=ms<=0?0:(long)((oldBytes-first.Old)*1000d/ms);
         return Faster(change.OriginalRate,Math.Max(oldRate,old.dlspeed),newRate,

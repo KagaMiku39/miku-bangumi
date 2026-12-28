@@ -74,8 +74,6 @@ static class DirectStore {
         finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
 }
-record DirectRelease(string Source,string Title,string Hash,string TorrentUrl,string Magnet,int Episode,int Score,long Size,int Seeders=0,
-    bool Sidecar=false,bool CrossVersion=false,string? ExtraLabel=null);
 
 partial class Desk {
     static readonly HttpClient DirectHttp=CreateDirectHttp();

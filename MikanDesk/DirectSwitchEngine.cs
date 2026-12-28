@@ -24,7 +24,12 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
             warn($"换源 · {old.Name} 第 {old.Episode} 集 · 备选未入队，保留原任务，稍后尝试其他来源");
         }
     }
-    internal void InterruptSample()=>comparison.Reset();
+    bool missedPoll;
+    long? recoveryUntil;
+    internal void InterruptSample(bool lostPoll=false){
+        comparison.Reset();absent.Reset();
+        if(lostPoll&&live.Count>0)missedPoll=true;
+    }
     readonly HashSet<string> live=new();
     static bool Equal(string a,string b)=>StringComparer.OrdinalIgnoreCase.Equals(a,b);
     internal bool Owned(Job job)=>!state.DownloadsPaused&&SourceTrial.Supported(job)&&
@@ -98,7 +103,7 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
             Attempt=attempt,OriginalRate=Math.Max(baseline??0,task.dlspeed),Partial=partial,Floor=floor,
             LowerTier=newTier<oldTier?newTier:0
         };
-        comparison.Reset();promoted=false;
+        comparison.Reset();promoted=false;missedPoll=false;recoveryUntil=null;
         bool sent=false;
         try{
             files.Reserve(change);
@@ -128,6 +133,10 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
         var old=change.OldJob;var next=change.NewJob;
         if((!change.Pending()&&!change.AwaitingReceipt)||state.DirectSwitches.GetValueOrDefault(old.Key)!=change)return;
         bool local=live.Contains(old.Key);
+        // Completion reads share the comparison deadline. Only a successful
+        // poll below can grant an extension, never a failed read.
+        bool Expired(long now)=>DateTime.UtcNow-change.AttemptUtc>=TimeSpan.FromMinutes(3)&&
+            !(local&&now<recoveryUntil);
         try{
             var previous=list.SingleOrDefault(t=>Equal(t.hash,old.Hash));
             var current=list.SingleOrDefault(t=>Equal(t.hash,next.Hash));
@@ -140,12 +149,29 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
                     return;
                 }
             }
+            // Reading file metadata may span a disconnect. Recheck both
+            // transfers after that await, before deciding which one to keep.
+            (string Name,long Size)? video=null;
+            if(current is {progress:1,amount_left:0}&&!change.AwaitingReceipt&&allowed()&&Owned(old)){
+                try{
+                    video=await client.TrialVideo(next.Hash);
+                    list=await client.List();
+                }catch(Exception ex)when(ex is System.Net.Http.HttpRequestException or TaskCanceledException or IOException){
+                    InterruptSample();
+                    if(!Expired(clock?.Invoke()??Environment.TickCount64))return;
+                    throw;
+                }
+                if(state.DirectSwitches.GetValueOrDefault(old.Key)!=change)return;
+                previous=list.SingleOrDefault(t=>Equal(t.hash,old.Hash));
+                current=list.SingleOrDefault(t=>Equal(t.hash,next.Hash));
+            }
             if(previous==null||!DirectSwitchFiles.Same(old.Folder,previous.save_path)||next.Origin!=old.Origin||next.Local||
                 old.Episode!=next.Episode||!files.Matches(change)||current==null||
                 !DirectSwitchFiles.Same(DirectSwitchFiles.Folder(root,old,next.Hash),next.Folder)||
                 !DirectSwitchFiles.Isolated(next,current)||!Free(next.Folder,list,next.Hash)||
                 state.Jobs.Values.Any(j=>Equal(j.Hash,next.Hash)||DirectSwitchFiles.Overlaps(j.Folder,next.Folder))||
-                state.ExternalJobs.ContainsKey(next.Hash)||current.dl_limit is not (0 or -1)){
+                state.ExternalJobs.ContainsKey(next.Hash)||state.DirectAddIntents.Values.Any(i=>Equal(i.Release.Hash,next.Hash))||
+                current.dl_limit is not (0 or -1)){
                 Uncertain(change,"任务、路径或运行条件已变化");return;
             }
             async Task Keep(string reason){
@@ -180,6 +206,7 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
             }
             if(current.state=="queuedDL"&&!promoted&&local&&current.priority>0&&
                 DateTime.UtcNow-change.AttemptUtc<TimeSpan.FromMinutes(3)){
+                comparison.Reset();
                 if(state.AutomaticOrder.Count==0){
                     promoted=true;
                     await client.Prioritize(next.Hash);
@@ -195,17 +222,20 @@ sealed class DirectSwitchEngine(State state,DirectShadow shadow,DirectSwitchFile
                     return;
                 }
             }
-            if(!comparison.Wins(change,previous,current,clock?.Invoke()??Environment.TickCount64)){
-                if(DateTime.UtcNow-change.AttemptUtc>=TimeSpan.FromMinutes(3))await Keep("备选没有明显提速或无法更早完成");
+            // A disconnect near the deadline must leave time for a fresh
+            // comparison. Grant at most one bounded extension per live trial.
+            long now=clock?.Invoke()??Environment.TickCount64;
+            var age=DateTime.UtcNow-change.AttemptUtc;
+            if(missedPoll&&local&&age>=TimeSpan.FromMinutes(3)-TimeSpan.FromMilliseconds(SourceTrial.WindowMs))
+                recoveryUntil??=now+SourceTrial.WindowMs+10000;
+            missedPoll=false;
+            if(!comparison.Wins(change,previous,current,now)){
+                if(Expired(now))
+                    await Keep("备选没有明显提速或无法更早完成");
                 return;
             }
-            if(current.progress==1){
-                var videos=await client.CompletedVideos(next.Hash);
-                if(videos.Length!=1||!DirectSwitchFiles.Overlaps(next.Folder,Path.GetFullPath(Path.Combine(next.Folder,videos[0])))||
-                    !File.Exists(Path.Combine(next.Folder,videos[0]))){
-                    await Keep("备选文件未就绪");return;
-                }
-                if(!allowed()||!Owned(old)){await Keep("原任务或运行条件变化");return;}
+            if(current.progress==1&&!DirectSwitchFiles.Complete(next,current,video)){
+                await Keep("备选文件未就绪");return;
             }
             Record(change with{Phase=DirectSwitchPhase.Verified});
             if(!allowed()||!Owned(old))throw new OperationCanceledException();

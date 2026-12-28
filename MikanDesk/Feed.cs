@@ -30,6 +30,8 @@ record DirectSwitch(Job OldJob,Job NewJob,DirectSwitchPhase Phase,DateTime Attem
     public bool AwaitingReceipt {get;init;}
     public bool Pending()=>Phase is DirectSwitchPhase.Prepared or DirectSwitchPhase.Submitted or DirectSwitchPhase.Verified;
 }
+record DirectRelease(string Source,string Title,string Hash,string TorrentUrl,string Magnet,int Episode,int Score,long Size,int Seeders=0,
+    bool Sidecar=false,bool CrossVersion=false,string? ExtraLabel=null);
 // Written before a qB add mutation. The episode stays owned by this exact hash
 // until a fresh qB list confirms it and the job is committed to Jobs.
 sealed record DirectAddIntent(string Key,string SubscriptionId,string Title,DirectRelease Release,string Folder,
