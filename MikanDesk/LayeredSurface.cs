@@ -23,13 +23,7 @@ sealed class LayeredSurface : IDisposable {
     IntPtr dc,handle,old;
     internal Bitmap Frame {get;}
     [DllImport("user32.dll")]static extern bool PrintWindow(IntPtr hwnd,IntPtr target,uint flags);
-    [DllImport("gdi32.dll")]static extern bool BitBlt(IntPtr dst,int x,int y,int w,int h,IntPtr src,int left,int top,uint op);
     internal bool CaptureWindow(IntPtr window)=>PrintWindow(window,dc,2);
-    internal void CopyTo(Graphics g,Point offset){
-        var target=g.GetHdc();
-        try{BitBlt(target,offset.X,offset.Y,Frame.Width,Frame.Height,dc,0,0,0x00CC0020);}
-        finally{g.ReleaseHdc(target);}
-    }
     internal LayeredSurface(Size size,bool opaque=false){
         dc=CreateCompatibleDC(IntPtr.Zero);
         if(dc==IntPtr.Zero)throw new OutOfMemoryException();
