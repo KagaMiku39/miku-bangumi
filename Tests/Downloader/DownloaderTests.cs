@@ -37,6 +37,10 @@ static class DownloaderTests
     }
 
     static async Task Main(){
+        var offline=Make(new ScriptedHandler((_,n)=>Task.FromResult(ScriptedHandler.Json(n==1?
+            """{"dl_rate_limit":0,"connection_status":"disconnected"}""":
+            """{"dl_rate_limit":0,"connection_status":"firewalled"}"""))));
+        Check(!await offline.UnrestrictedDownload()&&await offline.UnrestrictedDownload(),"offline sample excluded, firewalled recovers");
         await TransientRecovery();
         await RetryCapAndSchedule();
         await RealDelayBounded();

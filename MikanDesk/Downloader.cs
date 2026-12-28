@@ -203,10 +203,14 @@ class Downloader {
         Listed?.Invoke(rows);
         return rows;
     }
-    internal async Task<bool> UnrestrictedDownload(){
+    internal async Task<bool> UnrestrictedDownload()=>await TransferReady()==true;
+    // qB's listener status is a negative signal only. A local API response
+    // (even "connected") cannot establish Internet reachability or egress.
+    internal async Task<bool?> TransferReady(){
         var info=await Read<JsonElement>("transfer/info");
         if(!info.TryGetProperty("dl_rate_limit",out var limit)||!limit.TryGetInt64(out long value))
             throw new InvalidDataException("无法确认下载限速");
+        if(!info.TryGetProperty("connection_status",out var status)||status.GetString() is not ("connected" or "firewalled"))return null;
         return value==0;
     }
     public async Task SetProfile(Profile target){

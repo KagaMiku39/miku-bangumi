@@ -25,7 +25,7 @@ sealed class Phase54Qb:HttpMessageHandler {
         string path=request.RequestUri!.AbsolutePath;
         if(path=="/app/version")return new(){Content=new StringContent("v5.0.0")};
         if(path=="/auth/login")return new(){Content=new StringContent("Ok.")};
-        if(path=="/transfer/info")return new(){Content=new StringContent("""{"dl_rate_limit":0}""",Encoding.UTF8,"application/json")};
+        if(path=="/transfer/info")return new(){Content=new StringContent("""{"dl_rate_limit":0,"connection_status":"connected"}""",Encoding.UTF8,"application/json")};
         if(path=="/torrents/info"){
             Lists++;
             return new(){Content=new StringContent(JsonSerializer.Serialize(Tasks.ToArray()),Encoding.UTF8,"application/json")};

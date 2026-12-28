@@ -10,7 +10,7 @@ sealed class DirectAddQb:HttpMessageHandler {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
             string path=request.RequestUri!.AbsolutePath;
             if(path is "/app/version" or "/auth/login")return new(){Content=new StringContent("Ok.")};
-            if(path=="/transfer/info")return new(){Content=new StringContent("""{"dl_rate_limit":0}""",Encoding.UTF8,"application/json")};
+            if(path=="/transfer/info")return new(){Content=new StringContent("""{"dl_rate_limit":0,"connection_status":"connected"}""",Encoding.UTF8,"application/json")};
             if(path=="/torrents/info")return new(){Content=new StringContent(JsonSerializer.Serialize(Tasks),Encoding.UTF8,"application/json")};
             if(path=="/torrents/add"){
                 string body=await request.Content!.ReadAsStringAsync(token);
