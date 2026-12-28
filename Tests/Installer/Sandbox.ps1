@@ -72,7 +72,7 @@ try{
     Confirm-MikuTest ($desktopShortcut.TargetPath -eq $app -and ($desktopShortcut.IconLocation -replace ' *, *0$','') -eq "$target\miku-tray.ico") 'desktop uses the dedicated app icon'
     foreach($asset in $assets){Confirm-MikuTest (Test-Path -LiteralPath "$target\$asset") "installed resource $asset"}
     $qtime=(Get-Item $qb).LastWriteTimeUtc
-    $fixture=@('state.json','library.json','modes.json','qb\profile\fixture','seeds\fixture','covers\fixture','calendar\fixture','personal.bin','qb.key','Anime\episode.mp4','unrelated.txt')
+    $fixture=@('state.json','library.json','modes.json','qb\profile\fixture','seeds\fixture','covers\fixture','calendar\fixture','personal.bin','personal.new','pack-holds.json','state.json.corrupt','qb.key','Anime\episode.mp4','unrelated.txt')
     foreach($rel in $fixture){
         $path=Join-Path $target $rel
         $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
@@ -95,6 +95,23 @@ try{
     Confirm-MikuTest ((Get-ItemProperty $reg).DisplayVersion -eq $version -and (Get-ItemProperty $reg).NoRepair -eq 1) 'retry registers actual installed version'
     foreach($asset in $newAssets){Confirm-MikuTest (@($updated | Where-Object {$_.EndsWith(" $asset")}).Count -eq 1) "upgrade records ownership of $asset"}
     Confirm-MikuTest (((Get-Item $qb).LastWriteTimeUtc -eq $qtime) -and ((Get-Item $pot).LastWriteTimeUtc -eq $before)) 'upgrade skips installed engines and player'
+    # The desktop app's Settings toggle rewrites the Startup link with different
+    # bytes, so its hash no longer matches the receipt. The uninstall below must
+    # still remove this app-owned login entry.
+    Remove-Item -LiteralPath $auto
+    $ws=New-Object -ComObject WScript.Shell
+    try{
+        $rewritten=$ws.CreateShortcut($auto)
+        try{
+            $rewritten.TargetPath=$app
+            $rewritten.Arguments='--tray'
+            $rewritten.WorkingDirectory=$target
+            $rewritten.Description='米库追番（登录后最小化到托盘）'
+            $rewritten.Save()
+        }finally{[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($rewritten)}
+    }finally{[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($ws)}
+    $receiptStartup=@($updated | Where-Object {$_.EndsWith(' Startup')})[0].Split(' ')[0]
+    Confirm-MikuTest ((Get-FileHash $auto).Hash -ne $receiptStartup) 'app-created login link differs from receipt hash'
     [IO.File]::WriteAllText("$target\使用说明.txt",'custom')
     $result=Start-Process $ps -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}\Uninstall.ps1"' -f $target),'-SandboxTest') -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput C:\Results\remove.txt
     Confirm-MikuTest ($result.ExitCode -eq 0 -and !(Test-Path $app) -and !(Test-Path $qb) -and !(Test-Path $reg) -and !(Test-Path $link) -and !(Test-Path $auto)) 'uninstall removes owned files, links and registration'

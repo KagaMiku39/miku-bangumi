@@ -18,7 +18,8 @@ static class Host {
             Root=File.Exists("state.json")&&Directory.Exists(@"D:\Anime")?@"D:\Anime":ChooseRoot();
             File.WriteAllText("library.path",Root);
         }
-        if(!Path.IsPathFullyQualified(Root)||Root.StartsWith(@"\\")||Path.GetPathRoot(Root)==Root||Path.GetFileName(Root)!="Anime")throw new InvalidDataException();
+        if(!Path.IsPathFullyQualified(Root)||Root.StartsWith(@"\\")||Path.GetPathRoot(Root)==Root||
+           !String.Equals(Path.GetFileName(Root),"Anime",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
         Root=Path.GetFullPath(Root);
         if(Directory.CreateDirectory(Root).Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException();
         if(File.Exists("engine.port")){
@@ -35,6 +36,8 @@ static class Host {
         p=Path.GetFullPath(p);
         if(!String.Equals(Path.GetFileName(p),"Anime",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("下载目录末级名称需为 Anime。");
         if(new DriveInfo(Path.GetPathRoot(p)!).DriveType!=DriveType.Fixed)throw new InvalidDataException("请选择本地固定磁盘。");
+        // Save the canonical "Anime" spelling the installer also writes.
+        p=Path.Combine(Path.GetDirectoryName(p)!,"Anime");
         if(Directory.CreateDirectory(p).Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException("下载目录不能是链接。");
         File.WriteAllText("library.path",p);Root=p;
     }

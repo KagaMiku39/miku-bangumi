@@ -96,7 +96,43 @@ internal static partial class Setup {
             var destination=Path.Combine(root,@"other\Anime");
             Check(File.ReadAllText(pointer)==destination&&Directory.Exists(destination)&&File.ReadAllText(media)=="media",
                 "explicit new library uses Host spelling and retains old video");
+            RunOwnedAdoption(root);
+            RunLegacyAdoption(root);
             Console.WriteLine("Installer transaction tests: "+passed+" passed");
+        }
+        static void RunOwnedAdoption(string root){
+            // A fresh install into a folder that already holds a byte-identical
+            // shipped file must adopt that file into the receipt; otherwise a
+            // later update that changes the file refuses it as unowned and an
+            // uninstall leaves it behind.
+            var target=Path.Combine(root,"adopt");
+            Directory.CreateDirectory(target);
+            var resource=Path.Combine(target,"miku.jpg");
+            File.WriteAllText(resource,"miku.jpg1");
+            Target=target;AnimeTarget=null;
+            Commit(Stage(root,"1"),null,null,delegate{});
+            var receipt=File.ReadAllLines(Path.Combine(target,Receipt));
+            Check(Array.Exists(receipt,l=>l.EndsWith(" miku.jpg",StringComparison.Ordinal)),
+                "pre-existing identical payload file is recorded as owned");
+            Commit(Stage(root,"2"),null,null,delegate{});
+            Check(File.ReadAllText(resource)=="miku.jpg2","recorded pre-existing file updates with a later version");
+        }
+        static void RunLegacyAdoption(string root){
+            // A pre-receipt installation upgraded in place keeps ownership of
+            // files that happen to already match the new payload, so the next
+            // update can still replace them when that resource changes.
+            var target=Path.Combine(root,"legacy");
+            Directory.CreateDirectory(target);
+            File.Copy(Path.Combine(root,"MikuFixture.dll"),Path.Combine(target,AppFile));
+            var resource=Path.Combine(target,"miku.jpg");
+            File.WriteAllText(resource,"miku.jpg1");
+            Target=target;AnimeTarget=null;
+            Commit(Stage(root,"1"),null,null,delegate{});
+            var receipt=File.ReadAllLines(Path.Combine(target,Receipt));
+            Check(Array.Exists(receipt,l=>l.EndsWith(" miku.jpg",StringComparison.Ordinal)),
+                "legacy upgrade records identical shipped files as owned");
+            Commit(Stage(root,"2"),null,null,delegate{});
+            Check(File.ReadAllText(resource)=="miku.jpg2","legacy-owned file updates with a later version");
         }
     }
 }
