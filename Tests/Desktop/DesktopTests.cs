@@ -549,6 +549,7 @@ static partial class DesktopTests {
         ExercisePhase54SourceSwitchFuzz();
         Desk.ExerciseSyncAcceptance();
         Desk.ExerciseSearchErrorRetention();
+        Desk.ExercisePauseConsistency();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }
