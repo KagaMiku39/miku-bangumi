@@ -1,6 +1,11 @@
-"""Opt-in local-only qBittorrent 5 lab. Supply the executable, never a profile."""
+"""Opt-in local-only qBittorrent 5 lab. Supply the executable, never a profile.
+
+The executable is run from its supplied path, not copied to a fresh temporary
+directory per run: Windows Firewall identifies programs by full executable
+path, so a random path would trigger its allow prompt on every run.
+"""
 import base64, secrets
-import hashlib, http.client, http.server, json, os, shutil, socket, subprocess
+import hashlib, http.client, http.server, json, os, socket, subprocess
 import sys, tempfile, threading, time, urllib.parse
 from pathlib import Path
 
@@ -150,7 +155,9 @@ Port={p}
 LocalHostAuth=true
 UseUPnP=false
 """, encoding="utf8")
-    binary = shutil.copy(exe, root/"qbittorrent.exe")
+    binary = Path(exe).resolve()
+    if not binary.is_file():
+        raise FileNotFoundError(f"qBittorrent executable not found: {binary}")
     env = dict(os.environ)
     for key in list(env):
         if key.lower().endswith("_proxy"):
