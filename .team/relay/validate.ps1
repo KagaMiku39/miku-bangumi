@@ -33,7 +33,7 @@ function Assert-RelayState($Queue, $Device, $LocalMain, $RemoteMain, $Automation
         }
     }
     foreach ($req in $Queue.next) {
-        if ($req -notmatch '^REQ-\d{3,}$' -or $req -in $Queue.paused -or $req -in 'REQ-015','REQ-028','REQ-037') { throw '队列含未批准项' }
+        if ($req -notmatch '^REQ-\d{3,}$' -or $req -in $Queue.paused -or $req -in 'REQ-015','REQ-028') { throw '队列含未批准项' }
     }
     $items = if ($null -ne $Snapshot) { $Snapshot } else { $Queue.legacy }
     if ($null -ne $Snapshot) {
@@ -48,7 +48,7 @@ function Assert-RelayState($Queue, $Device, $LocalMain, $RemoteMain, $Automation
 
 # 路由只解析规范队首。GitHub merged 和在途唯一性由调用者先核对。
 function Get-RelayRoute($Queue, $Routing, $Agent, $Snapshot) {
-    if ($Routing.defaultOwner -isnot [string] -or $Routing.defaultOwner -cne 'codex' -or
+    if ($Routing.defaultOwner -isnot [string] -or $Routing.defaultOwner -cne 'any' -or
         $Routing.parallelWriters -isnot [bool] -or $Routing.parallelWriters -or
         @($Routing.psobject.Properties).Count -ne 4 -or
         @($Routing.assistants.psobject.Properties).Count -ne 2 -or
@@ -58,11 +58,12 @@ function Get-RelayRoute($Queue, $Routing, $Agent, $Snapshot) {
     foreach ($id in 'codex','minimax','dsh') {
         if ($Routing.apps.$id -isnot [string] -or !$Routing.apps.$id.Trim() -or $Routing.apps.$id -match 'gemini') { throw '入口无效' }
     }
+    if ($Agent -and $Agent -cnotin 'codex','minimax','dsh') { throw '路由策略无效' }
     if ($Queue.legacy -isnot [array] -or $Queue.next -isnot [array] -or $Queue.paused -isnot [array]) { throw '队列类型错误' }
     $seen = @{}
     foreach ($item in $Queue.legacy) {
         $key = "REQ-$($item.req)"
-        if ($item.branch -cnotmatch '^pc-[ab]-codex-' -or $item.req -notmatch '^[0-9]{3,}$' -or
+        if ($item.branch -cnotmatch '^pc-[ab]-(codex|minimax|dsh)-' -or $item.req -notmatch '^[0-9]{3,}$' -or
             $seen[$key] -or $key -in $Queue.paused) { throw '旧项冲突' }
         $seen[$key] = $true
     }
@@ -70,19 +71,28 @@ function Get-RelayRoute($Queue, $Routing, $Agent, $Snapshot) {
         if ($key -isnot [string] -or $key -cnotmatch '^REQ-[0-9]{3,}$' -or $seen[$key] -or $key -in $Queue.paused) { throw '队列冲突' }
         $seen[$key] = $true
     }
-    $owner = $Routing.defaultOwner
+    $owner = $null
     if ($Queue.legacy.Count) {
         $first = $Queue.legacy[0]
         $req = "REQ-$($first.req)"
         if ($Snapshot -and ($Snapshot.pr -ne $first.pr -or $Snapshot.branch -cne $first.branch)) { throw '在途与旧队首不符' }
+        [void]($first.branch -cmatch '^pc-[ab]-(codex|minimax|dsh)-')
+        $owner = $Matches[1]
     } elseif ($Queue.next.Count) {
         $req = $Queue.next[0]
-        if ($Snapshot -and $Snapshot.branch -cnotmatch "^pc-[ab]-$owner-$($req.ToLowerInvariant())$") { throw '在途与队首不符' }
+        if ($Snapshot) {
+            if ($Snapshot.branch -cnotmatch "^pc-[ab]-(codex|minimax|dsh)-$([regex]::Escape($req.ToLowerInvariant()))$") { throw '在途与队首不符' }
+            $owner = $Matches[1]
+        }
     } else {
         if ($Snapshot -or $Agent) { throw '空队列不能接单' }
         return 'EMPTY'
     }
-    $route = "$req owner=$owner app=$($Routing.apps.$owner)"
-    if ($Agent -and $Agent -cne $owner) { throw "停止，不能跳项。$route" }
-    return $route
+    if ($owner) {
+        $route = "$req owner=$owner app=$($Routing.apps.$owner)"
+        if ($Agent -and $Agent -cne $owner) { throw "停止，不能跳项。$route" }
+        return $route
+    }
+    if ($Agent) { return "$req owner=$Agent app=$($Routing.apps.$Agent)" }
+    return "$req owner=any"
 }

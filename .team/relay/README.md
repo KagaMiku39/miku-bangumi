@@ -1,15 +1,15 @@
 # 多端单写接力手册
 
-先读 [routing.json](routing.json) 和[主开发与辅助分工](pilot.md)。ready 仅允许人工核对队首。非 owner 不得接续、跳项或代改。所有产品项归 Codex。
+先读 [routing.json](routing.json) 和[主开发与辅助分工](pilot.md)。ready 仅允许人工核对队首。任一 Agent 均可按分工接队首；在途项由分支中的 owner 继续，其他 Agent 不得接续、跳项或代改；辅助端不代替 owner 写入。
 
-只把边界清晰、互不依赖的检索、分析、审查或测试并行化。固定输入 SHA，测试分开临时目录、端口、缓存和数据，不写共享工作树或用户环境。接口未定或依赖前一步结果就串行。Codex 的 [DSH 审查](review.md) 仅限冻结文本，不能运行测试。
+只把边界清晰、互不依赖的检索、分析、审查或测试并行化。固定输入 SHA，测试分开临时目录、端口、缓存和数据，不写共享工作树或用户环境。接口未定或依赖前一步结果就串行。owner 调用的 [DSH 审查](review.md) 仅限冻结文本，不能运行测试；MiniMax 的 UI 与视觉审查规则见[分工](pilot.md)。
 
 Worktree 隔离文件，无法同步意图或消除语义冲突。外部贡献者用独立分支或 Fork + PR，由主开发者决定集成顺序，核对契约和重叠补丁，在最新基线上联测。外部 PR 不自动接管为队首。
 
 ## 预检
 
-1. 在 PowerShell 7 进入规范仓库。运行 `git fetch origin --prune`、`git status -sb`，仅在干净 main 上执行 `git merge --ff-only origin/main`。每步失败即停。使用同步后的 AGENTS 和 [NEXT](../NEXT.md)。运行 `pwsh -NoProfile -File .team/team.ps1 status`，按实时代次执行 check。每次接续重新同步。
-2. 核对 Codex 界面登录与用量、旧线程状态、自动化列表及 Windows 任务。单机单号，禁止同号跨机。切设备、切账号或上次写入者不明时，首次写入前必须由用户明确确认旧设备会话和自动化已停、无未交接改动、两机账号不同。无法确认即停。切号先退出登录，完全退出 Codex 再启动登录，开新会话。不要读 auth 缓存推断身份。last_device 只记上次写入。核对 `~/.codex/config.toml` 的 `[desktop] ambient-suggestions-enabled = false`（关闭后台建议请求），并确认没有新增未审阅的上下文/缓存 plugins、hooks 或 MCP；发现 true 先关闭并重启 Codex。
+1. 在 PowerShell 7 进入规范仓库。运行 `git fetch origin --prune`、`git status -sb`，仅在干净 main 上执行 `git merge --ff-only origin/main`。每步失败即停。使用同步后的 AGENTS 和 [NEXT](../NEXT.md)。运行 `pwsh -NoProfile -File .team/team.ps1 status` 只读查看安装控制记录；部署、切换主控或修改安装控制时才按实时代次执行 `team.ps1 check`。每次接续重新同步。
+2. 核对当前主写者与辅助端的界面登录与用量、旧线程状态、自动化列表及 Windows 任务。单机单号，禁止同号跨机。切设备、切账号或上次写入者不明时，首次写入前必须由用户明确确认旧设备会话和自动化已停、无未交接改动、两机账号不同。无法确认即停。切号先退出登录，完全退出对应客户端再启动登录，开新会话。不要读 auth 缓存推断身份。last_device 只记上次写入。使用 Codex 时核对 `~/.codex/config.toml` 的 `[desktop] ambient-suggestions-enabled = false`（关闭后台建议请求），并确认没有新增未审阅的上下文/缓存 plugins、hooks 或 MCP；发现 true 先关闭并重启 Codex。
 3. 查 GitHub 全部开放 PR 及 [队列](queue.json) 中每个旧 PR 的实际状态、来源仓库、分支和 SHA。核对远端新增未开 PR 的任务分支和本机 `git worktree list`。不碰闲置历史分支。有冲突或两个设备同时触发，双方停写，用户指定唯一写入者后再核对。没有分布式锁。
 4. 运行 `pwsh -NoProfile -File .team/relay/check.ps1 -Agent <本人>`。可用 -AccountMask 和 -PeerMask 传两个不同的界面掩码，禁止传完整邮箱。脚本比对输入、规范 main、远端引用、本机匹配的 automation.toml、任务和进程，并检查本机 ambient suggestions 未被重新开启。它看不到另一台、未保存内容和 GitHub 审批，也不能验证第三方 hooks 的实际行为。缺少自动化目录也须手查。快照模式另传 -SnapshotPath 指向临时脱敏 JSON，按下面步骤核对当前 PR。脚本报错先排查，禁止跳过核对。
 
@@ -36,12 +36,12 @@ Worktree 隔离文件，无法同步意图或消除语义冲突。外部贡献�
 ```
 
 - 接管先比对 PR 号、同仓库 head、base 分支 main 和两端 SHA。变动即停，查明新提交归属、重新审阅差量并重测，再更新快照。快照模式只校验当前项；其余旧项仍需人工核对。blocked 先解决原阻塞。无安全提交时只报告本地路径和原因，请旧写入者完成交接，不能声称已跨机保存。网络中断保留本地现场，不重复建 PR。
-- 新任务按 AGENTS 创建独立分支。第一轮有可验证提交就 publish 并开 Draft PR。只提交本项。第二轮核对文件清单、失败路径、测试、敏感数据和 `git diff --check`。确认主控、远端 head 与基线未变，满足仓库审批和 CI 后转 ready，按已审 head SHA 合并。发布、合并前再查唯一写入者。合并后规范根执行 `pwsh -NoProfile -File .team/work.ps1 sync` 并验证 main。只清理自己已合并且干净的任务工作树，不删除历史现场。
+- 新任务按 AGENTS 创建独立分支。第一轮有可验证提交就 publish 并开 Draft PR。只提交本项。第二轮核对文件清单、失败路径、测试、敏感数据和 `git diff --check`。确认远端 head、基线与唯一写入者未变，满足仓库审批和 CI 后转 ready，按已审 head SHA 合并。发布、合并前再查唯一写入者。合并后规范根执行 `pwsh -NoProfile -File .team/work.ps1 sync` 并验证 main。只清理自己已合并且干净的任务工作树，不删除历史现场。
 - 新 REQ 完成时同一 PR 更新台账和队列，移除已完成项，写 last_device。未完成保留 Draft 和快照，禁止推进队列。旧 PR 优先只读复验，通过则原 head 合并。已合并记录以 GitHub 为准，即使 queue 尚未更新也不重做。冻结旧 PR 合并后允许唯一例外，单独小型文档 PR 补证据、移除已合并队首和更新 last_device，再停止。若中断，先核实 merged 和合并提交进入 main，补完该项收尾后停止。远端已删分支导致普通预检报错时，仅对已证实合并的记录执行上述修复，不能借此开新项。
 
 ## 旧 PR 工作树
 
-四个旧 PR 只在各自被选中后处理。冻结 head 用独立临时工作树复验，始终按规范 main 规则，禁止执行旧分支的夜间脚本。以下命令在规范根逐步执行，任一步失败即停。以 #13 为例，先从 GitHub 核对队列 SHA 和同仓库来源。
+四个旧 PR 只在各自被选中后处理。冻结 head 用独立临时工作树复验，始终按规范 main 规则，禁止执行旧分支的遗留自动续跑脚本。以下命令在规范根逐步执行，任一步失败即停。以 #13 为例，先从 GitHub 核对队列 SHA 和同仓库来源。
 
 ```powershell
 $b = 'pc-a-codex-mid'
@@ -68,14 +68,13 @@ if ($LASTEXITCODE) { throw '禁止改写原分支' }
 git -C $dir push origin "HEAD:refs/heads/$b"
 ```
 
-## pc-b 首次接管
+## 切换设备或 owner
 
-先在原机安全提交或报告阻塞、退出旧会话。pc-b 本机暂停米库心跳，核对任务名后运行下列命令。仅停止已确认属于本项目的任务。检查进程和任务实际消失，别只看脚本输出。
+先在原机安全提交或报告阻塞、退出旧会话。新写入者本机核对没有残留的旧计划任务或守护进程（`check.ps1` 会检查 `Miku.*Night` 等项目任务），确认旧写入已停且没有未交接改动。
 
 ```powershell
-pwsh -NoProfile -File .team/workbench/scripts/stop-night-gpt.ps1 -TaskName 'MikuBangumi Night GPT (pc-b)' -Unregister
 Get-ScheduledTask | Where-Object TaskName -Match 'Miku.*Night' | Select-Object TaskName,State
 git config --local miku.machineId
 ```
 
-设备应为 pc-b。用户确认旧机已停且界面账号不同后，按预检同步、检查本机主控与脚本。记录设备、时间、任务状态、旧线程是否空闲、账号不同的确认结果和 main SHA，不贴账号、命令行参数或会话。全部符合再在新会话发送「先获取新需求」。
+设备应为 pc-b。用户确认旧机已停且界面账号不同后，按预检同步、检查本机路由与脚本。记录设备、时间、任务状态、旧线程是否空闲、账号不同的确认结果和 main SHA，不贴账号、命令行参数或会话。全部符合再接续当前项；旧任务未确认停止时不得写入。

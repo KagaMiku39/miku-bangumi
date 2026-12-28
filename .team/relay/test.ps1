@@ -57,14 +57,23 @@ Get-RelayRoute $q $r $null $null
 $fixture = '{"legacy":[{"req":"002","pr":13,"branch":"pc-a-codex-mid"}],"next":["REQ-003","REQ-014","REQ-004"],"paused":[]}' | ConvertFrom-Json
 Test-Route codex '^REQ-002'
 Test-Route minimax '^STOP.*不能跳项'
+$fixture.legacy = @([pscustomobject]@{req='002';pr=13;branch='pc-a-minimax-req-002'})
+Test-Route minimax '^REQ-002 owner=minimax'
+Test-Route codex '^STOP.*不能跳项'
 $fixture.legacy = @()
 Test-Route codex '^REQ-003 owner=codex' @{branch='pc-b-codex-req-003'}
-Test-Route minimax '^STOP.*不能跳项'
-Test-Route codex '^STOP.*在途' @{branch='pc-a-minimax-req-003'}
+Test-Route minimax '^REQ-003 owner=minimax' @{branch='pc-b-minimax-req-003'}
+Test-Route dsh '^REQ-003 owner=dsh' @{branch='pc-b-dsh-req-003'}
+Test-Route minimax '^REQ-003 owner=minimax'
+Test-Route $null '^REQ-003 owner=any'
+Test-Route codex '^STOP.*不能跳项' @{branch='pc-a-minimax-req-003'}
 Test-Route codex '^STOP.*在途' @{branch='pc-a-codex-req-014'}
+Test-Route minimax '^STOP.*不能跳项' @{branch='pc-b-codex-req-003'}
 $fixture.next = @('REQ-014','REQ-003')
 Test-Route codex '^REQ-014 owner=codex'
-Test-Route dsh '^STOP.*不能跳项'
+Test-Route dsh '^REQ-014 owner=dsh'
+Test-Route minimax '^REQ-014 owner=minimax' @{branch='pc-a-minimax-req-014'}
+Test-Route codex '^STOP.*不能跳项' @{branch='pc-a-minimax-req-014'}
 $fixture.next = @('REQ-014','REQ-014')
 Test-Route codex '^STOP.*冲突'
 $fixture.next = @('REQ-004')
@@ -74,6 +83,9 @@ Test-Route $null '^EMPTY'
 $r.parallelWriters = $true
 Test-Route codex '^STOP.*策略'
 $r.parallelWriters = $false
+$r.defaultOwner = 'codex'
+Test-Route codex '^STOP.*策略'
+$r.defaultOwner = 'any'
 $r.assistants.ui = 'dsh'
 Test-Route codex '^STOP.*策略'
 $r.assistants.ui = 'minimax'
