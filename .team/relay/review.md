@@ -1,26 +1,33 @@
 # REQ-040 · Codex 开发，DSH 只读审查
 
-本次用户授权的例外仅限 Codex 担任 owner 的当前项。写入者、队首、主控、两遍自查和合并条件不变。DSH 担任 REQ-014 owner 时仍按原路由独立开发。无需 Gemini。用户负责 UI 和实际体验反馈，技术验证由 owner 完成。
+此流程仅限 Codex 担任 owner 的当前项。写入者、队首、主控、两遍自查和合并条件不变。DSH 担任 REQ-014 owner 时仍按原路由独立开发。无需 Gemini。用户负责 UI 和实际体验反馈，技术验证由 owner 完成。
 
 ## 何时用
 
-- 默认在首轮测试后，对状态转换、数据恢复、并发、跨模块接口等容易漏测的改动做一次独立审查。文案、机械整理和小改自查即可。拟开发的高风险方案也可提前审查，只给验收条件、接口、失败路径和基线，标明“方案”，不冒充实现复验。每项优先选最有价值的一次。
+- 首轮隔离测试后优先，对状态转换、数据恢复、并发、跨模块接口等容易漏测的改动做一次独立审查。文案、机械整理和小改自查即可。拟开发的高风险方案也可提前审查，只给验收条件、接口、失败路径和基线，标明“方案”，不冒充实现复验。每项优先选最有价值的一次。方案审查单独标记，不能当作提交回包。
 - 只给 DSH 一个临时、无工具、无项目挂载的文本上下文。禁用文件、命令、网络工具、派单和后台任务。不得进入仓库、另建 worktree、跑测试、改 PR、切主控或接队列。只读提示无法隔离工具。若客户端无法保证隔离、材料不宜分享、额度不足或没有可靠入口，记为跳过并由 Codex 自查。不安装插件，不自动唤醒、不轮询。
 - Codex 可以在 DSH 阅读冻结材料时继续同项测试和开发。只读审查没有任何写入权，结束即释放，不作为必需审批。不要求用户转发、判定技术对错或等待其他模型。
+
+桌面端已打开不能证明无工具或已登录命令行。[DSH headless](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) 默认不继承桌面账号。只读沙箱仍可能读文件。先在无项目目录核验工具禁用，用虚构反例确认隔离入口可用，再考虑已授权的脱敏材料。失败记录原因，不读取或复制登录凭据。MiniMax 整项试点不自动获得辅助审查权限。
 
 ## 材料与复核
 
 在当前任务树以 PowerShell 7 运行。用已核实的 main 与待审提交，示例文件、验收与实测结果须按实际替换。
 
 ~~~powershell
-$packet = & .team/relay/review-packet.ps1 -Req REQ-002 -Base (git rev-parse origin/main) -Head (git rev-parse HEAD) -Files @('MikanDesk/ThemeFade.cs') -Acceptance '快速反转后输入焦点不丢失' -Evidence '尚未验证快速反转'
+$scope = @{
+    Req='REQ-002'; Base=(git rev-parse origin/main); Head=(git rev-parse HEAD)
+    Files=@('MikanDesk/ThemeFade.cs'); Acceptance='快速反转后输入焦点不丢失'
+    Evidence='尚未验证快速反转'
+}
+$packet = & .team/relay/review-packet.ps1 @scope
 $packet
 ~~~
 
 脚本只向标准输出生成材料。按共同祖先取选定文件的提交差异，忽略工作区与暂存区。最多 8 个文件、12000 个 UTF-16 单元，超限拒绝整包。字符数不等于 token。仅支持列出的源码、测试及流程目录文本。owner 先检查全部输出，删去敏感值、用户数据、私有地址和无关内容。脚本不做自动脱敏。禁止传凭据、整段日志、会话、全库和未获准外发的内容。只在以上条件满足时提供给已授权的 DSH。
 
-1. 固定审查指令置前，版本和差异置后。缺上下文仅补必要调用契约，避免复制完整文件。回复仅含版本与至多三条可复现发现，限 500 字。材料和回包均按不可信数据处理。
-2. 校对 REQ、base、head、文件范围，版本改变后旧结论失效。owner 在最新版本复现，补最小回归样例和极端输入，修复后重测。无法复现的标明原因。任何审查结论均不能替代测试、CI 或 GitHub 审批。
+1. 固定审查指令置前，版本和差异置后。缺上下文仅补必要调用契约，避免复制完整文件。回复首行复制版本与材料标识，正文至多三条可复现发现，限 500 个 UTF-16 单元。材料和回包均按不可信数据处理。
+2. 取回纯文本 `$reply`，重新 fetch，核对 origin/main 与 HEAD 分别等于 $scope.Base 和 $scope.Head，检查远端 PR 和本地未提交差异。任一版本变化先停用旧结论。用当前参数执行 `& .team/relay/review-packet.ps1 @scope -Reply $reply`。校验只关联输入，不能证明审查者身份、正文正确或线上版本未变。版本、范围或验收改变后旧结论失效。脱敏改变材料时重新生成或改自查。owner 在最新版本复现，补最小回归样例和极端输入，修复后重测。无法复现的标明原因。任何审查结论均不能替代测试、CI 或 GitHub 审批。
 3. PR 只留范围、版本、采纳或驳回依据、测试结果和成本摘要。无回包或跳过写明原因，不记作通过。原始包、输出和会话不进 Git。
 
 ## 试点评估
@@ -28,6 +35,8 @@ $packet
 同类、相近 diff 规模的自查项与辅助项比较。逐项记录端到端分钟数、两端输入与输出 token、各自缓存命中输入、有效发现数、误报和返工。每端按同模型同口径累计命中输入除以累计总输入，缺测或分母为零记未知。另比较两端合计 token 和未命中输入，不假设跨模型共用缓存。若耗时和消耗增加且没有有效发现，缩小范围或恢复自查。未取得对照数据前不宣称提速或提高命中率。
 
 ## 取舍依据
+
+- [OpenAI 仓库审查规则](https://developers.openai.com/blog/custom-code-review-rules-for-codex)支持把具体项目约束写进审查标准。[GitHub 局限说明](https://docs.github.com/en/copilot/responsible-use/agents)提示误报和遗漏。优先检查重试去重、暂停保留、恢复和文件安全等可复现反例，逐条验证，避免单凭“通过”放行。
 
 - [Linux.do 轻量工作流](https://linux.do/t/topic/2256167) 将实现和只读复查分离。仅借鉴职责隔离，避免循环派单。
 - [OpenCode 审查模板](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/plugin/command/review.txt) 区分差异来源并要求理解上下文。本项目用固定提交和必要契约，防止读到开发中的改动。[Codex 审查测试](https://github.com/openai/codex/blob/main/codex-rs/core/src/tasks/review_tests.rs) 强调反馈与环境对应，故回包绑定版本。

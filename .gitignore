@@ -48,7 +48,13 @@
 !/.team/coordination/**
 **/bin/
 **/obj/
-/.agents/
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/miku-scope/
+/.agents/skills/miku-scope/*
+!/.agents/skills/miku-scope/SKILL.md
 !/Tests/SeasonAudit/*.cjs
 !/Tests/SeasonAudit/selftest/
 !/Tests/SeasonAudit/selftest/run.cjs
