@@ -111,11 +111,17 @@ static class StreamProbe {
 
     internal static StreamReadiness Evaluate(StreamTarget t,int[] states,StreamView view){
         long prefix=VerifiedPrefix(t,states);
-        switch(Path.GetExtension(t.Name).ToLowerInvariant()){
-            case ".mkv":case ".webm":return EvaluateMatroska(t,states,view,prefix);
-            case ".mp4":case ".m4v":return EvaluateMp4(t,states,view,prefix);
-            case ".ts":return EvaluateTs(t,states,view,prefix);
-            default:return Unsupported("",prefix,"该格式不支持边下边看，将继续下载，完成后可播放。");
+        try{
+            switch(Path.GetExtension(t.Name).ToLowerInvariant()){
+                case ".mkv":case ".webm":return EvaluateMatroska(t,states,view,prefix);
+                case ".mp4":case ".m4v":return EvaluateMp4(t,states,view,prefix);
+                case ".ts":return EvaluateTs(t,states,view,prefix);
+                default:return Unsupported("",prefix,"该格式不支持边下边看，将继续下载，完成后可播放。");
+            }
+        }catch(Exception ex)when(ex is IndexOutOfRangeException or ArgumentOutOfRangeException or ArgumentException or OverflowException or InvalidDataException or DecoderFallbackException or NotSupportedException){
+            // Verified bytes can still be a corrupt container. Never let a
+            // malformed header escape and freeze the UI or leak a session.
+            return Unsupported("",prefix,"文件容器结构异常，将继续下载，完成后可播放。");
         }
     }
 
@@ -309,7 +315,7 @@ static class StreamProbe {
             }else if(type=="moov"){
                 moovSeen=true;
                 if(!RangeComplete(t,states,pos,size))break;
-                seconds=ParseMp4Duration(t,states,view,pos,end);
+                if(!TryMp4Duration(t,states,view,pos,end,out seconds))return Unsupported(K,prefix,"MP4 索引（moov）异常，将继续下载，完成后可播放。");
                 moovOk=true;
             }else if(type=="mdat"){
                 if(mdatData<0)mdatData=pos+hl;
@@ -324,32 +330,34 @@ static class StreamProbe {
         if(prefix<required)return Wait(K,prefix,"等待起始片段",true,true);
         return Ready(K,prefix,required,window,true,true);
     }
-    static double ParseMp4Duration(StreamTarget t,int[] states,StreamView view,long moov,long moovEnd){
+    static bool TryMp4Duration(StreamTarget t,int[] states,StreamView view,long moov,long moovEnd,out double seconds){
+        seconds=0;
         long p=moov+8;
         while(p+8<=moovEnd){
-            if(ElementMp4(t,states,view,p,moovEnd,out long size,out string type,out int hl)!=0)return 0;
-            if(size<hl||p+size>moovEnd)return 0;
+            if(ElementMp4(t,states,view,p,moovEnd,out long size,out string type,out int hl)!=0)return false;
+            if(size<hl||p+size>moovEnd)return false;
             if(type=="mvhd"){
                 int take=(int)Math.Min(64,size);
-                if(ReadVerified(t,states,view,p,take,out var b)!=0)return 0;
+                if(take<=hl)return false;
+                if(ReadVerified(t,states,view,p,take,out var b)!=0)return false;
                 int pay=hl;
                 byte version=b[pay];
                 if(version==1){
-                    if(pay+32>take)return 0;
+                    if(pay+32>take)return false;
                     uint scale=BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(pay+20,4));
                     ulong dur=BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(pay+24,8));
-                    if(scale==0||dur==ulong.MaxValue)return 0;
-                    return dur/(double)scale;
+                    if(scale==0||dur==ulong.MaxValue)return false;
+                    seconds=dur/(double)scale;return true;
                 }
-                if(pay+20>take)return 0;
+                if(pay+20>take)return false;
                 uint s0=BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(pay+12,4));
                 uint d0=BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(pay+16,4));
-                if(s0==0||d0==uint.MaxValue)return 0;
-                return d0/(double)s0;
+                if(s0==0||d0==uint.MaxValue)return false;
+                seconds=d0/(double)s0;return true;
             }
             p+=size;
         }
-        return 0;
+        return false;
     }
     static int ElementMp4(StreamTarget t,int[] states,StreamView view,long pos,long limit,out long size,out string type,out int header){
         size=0;type="";header=8;
@@ -392,8 +400,9 @@ static class StreamProbe {
 
 sealed class StreamView {
     readonly string root,folder,name;
-    internal StreamView(string root,string folder,string name){this.root=root;this.folder=folder;this.name=name;}
-    internal byte[]? Read(long offset,int count)=>StreamFiles.TryRead(root,folder,name,offset,count,out var data)?data:null;
+    readonly bool preferPartial;
+    internal StreamView(string root,string folder,string name,bool preferPartial=false){this.root=root;this.folder=folder;this.name=name;this.preferPartial=preferPartial;}
+    internal byte[]? Read(long offset,int count)=>StreamFiles.TryRead(root,folder,name,offset,count,out var data,preferPartial)?data:null;
 }
 
 static class StreamFiles {
@@ -420,7 +429,7 @@ static class StreamFiles {
             return false;
         }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException){return false;}
     }
-    internal static bool TryRead(string root,string folder,string name,long offset,int count,out byte[] data){
+    internal static bool TryRead(string root,string folder,string name,long offset,int count,out byte[] data,bool preferPartial=false){
         data=[];
         if(offset<0||count<0||count>(4<<20))return false;
         if(!SafeRelative(name,out string n))return false;
@@ -429,7 +438,11 @@ static class StreamFiles {
         try{final=Path.GetFullPath(Path.Combine(folder,n.Replace('/','\\')));}catch(Exception ex)when(ex is ArgumentException or NotSupportedException or PathTooLongException){return false;}
         string prefix=Path.TrimEndingDirectorySeparator(folder)+Path.DirectorySeparatorChar;
         if(!final.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))return false;
-        foreach(string path in new[]{final,final+".!qB"}){
+        // While the torrent is incomplete qB writes the "!qB" file; a stale
+        // same-named final file must not shadow the verified in-progress data.
+        // After completion the final file is preferred and "!qB" is only a
+        // fallback for the rename window.
+        foreach(string path in preferPartial?new[]{final+".!qB",final}:new[]{final,final+".!qB"}){
             try{
                 if(!File.Exists(path))continue;
                 var attr=File.GetAttributes(path);
@@ -538,9 +551,13 @@ sealed class StreamSession : IDisposable {
             var b=await RefreshAsync(true,ct);
             if(closed)r=new(false,"",0,0,0,"已退出边看",false,false,true);
             else if(b==null)r=new(false,"",0,0,0,"任务已不可用",false,false,true);
-            else r=StreamProbe.Evaluate(Target,b.PieceStates,new StreamView(Root,Folder,Target.Name));
+            else r=StreamProbe.Evaluate(Target,b.PieceStates,new StreamView(Root,Folder,Target.Name,b.Progress<1));
         }catch(Exception ex)when(StreamErrors.Transient(ex)&&!ct.IsCancellationRequested){
             r=new(false,"",0,0,0,"等待下载数据",false,false,true);
+        }catch(Exception ex)when(ex is not OperationCanceledException){
+            // A corrupt container or unexpected probe failure must fail closed
+            // (fall back to normal download), not escape and freeze the UI.
+            r=new(false,"",0,0,0,"文件容器或任务状态异常，将继续普通下载",false,false,false);
         }
         playable=r.Playable;required=r.Required;prefix=r.Prefix;kind=r.Kind;reason=r.Reason;indexReady=r.IndexReady;indexKnown=r.IndexKnown;
         return r;
@@ -587,7 +604,7 @@ sealed class StreamSession : IDisposable {
                 if(ClientGone(socket))return;
                 int n=(int)Math.Min(StreamProbe.Chunk,end-pos+1);
                 await WaitRangeAsync(pos,n,ct,()=>ClientGone(socket));
-                if(!StreamFiles.TryRead(Root,Folder,Target.Name,pos,n,out var data)){
+                if(!StreamFiles.TryRead(Root,Folder,Target.Name,pos,n,out var data,Progress<1)){
                     // Rename/move windows must not read a hole or a stale file:
                     // wait until the final or "!qB" path is readable again.
                     missing++;
@@ -616,7 +633,9 @@ sealed class StreamServer : IDisposable {
         listener=new TcpListener(IPAddress.Loopback,0);
         listener.Start(64);
         Port=((IPEndPoint)listener.LocalEndpoint).Port;
-        _=AcceptLoop();
+        // Run the accept loop off the UI thread: its cancellation during
+        // FormClosing must not try to post back to a blocking WinForms context.
+        _=Task.Run(AcceptLoop);
     }
     internal string UrlFor(StreamTarget target)=>$"http://127.0.0.1:{Port}/miku/{token}/{target.Hash}/video{Path.GetExtension(target.Name).ToLowerInvariant()}";
     async Task AcceptLoop(){
@@ -744,8 +763,10 @@ sealed class StreamCoordinator : IDisposable {
         await gate.WaitAsync();
         try{
             if(sessions.TryGetValue(hash,out var existing)){
-                await existing.EvaluateAsync(CancellationToken.None);
+                var ready=await existing.EvaluateAsync(CancellationToken.None);
+                if(!ready.Supported){await EndCoreAsync(existing,ready.Reason);return new StreamStart(false,ready.Reason);}
                 await TryLaunchAsync(existing);
+                if(!sessions.ContainsKey(hash))return new StreamStart(false,"播放器启动失败，将继续普通下载，完成后可播放。");
                 return new StreamStart(true,existing.Launched?"已开始边下边看":"边下边看 · "+existing.Label());
             }
             string root=Path.GetFullPath(Root);
@@ -770,28 +791,51 @@ sealed class StreamCoordinator : IDisposable {
             if(target==null)return new StreamStart(false,error);
             if(states.Length!=target.PieceCount||!states.All(v=>v is 0 or 1 or 2))
                 return new StreamStart(false,"无法读取任务的分片状态，不能确认可读片段，将继续普通下载。");
-            var probe=StreamProbe.Evaluate(target,states,new StreamView(root,folder,target.Name));
+            var probe=StreamProbe.Evaluate(target,states,new StreamView(root,folder,target.Name,true));
             if(!probe.Supported)return new StreamStart(false,probe.Reason);
             var policy=new StreamPolicy{SeqOriginal=t.seq_dl,FirstOriginal=t.f_l_piece_prio};
             bool ok=true;
             try{
-                if(!t.seq_dl&&await EnsureFlag(hash,true,true))policy.SeqChanged=true;
-                else if(!t.seq_dl)ok=false;
-                if(ok&&!t.f_l_piece_prio&&await EnsureFlag(hash,false,true))policy.FirstChanged=true;
-                else if(ok&&!t.f_l_piece_prio)ok=false;
+                if(!t.seq_dl){
+                    var changed=await EnsureFlag(hash,true,true);
+                    if(changed.Ok){if(changed.Changed)policy.SeqChanged=true;}
+                    else ok=false;
+                }
+                if(ok&&!t.f_l_piece_prio){
+                    var changed=await EnsureFlag(hash,false,true);
+                    if(changed.Ok){if(changed.Changed)policy.FirstChanged=true;}
+                    else ok=false;
+                }
             }catch(Exception ex)when(StreamErrors.Transient(ex)){ok=false;}
             if(!ok){
-                await RestoreFlagsAsync(hash,policy);
-                return new StreamStart(false,"无法设置边下边看的下载策略，已保留原设置并继续普通下载。");
+                bool restored=await RestoreFlagsAsync(hash,policy);
+                return new StreamStart(false,restored?"无法设置边下边看的下载策略，已保留原设置并继续普通下载。":"无法设置边下边看的下载策略，且未能恢复原设置，请在内置下载器中检查并继续普通下载。");
             }
-            var session=new StreamSession(target,root,folder,RefreshFor(hash));
-            session.Policy=policy;
-            server??=new StreamServer(h=>sessions.GetValueOrDefault(h));
-            session.Url=server.UrlFor(target);
-            sessions[hash]=session;
-            await session.EvaluateAsync(CancellationToken.None);
-            await TryLaunchAsync(session);
-            return new StreamStart(true,session.Launched?"已开始边下边看":"边下边看 · "+session.Label());
+            StreamSession? session=null;
+            try{
+                session=new StreamSession(target,root,folder,RefreshFor(hash));
+                session.Policy=policy;
+                server??=new StreamServer(h=>sessions.GetValueOrDefault(h));
+                session.Url=server.UrlFor(target);
+                sessions[hash]=session;
+                var ready=await session.EvaluateAsync(CancellationToken.None);
+                if(!ready.Supported){
+                    sessions.TryRemove(hash,out _);session.Close();
+                    await RestoreFlagsAsync(session);
+                    return new StreamStart(false,ready.Reason);
+                }
+                await TryLaunchAsync(session);
+                if(!sessions.ContainsKey(hash)||session.Closed)
+                    return new StreamStart(false,"播放器启动失败，将继续普通下载，完成后可播放。");
+                return new StreamStart(true,session.Launched?"已开始边下边看":"边下边看 · "+session.Label());
+            }catch(Exception ex)when(StreamErrors.Transient(ex)||ex is SocketException or InvalidOperationException or ObjectDisposedException){
+                // Anything failing after the flags were changed must undo this
+                // session's own change instead of leaving qB in streaming mode.
+                sessions.TryRemove(hash,out _);
+                session?.Close();
+                bool restored=await RestoreFlagsAsync(hash,policy);
+                return new StreamStart(false,restored?"边下边看启动失败，已恢复设置并继续普通下载。":"边下边看启动失败，且未能恢复设置，请在内置下载器中检查并继续普通下载。");
+            }
         }finally{gate.Release();}
     }
 
@@ -851,6 +895,7 @@ sealed class StreamCoordinator : IDisposable {
                     }else if(s.Launched&&s.Player==null&&s.OpenRequests==0&&now-s.LastActivityUtc>TimeSpan.FromSeconds(45))
                         await EndCoreAsync(s,"边看已结束");
                 }catch(Exception ex)when(StreamErrors.Transient(ex)){/* transient qB/IO errors keep the session waiting */}
+                catch(Exception){try{await EndCoreAsync(s,"边看遇到异常，已退出边看并继续普通下载");}catch{}}
             }
         }finally{gate.Release();}
     }
@@ -916,39 +961,41 @@ sealed class StreamCoordinator : IDisposable {
         if(t==null)return true;
         bool ok=true;
         try{
-            if(p.SeqChanged&&!p.SeqUserTouched&&t.seq_dl==p.SeqApplied&&t.seq_dl!=p.SeqOriginal&&!await EnsureFlag(hash,true,p.SeqOriginal))ok=false;
-            if(ok&&p.FirstChanged&&!p.FirstUserTouched&&t.f_l_piece_prio==p.FirstApplied&&t.f_l_piece_prio!=p.FirstOriginal&&!await EnsureFlag(hash,false,p.FirstOriginal))ok=false;
+            if(p.SeqChanged&&!p.SeqUserTouched&&t.seq_dl==p.SeqApplied&&t.seq_dl!=p.SeqOriginal&&!(await EnsureFlag(hash,true,p.SeqOriginal)).Ok)ok=false;
+            if(ok&&p.FirstChanged&&!p.FirstUserTouched&&t.f_l_piece_prio==p.FirstApplied&&t.f_l_piece_prio!=p.FirstOriginal&&!(await EnsureFlag(hash,false,p.FirstOriginal)).Ok)ok=false;
         }catch(Exception ex)when(StreamErrors.Transient(ex)){ok=false;}
         return ok;
     }
     // Toggle endpoints are non-idempotent. Read first, toggle at most once per
     // reported mismatch, then poll the read-back. A transport failure is never
     // replayed: the read-back alone decides whether the change actually stuck.
-    async Task<bool> EnsureFlag(string hash,bool seq,bool value){
+    async Task<(bool Ok,bool Changed)> EnsureFlag(string hash,bool seq,bool value){
+        bool issued=false;
         for(int attempt=0;attempt<2;attempt++){
             bool beforeMatch=false;
-            try{beforeMatch=await FlagIs(hash,seq,value,1);}catch(Exception ex)when(StreamErrors.Transient(ex)){return false;}
-            if(beforeMatch)return true;
+            try{beforeMatch=await FlagIs(hash,seq,value,1);}catch(Exception ex)when(StreamErrors.Transient(ex)){return(false,issued);}
+            if(beforeMatch)return(true,issued);
             Transfer? before=null;
-            try{before=await qb.Torrent(hash);}catch(Exception ex)when(StreamErrors.Transient(ex)){return false;}
-            if(before==null)return false;
+            try{before=await qb.Torrent(hash);}catch(Exception ex)when(StreamErrors.Transient(ex)){return(false,issued);}
+            if(before==null)return(false,issued);
             bool was=seq?before.seq_dl:before.f_l_piece_prio;
-            if(was==value)return true;
+            if(was==value)return(true,issued);
             bool threw=false;
+            issued=true;
             try{if(seq)await qb.ToggleSequential(hash);else await qb.ToggleFirstLast(hash);}
             catch(Exception ex)when(StreamErrors.Transient(ex)){threw=true;}
             bool match=false;
             try{match=await FlagIs(hash,seq,value,10);}catch(Exception ex)when(StreamErrors.Transient(ex)){match=false;}
-            if(match)return true;
-            if(threw)return false;
+            if(match)return(true,issued);
+            if(threw)return(false,issued);
             Transfer? after=null;
-            try{after=await qb.Torrent(hash);}catch(Exception ex)when(StreamErrors.Transient(ex)){return false;}
-            if(after==null)return false;
+            try{after=await qb.Torrent(hash);}catch(Exception ex)when(StreamErrors.Transient(ex)){return(false,issued);}
+            if(after==null)return(false,issued);
             bool now=seq?after.seq_dl:after.f_l_piece_prio;
             if(now==was)continue; // toggle had no observed effect: one bounded retry
-            return false;          // unexpected value: do not toggle again
+            return(false,issued);  // unexpected value: do not toggle again
         }
-        return false;
+        return(false,issued);
     }
     async Task<bool> FlagIs(string hash,bool seq,bool value,int polls){
         for(int i=0;i<polls;i++){

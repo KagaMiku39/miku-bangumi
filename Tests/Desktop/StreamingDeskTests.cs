@@ -56,6 +56,7 @@ partial class Desk {
         using var http=new HttpClient(qb){BaseAddress=new Uri("http://fake.invalid/")};
         using var desk=new Desk(new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         desk.ShowInTaskbar=false;desk.Opacity=0;desk.Show();
+        desk.clock.Stop(); // this exercise drives Play/Tick/Act directly; no timer races
         try{
             desk.state.Jobs.Clear();desk.state.ExternalJobs.Clear();desk.state.DownloadsPaused=false;desk.prefs.Resume.Clear();
             desk.state.Jobs[key]=new Job(key,name,1,"测试发布",hash,folder);
@@ -106,6 +107,22 @@ partial class Desk {
             var bad=desk.Play(hash);StreamPump(bad);
             DesktopTests.Check(!bad.GetAwaiter().GetResult()&&desk.status.Text.Contains("继续下载")&&toggles==qb.ToggleSeq+qb.ToggleFirst&&!qb.Seq&&!qb.First,
                 "REQ-042 unsupported container keeps normal download and leaves qB flags alone");
+            // Extra clips, bilingual candidates and pending source upgrades keep normal download.
+            var baseJob=desk.state.Jobs[key];
+            desk.state.Jobs[key]=baseJob with{Origin=JobOrigin.Supplement,ExtraLabel="OP1"};
+            var extra=desk.Play(hash);StreamPump(extra);
+            DesktopTests.Check(!extra.GetAwaiter().GetResult()&&desk.status.Text.Contains("不支持边下边看")&&!desk.Streams.Has(hash),
+                "REQ-042 supplement OP/ED task does not enter streaming");
+            desk.state.Jobs[key]=baseJob with{Origin=JobOrigin.Bilingual};
+            var bilingual=desk.Play(hash);StreamPump(bilingual);
+            DesktopTests.Check(!bilingual.GetAwaiter().GetResult()&&desk.status.Text.Contains("不支持边下边看"),
+                "REQ-042 bilingual candidate does not enter streaming");
+            desk.state.Jobs[key]=baseJob;
+            desk.state.Replaced[key]=baseJob;
+            var upgrade=desk.Play(hash);StreamPump(upgrade);
+            DesktopTests.Check(!upgrade.GetAwaiter().GetResult()&&desk.status.Text.Contains("不支持边下边看")&&toggles==qb.ToggleSeq+qb.ToggleFirst&&!qb.Seq&&!qb.First,
+                "REQ-042 pending source-upgrade replacement does not enter streaming");
+            desk.state.Replaced.Remove(key);
             // System default is a shell HTTP handler (normally a browser), not a reliable media player.
             string previousPlayer=desk.prefs.Player;
             desk.prefs.Player="System";
@@ -121,6 +138,18 @@ partial class Desk {
                 psi.ArgumentList.Count>=1&&psi.ArgumentList[0]=="http://127.0.0.1:12345/miku/token/x/video.mkv"&&
                 psi.ArgumentList.Any(a=>a.EndsWith("video.chs.ass")&&(a.StartsWith("/sub=")||a.StartsWith("--sub-file="))));
             DesktopTests.Check(handed,"REQ-042 Host.PlayStream hands over the stream URL and attaches an existing subtitle path");
-        }finally{desk.Hide();}
+            // Normal exit from the UI must restore flags without deadlocking on the sync context.
+            File.WriteAllBytes(Path.Combine(folder,"video.mkv.!qB"),Fixtures.Mkv(8<<20,256<<10,false));
+            qb.States=Fixtures.States(32,0,1,2,3);qb.State="downloading";qb.Progress=0;
+            desk.prefs.Player=previousPlayer;desk.state.ExternalJobs.Clear();desk.state.Replaced.Clear();desk.state.Jobs[key]=baseJob;
+            var arm=desk.Play(hash);StreamPump(arm);
+            DesktopTests.Check(arm.GetAwaiter().GetResult()&&qb.Seq&&qb.First&&desk.Streams.Has(hash),"REQ-042 session armed before the exit test");
+            var exitWatch=Stopwatch.StartNew();
+            desk.ShutdownStreamsForExit();
+            exitWatch.Stop();
+            DesktopTests.Check(!qb.Seq&&!qb.First,"REQ-042 FormClosing restores the streaming flags on the real UI path");
+            DesktopTests.Check(exitWatch.ElapsedMilliseconds<3000,"REQ-042 FormClosing does not block on the sync-context timeout");
+            DesktopTests.Check(!desk.Streams.Has(hash),"REQ-042 exit shutdown closes the streaming session");
+        }finally{if(!desk.IsDisposed)desk.Hide();}
     }
 }

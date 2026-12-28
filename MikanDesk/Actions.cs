@@ -114,6 +114,8 @@ partial class Desk{
                 if(clip?.MainVideo!=null){status.Text="补充片段需等待下载完成后再播放。";return false;}
                 var job=state.Jobs.Values.FirstOrDefault(j=>j.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
                 if(job==null||job.Local||!Own(job,t)||state.ExternalJobs.ContainsKey(t.hash)||job.MainVideo!=null||
+                    job.ExtraLabel!=null||job.Origin is JobOrigin.Supplement or JobOrigin.Bilingual||
+                    state.Replaced.ContainsKey(job.Key)||
                     state.DirectSwitches.GetValueOrDefault(job.Key)?.Pending()==true){
                     status.Text="该任务不支持边下边看，将继续普通下载，完成后可播放。";return false;
                 }

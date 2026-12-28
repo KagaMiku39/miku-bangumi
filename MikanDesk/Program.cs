@@ -73,6 +73,12 @@ partial class Desk:Form{
         .Where(change=>change.Phase!=DirectSwitchPhase.Switched).Select(change=>change.NewJob))
         .Any(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&Active(t));
     bool showResume;
+    void ShutdownStreamsForExit(){
+        // ShutdownAsync captures the WinForms sync context; waiting for it
+        // directly on the UI thread would deadlock until the timeout and skip
+        // the qB flag restoration. Run it on a worker instead.
+        try{if(streams!=null)Task.Run(()=>streams.ShutdownAsync()).Wait(TimeSpan.FromSeconds(4));}catch{}
+    }
     // The clock's automatic paths. The sidebar switch turns them off; the top
     // 同步 button still runs one sync by hand.
     bool AutoSyncDue=>prefs.AutoSync&&!switchRunning&&!busy&&!working&&DateTime.Now>=next;
@@ -156,7 +162,11 @@ partial class Desk:Form{
         tray.ContextMenuStrip=CreateTrayMenu();
         FormClosing+=(_,e)=>{
             if(!quit && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}
-            else{quit=true;try{streams?.ShutdownAsync().Wait(TimeSpan.FromSeconds(4));}catch{}RestoreUploadOnExit();tray.Visible=false;tray.Dispose();}
+            else{
+                quit=true;
+                ShutdownStreamsForExit();
+                RestoreUploadOnExit();tray.Visible=false;tray.Dispose();
+            }
         };
         Shown+=(_,_)=>{if(silent)Hide();else PrepareLayout();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}
         VisibleChanged+=(_,_)=>{if(Visible && WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;EnsureCalendar();}};

@@ -9,8 +9,11 @@ partial class Desk {
     }
     void NoteStream(string message){
         if(IsDisposed||Disposing)return;
+        bool problem=message.Contains("未恢复")||message.Contains("未能")||message.Contains("失败")||message.Contains("无法");
+        // Shutdown during FormClosing runs on a worker thread; do not touch the
+        // form from there, but keep failure notes in the sync log.
+        if(InvokeRequired){if(problem)try{Sync.Note("边下边看 · "+message);}catch{}return;}
         status.Text=message;
-        if(message.Contains("未恢复")||message.Contains("未能")||message.Contains("失败")||message.Contains("无法"))
-            Sync.Note("边下边看 · "+message);
+        if(problem)Sync.Note("边下边看 · "+message);
     }
 }

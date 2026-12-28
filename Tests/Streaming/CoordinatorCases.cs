@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -58,10 +59,11 @@ sealed class Scenario : IDisposable {
     internal readonly StreamCoordinator Coordinator;
     internal readonly string Folder,Hash;
     internal readonly byte[] Data;
-    internal Scenario(int complete=4,string state="downloading",bool seq=false,bool first=false,bool goodHeader=true,Func<string,string[],Process?>? launch=null){
+    internal Scenario(int complete=4,string state="downloading",bool seq=false,bool first=false,bool goodHeader=true,Func<string,string[],Process?>? launch=null,string? file=null,byte[]? bytes=null){
         Folder=Tmp.Folder("Show");
-        Data=goodHeader?Fixtures.Mkv(8<<20,256<<10,false):Fixtures.Pattern(8<<20);
-        File.WriteAllBytes(Path.Combine(Folder,"video.mkv.!qB"),Data);
+        Data=bytes??(goodHeader?Fixtures.Mkv(8<<20,256<<10,false):Fixtures.Pattern(8<<20));
+        Qb.Name=file??"video.mkv";
+        File.WriteAllBytes(Path.Combine(Folder,Qb.Name+".!qB"),Data);
         Qb.Folder=Folder;Qb.State=state;Qb.Seq=seq;Qb.First=first;
         Qb.States=Fixtures.States(32,Enumerable.Range(0,complete).ToArray());
         Hash=Qb.Hash;
@@ -207,6 +209,17 @@ static class CoordinatorCases {
             await sc.Coordinator.TickAsync(sc.Rows());
             Check(!sc.Coordinator.Has(sc.Hash)&&!sc.Qb.Seq&&!sc.Qb.First&&sc.NoteContains("继续"),"an unsupported container found later exits streaming, restores flags and keeps normal download");
         }
+        // A corrupt moov with an empty mvhd must fail closed once its bytes are verified.
+        byte[] emptyMvhd=(byte[])Fixtures.Mp4(8<<20,256<<10,false).Clone();
+        BinaryPrimitives.WriteUInt32BigEndian(emptyMvhd.AsSpan(40,4),8);
+        using(var sc=new Scenario(complete:0,file:"video.mp4",bytes:emptyMvhd)){
+            var start=await sc.Coordinator.Begin(sc.Hash,sc.Folder);
+            Check(start.Started&&sc.Qb.Seq&&sc.Qb.First,"a not-yet-verified MP4 header arms before the container can be judged");
+            sc.Qb.States=Fixtures.States(32,0,1,2,3);
+            await sc.Coordinator.TickAsync(sc.Rows());
+            Check(!sc.Coordinator.Has(sc.Hash)&&!sc.Qb.Seq&&!sc.Qb.First&&sc.NoteContains("继续"),
+                "empty-mvhd MP4 is rejected after header pieces arrive, exits streaming and restores flags");
+        }
         using(var sc=new Scenario(complete:4)){
             sc.Qb.States=[];
             var start=await sc.Coordinator.Begin(sc.Hash,sc.Folder);
@@ -234,6 +247,13 @@ static class CoordinatorCases {
             Check(start.Started&&sc.Qb.Seq&&sc.Qb.First,"session armed before application exit");
             await sc.Coordinator.ShutdownAsync();
             Check(!sc.Coordinator.Any&&!sc.Qb.Seq&&!sc.Qb.First,"application shutdown closes sessions and restores changed flags");
+        }
+
+        // ---- a player launch failure must not report a started session or leave flags changed.
+        using(var sc=new Scenario(complete:16,launch:(_,_)=>throw new InvalidOperationException("no player"))){
+            var start=await sc.Coordinator.Begin(sc.Hash,sc.Folder);
+            Check(!start.Started&&start.Message.Contains("播放器启动失败")&&!sc.Coordinator.Has(sc.Hash)&&!sc.Qb.Seq&&!sc.Qb.First&&sc.NoteContains("播放器启动失败"),
+                "a launch failure exits the session, restores flags and is not reported as started");
         }
     }
 }

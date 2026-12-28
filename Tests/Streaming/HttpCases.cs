@@ -162,5 +162,28 @@ static class HttpCases {
                 Check(s3.Waiting==0,"closing the player releases the waiting request");
             }
         }finally{srv3.Dispose();s3.Dispose();}
+
+        // ---- a stale same-named final file must not shadow the verified !qB data.
+        using var tmp4=new Tmp();
+        var (s4,srv4,d4,b4,u4)=await Setup(tmp4,"video.mkv",Piece,Size,Enumerable.Range(0,16).ToArray());
+        try{
+            string folder4=tmp4.Folder("Show");
+            byte[] stale=Enumerable.Repeat((byte)0xEE,Size).ToArray();
+            File.WriteAllBytes(Path.Combine(folder4,"video.mkv"),stale);
+            using(var r=await Send(u4,HttpMethod.Get,"bytes=100-199")){
+                var body=await r.Content.ReadAsByteArrayAsync();
+                Check(r.StatusCode==HttpStatusCode.PartialContent&&body.SequenceEqual(Slice(d4,100,100)),
+                    "an incomplete torrent prefers the verified !qB file over a stale final file");
+            }
+            b4.Progress=1;
+            byte[] final=Enumerable.Repeat((byte)0x11,Size).ToArray();
+            File.WriteAllBytes(Path.Combine(folder4,"video.mkv"),final);
+            await Task.Delay(300); // let the 150 ms piece-state cache expire
+            using(var r=await Send(u4,HttpMethod.Get,"bytes=100-199")){
+                var body=await r.Content.ReadAsByteArrayAsync();
+                Check(r.StatusCode==HttpStatusCode.PartialContent&&body.SequenceEqual(Slice(final,100,100)),
+                    "a completed torrent prefers the final file");
+            }
+        }finally{srv4.Dispose();s4.Dispose();}
     }
 }
