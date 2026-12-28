@@ -114,6 +114,19 @@ def read_peer(listen, digest):
         raise RuntimeError("no piece")
 
 
+def verify_stopped(p, expected):
+    # The stop response and Web API startup can both precede the torrent snapshot.
+    deadline = time.monotonic()+8
+    while time.monotonic()<deadline:
+        rows = call(p,"torrents/info")
+        if rows:
+            assert len(rows)==1 and rows[0]["hash"]==expected and not rows[0]["downloaded"]
+            if rows[0]["state"]=="stoppedDL":
+                return
+        time.sleep(.2)
+    raise RuntimeError("stop not confirmed")
+
+
 def measure(exe, root, fast, proxy, source, explicit=False, search=True, restart=False):
     counts.clear()
     p, listen = port(), port()
@@ -220,8 +233,7 @@ UseUPnP=false
             print("direct unavailable",counts)
             selected = {"hashes":rows[0]["hash"]}
             call(p,"torrents/stop",selected)
-            time.sleep(.8)
-            assert call(p,"torrents/info")[0]["state"]=="stoppedDL"
+            verify_stopped(p,selected["hashes"])
             call(p,"app/shutdown",{})
             ready = False
             proc.wait(12)
@@ -229,10 +241,7 @@ UseUPnP=false
             proc,prefs = launch()
             ready = True
             assert prefs["proxy_type"]=="None"
-            time.sleep(1)
-            restored = call(p,"torrents/info")
-            assert len(restored)==1 and restored[0]["state"]=="stoppedDL"
-            assert restored[0]["hash"]==selected["hashes"] and not restored[0]["downloaded"]
+            verify_stopped(p,selected["hashes"])
             start = time.monotonic()
             call(p,"torrents/start",selected)
         peak = peers = 0
