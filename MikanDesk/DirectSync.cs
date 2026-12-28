@@ -37,7 +37,9 @@ static class DirectStore {
     static bool recovered;
     internal static Dictionary<string,DirectSubscription> All {get;private set;}=Load();
     static void EnsureBackup(){
-        if(File.Exists(Backup))return;
+        if(File.Exists(Backup)){
+            try{ReadFile(Backup);return;}catch(Exception ex)when(ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException){}
+        }
         try{File.Copy(FileName,Backup,true);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
     }
     static Dictionary<string,DirectSubscription> Load(){

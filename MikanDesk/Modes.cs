@@ -14,12 +14,18 @@ record ModeConfig(Choice Choice=Choice.Fast, int IdleMinutes=5, int QuietKiB=102
         }catch{}
         return null;
     }
+    static void EnsureBackup(){
+        if(File.Exists(Backup)&&LoadFile(Backup)!=null)return;
+        try{File.Copy(FileName,Backup,true);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
+    }
     public static ModeConfig Load(){
+        if(!File.Exists(FileName)&&!File.Exists(Backup))return new();
         var c=LoadFile(FileName);
-        if(c!=null)return c;
+        if(c!=null){EnsureBackup();return c;}
         c=LoadFile(Backup);
         if(c!=null){c.recovered=true;return c;}
-        return new();
+        Sync.Note("模式配置不可读且没有可用备份，已使用默认模式。");
+        return new(){recovered=true};
     }
     public void Save(){
         string tmp=FileName+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -27,8 +33,18 @@ record ModeConfig(Choice Choice=Choice.Fast, int IdleMinutes=5, int QuietKiB=102
             using(var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 JsonSerializer.Serialize(stream,this);stream.Flush(true);
             }
-            if(File.Exists(FileName))File.Replace(tmp,FileName,recovered?FileName+".corrupt":Backup);
-            else File.Move(tmp,FileName);
+            if(File.Exists(FileName)){
+                // The settings dialog rebuilds a ModeConfig with `new`, which
+                // loses the private recovered flag. Check the file on disk as
+                // well so a damaged primary still goes to .corrupt instead of
+                // overwriting the last good backup.
+                bool preserve=recovered||LoadFile(FileName)==null;
+                File.Replace(tmp,FileName,preserve?FileName+".corrupt":Backup);
+                if(preserve)EnsureBackup();
+            }else{
+                File.Copy(tmp,Backup,true);
+                File.Move(tmp,FileName);
+            }
             recovered=false;
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
