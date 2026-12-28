@@ -21,6 +21,8 @@ internal static partial class Setup {
     internal const string ReleaseStateFile = ".miku-release-v1";
     internal const string UpdateJournalFile = ".miku-update-v1";
     internal const string UpdateManifest = "update.manifest";
+    // Test-only fault-injection point; null in normal use.
+    internal static Action<string> ReplaceHook;
 
     static string[] BuildAppOnlyFiles() {
         var list = new List<string>();
@@ -465,6 +467,7 @@ internal static partial class Setup {
                 string prior = Path.Combine(backup, name);
                 File.Replace(staged, dst, prior);
                 if (Hash(dst) != digest) throw new InvalidDataException("替换后的主程序文件校验失败：" + name);
+                if (ReplaceHook != null) ReplaceHook(name);
                 string capturedDst = dst, capturedPrior = prior;
                 undo.Push(delegate { File.Replace(capturedPrior, capturedDst, null); });
                 owned[name] = digest;
@@ -491,17 +494,25 @@ internal static partial class Setup {
                 throw new IOException("登录启动项在更新期间发生变化。");
             return backup;
         } catch (Exception error) {
-            bool incomplete = false;
+            bool restored = true;
             while (undo.Count != 0) {
-                try { undo.Pop()(); } catch { incomplete = true; }
+                try { undo.Pop()(); } catch { restored = false; }
             }
-            try { DeleteBackupDir(backup); } catch { incomplete = true; }
-            try {
-                string journalPath = Path.Combine(target, UpdateJournalFile);
-                if (File.Exists(journalPath)) { PlainFile(journalPath); File.Delete(journalPath); }
-            } catch { incomplete = true; }
-            try { if (refreshRegistration != null) refreshRegistration(); } catch { incomplete = true; }
-            if (incomplete) throw new IOException("更新失败且回滚未完成，保留的备份位于 " + backup, error);
+            // Never delete the backup or journal until every restore and the
+            // registration refresh succeeded; a partial undo needs the backup.
+            if (!restored) throw new IOException("更新失败且回滚未完成，保留的备份位于 " + backup, error);
+            bool cleaned = true;
+            try { if (refreshRegistration != null) refreshRegistration(); } catch { cleaned = false; }
+            if (cleaned) {
+                try { DeleteBackupDir(backup); } catch { cleaned = false; }
+            }
+            if (cleaned) {
+                try {
+                    string journalPath = Path.Combine(target, UpdateJournalFile);
+                    if (File.Exists(journalPath)) { PlainFile(journalPath); File.Delete(journalPath); }
+                } catch { cleaned = false; }
+            }
+            if (!cleaned) throw new IOException("更新失败，回滚后清理未完成，保留现场：" + backup, error);
             throw;
         }
     }

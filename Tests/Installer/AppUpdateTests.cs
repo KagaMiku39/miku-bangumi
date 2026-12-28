@@ -158,6 +158,7 @@ internal static partial class Setup {
                 ShortcutBoundary();
                 MidApplyFailure();
                 RegistrationFailure();
+                IncompleteUndoKeepsBackup();
                 BackupLossAndConfirmTamper();
                 Console.WriteLine("App update prototype tests: " + passed + " passed");
             } finally {
@@ -482,6 +483,41 @@ internal static partial class Setup {
             Check(HasPendingAppUpdate(), "tampered confirm keeps the pending journal and backup for rollback");
             Check(RollbackAppUpdate(Refresh), "tampered update can still be rolled back");
             Check(ReadApp("miku.jpg") == AppContent("miku.jpg", "0.4.12"), "rollback after tamper restores the previous file");
+        }
+
+        static void IncompleteUndoKeepsBackup() {
+            NewInstall("partial-undo", "0.4.12", 40, true, true);
+            var original = SnapshotApp();
+            string qbHash = Hash(Path.Combine(target, @"qb\qbittorrent.exe"));
+            string stateHash = Hash(Path.Combine(target, "state.json"));
+            string pkg = Pkg("pkg-partial-undo", "0.4.13", 41);
+            FileStream held = null;
+            try {
+                ReplaceHook = delegate(string name) {
+                    if (name == "使用说明.txt")
+                        held = new FileStream(Path.Combine(Target, name), FileMode.Open, FileAccess.Read, FileShare.Read);
+                };
+                using (var block = new FileStream(Path.Combine(target, "miku-tray.ico"), FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                    Signal(delegate { Apply(pkg, false); }, "回滚未完成",
+                        "a failed undo keeps the backup and journal instead of deleting them");
+                    Check(HasPendingAppUpdate(), "incomplete rollback keeps the update journal for recovery");
+                    string[] backups = Directory.GetDirectories(target, "Backup-*");
+                    Check(backups.Length == 1 && File.Exists(Path.Combine(backups[0], "使用说明.txt")),
+                        "incomplete rollback keeps the previous bytes in the retained backup");
+                }
+            } finally {
+                ReplaceHook = null;
+                if (held != null) held.Dispose();
+            }
+            Check(RollbackAppUpdate(Refresh), "rollback retry after releasing locks recovers the previous release");
+            SameApp(original, "retry rollback restores every app file after an incomplete undo");
+            var state = ReadReleaseState(Path.Combine(target, ReleaseStateFile));
+            Check(state.Sequence == 40 && state.FailedSequence == 41,
+                "retry rollback restores release state and records the failed version");
+            Check(registered == 40 && !HasPendingAppUpdate() && Directory.GetDirectories(target, "Backup-*").Length == 0,
+                "retry rollback refreshes registration and cleans journal/backup");
+            Check(Hash(Path.Combine(target, @"qb\qbittorrent.exe")) == qbHash && Hash(Path.Combine(target, "state.json")) == stateHash,
+                "retry rollback keeps engine and user data");
         }
     }
 }
