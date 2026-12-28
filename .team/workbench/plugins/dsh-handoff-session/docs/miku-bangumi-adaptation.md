@@ -39,6 +39,8 @@ node client-selftest.mjs
 
 本工作树中四项均通过。真实 DSH 0.4.0-rc.1 安装与自动交接验证结果在仓库 `.team/relay/auto-handoff.md` 记录。
 
+2026-12-29 实机：PR #53（head `1749970`）合入 main `fe091fe` 后，桌面 profile 以本地 link bundle 装载本插件（`dsh.profile.bundles` 含 `dsh-handoff-session`，`node_modules` 为指向本目录的 Junction）；首次安装因 link 依赖未解析失败，在本目录 `npm ci` 安装 `@deepseek-ai/schemastery` 后 `set_plugin` 返回 `application: applied`。首个真实交接由来源会话在约 80% 压力节点以单独 `session_handoff` 调用完成：旧 goal 变为 `blocked`（`blockedReason.code=handed-off`），新会话以链标题“米库追番｜开发 REQ-010 · 下载”创建并获得 `active+armed` 的同目标、同轮次上限（100）goal；新会话首步 `get_goal` 确认并继续 REQ-010。实机中旧会话在交接后没有任何工具调用，guard 拒绝路径与失败回退分支仍只有离线自测覆盖。完整证据（session id、seq、时间戳、文件大小）见 `.team/relay/auto-handoff.md` 的“实机验证记录（2026-12-29）”与 `.team/requirements.md`。
+
 ## 已知限制
 
 - 自动交接仍是**模型按压力/规则提示调用工具**，不是宿主在阈值处强制切换；模型未调用时 DSH 的 90% 自动压缩仍可能发生。上游未提供强制的 pre-step 拦截。
