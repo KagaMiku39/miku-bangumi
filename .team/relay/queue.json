@@ -3,12 +3,6 @@
   "last_device": "pc-b",
   "legacy": [
     {
-      "pr": 20,
-      "req": "021",
-      "branch": "pc-b-codex-hi",
-      "current_head": "95f2783ab3546ef20418c19147897bec85977075"
-    },
-    {
       "pr": 21,
       "req": "026",
       "branch": "pc-b-codex-mid",
