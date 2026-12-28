@@ -82,7 +82,7 @@ partial class Desk:Form{
         pause.Symbol=resume?"\uE768":"\uE769";
         pause.Danger=!resume;
         bool canPause=running||DirectPlanStore.Data.Active;
-        pause.Enabled=(resume||canPause)&&!working&&!busy;
+        pause.Enabled=(resume||canPause)&&!working&&!busy&&(!prefs.StrictPause||!resume);
         refresh.Enabled=!working&&!busy&&!directWorking&&!directPlanning;
     }
     void UpdateHead(){
@@ -159,20 +159,41 @@ partial class Desk:Form{
         Resize+=(_,_)=>{if(WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;ArrangeWindow();}};
         Covers.MikanEnabled=testing||prefs.MikanEnabled;Feed.PreferMirror=prefs.MikanEnabled&&prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
         if(test)return;
+        client.HoldTransfers=()=>prefs.StrictPause||proxyConflict;
+        client.InvalidProxy+=()=>{if(!quit)proxyConflict=true;};
+        retryLookup=Environment.TickCount64+60000;
+        NetworkChangeSetup();
         client.Listed+=RememberDirectData;
         Shown+=async(_,_)=>{
             if(prefs.Floating)ShowBall(true);
             if(!silent)EnsureCalendar();
-            await ResumeAtLogin(login);
-            if(!quit&&!IsDisposed)await SyncDirect();
+            if(!prefs.StrictPause)await ResumeAtLogin(login);
+            if(prefs.StrictPause){pausePending=true;await EnforcePause();}
+            if(!quit&&!IsDisposed&&StableLink)await SyncDirect();
         };
         FormClosed+=(_,_)=>ball?.Dispose();
         clock.Tick+=(_,_)=>{
-            _=Adjust();
+            _=CheckLink();
+            if(!prefs.StrictPause&&!proxyConflict)_=Adjust();
             if(busy)elapsed.Text=(DateTime.Now-started).ToString(@"mm\:ss");
             if(File.Exists("show.flag")){File.Delete("show.flag");Display();}
-            if(AutoSyncDue&&Linked)_=Run(false);
-            if(DirectSyncDue)_=SyncDirect();
+            if(proxyConflict&&!prefs.StrictPause){
+                modeHint.Text="BT 代理无效";
+                if(!working&&!busy&&!directWorking&&!directPlanning&&!switchRunning&&!updating){
+                    SetStrictPause(true);
+                    status.Text="内置 BT 代理无效，请在设置中核实网络与代理";
+                }
+            }
+            if(proxyConflict&&!prefs.StrictPause)return;
+            if(prefs.StrictPause){
+                modeHint.Text=pausePending?"待确认暂停":"严格暂停 · 见设置";
+                _=EnforcePause();return;
+            }
+            if(CanCheckSources){
+                if(!StableLink)retryLookup=Environment.TickCount64+60000;
+                if(AutoSyncDue&&Linked)_=Run(false);
+                if(DirectSyncDue)_=SyncDirect();
+            }
             if(!busy&&!working&&!directWorking&&!directPlanning&&!Paused)_=AdvanceDirectPlan();
             if(!working&&!directPlanning&&!updating&&DateTime.Now>=nextView&&
                 (DirectPlanStore.Data.Active||Visible||prefs.Floating||!Paused&&state.Jobs.Count>0))_=UpdateJobs();
@@ -188,7 +209,7 @@ partial class Desk:Form{
         try{
             string url=change?rss.Text.Trim():Feed.Secret(SecretFile);
             if(!Feed.Personal(url)){status.Text="请粘贴蜜柑个人 RSS 地址，格式为 https://mikanani.me/RSS/MyBangumi?token=…";return;}
-            if(state.Jobs.Count>0 && !Downloader.Running())Downloader.Launch(Downloader.Exe);
+            if(state.Jobs.Count>0 && !Downloader.Running())await client.Connect();
             var result=await new Sync(state,client){LatestOnly=prefs.LatestOnly}.Run(url,t=>{
                 stage=status.Text=t;
                 if(state.Jobs.Count!=rendered)Render();
@@ -207,7 +228,8 @@ partial class Desk:Form{
     // until we have both an authenticated list and a known profile.
     async Task<bool?> CheckFullSpeed(){
         if(Paused||applied?.Down!=0||DirectStore.All.Count==0&&!state.Jobs.Values.Any(SourceTrial.Supported))return false;
-        try{return await client.UnrestrictedDownload();}
+        if(!StableLink)return null;
+        try{return await client.TransferReady();}
         catch(Exception){ResetSwitchWatch(lostPoll:true);return null;}
     }
     async Task UpdateJobs(){
@@ -215,6 +237,9 @@ partial class Desk:Form{
         try{if(state.Jobs.Count>0 && Downloader.Running()){
             unrestricted=await CheckFullSpeed();
             tasks=(await client.List()).ToDictionary(x=>x.hash);sampled=true;
+            if(!StableLink||unrestricted==null){
+                unrestricted=null;InterruptNetwork();return;
+            }
             if(!Paused)await AdvancePackSchedule();
             if(!state.DirectSwitches.Values.Any(s=>s.Pending())){
                 await PromoteRecent();
@@ -230,7 +255,7 @@ partial class Desk:Form{
     }
     void RefreshJobView(bool sampled,bool? unrestricted=false,bool deferSwitch=false){
         // A single failed poll must not erase slow-task history or revoke slots.
-        if(sampled){
+        if(sampled&&StableLink&&unrestricted.HasValue){
             Tune();
             if(!Paused&&applied?.Down==0&&unrestricted==true){
                 var directJobs=state.Jobs.Values.Where(j=>SourceTrial.Supported(j)||DirectStore.All.ContainsKey(IdOf(j.Key))).ToArray();
@@ -242,7 +267,7 @@ partial class Desk:Form{
         }
         else if(!Downloader.Running()||state.Jobs.Count==0){extraSlots=0;slowCredit.Clear();nextTune=0;}
         if(!sampled)speeds.Interrupt();
-        if(!deferSwitch)ObserveSwitches(sampled&&unrestricted.HasValue,unrestricted==true);
+        if(!deferSwitch)ObserveSwitches(StableLink&&sampled&&unrestricted.HasValue,unrestricted==true);
         viewChecked=true;Render();nextView=DateTime.Now.AddSeconds(Paused&&Visible?1.5:3);
     }
     async Task AdviseWeakSource(string hash){

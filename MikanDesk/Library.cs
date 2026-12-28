@@ -7,6 +7,7 @@ class LibraryPrefs {
     bool recovered;
     public bool Dark {get;set;}
     public bool Floating {get;set;}=true;
+    public bool StrictPause {get;set;}
     public bool AutoSync {get;set;}=true;
     public bool MikanEnabled {get;set;}
     public bool Mirror {get;set;}

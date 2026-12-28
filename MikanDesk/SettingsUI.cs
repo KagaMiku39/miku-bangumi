@@ -92,8 +92,19 @@ partial class Desk {
         frame.Click+=(_,_)=>source.Focus();
         var mirror=Put(extensions,new SwitchBox{Text="备用站（共享令牌）",Checked=prefs.Mirror},24,198,220,36);
         bool canSave=!busy&&!working;
+        bool strict=prefs.StrictPause;
+        SoftButton network=null!;
+        string PolicyLabel()=>strict?"网络 · 严格暂停":"网络与代理";
+        network=Command(f,PolicyLabel(),24,314,172,async()=>{
+            network.Enabled=false;
+            try{strict=await NetworkDetails(f,strict);if(!f.IsDisposed)network.Text=PolicyLabel();}
+            finally{if(!f.IsDisposed)network.Enabled=true;}
+        });
+        network.Quiet=true;
         Command(f,"取消",354,314,112,f.Close);
         var apply=Command(f,"保存",478,314,148,()=>{
+            if(!network.Enabled)return;
+            if(strict!=prefs.StrictPause&&source.Text.Trim()!=""){MessageBox.Show(f,"请分开保存绑定与网络策略。");return;}
             if(player.SelectedIndex==1&&Host.FindVlc()==null){
                 tabs.SelectedIndex=0;MessageBox.Show(f,"未找到 VLC，请先安装或选用系统默认播放器。");return;
             }
@@ -160,6 +171,7 @@ partial class Desk {
         ResetSwitchWatch();
         bool old=working;working=true;
         try{if(f.ShowDialog(owner??this)!=DialogResult.OK)return;}finally{working=old;}
+        if(strict!=prefs.StrictPause)SetStrictPause(strict);
         if(!prefs.MikanEnabled){seasonLoad?.Cancel();rss.Clear();readingSchedule=false;scheduleError="";}
         if(originalSource!=(prefs.MikanEnabled,prefs.CalendarSource,prefs.Mirror)){
             calendarStarted=true;

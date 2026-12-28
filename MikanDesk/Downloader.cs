@@ -34,9 +34,14 @@ class Downloader {
         foreach(var arg in args)p.ArgumentList.Add(arg);
         Process.Start(p);
     }
+    internal Func<bool> HoldTransfers=()=>false;
+    void RequireTransferPermission(){
+        if(HoldTransfers())throw new InvalidOperationException("提示：严格暂停中，请在设置中核实网络。");
+    }
     async Task<HttpResponseMessage> SendMutation(string path,Func<HttpContent> body){
         int observed=session;
         for(int attempt=1;;attempt++){
+            if(path is "torrents/add" or "torrents/start")RequireTransferPermission();
             using var content=body();
             var resp=await api.PostAsync(path,content);
             // qB rejects an expired session before applying the mutation. Refresh
@@ -80,7 +85,7 @@ class Downloader {
         throw new HttpRequestException("内置 qBittorrent 启动后仍未就绪。",last);
     }
     async Task Login(){
-        if(!runningCheck())startEngine();
+        if(!runningCheck()){RequireTransferPermission();startEngine();}
         await WaitReady();
         await Post("auth/login",new(){["username"]="mikandesk",["password"]=readSecret()});
         using var check=await api.GetAsync("app/version");
@@ -213,11 +218,37 @@ class Downloader {
         if(!info.TryGetProperty("connection_status",out var status)||status.GetString() is not ("connected" or "firewalled"))return null;
         return value==0;
     }
+    // Split routing can be intentional. Only flag a BT proxy that cannot be used.
+    internal static bool ProxyConflict(JsonElement p){
+        if(!p.TryGetProperty("proxy_type",out var type)||type.ValueKind!=JsonValueKind.String||type.GetString()=="None"||
+            !p.TryGetProperty("proxy_bittorrent",out var bt)||bt.ValueKind!=JsonValueKind.True)return false;
+        return !p.TryGetProperty("proxy_ip",out var host)||host.ValueKind!=JsonValueKind.String||
+            string.IsNullOrWhiteSpace(host.GetString())||host.GetString() is "0.0.0.0" or "::"||
+            !p.TryGetProperty("proxy_port",out var port)||port.ValueKind!=JsonValueKind.Number||
+            !port.TryGetInt32(out int value)||value is <1 or >65535;
+    }
+    internal event Action? InvalidProxy;
+    internal async Task<string> RouteSummary(){
+        var p=await Read<JsonElement>("app/preferences");
+        string Flag(string name)=>!p.TryGetProperty(name,out var v)?"未知":
+            v.ValueKind switch{JsonValueKind.True=>"开",JsonValueKind.False=>"关",_=>"未知"};
+        string proxy=p.TryGetProperty("proxy_type",out var kind)&&kind.ValueKind==JsonValueKind.String?
+            kind.GetString() switch{"None"=>"未配置","HTTP" or "SOCKS4" or "SOCKS5"=>"已配置",_=>"未知"}:"未知";
+        string Binding(string name)=>p.TryGetProperty(name,out var v)&&v.ValueKind==JsonValueKind.String?
+            string.IsNullOrEmpty(v.GetString())?"无":"有":"未知";
+        if(ProxyConflict(p))proxy="BT 代理无效，请先修正";
+        return $"qB 代理 {proxy} · BT 开关 {Flag("proxy_bittorrent")} · Peer 开关 {Flag("proxy_peer_connections")}"+
+            $"\n网卡绑定 {Binding("current_network_interface")} · 地址绑定 {Binding("current_interface_address")}";
+    }
     public async Task SetProfile(Profile target){
         bool fast=target.Down==0;
         int connections=fast?1000:200,perTorrent=fast?200:40,uploads=fast?100:8,uploadsPerTorrent=fast?20:2;
         async Task<bool> Matches(){
             var p=await Read<JsonElement>("app/preferences");
+            if(ProxyConflict(p)){
+                InvalidProxy?.Invoke();
+                throw new InvalidOperationException("提示：内置下载器 BT 代理配置无效。");
+            }
             return p.GetProperty("dl_limit").GetInt32()==target.Down && p.GetProperty("up_limit").GetInt32()==target.Up
                 && p.GetProperty("max_active_downloads").GetInt32()==target.Jobs && p.GetProperty("max_active_torrents").GetInt32()==target.Jobs+1
                 && p.GetProperty("max_connec").GetInt32()==connections&&p.GetProperty("max_connec_per_torrent").GetInt32()==perTorrent

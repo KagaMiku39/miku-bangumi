@@ -300,7 +300,7 @@ partial class Desk {
         if(!testing&&(applied==null||DateTime.UtcNow>=checkAgain))await Adjust();
     }
     async Task Adjust(){
-        if(applying)return;
+        if(applying||prefs.StrictPause)return;
         applying=true;
         try{
             double idle=activity.IdleSeconds;
@@ -333,7 +333,9 @@ partial class Desk {
                 if(requested!=config){checkAgain=DateTime.MinValue;return;}
             }
             modeName.Text=fast&&config.Adaptive?$"动态并发 · {target.Jobs} / {config.FastJobs} 集":fast?$"不限速  ·  同时下 {target.Jobs} 集":$"{target.Down/1048576d:0.###} MiB/s  ·  同时下 {target.Jobs} 集";
-            modeHint.Text=target.Up==IdleUpload.Trial?"空闲提速 · 上传 320 KiB/s":
+            modeHint.Text=!StableLink?(link.State.Internet==true?"切网后重新检查":link.State.Label):
+                link.State.Label=="计量网络"?"计量网络 · 可限速":
+                target.Up==IdleUpload.Trial?"空闲提速 · 上传 320 KiB/s":
                 config.Choice==Choice.Auto?(playback?"播放保护":fast?"空闲中":$"空闲 {config.IdleMinutes} 分钟后加速"):"";
             tray.Text="米库追番 · "+title;
         }catch(Exception ex){

@@ -20,7 +20,7 @@ class PlanEpisode {
     public bool Failed {get;set;}
     public bool Deferred {get;set;}
     public double LastProgress {get;set;}
-    public DateTime LastProgressUtc {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore] public DateTime LastProgressUtc {get;set;}
 }
 class DirectPlanState {
     public int Skipped {get;set;}
@@ -222,7 +222,9 @@ partial class Desk {
     }
     static PlanEpisode FromRelease(string id,DirectRelease r,int wave)=>new(){SubscriptionId=id,Episode=r.Episode,Wave=wave,Title=r.Title,Hash=r.Hash,
         Source=r.Source,TorrentUrl=r.TorrentUrl,Magnet=r.Magnet,Score=r.Score,Size=r.Size,Seeders=r.Seeders,Sidecar=r.Sidecar};
+    long nextPlanProbe;
     async Task AdvanceDirectPlan(){
+        if(!StableLink||Environment.TickCount64<nextPlanProbe)return;
         if(switchRunning||directPlanning||directWorking||busy||working||updating||Paused)return;
         var cfg=DirectPlanStore.Data;if(!cfg.Active||cfg.Queue.Count==0)return;
         bool? speedSample=null;
@@ -237,22 +239,29 @@ partial class Desk {
             // Refresh live transfer state at the start of every scheduling pass.
             // The 1.5s clock may race the 3s UI poll; stale progress here would
             // delay a completed wave or make an already finished item look stuck.
+            bool? readiness=null;
             try{
                 await ConnectForQueue();
                 tasks=(await client.List()).ToDictionary(t=>t.hash);
-            }catch{ResetSwitchWatch(lostPoll:true);throw;}
+                if(!testing)readiness=await client.TransferReady();
+                if(!testing&&readiness==null){
+                    nextPlanProbe=Environment.TickCount64+15000;
+                    InterruptNetwork();return;
+                }
+            }catch{nextPlanProbe=Environment.TickCount64+15000;InterruptNetwork();throw;}
+            if(!StableLink)return;
             // This pass owns the poll while directPlanning blocks UpdateJobs.
             if(!working&&DateTime.Now>=nextView){
-                speedSample=await CheckFullSpeed();
+                speedSample=testing?await CheckFullSpeed():applied?.Down==0&&readiness==true;
                 RefreshJobView(true,speedSample,deferSwitch:true);
             }
             foreach(var item in current){
-                if(Paused||working||busy)return;
+                if(!StableLink||Paused||working||busy)return;
                 if(item.Failed||state.Jobs.ContainsKey(Key(item)))continue;
                 if(!DirectStore.All.TryGetValue(item.SubscriptionId,out var sub)||state.Blocked.Contains(item.SubscriptionId)){
                     item.Failed=true;DirectPlanStore.Save();continue;
                 }
-                if(Paused||working||busy)return;
+                if(!StableLink||Paused||working||busy)return;
                 if(tasks.ContainsKey(item.Hash)){
                     item.Failed=true;Sync.Note($"计划保留已有任务 · {sub.Title} 第 {item.Episode} 集");DirectPlanStore.Save();continue;
                 }
@@ -260,7 +269,7 @@ partial class Desk {
                 if(item.Attempts>0&&item.Source=="NYAA"){
                     try{alternatives=(await LookupEpisodes(sub,item.Episode-1,true)).Rows;}
                     catch(Exception ex)when(ex is IOException or System.Net.Http.HttpRequestException or OperationCanceledException){}
-                    if(Paused||working||busy||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
+                    if(!StableLink||Paused||working||busy||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
                 }
                 try{await AddDirectReleases(sub,[PlanRelease(item)],JobOrigin.ManualPlan,alternatives:alternatives);}
                 catch(Exception ex)when(ex is TimeoutException or System.Net.Http.HttpRequestException){
@@ -273,12 +282,13 @@ partial class Desk {
                 // The pre-submission snapshot cannot show the new transfer.
                 nextView=DateTime.MinValue;
                 if(!state.Jobs.ContainsKey(Key(item))){
-                    if(Paused||working||busy)return;
+                    if(!StableLink||Paused||working||busy)return;
                     RetryPlanItem(cfg,item,DateTime.UtcNow);
                     Sync.Note($"计划添加失败 · {sub.Title} 第 {item.Episode} 集 · "+(item.Failed?"重试已用尽":$"{item.RetryUtc.ToLocalTime():HH:mm:ss} 重试"));
                     DirectPlanStore.Save();DirectStore.Save();
                 }
             }
+            if(!StableLink)return;
             current.RemoveAll(x=>!x.Failed&&!state.Jobs.ContainsKey(Key(x))&&x.RetryUtc>passUtc);
             if(current.Count==0)return;
             var now=DateTime.UtcNow;
@@ -324,7 +334,7 @@ partial class Desk {
         }catch(Exception ex){Sync.Note("直接计划调度 · "+Sync.Explain(ex));}
         finally{
             directPlanning=false;
-            if(speedSample is bool full)ObserveSwitches(true,full);
+            if(StableLink&&speedSample is bool full)ObserveSwitches(true,full);
         }
     }
 }

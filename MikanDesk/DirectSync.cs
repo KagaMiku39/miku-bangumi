@@ -425,7 +425,7 @@ partial class Desk {
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
         bool manual=userInitiated||origin==JobOrigin.DirectSelection;
         bool pausedAtRequest=Paused;
-        bool Interrupted()=>working||Paused&&(!manual||!pausedAtRequest)||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
+        bool Interrupted()=>prefs.StrictPause||working||Paused&&(!manual||!pausedAtRequest)||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
         async Task<SeedBatch.Result> ReadSeed(DirectRelease release){
             if(release.Source!="NYAA")return new(null,null);
             try{

@@ -41,6 +41,26 @@ static class DownloaderTests
             """{"dl_rate_limit":0,"connection_status":"disconnected"}""":
             """{"dl_rate_limit":0,"connection_status":"firewalled"}"""))));
         Check(!await offline.UnrestrictedDownload()&&await offline.UnrestrictedDownload(),"offline sample excluded, firewalled recovers");
+        var policy=new ScriptedHandler((_,_)=>Task.FromResult(ScriptedHandler.Json(
+            """{"proxy_type":"HTTP","proxy_bittorrent":true,"proxy_peer_connections":false,"proxy_ip":"sensitive","proxy_port":8080,"current_network_interface":"sensitive","current_interface_address":"sensitive"}""")));
+        static bool Conflict(string json)=>Downloader.ProxyConflict(System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(json));
+        Check(Conflict("""{"proxy_type":"HTTP","proxy_bittorrent":true,"proxy_ip":"","proxy_port":0}""")&&
+            !Conflict("""{"proxy_type":"None","proxy_bittorrent":true}""")&&
+            !Conflict("""{"proxy_type":"SOCKS5","proxy_bittorrent":true,"proxy_ip":"example.invalid","proxy_port":8080,"proxy_peer_connections":false}"""),
+            "only invalid active proxy triggers the hold, explicit split is preserved");
+        var guarded=Make(policy);
+        guarded.HoldTransfers=()=>true;
+        string summary=await guarded.RouteSummary();
+        Check(!summary.Contains("sensitive")&&summary.Contains("已配置")&&summary.Contains("Peer 开关 关"),"route summary shows flags only");
+        var h=new string('a',40);
+        Check(await Catch(()=>guarded.Start(h)) is InvalidOperationException&&
+            await Catch(()=>guarded.AddMagnet("ignored","ignored",h,false)) is InvalidOperationException&&policy.Calls.Count==1,
+            "strict pause prevents transfer writes");
+        await guarded.Stop(h);
+        Check(policy.Count("torrents/stop")==1,"strict pause permits stop");
+        var cold=Make(policy,running:false);
+        cold.HoldTransfers=()=>true;
+        Check(await Catch(()=>cold.Connect()) is InvalidOperationException e&&e.Message.Contains("严格暂停"),"strict restart never launches qB");
         await TransientRecovery();
         await RetryCapAndSchedule();
         await RealDelayBounded();

@@ -13,9 +13,45 @@ sealed class FeedHttpHandler(HttpStatusCode primaryStatus,HttpStatusCode mirrorS
 }
 
 static partial class DesktopTests {
+    sealed class FaultSource:HttpMessageHandler {
+        public int Reads;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){
+            if(++Reads<=2)throw new TaskCanceledException();
+            return Task.FromResult(new HttpResponseMessage{Content=new StringContent("<rss><channel><title>x</title></channel></rss>")});
+        }
+    }
     static async Task ExerciseFeedNetworkFallbacks(){
+        var link=new LinkWatch();
+        var wifi=new LinkState(true,1,true);
+        var hotspot=new LinkState(true,2,true);
+        link.Update(wifi,0);
+        Check(link.Ready(6000)&&wifi.Label.Contains("非计量"),"unmetered Wi-Fi stabilizes");
+        link.Update(hotspot,7000);
+        Check(!link.Ready(12999)&&link.Ready(13000)&&hotspot.Label=="计量网络","metered change interrupts sampling");
+        link.Update(hotspot,14000,true);
+        Check(!link.Ready(19000),"same-cost address change resets observation");
+        link.Update(new(false,0,false),20000);
+        Check(!link.Ready(220000),"no automatic advance across long outage");
+        link.Update(default,221000);
+        Check(!link.Ready(240000),"unknown link gives no source evidence");
+        link.Update(wifi,241000);
+        Check(link.Ready(247000),"network return starts new observation");
+        var at=DateTime.UtcNow;
+        var prior=new PlanEpisode{LastProgressUtc=at,LastProgress=.3,Attempts=1};
+        var saved=System.Text.Json.JsonSerializer.Serialize(prior);
+        var restored=System.Text.Json.JsonSerializer.Deserialize<PlanEpisode>(saved)!;
+        Desk.ObservePlanProgress(restored,new Transfer("x","","stalledDL",.3,0,"","",0),at.AddHours(1));
+        Check(!restored.Deferred&&restored.Attempts==1,"restart downtime cannot defer a saved episode");
         const string rss="https://mikanani.me/RSS/Bangumi?bangumiId=1&subgroupid=2";
         static HttpClient Client(FeedHttpHandler handler){var c=new HttpClient(handler);return c;}
+        var outage=new FaultSource();
+        var directPath=new FeedHttpHandler(HttpStatusCode.OK);
+        using(var system=new HttpClient(outage))using(var direct=Client(directPath)){
+            bool timeout=false;
+            try{await Feed.ReadNetwork(rss,false,direct,system);}catch(OperationCanceledException){timeout=true;}
+            Check(timeout&&outage.Reads==2&&directPath.Calls.Count==0,"timeout never escapes to direct search");
+            Check((await Feed.ReadNetwork(rss,false,direct,system)).Length>0&&outage.Reads==3,"next search recovers without replay");
+        }
         var limited=new FeedHttpHandler(HttpStatusCode.TooManyRequests);
         using(var proxy=Client(limited))using(var system=Client(limited)){
             bool threw=false;

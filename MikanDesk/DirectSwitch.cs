@@ -20,7 +20,7 @@ partial class Desk {
     void ResetSwitchWatch(bool lostPoll=false){
         switchEpoch++;switchWatch.Reset();weakRun.Reset();switchEngine?.InterruptSample(lostPoll);
     }
-    bool SwitchAllowed(bool runningPlan=false)=>prefs.AutoSwitchWeakSource&&!quit&&!Disposing&&!IsDisposed&&!Paused&&
+    bool SwitchAllowed(bool runningPlan=false)=>StableLink&&prefs.AutoSwitchWeakSource&&!quit&&!Disposing&&!IsDisposed&&!Paused&&
         !working&&!busy&&!directWorking&&!directPlanning&&!upgrading&&(runningPlan||!DirectPlanStore.Data.Active)&&
         applied?.Down==0&&!limitingDownload&&config.Choice!=Choice.Quiet&&checkAgain!=DateTime.MinValue;
     bool Subscribed(Job job,DirectSubscription? sub)=>sub!=null&&job.Name==sub.Title&&
