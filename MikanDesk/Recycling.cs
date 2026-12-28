@@ -77,12 +77,15 @@ static class Recycling {
         return result.ToArray();
     }
 
-    public static int SendEpisode(string folder,string[] files,string[] excluded){
+    // Returns the files that were actually moved so callers can verify each
+    // removed record against its own manifest instead of treating one moved
+    // file as proof that every record in the batch was recycled.
+    public static string[] SendEpisode(string folder,string[] files,string[] excluded){
         string[] Find()=>EpisodeFiles(Library,folder,files,excluded);
         var targets=Find();
-        if(targets.Length==0)return 0;
+        if(targets.Length==0)return targets;
         MoveToBin(targets,()=>Require(Find().ToHashSet(Paths).SetEquals(targets),"文件清单已变化"));
-        return targets.Length;
+        return targets;
     }
 
     static string ValidateContents(string candidate,IEnumerable<string> relativeFiles){

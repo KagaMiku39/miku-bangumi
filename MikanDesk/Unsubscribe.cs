@@ -57,15 +57,22 @@ partial class Desk{
             }finally{working=false;UpdateHead();nextView=DateTime.MinValue;Render();}
             return;
         }
+        // Local-only records (scanned folder cards and older scanned records that
+        // kept a Mikan id) are library videos, not subscriptions: ignore them when
+        // a tracked show is selected too, and never open the Mikan dialog for them.
+        var targets=picked.Where(id=>!LocalOnlyShow(id)).ToHashSet();
+        if(targets.Count==0){status.Text="本地视频不是追番订阅，可在下载列表删除记录。";return;}
         if(!prefs.MikanEnabled){status.Text="请选择正在追的番剧。";return;}
         var map=Shows();
         if(map.Count==0){status.Text="暂无可退订的番剧";return;}
-        if(picked.Count>1){status.Text="每次请选择一部番剧";return;}
+        if(targets.Count>1){status.Text="每次请选择一部番剧";return;}
+        string target=targets.First();
+        if(!map.ContainsKey(target)){status.Text="所选番剧不在可退订列表中，请重新选择。";return;}
         using var f=Dialog("退订",556,304);
         var ids=map.Keys.ToArray();
         var sel=Put(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,20,508,35);
         foreach(var key in ids)sel.Items.Add(map[key]);
-        sel.SelectedIndex=Math.Max(0,Array.IndexOf(ids,picked.FirstOrDefault()));
+        sel.SelectedIndex=Math.Max(0,Array.IndexOf(ids,target));
         Say(f,"1    在蜜柑退订",24,69,289,35,true);
         Say(f,"登录后，在左侧字幕组列表下方点「取消番组订阅」。",24,111,508,30);
         Say(f,"2    清理本地",24,165,261,34,true);

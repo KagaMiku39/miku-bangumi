@@ -109,30 +109,64 @@ partial class Desk {
         }
     }
 
-    sealed record RecycleBatch(string Folder,string[] Files,string[] Protected,int Count);
+    sealed record RecycleBatch(string Folder,string[] Files,string[] Protected,int Count,string[][] Records){
+        // A record is recycled only when every file it expected was moved.
+        // Missing files or a task without a readable manifest stay unverified
+        // instead of inheriting another record's success in the same folder.
+        internal int Verified(IEnumerable<string> moved){
+            var resolved=moved.Select(path=>Path.GetRelativePath(Folder,path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return Records.Count(record=>record.Length>0&&record.All(name=>{
+                string relative=name.Replace('/','\\');
+                return resolved.Contains(relative)||resolved.Contains(relative+".!qB");
+            }));
+        }
+    }
     async Task<List<RecycleBatch>> ReadManifests(List<Job> remove){
         var batches=new List<RecycleBatch>();
         var selected=remove.Select(j=>j.Key).ToHashSet();
+        static string Relative(string name)=>name.Replace('/','\\');
         // Resolve all owners in a shared directory before detaching any torrents.
         // An unreadable neighbour means we cannot prove ownership. Keep those files.
         foreach(var group in remove.GroupBy(j=>j.Folder,StringComparer.OrdinalIgnoreCase)){
             string folder=group.Key;
             try{
                 if(!Directory.Exists(folder))continue;
-                var peers=state.Jobs.Values.Where(j=>DirectSwitchFiles.Overlaps(folder,j.Folder)).ToArray();
+                // A local record owns exactly the file under its own folder. Loose
+                // videos directly in the library root must not block recycling an
+                // unrelated series folder, while a local file that really lives in
+                // this folder (or a child when cleaning a parent) stays a peer. A
+                // malformed record in the same folder stays a peer and stays in
+                // Protected as before; a selected malformed manifest still fails
+                // validation instead of being silently ignored.
+                bool LocalPeer(Job j,out string relative){
+                    relative="";
+                    if(!j.Local)return false;
+                    if(Same(folder,j.Folder)){relative=j.FileName??"";return true;}
+                    if(string.IsNullOrWhiteSpace(j.FileName))return false;
+                    string prefix=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))+Path.DirectorySeparatorChar;
+                    string full=Path.GetFullPath(Path.IsPathRooted(j.FileName)?j.FileName:Path.Combine(j.Folder,j.FileName));
+                    if(!full.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))return false;
+                    relative=Path.GetRelativePath(folder,full);return true;
+                }
+                var peers=state.Jobs.Values.Where(j=>j.Local?LocalPeer(j,out _):DirectSwitchFiles.Overlaps(folder,j.Folder)).ToArray();
                 if(peers.Any(j=>!Same(folder,j.Folder)||state.ExternalJobs.ContainsKey(j.Hash)))continue;
                 var linked=tasks.Values.Where(t=>DirectSwitchFiles.Overlaps(folder,t.save_path)).ToArray();
                 if(linked.Any(t=>!Same(folder,t.save_path)))continue;
                 var owned=group.Where(j=>!j.Local).Select(j=>j.Hash).ToHashSet();
-                var files=group.Where(j=>j.Local).Select(j=>j.FileName).ToList();
-                var other=peers.Where(j=>j.Local&&!selected.Contains(j.Key)).Select(j=>j.FileName).ToList();
+                var other=peers.Where(j=>j.Local&&!selected.Contains(j.Key)).Select(j=>Relative(j.FileName)).ToList();
                 if(peers.Any(j=>!j.Local&&!selected.Contains(j.Key)&&!tasks.ContainsKey(j.Hash)))continue;
+                var ownedFiles=new Dictionary<string,string[]>(StringComparer.OrdinalIgnoreCase);
                 foreach(var t in linked){
                     var entries=await client.Files(t.hash);
                     if(entries.Length==0&&!owned.Contains(t.hash))throw new InvalidDataException("共用目录中有未知文件");
-                    (owned.Contains(t.hash)?files:other).AddRange(entries);
+                    if(owned.Contains(t.hash))ownedFiles[t.hash]=entries;else other.AddRange(entries.Select(Relative));
                 }
-                if(files.Count>0)batches.Add(new(folder,files.ToArray(),other.ToArray(),group.Count()));
+                var files=new List<string>();var records=new List<string[]>();
+                foreach(var j in group){
+                    string[] own=j.Local?[Relative(j.FileName)]:ownedFiles.GetValueOrDefault(j.Hash)??[];
+                    records.Add(own);files.AddRange(own);
+                }
+                if(files.Count>0)batches.Add(new(folder,files.ToArray(),other.ToArray(),group.Count(),records.ToArray()));
             }catch(Exception ex)when(CleanupError(ex)){Sync.Note("文件保留 · "+Sync.Explain(ex));}
         }
         return batches;
@@ -185,9 +219,9 @@ partial class Desk {
                 // A new download in this folder after the snapshot invalidates it.
                 if(state.Jobs.Values.Any(j=>Same(batch.Folder,j.Folder)&&targets.Contains(j)))continue;
                 if(tasks.Values.Any(t=>DirectSwitchFiles.Overlaps(batch.Folder,t.save_path)&&!known.Contains(t.hash)))continue;
-                int count=Recycling.SendEpisode(batch.Folder,batch.Files,batch.Protected);
-                moved+=count;
-                if(count>0)unverified-=batch.Count;
+                string[] recycled=Recycling.SendEpisode(batch.Folder,batch.Files,batch.Protected);
+                moved+=recycled.Length;
+                unverified-=batch.Verified(recycled);
             }catch(OperationCanceledException){break;}
             catch(Exception ex)when(CleanupError(ex)){Sync.Note("文件保留 · "+Sync.Explain(ex));}
         }

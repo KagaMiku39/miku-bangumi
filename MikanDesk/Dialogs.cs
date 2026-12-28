@@ -66,7 +66,7 @@ partial class Desk{
         var ids=library?(whole||picked.Count==0?shelf.Controls.OfType<Poster>().Select(p=>p.Id).ToArray():picked.ToArray())
             :Selected().Select(j=>IdOf(j.Key)).Distinct().ToArray();
         if(!library&&ids.Length==0)ids=Shows().Keys.ToArray();
-        if(ids.Length==0){status.Text="当前没有可选番剧";return;}
+        if(ids.Length==0){status.Text=!play&&Episodes().Any(e=>e.Job?.Local==true)?"本地已下载的番剧不在选集下载中，点击封面即可播放。":"当前没有可选番剧";return;}
         var eps=Episodes().Where(e=>ids.Contains(e.Id)&&!state.Blocked.Contains(e.Id)&&(play||e.Job?.Local!=true)).OrderBy(e=>e.Name).ThenBy(e=>e.Number).ToList();
         var waitingDirect=ids.Where(id=>DirectStore.All.ContainsKey(id)&&!Episodes().Any(e=>e.Id==id)).ToArray();
         if(waitingDirect.Length>0&&waitingDirect.Length==ids.Length){
@@ -123,7 +123,9 @@ partial class Desk{
         int bottom=play?450:490;
         // Scope changes only the rules being edited. Other titles keep their own values.
         if(play){
-            void Pick(){if(list.SelectedItems.Count>0&&list.SelectedItems[0].Tag is Episode x){if(tasks.GetValueOrDefault(x.Hash)?.progress>=1){f.Tag=x;f.DialogResult=DialogResult.OK;}else MessageBox.Show(f,"这集还未下载完成。");}}
+            // Local videos have no queue task; they are ready exactly like the
+            // single-show playback list treats them, so this picker must agree.
+            void Pick(){if(list.SelectedItems.Count>0&&list.SelectedItems[0].Tag is Episode x){if(x.Job?.Local==true||tasks.GetValueOrDefault(x.Hash)?.progress>=1){f.Tag=x;f.DialogResult=DialogResult.OK;}else MessageBox.Show(f,"这集还未下载完成。");}}
             list.DoubleClick+=(_,_)=>Pick();Command(f,"播放所选",598,450,157,Pick,true);
         }else{
             var scope=Put(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="追更设置适用番剧"},24,412,296,32);
