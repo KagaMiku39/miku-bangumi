@@ -252,11 +252,11 @@ REQ-040 补充 [DSH 只读辅助审查](relay/review.md)。Codex 独占开发、
 - [KubeVela 分诊](https://github.com/kubevela/community/blob/main/ISSUE_TRIAGE.md) 分开处理紧迫性和待调查状态。[VS Code 开发流程](https://github.com/microsoft/vscode/wiki/Development-Process) 在迭代中优先处理关键问题。这里沿用单写入者队列。
 - [qBittorrent 缺陷模板](https://github.com/qbittorrent/qBittorrent/blob/master/.github/ISSUE_TEMPLATE/bug_report.yml) 要求确认版本和复现步骤。本项目另查下载任务、文件与重启后状态。
 
-## REQ-041 远端发布与 Wizard 保留数据更新
+## REQ-041 远端发布与保留数据更新（架构待选型）
 
 **已规划，未实施。** 现在确定文件归属、版本和数据兼容边界，不提前改造下载引擎。先补齐现有追番、同步、补集、下载、断线恢复、播放及速度验收，仅做解决实际问题所需的优化。保留在途 PR 和固定试点。试点后优先处理 REQ-023、010、013、022，随后复核 REQ-025、027、024。其余现有功能按[验收清单](workbench/docs/remote-updates.md)检查。发现关键故障先按 REQ-040 处理，不能凭测试数量认定已达标。
 
-基础功能达标后，客户端发现签名发行信息，下载完整新版 Wizard.exe，允许稍后或退出时运行现有保留数据更新流程。首次接入的旧版手动升级一次。后续功能通过同一通道交付。首版不做增量更新，不要求用户自建服务器，不向客户端分发私有仓库凭据。升级需验证发布者和包、保留订阅与下载进度、失败可恢复、桌面及自启一致。协议边界、调研来源、安装器基线和验收见[远端更新设计](workbench/docs/remote-updates.md)。未发布、未部署。
+基础功能达标后先重新调研 GitHub 与社区故障案例，以实际包体对照完整 Wizard、主程序与组件分发分离、成熟框架差分三种路线，按流量、停机、数据安全、失败恢复与维护代价选型。完整 Wizard 仅为候选，首版是否增量待验证。支持稍后或退出时保留数据更新，后续功能走同一通道。不要求用户自建服务器，不向客户端分发私有仓库凭据。升级需验证发布者和包、保留订阅与下载进度、失败可恢复、桌面及自启一致。协议边界、调研来源、安装器基线和验收见[远端更新设计](workbench/docs/remote-updates.md)。未发布、未部署。
 
 ## REQ-042 单端边下边看
 

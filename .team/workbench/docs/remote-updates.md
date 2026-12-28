@@ -1,6 +1,6 @@
 # 米库追番的远端更新与后续交付
 
-状态为设计，关联 [REQ-024、025、041、042](../../requirements.md)。首版使用完整新版 Wizard，沿用现有“保留数据更新”界面。先下载并校验，用户可以继续追番，选择退出时更新或稍后处理。暂不开发增量补丁、常驻更新服务或远程命令通道。
+状态为设计，关联 [REQ-024、025、041、042](../../requirements.md)。更新架构待实测选型。完整新版 Wizard 是候选，优先保留现有“保留数据更新”体验。先下载并校验，用户可以继续追番，选择退出时更新或稍后处理。不预设增量策略，不引入常驻服务或远程命令通道。
 
 ## 什么时候做
 
@@ -25,9 +25,21 @@
 - **版本**。以发布流水线给出的单一版本生成桌面程序版本、安装包内目标版本、签名发布信息和安装记录。按通道和架构比较单调递增的发布序号，提交号仅供定位。应用版本、Wizard 版本和数据格式版本各自标识。旧版无法识别新格式时必须给出兼容路径。
 - **文件归属**。[Program.cs](../../../MikanDesk/Program.cs) 将工作目录设置在程序目录。[打包脚本](../../../Installer/Build-Installer.ps1) 和 [Setup.cs](../../../Installer/Setup.cs) 已显式列出程序文件。保持稳定启动路径，新增程序资源同步更新打包和安装清单及测试。用户可写状态集中经路径入口解析，先兼容现有位置。禁止整目录清空、复制或覆盖。订阅、任务和备份、下载进度、library.path、媒体、字幕、凭据、qB 配置和续传数据均不得随程序包替换。
 - **数据兼容**。新增字段优先向后兼容，写入新格式前备份并校验。不可逆迁移须有可恢复方案，先验证旧版能否读取。禁止以空库覆盖原库，回滚不得覆盖更新后已新增的任务。升级期间把破坏性写入推迟到健康检查后。
-- **职责**。桌面端只查版本、展示变更、下载、验证并请求更新。新版 Wizard 随完整安装包一起交付，由它识别原安装位置、等待退出、执行安装和恢复。更新缓存放在安装目录和媒体库之外。发布端仅分发不可变包和签名元数据，客户端不执行远端脚本或任意参数。
+- **职责**。桌面端只查版本、展示变更、下载、验证并请求更新。独立安装程序识别原安装位置、等待退出、执行安装和恢复。更新缓存放在安装目录和媒体库之外。发布端仅分发不可变包和签名元数据，客户端不执行远端脚本或任意参数。
 
-## 第一版的用户流程
+## REQ-041 开工时先比较，再定首版
+
+把发现新版本、取得可信文件、退出后安装与恢复分开。保留熟悉的更新界面不要求每次传输同一个大包。开工先重新核对上游维护状态、许可、发布源能力和实际构建产物，补充 GitHub 源码、测试和故障记录。以下三条路线参加同一轮隔离对照。
+
+| 路线 | 重点验证 |
+| --- | --- |
+| 完整 Wizard | 作为兼容与恢复基线。测重复传输未变化组件的成本、老版本接入及手动离线恢复。 |
+| 主程序整包与引擎、可选组件分发分离 | 优先做小样。普通版本只取主程序和必要资源，已有组件先验兼容范围。用同一签名发布清单关联组件版本和摘要。缺件或版本冲突时禁止混装。当前 Setup.cs 要求固定文件集合，不能直接删掉包内组件，先验证独立清单和安装事务。 |
+| 成熟框架差分或分块下载 | 用 [Velopack 更新流程](https://docs.velopack.io/integrating/overview) 比较跨版差分重建、失败转全量及用户数据迁移成本。按 [electron-builder #9063](https://github.com/electron-userland/electron-builder/issues/9063) 的故障线索对依赖 Range 的方案模拟代理不支持分段或超时。禁止在计量网络上未经同意转大包。 |
+
+对同一组相邻版、跨版和仅改主程序的产物，记录成功及失败重试的总字节、临时磁盘峰值、退出至可用耗时、回退结果和维护负担。无法保证签名校验、数据与下载进度保留、断电或首启失败恢复的方案先淘汰。其余按实测收益与迁移代价选择，把结果、淘汰理由及版本写回台账。无证据时保持候选，不锁定框架。
+
+## 完整 Wizard 候选流程（供对照）
 
 1. **发布与发现**。先上传按版本命名的完整 Wizard，验证可下载后最后发布签名清单。客户端手动或低频后台检查，失败退避，不阻塞启动和追番。无需用户自建服务器或开放入站端口。未带检查逻辑的老版本需要一次手动安装新版 Wizard，之后由应用发现更新。
 2. **选择时机**。说明当前版本、目标版本、下载大小、变更、重启影响，提供“下载更新”“退出时更新”“稍后”。关闭到托盘和真正退出分开。沿用 REQ-023 的计量网络和代理策略，大包不得自动占用热点或借用检索代理，与视频争带宽时让路。缓存完整且验证通过可复用，取消或断线保留可用旧版。
@@ -42,11 +54,11 @@
 | --- | --- |
 | [Visual Studio Installer](https://learn.microsoft.com/en-us/visualstudio/install/update-visual-studio) | 借鉴先下载、关闭时应用、安装器可独立升级。下载时机与全量或增量是两个决定 |
 | [Linux.do 更新平台讨论](https://linux.do/t/topic/210237)、[桌面更新讨论](https://linux.do/t/topic/756317)、[AutoUpdater.NET](https://github.com/ravibpatel/AutoUpdater.NET/blob/master/README.md) | 参考检查版本后交由外部安装程序替换的分工。论坛意见仅作经验，不采纳未验证即执行的做法 |
-| [NetSparkle 源码](https://github.com/NetSparkleUpdater/NetSparkle/blob/5032a70730cd5c4ba787e95c15b0258144de6b05/src/NetSparkle/SparkleUpdater.cs)、[签名测试](https://github.com/NetSparkleUpdater/NetSparkle/blob/5032a70730cd5c4ba787e95c15b0258144de6b05/src/NetSparkle.Tests.AppCastGenerator/SignatureManagerTests.cs) | 首选验证其签名订阅源、下载与自定义安装交接。先做本地假源原型，检查签名失败、过期、降级、后台退出与回滚，缺失策略单独补。不可启用不安全模式 |
-| [Velopack Windows 布局](https://docs.velopack.io/packaging/operating-systems/windows)、[更新测试](https://github.com/velopack/velopack/blob/661998d94feccc9e68fe3d742af59ac795c76f38/test/Velopack.Tests/UpdateManagerTests.cs) | 参考通道、版本和增量回退测试。其 current 目录整体替换，需要先分离当前混放的用户状态。首版不切换安装体系 |
-| [MSIX App Installer](https://learn.microsoft.com/en-us/windows/msix/app-installer/auto-update-and-repair--overview) | 有系统级更新能力。采用前须另验包身份、路径、组件和现有安装迁移，首版不引入 |
+| [NetSparkle 源码](https://github.com/NetSparkleUpdater/NetSparkle/blob/5032a70730cd5c4ba787e95c15b0258144de6b05/src/NetSparkle/SparkleUpdater.cs)、[签名测试](https://github.com/NetSparkleUpdater/NetSparkle/blob/5032a70730cd5c4ba787e95c15b0258144de6b05/src/NetSparkle.Tests.AppCastGenerator/SignatureManagerTests.cs) | 验证其签名订阅源、下载与自定义安装交接。先做本地假源原型，检查签名失败、过期、降级、后台退出与回滚，缺失策略单独补。不可启用不安全模式 |
+| [Velopack Windows 布局](https://docs.velopack.io/packaging/operating-systems/windows)、[更新测试](https://github.com/velopack/velopack/blob/661998d94feccc9e68fe3d742af59ac795c76f38/test/Velopack.Tests/UpdateManagerTests.cs) | 参考通道、版本和增量回退测试。其 current 目录整体替换，需要先分离当前混放的用户状态，评估迁移风险 |
+| [MSIX App Installer](https://learn.microsoft.com/en-us/windows/msix/app-installer/auto-update-and-repair--overview) | 有系统级更新能力。采用前须另验包身份、路径、组件和现有安装迁移 |
 | [GitHub 发行资产权限](https://docs.github.com/en/rest/releases/assets)、[TUF 元数据](https://theupdateframework.io/docs/metadata/) | 源码仓库保持私有，客户端不携带仓库令牌。可用独立制品托管或受控下载服务。参考签名、有效期与版本约束，不宣称已实现 TUF |
 
 尚未引入依赖或发布文件。NetSparkle 与 Velopack 所查仓库标注 MIT，接入前锁定版本并核查许可、第三方声明及完整包中所有组件的再分发条件。发布源权限、签名身份、托管成本和可选组件大小需在上线前确认。
 
-**当前证据**：在 6dc3da5 基线上运行 [Isolated.ps1](../../../Tests/Installer/Isolated.ps1)，18 个事务断言及卸载媒体路径检查通过，仅覆盖现有安装器。新增验收需覆盖旧版首次升级、跨版升级、重复触发、跳过版本、用户取消、断网、磁盘满、文件占用、错误签名与旧清单、替换途中断电、新版启动失败、带活动下载升级及回滚后重试。分别记录包大小、网络耗时、应用不可用时长与恢复结果。只有全量包传输成本确实影响使用时再考虑差分，始终保留全量回退。
+**当前证据**：在 6dc3da5 基线上运行 [Isolated.ps1](../../../Tests/Installer/Isolated.ps1)，18 个事务断言及卸载媒体路径检查通过，仅覆盖现有安装器。新增验收需覆盖旧版首次升级、跨版升级、重复触发、跳过版本、用户取消、断网、磁盘满、文件占用、错误签名与旧清单、替换途中断电、新版启动失败、带活动下载升级及回滚后重试。分别记录包大小、网络耗时、应用不可用时长与恢复结果。始终保留可信的完整恢复路径。
