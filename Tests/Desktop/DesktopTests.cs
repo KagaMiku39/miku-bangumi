@@ -133,6 +133,11 @@ static partial class DesktopTests {
             Console.WriteLine($"Alias tests passed {passed}");
             return;
         }
+        if(args is ["--network-preview"]){
+            using var deskProbe=new Desk(false,true);
+            deskProbe.CheckNetworkDialog();
+            return;
+        }
         if(args is ["--sidebar-check"]){
             using var deskProbe=new Desk(false,true);
             deskProbe.CheckSidebar();
@@ -555,7 +560,7 @@ sealed class PlanPoll:HttpMessageHandler{
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
         string path=request.RequestUri!.AbsolutePath;
         if(path is "/app/version" or "/auth/login")return new(){Content=new StringContent("Ok.")};
-        if(path=="/transfer/info")return new(){Content=new StringContent("""{"dl_rate_limit":0}""",Encoding.UTF8,"application/json")};
+        if(path=="/transfer/info")return new(){Content=new StringContent("""{"dl_rate_limit":0,"connection_status":"connected"}""",Encoding.UTF8,"application/json")};
         if(FailList&&path=="/torrents/info")throw new HttpRequestException("模拟下载器离线");
         if(TestRemoval&&Queue!=null){
             if(path=="/torrents/files")return new(){Content=new StringContent("not-json",Encoding.UTF8,"application/json")};

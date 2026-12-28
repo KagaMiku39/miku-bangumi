@@ -104,7 +104,7 @@ static class SwitchRecoveryTests {
             switch(request.RequestUri!.AbsolutePath){
                 case "/transfer/info":
                     if(scenario=="readLimit"&&Reads++==0)return new(){Content=JsonContent.Create(new{})};
-                    return new(){Content=JsonContent.Create(new{dl_rate_limit=0})};
+                    return new(){Content=JsonContent.Create(new{dl_rate_limit=0,connection_status="connected"})};
                 case "/torrents/info":return new(){Content=JsonContent.Create(Rows)};
                 case "/torrents/add":
                     Adds++;

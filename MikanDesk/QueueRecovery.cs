@@ -44,7 +44,7 @@ partial class Desk {
             "&tr="+Uri.EscapeDataString("udp://tracker.torrent.eu.org:451/announce");
     }
     async Task RecoverBlockedQueue(){
-        bool Blocked()=>Paused||working||busy||directWorking||directPlanning||quit||switchRunning||
+        bool Blocked()=>!StableLink||Paused||working||busy||directWorking||directPlanning||quit||switchRunning||
             applied?.Down!=0||!config.Adaptive||state.AutomaticOrder.Count>0||DirectPlanStore.Data.Active;
         if(Blocked()){recovery.Clear();return;}
         var owned=state.Jobs.Values.Where(j=>!j.Local&&j.Origin is JobOrigin.DirectSelection or JobOrigin.AutoFollow)

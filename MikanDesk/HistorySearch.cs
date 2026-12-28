@@ -6,12 +6,14 @@ static partial class BangumiInfo {
     static readonly HttpClient directInfo=new(new SiteGate(new SocketsHttpHandler{UseProxy=false,UseCookies=false,AllowAutoRedirect=false,
         AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(3)}))
         {Timeout=TimeSpan.FromSeconds(5),MaxResponseContentBufferSize=1<<20};
-    static async Task<HttpResponseMessage> SearchApi(string query,int limit,CancellationToken token){
+    static Task<HttpResponseMessage> SearchApi(string query,int limit,CancellationToken token)=>
+        SearchApi(query,limit,token,directInfo,web);
+    internal static async Task<HttpResponseMessage> SearchApi(string query,int limit,CancellationToken token,HttpClient direct,HttpClient system){
         using var body=new StringContent(JsonSerializer.Serialize(new{keyword=query,filter=new{type=new[]{2}}}),Encoding.UTF8,"application/json");
         var endpoint=$"https://api.bgm.tv/v0/search/subjects?limit={limit}&offset=0";
-        try{return await directInfo.PostAsync(endpoint,body,token).ConfigureAwait(false);}
+        try{return await direct.PostAsync(endpoint,body,token).ConfigureAwait(false);}
         catch(Exception e)when(!token.IsCancellationRequested&&e is HttpRequestException or TaskCanceledException){
-            return await web.PostAsync(endpoint,body,token).ConfigureAwait(false);
+            return await system.PostAsync(endpoint,body,token).ConfigureAwait(false);
         }
     }
     internal static async Task<List<Airing>> History(string query,CancellationToken token){

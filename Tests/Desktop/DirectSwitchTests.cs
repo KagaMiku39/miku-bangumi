@@ -14,7 +14,7 @@ static partial class DesktopTests {
             string path=request.RequestUri!.AbsolutePath;
             var response=new HttpResponseMessage();
             switch(path){
-                case "/transfer/info":response.Content=JsonContent.Create(new{dl_rate_limit=Limit});break;
+                case "/transfer/info":response.Content=JsonContent.Create(new{dl_rate_limit=Limit,connection_status="connected"});break;
                 case "/torrents/info":response.Content=JsonContent.Create(Tasks.ToArray());break;
                 case "/torrents/add":Adds++;response.Content=new StringContent("Ok.");break;
                 case "/torrents/increasePrio":
