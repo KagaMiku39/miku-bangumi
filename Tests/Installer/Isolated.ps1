@@ -83,6 +83,13 @@ try{
         if($null -ne $shell){[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)}
     }
     Write-Output 'PASS uninstall startup shortcut checks'
+
+    # The guide is shipped inside the installer and states the product version.
+    $csproj=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\MikanDesk\MikanDesk.csproj'))
+    $version=[regex]::Match($csproj,'<Version>([^<]+)</Version>').Groups[1].Value
+    $guide=[IO.File]::ReadAllLines((Join-Path $PSScriptRoot '..\..\MikanDesk\使用说明.txt'))[0]
+    if(!$version -or $guide -notmatch [regex]::Escape($version)){throw "User guide version '$guide' does not match application version '$version'"}
+    Write-Output "PASS user guide version matches application version $version"
 }finally{
     if((Split-Path -Parent $root) -ne $base -or (Split-Path -Leaf $root) -ne $id){throw 'Unexpected fixture location'}
     Remove-Item -LiteralPath $root -Recurse -Force
