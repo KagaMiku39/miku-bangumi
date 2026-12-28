@@ -1,0 +1,30 @@
+#requires -Version 7.0
+$ErrorActionPreference = 'Stop'
+# Fixed policy-only commits, independent of the checkout and index.
+$scriptPath = "$PSScriptRoot/review-packet.ps1"
+$p = @{
+    Req='REQ-040'; Base=(git rev-parse '06d4a4d5c03fcfe83c672d34c70f73650ed51dcb^'); Head=(git rev-parse 06d4a4d5c03fcfe83c672d34c70f73650ed51dcb)
+    Files=@('.team/relay/check.ps1'); Acceptance='验证 "owner"'; Evidence='未执行'
+}
+$a = & $scriptPath @p
+$b = & $scriptPath @p
+$data = ($a -split [char]10)[-1] | ConvertFrom-Json
+if ($a -cne $b -or $data.head -ne $p.Head -or $data.base -ne $p.Base -or
+    $data.acceptance -cne $p.Acceptance -or $data.diff -notmatch 'diff --git a/.team/relay/check.ps1' -or
+    ([regex]::Matches($data.diff,'diff --git')).Count -ne 1) { throw '快照不稳定或范围错误' }
+function Test-Rejection($change, $pattern) {
+    $case = $p.Clone()
+    foreach ($key in $change.Keys) { $case[$key] = $change[$key] }
+    try { $null = & $scriptPath @case }
+    catch { if ($_ -match $pattern -or $_.FullyQualifiedErrorId -match $pattern) { return }; throw }
+    throw '应拒绝该输入'
+}
+Test-Rejection @{Head='HEAD'} 'ParameterArgumentValidation'
+Test-Rejection @{Head=$p.Base} '未变更'
+Test-Rejection @{Files=@('.team/relay/*.ps1')} '路径'
+Test-Rejection @{Files=@('Tests/../secret.cs')} '路径'
+Test-Rejection @{Files=@('.team/requirements.md')} '路径'
+Test-Rejection @{Files=@('.team/relay/check.ps1','.team/relay/check.ps1')} '重复'
+Test-Rejection @{Base=(git rev-parse '1db9d72da01450925e71b9fc29f3b80a1c6ed0c7^'); Head=(git rev-parse 1db9d72da01450925e71b9fc29f3b80a1c6ed0c7)
+    Files=@('.team/relay/README.md','.team/relay/design.md','.team/relay/check.ps1','.team/relay/test.ps1','.team/relay/validate.ps1')} '12000'
+'PASS review packet: stable scoped output + 7 rejected cases'

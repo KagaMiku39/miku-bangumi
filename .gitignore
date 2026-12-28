@@ -68,3 +68,6 @@
 !/.team/relay/validate.ps1
 !/.team/relay/routing.json
 !/.team/relay/pilot.md
+!/.team/relay/review.md
+!/.team/relay/review-packet.ps1
+!/.team/relay/review-test.ps1

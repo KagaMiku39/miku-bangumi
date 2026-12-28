@@ -6,7 +6,7 @@
 
 1. 在规范根按下文 fetch、检查干净 main 并只快进同步。核对 `git rev-parse HEAD origin/main` 两行一致。网络、分支、工作树或版本检查失败就停，不用缓存规则开工。
 2. **同步后必须显式重读** `Get-Content -Encoding utf8 AGENTS.md,.team/NEXT.md,.team/relay/README.md,.team/relay/queue.json,.team/relay/routing.json`，包括启动时已加载过的文件。以这一版为准，核对 GitHub 在途状态、主控、预检和所选需求后才开发。不要依赖客户端在 Git 更新后自动刷新指令。
-3. 常规任务只开一个 medium 会话，全程固定模型和推理强度。high 仅按[串行交接条件](.team/relay/README.md#推理强度与串行交接)另开，严禁中途切档、并行或自动启动第二个会话。不安装第三方上下文/缓存插件或 hooks；确认 `[desktop] ambient-suggestions-enabled=false`，不续旧大线程、不事后改写历史输出；见 [context-cache.md](.team/relay/context-cache.md)。
+3. 常规任务只开一个 medium 会话，全程固定模型和推理强度。high 仅按[串行交接条件](.team/relay/README.md#推理强度与串行交接)另开，严禁中途切档、并行或自动启动第二个会话。不安装第三方上下文/缓存插件或 hooks；确认 `[desktop] ambient-suggestions-enabled=false`，不续旧大线程、不事后改写历史输出；见 [context-cache.md](.team/relay/context-cache.md)。 唯一并行例外见 [DSH 只读审查](.team/relay/review.md)，仅限 Codex 开发时独立阅读冻结文本，不增加写入者。
 
 同步后按[试点入口](.team/relay/pilot.md)确定本人 codex / minimax / dsh。必须执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，非 owner 报对应 App 后停止，不跳项、不代写、不自动切主控。
 

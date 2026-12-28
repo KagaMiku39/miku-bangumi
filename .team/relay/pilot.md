@@ -18,7 +18,7 @@
 ~~~
 
 3. 创建、发布和合并前用实时值执行 .team/team.ps1 check -As $agent -Generation $generation。新项在规范根运行 .team/work.ps1 new 加表中参数。确认 .agents/worktrees/设备-agent-任务 与同名分支、git rev-parse --show-toplevel 一致。DSH 可用 enter_worktree -Name 同名分支，其余设命令工作目录。该 owner 独立完成需求、实现、测试、二遍复核及合并。只按路径提交，规范根 .team/work.ps1 publish 加相同参数，按手册开 Draft，更新原 PR 快照。无安全提交点就保留现场报告。不得另建同项 PR。
-4. 默认自查。用户需要时，停写后用新只读上下文给 Codex 或 DSH 发“仅根据以下需求、diff 与测试证据报告可复现问题，不写入、不调用工具、不派任务”。原 owner 核实处理，不等额外审阅。对话约定和预检不能锁住其他进程，也不能验证调用者身份。
+4. Codex 开发时按 [DSH 只读审查](review.md) 分离审查上下文。只允许独立阅读冻结文本，可与同项开发重叠。其他 owner 自查。禁止第二个写入者。
 5. 完成时同 PR 更新原台账、移除 next 首项、写 last_device，保留路由表。复跑 relay/test.ps1、git diff --check 及需求测试，核对远端与审批 CI，按已审 SHA 合并。规范根 .team/work.ps1 sync，确认 main 与 origin/main 一致。仅对自己已合并且干净的树运行 git worktree remove 对应路径。停止，等用户下一次触发。
 
 ## 每项 PR 记录模板
