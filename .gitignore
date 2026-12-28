@@ -66,3 +66,5 @@
 !/.team/relay/check.ps1
 !/.team/relay/test.ps1
 !/.team/relay/validate.ps1
+!/.team/relay/routing.json
+!/.team/relay/pilot.md
