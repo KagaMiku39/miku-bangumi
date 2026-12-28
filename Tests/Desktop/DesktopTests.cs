@@ -133,6 +133,11 @@ static partial class DesktopTests {
             Console.WriteLine($"Alias tests passed {passed}");
             return;
         }
+        if(args is ["--network-preview"]){
+            using var deskProbe=new Desk(false,true);
+            deskProbe.CheckNetworkDialog();
+            return;
+        }
         if(args is ["--sidebar-check"]){
             using var deskProbe=new Desk(false,true);
             deskProbe.CheckSidebar();
