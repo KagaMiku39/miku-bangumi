@@ -1,0 +1,63 @@
+# 单工作项接力手册
+
+## 预检
+
+1. 在 PowerShell 7 进入规范仓库。运行 `git fetch origin --prune`、`git status -sb`，仅在干净 main 上执行 `git merge --ff-only origin/main`。每步失败即停。使用同步后的 AGENTS 和 [NEXT](../NEXT.md)。运行 `pwsh -NoProfile -File .team/team.ps1 status`，按实时代次执行 check。每次接续重新同步。
+2. 核对 Codex 界面登录与用量、旧线程状态、自动化列表及 Windows 任务。单机单号，禁止同号跨机。切设备、切账号或上次写入者不明时，首次写入前必须由用户明确确认旧设备会话和自动化已停、无未交接改动、两机账号不同。无法确认即停。切号先退出登录，完全退出 Codex 再启动登录，开新会话。不要读 auth 缓存推断身份。last_device 只记上次写入。
+3. 查 GitHub 全部开放 PR 及 [队列](queue.json) 中每个旧 PR 的实际状态、来源仓库、分支和 SHA。核对远端新增未开 PR 的任务分支和本机 `git worktree list`。不碰闲置历史分支。有冲突或两个设备同时触发，双方停写，用户指定唯一写入者后再核对。没有分布式锁。
+4. 运行 `pwsh -NoProfile -File .team/relay/check.ps1`。可用 -AccountMask 和 -PeerMask 传两个不同的界面掩码，禁止传完整邮箱。脚本只比对输入、规范 main、远端引用、本机匹配的 automation.toml、任务和进程。它看不到另一台、未保存内容和 GitHub 审批。缺少自动化目录也须手查。快照模式另传 -SnapshotPath 指向临时脱敏 JSON，按下面步骤核对当前 PR。脚本报错先排查，禁止跳过核对。
+
+## 选项与恢复
+
+[队列](queue.json) 的 ready 表示可以人工触发。先找唯一标有 MIKU-RELAY-V3 且 status 为 active、blocked 或 handoff 的开放 PR。其次按 legacy 顺序逐个检查，再取 next 首项。未列入的需求不自动补入。首批新项依据台账中的开关灰边、目录辨识、同步可靠性、站点负载和解析复现安排，后续按用户优先级补队列。
+
+在途只用原分支和原 PR。PR 描述保留原文，附 MIKU-RELAY-V3 和以下 JSON 结构（示意值必须替换）。分支提交保存实现、测试和必要的复现信息。每次推送后从 GitHub 回读并更新描述，避免提交哈希自引用。
+
+```json
+{"branch":"实际分支","pr":13,"current_head":"推送后40位SHA","base":"复核时origin/main的40位SHA","status":"handoff","last_device":"pc-a","next_item":"仍为本项，写明下一步","evidence":"文件范围、命令、结果、风险或阻塞原因"}
+```
+
+- 接管先比对 PR 号、同仓库 head、base 分支 main 和两端 SHA。变动即停，查明新提交归属、重新审阅差量并重测，再更新快照。快照模式只校验当前项；其余旧项仍需人工核对。blocked 先解决原阻塞。无安全提交时只报告本地路径和原因，请旧写入者完成交接，不能声称已跨机保存。网络中断保留本地现场，不重复建 PR。
+- 新任务按 AGENTS 创建独立分支。第一轮有可验证提交就 publish 并开 Draft PR。只提交本项。第二轮核对文件清单、失败路径、测试、敏感数据和 `git diff --check`。确认主控、远端 head 与基线未变，满足仓库审批和 CI 后转 ready，按已审 head SHA 合并。发布、合并前再查唯一写入者。合并后规范根执行 `pwsh -NoProfile -File .team/work.ps1 sync` 并验证 main。只清理自己已合并且干净的任务工作树，不删除历史现场。
+- 新 REQ 完成时同一 PR 更新台账和队列，移除已完成项，写 last_device。未完成保留 Draft 和快照，禁止推进队列。旧 PR 优先只读复验，通过则原 head 合并。已合并记录以 GitHub 为准，即使 queue 尚未更新也不重做。冻结旧 PR 合并后允许唯一例外，单独小型文档 PR 补证据、移除已合并队首和更新 last_device，再停止。若中断，先核实 merged 和合并提交进入 main，补完该项收尾后停止。远端已删分支导致普通预检报错时，仅对已证实合并的记录执行上述修复，不能借此开新项。
+
+## 旧 PR 工作树
+
+四个旧 PR 只在各自被选中后处理。冻结 head 用独立临时工作树复验，始终按规范 main 规则，禁止执行旧分支的夜间脚本。以下命令在规范根逐步执行，任一步失败即停。以 #13 为例，先从 GitHub 核对队列 SHA 和同仓库来源。
+
+```powershell
+$b = 'pc-a-codex-mid'
+$sha = git rev-parse "origin/$b"
+$dir = '.agents/worktrees/pc-a-codex-review-13'
+git worktree add --detach $dir $sha
+git -C $dir status -sb
+```
+
+确需修订时先明确解除本项冻结，确认旧作者停写并交接，保留原 PR。原分支未被占用且本地不存在时，改用下列命令创建同名跟踪工作树。已占用时禁止强占或进入他人工作树，可在上方独立复验树中 `git -C $dir switch -c pc-a-codex-review-13` 建同名本地修订分支。只向原 PR 快进推送。pc-b 接管时替换复验目录的本机前缀，保留目标分支名。
+
+```powershell
+$dir = ".agents/worktrees/$b"
+git worktree add --track -b $b $dir "origin/$b"
+```
+
+在选定位置显式提交后，从规范根发布。跨设备不能用 work.ps1 publish 重建对方前缀。需要合入新 main 时先在修订工作树合并 origin/main 并重测。
+
+```powershell
+git fetch origin --prune
+if ($LASTEXITCODE -or (git rev-parse "origin/$b") -ne $sha) { throw '重新核对远端' }
+git -C $dir merge-base --is-ancestor $sha HEAD
+if ($LASTEXITCODE) { throw '禁止改写原分支' }
+git -C $dir push origin "HEAD:refs/heads/$b"
+```
+
+## pc-b 首次接管
+
+先在原机安全提交或报告阻塞、退出旧会话。pc-b 本机暂停米库心跳，核对任务名后运行下列命令。仅停止已确认属于本项目的任务。检查进程和任务实际消失，别只看脚本输出。
+
+```powershell
+pwsh -NoProfile -File .team/workbench/scripts/stop-night-gpt.ps1 -TaskName 'MikuBangumi Night GPT (pc-b)' -Unregister
+Get-ScheduledTask | Where-Object TaskName -Match 'Miku.*Night' | Select-Object TaskName,State
+git config --local miku.machineId
+```
+
+设备应为 pc-b。用户确认旧机已停且界面账号不同后，按预检同步、检查本机主控与脚本。记录设备、时间、任务状态、旧线程是否空闲、账号不同的确认结果和 main SHA，不贴账号、命令行参数或会话。全部符合再在新会话发送「先获取新需求」。

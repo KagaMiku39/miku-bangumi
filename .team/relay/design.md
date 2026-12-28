@@ -1,0 +1,23 @@
+# REQ-040 决策记录 · 2026-12-28
+
+## 第一遍，适用性与成本
+
+单人两机串行时，一次一个工作项可行。一次点击处理整队会让旧上下文、重试和误选项累积。需求核对与开发串行，高风险才先写短规格。无需独立需求线程、调度器、数据库或轮询。只参考机制，未引入第三方代码和依赖。
+
+| 资料 | 借鉴与省略 |
+|---|---|
+| [Spec Kit](https://github.com/github/spec-kit) 与 [Agent Workflow Toolkit](https://github.com/thanatusdev/agent-workflow-toolkit) | 规格、任务、实现分步，一项一树。保留手工交接，不装 CLI 或 Orca。 |
+| [Symphony 规范](https://github.com/openai/symphony/blob/main/SPEC.md) 与 [调度源码](https://github.com/openai/symphony/blob/main/elixir/lib/symphony_elixir/orchestrator.ex) | 开始前对账。长期进程的认领、并发及重试不适合手动单项。 |
+| [Beads](https://github.com/steveyegge/beads) | 显式可做队列。原子认领依赖共享状态，不能证明旧进程已停，不加第二套任务库。 |
+| [Aider 提交](https://github.com/Aider-AI/aider/blob/main/aider/repo.py) 与 [测试](https://github.com/Aider-AI/aider/blob/main/tests/basic/test_repo.py) | 限定提交文件，拒绝自动收集全部脏文件。 |
+| [Git 工作树](https://git-scm.com/docs/git-worktree) 与 [重复检出测试](https://github.com/git/git/blob/master/t/t2400-worktree-add.sh) | 沿用设备前缀与 work.ps1。旧分支被占用就独立检出冻结提交，不强制复用。 |
+| [Codex 指南](https://developers.openai.com/cookbook/examples/codex/codex_prompting_guide) 与 [Anthropic](https://www.anthropic.com/research/building-effective-agents) | 持久约定集中 AGENTS，简单串行优先。medium 和 50/60 是本项目策略。 |
+| [GitHub Draft](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/changing-the-stage-of-a-pull-request) 与 [保护分支](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches) | PR 作唯一在途记录，尊重实际审批要求，取消额外跨机互审。 |
+
+## 第二遍，故障与反例
+
+- [Linux.do](https://linux.do/t/topic/2278528) 有压缩后漏约束的反馈，[博客园](https://www.cnblogs.com/tech-shrimp/p/19954618) 讨论压缩与清空。只读单条需求、变更及失败证据。快照放 PR 描述，避免文件自引用和双份交接状态。已合并判断优先于队列，关闭未合并不能跳过。
+- [HN 实践](https://news.ycombinator.com/item?id=49789356) 显示并行工作树能隔离文件，仍会出现意图冲突。双击可能越过本地检查。用户确认、再读远端、拒绝非快进、按 SHA 合并降低风险，不能提供互斥保证。若改为多人无人值守，需另评估原子认领。
+- [Codex #15384](https://github.com/openai/codex/issues/15384) 报告切号后遥测身份滞后。界面核对、完全重启和手动确认仍必要。社区个案只作为失败场景。
+- 停旧入口和调度，保留停止工具、日志与现场。#2/#18/#19 已失去流程用途，#4 是含产品改动的未验收快照，仅关闭保留原分支。旧 DSH 草案不合并。pc-b 独立验收。
+- 节省额度尚待测量。每项记录触发次数、输入量（可见时）、复查结果和可验收交付数。对比同类任务每项成本，不能从旧批次推断推理档位因果。
