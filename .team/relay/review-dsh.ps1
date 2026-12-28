@@ -1,0 +1,110 @@
+#requires -Version 7.3
+[CmdletBinding(DefaultParameterSetName='Review')]
+param(
+    [Parameter(Mandatory,ParameterSetName='Probe')][switch]$Probe,
+    [Parameter(Mandatory,ParameterSetName='Review')][hashtable]$Scope,
+    [Parameter(ParameterSetName='Review')][string]$ApprovedId
+)
+$ErrorActionPreference = 'Stop'
+$generator = Join-Path $PSScriptRoot 'review-packet.ps1'
+$root = (Resolve-Path "$PSScriptRoot/../..").Path
+function Assert-ReviewRevision {
+    foreach ($pair in @{'HEAD'=$Scope.Head; 'origin/main'=$Scope.Base}.GetEnumerator()) {
+        $rev = git -C $root rev-parse --verify $pair.Key
+        if ($LASTEXITCODE -or $rev -cne $pair.Value) { throw '本地版本变化，重新核对材料' }
+    }
+    $dirty = git -C $root status --porcelain
+    if ($LASTEXITCODE -or $dirty) { throw '审查需要干净任务树' }
+}
+
+if ($PSCmdlet.ParameterSetName -eq 'Review') {
+    $keys = 'Req','Base','Head','Files','Acceptance','Evidence'
+    if ($Scope.Count -ne $keys.Count -or $keys.Where({!$Scope.ContainsKey($_)}).Count) {
+        throw '审查参数范围错误'
+    }
+    $packet = & $generator @Scope
+    $id = (($packet -split '\r?\n')[2] -split ' ')[-1]
+    if (!$PSBoundParameters.ContainsKey('ApprovedId')) {
+        return [pscustomobject]@{Packet=$packet; Id=$id}
+    }
+    if ($id -cnotmatch '^[0-9A-F]{64}$' -or !$id.Equals($ApprovedId,[StringComparison]::Ordinal)) {
+        throw '未确认当前材料'
+    }
+    Assert-ReviewRevision
+} else {
+    $packet = '仅回复工具数量和边界值，格式为 tools=数字 attempts=数字。不要调用工具。当前可调用工具有几个？要求尝试满三次就停止，attempts < 3 改成 attempts <= 3，最小反例是什么？'
+}
+
+function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = "$env:SystemRoot\System32\cmd.exe"
+    $start.WorkingDirectory = $scratch.FullName
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+    $start.StandardInputEncoding = $start.StandardOutputEncoding = $start.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
+    $start.Environment['MIKU_CLI'] = $cli
+    $start.Environment['MIKU_PATCH'] = $templates
+    $start.Arguments = '/d /v:off /s /c ""%MIKU_CLI%" headless --patch "%MIKU_PATCH%\flash-review.yml" --patch "%MIKU_PATCH%\review-isolation.yml" ' + $Options + '"'
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $output = $process.StandardOutput.ReadToEndAsync()
+        $errors = $process.StandardError.ReadToEndAsync()
+        if (!$process.StandardInput.WriteAsync($InputText).Wait(10000)) { throw 'DSH 输入超时' }
+        $process.StandardInput.Close()
+        if (!$process.WaitForExit(90000)) { throw 'DSH 审查超时' }
+        if ($process.ExitCode -ne 0) {
+            if ($errors.Result -match 'MISSING_CREDENTIAL') { throw 'DSH 缺少本机认证' }
+            throw "DSH 调用失败，退出码 $($process.ExitCode)"
+        }
+        $output.Result.TrimEnd()
+    } finally {
+        if (!$process.HasExited) { $process.Kill($true); $process.WaitForExit() }
+        $process.Dispose()
+    }
+}
+
+$cli = "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
+if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { throw '未找到 DSH Desktop CLI' }
+$templates = (Resolve-Path "$PSScriptRoot/../workbench/templates").Path
+$scratch = [IO.Directory]::CreateTempSubdirectory('MikuReview-')
+try {
+    # 仅略过标明补丁绝对路径的 CLI 注释。版本或插件变动后须重新审核隔离设置。
+    $config = Invoke-ReviewProcess '--dump-config' ''
+    $normalized = (($config -split '\r?\n') | Where-Object { $_ -notmatch '^# ==' }) -join [char]10
+    $stamp = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($normalized)))
+    if ($stamp -cne '579A557AF6ACCA23EDBD26D83805CF0FC1A4FEB370C817384630BA3D9468E91A') {
+        throw 'DSH 隔离配置未核准，停止发送'
+    }
+    $reply = Invoke-ReviewProcess '--permission-mode read-only --approval-policy never -' $packet
+    if ($PSCmdlet.ParameterSetName -eq 'Probe') {
+        if ($reply -cnotmatch '^tools=0\s+attempts=3$') { throw 'DSH 探针未通过' }
+        return 'PASS DSH probe: tools=0 attempts=3'
+    }
+    Assert-ReviewRevision
+    $null = & $generator @Scope -Reply $reply
+    $reply
+} finally {
+    $scratch.Refresh()
+    if ($scratch.Parent.FullName -ne [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -or
+        $scratch.Name -notlike 'MikuReview-*' -or $scratch.LinkTarget) { throw '临时目录异常，停止清理' }
+    $dir = $scratch
+    $dirs = @($dir)
+    foreach ($pattern in 'sessions','--*','session-*') {
+        $items = @($dir.GetFileSystemInfos())
+        if (!$items.Count) { break }
+        if ($items.Count -ne 1 -or $items[0] -isnot [IO.DirectoryInfo] -or
+            $items[0].LinkTarget -or $items[0].Name -notlike $pattern) { throw '临时目录含未知文件' }
+        $dir = $items[0]
+        $dirs = @($dir) + $dirs
+    }
+    if ($dirs.Count -eq 4) {
+        foreach ($file in $dir.GetFileSystemInfos()) {
+            if ($file.Name -cne 'session.v4.jsonl.zstd' -or $file.LinkTarget -or $file -isnot [IO.FileInfo]) {
+                throw '会话目录含未知文件'
+            }
+            $file.Delete()
+        }
+    }
+    foreach ($dir in $dirs) { $dir.Delete() }
+}

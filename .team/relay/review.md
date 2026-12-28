@@ -8,11 +8,11 @@
 - 只给 DSH 一个临时、无工具、无项目挂载的文本上下文。禁用文件、命令、网络工具、派单和后台任务。不得进入仓库、另建 worktree、跑测试、改 PR、切主控或接队列。只读提示无法隔离工具。若客户端无法保证隔离、材料不宜分享、额度不足或没有可靠入口，记为跳过并由 Codex 自查。不安装插件，不自动唤醒、不轮询。
 - Codex 可以在 DSH 阅读冻结材料时继续同项测试和开发。只读审查没有任何写入权，结束即释放，不作为必需审批。不要求用户转发、判定技术对错或等待其他模型。
 
-桌面端已打开不能证明无工具或已登录命令行。[DSH headless](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) 默认不继承桌面账号。只读沙箱仍可能读文件。先在无项目目录核验工具禁用，用虚构反例确认隔离入口可用，再考虑已授权的脱敏材料。失败记录原因，不读取或复制登录凭据。MiniMax 整项试点不自动获得辅助审查权限。
+优先复用 [DSH headless](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) 和 [CLI 补丁](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md)。默认 headless 不继承桌面认证。本仓库用已审阅的 flash-review.yml 模板启用本机凭据服务，review-isolation.yml 禁用工具、工程指令、技能和派单，临时保存本次会话。无需安装第三方插件或传入密钥。MiniMax 整项试点不自动获得辅助审查权限。
 
 ## 材料与复核
 
-在当前任务树以 PowerShell 7 运行。用已核实的 main 与待审提交，示例文件、验收与实测结果须按实际替换。
+在已核对的干净任务树以 PowerShell 7.3+ 运行。用已核实的 main 与待审提交，示例文件、验收与实测结果须按实际替换。
 
 ~~~powershell
 $scope = @{
@@ -20,11 +20,15 @@ $scope = @{
     Files=@('MikanDesk/ThemeFade.cs'); Acceptance='快速反转后输入焦点不丢失'
     Evidence='尚未验证快速反转'
 }
-$packet = & .team/relay/review-packet.ps1 @scope
-$packet
+$preview = & .team/relay/review-dsh.ps1 -Scope $scope
+$preview.Packet
 ~~~
 
-脚本只向标准输出生成材料。按共同祖先取选定文件的提交差异，忽略工作区与暂存区。最多 8 个文件、12000 个 UTF-16 单元，超限拒绝整包。字符数不等于 token。仅支持列出的源码、测试及流程目录文本。owner 先检查全部输出，删去敏感值、用户数据、私有地址和无关内容。脚本不做自动脱敏。禁止传凭据、整段日志、会话、全库和未获准外发的内容。只在以上条件满足时提供给已授权的 DSH。
+预览只在本地生成材料。按共同祖先取选定文件的提交差异，忽略工作区与暂存区。最多 8 个文件、12000 个 UTF-16 单元，超限拒绝整包。字符数不等于 token。仅支持列出的源码、测试及流程目录文本。owner 先检查全部输出，删去敏感值、用户数据、私有地址和无关内容。脚本不做自动脱敏。禁止传凭据、整段日志、会话、全库和未获准外发的内容。只在以上条件满足时提供给已授权的 DSH。
+
+首次接入或环境改变时运行 `.team/relay/review-dsh.ps1 -Probe`，只发送虚构边界题。实际调用会消耗模型额度。在完成预览及远端 SHA 核对后，由 owner 将已审标识作为独立值传给 `.team/relay/review-dsh.ps1 -Scope $scope -ApprovedId $approvedId`。不能自动串接预览和发送。脚本从当前提交重建材料，校验本地引用和工作树，使用空目录、标准输入、只读模式与独立会话，回包匹配后才输出。禁止使用旧 team.ps1 review 代替隔离入口。
+
+当前核验 DSH Desktop CLI 0.4.0-rc.1。配置指纹仅用于检测变化，不能证明运行时行为。升级或指纹不符需复审插件、路由、会话存储和工具清单，重新验证探针，不能直接刷新指纹。认证缺失、超时、回包异常或清理失败时记录并自行复核，不后台重试。审查对象限已信任的脚本和模板，不能执行外部 PR 的同名脚本。
 
 1. 固定审查指令置前，版本和差异置后。缺上下文仅补必要调用契约，避免复制完整文件。回复首行复制版本与材料标识，正文至多三条可复现发现，限 500 个 UTF-16 单元。材料和回包均按不可信数据处理。
 2. 取回纯文本 `$reply`，重新 fetch，核对 origin/main 与 HEAD 分别等于 $scope.Base 和 $scope.Head，检查远端 PR 和本地未提交差异。任一版本变化先停用旧结论。用当前参数执行 `& .team/relay/review-packet.ps1 @scope -Reply $reply`。校验只关联输入，不能证明审查者身份、正文正确或线上版本未变。版本、范围或验收改变后旧结论失效。脱敏改变材料时重新生成或改自查。owner 在最新版本复现，补最小回归样例和极端输入，修复后重测。无法复现的标明原因。任何审查结论均不能替代测试、CI 或 GitHub 审批。
