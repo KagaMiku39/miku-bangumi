@@ -86,6 +86,7 @@ class State {
             !Regex.IsMatch(p.Value.NewJob.Hash??"",@"\A[a-fA-F0-9]{40}\z")||BadSwitch(p.Value))||
             state.Groups==null||state.Jobs==null||state.Wait==null||state.Covered==null||
             state.Pending==null||state.Choices==null||state.Upgrades==null||state.Replaced==null||state.Blocked==null||state.ExternalJobs==null||
+            state.Covered.Any(x=>x is null)||state.Blocked.Any(x=>x is null)||state.ExternalJobs.Any(x=>x.Value is null)||
             state.Groups.Values.Any(s=>s==null||s.Id is null||s.Group is null||string.IsNullOrEmpty(s.Name))||
             state.Jobs.Any(x=>x.Value==null||BadJob(x.Value)||x.Value.Key!=x.Key||string.IsNullOrEmpty(x.Value.Folder)||
                 !Regex.IsMatch(x.Value.Hash??"",@"\A[a-fA-F0-9]{40}\z"))||
@@ -96,7 +97,9 @@ class State {
         return state;
     }
     static void EnsureBackup(){
-        if(File.Exists(Backup))return;
+        if(File.Exists(Backup)){
+            try{Load(Backup);return;}catch(Exception ex)when(ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException){}
+        }
         try{File.Copy(FileName,Backup,true);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
     }
     public static State Read(){

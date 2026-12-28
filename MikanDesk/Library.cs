@@ -28,11 +28,28 @@ class LibraryPrefs {
         var data=File.ReadAllBytes(path);
         using var document=JsonDocument.Parse(data);
         if(document.RootElement.ValueKind!=JsonValueKind.Object)throw new InvalidDataException();
-        return JsonSerializer.Deserialize<LibraryPrefs>(data)??throw new InvalidDataException();
+        var prefs=JsonSerializer.Deserialize<LibraryPrefs>(data)??throw new InvalidDataException();
+        // Explicit nulls are corruption, not a request for defaults: the rest of
+        // the app dereferences these collections and strings directly.
+        if(prefs.ManualThrough==null||prefs.LatestOnly==null||prefs.Requested==null||prefs.Resume==null||
+            prefs.Unsubscribed==null||prefs.CalendarSource==null||prefs.Player==null||prefs.Engine==null||
+            prefs.LatestOnly.Any(x=>x is null)||prefs.Requested.Any(x=>x is null)||prefs.Resume.Any(x=>x is null)||
+            prefs.Unsubscribed.Any(x=>x.Value is null))throw new InvalidDataException();
+        return prefs;
+    }
+    static void EnsureBackup(){
+        if(File.Exists(Backup)){
+            try{Load(Backup);return;}catch(Exception ex)when(ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException){}
+        }
+        try{File.Copy(FileName,Backup,true);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
     }
     public static LibraryPrefs Read(){
         if(!File.Exists(FileName)&&!File.Exists(Backup))return new();
-        try{return Load(FileName);}
+        try{
+            var data=Load(FileName);
+            EnsureBackup();
+            return data;
+        }
         catch(Exception ex) when(ex is JsonException or InvalidDataException or FileNotFoundException){
             try{
                 var result=Load(Backup);
@@ -51,8 +68,16 @@ class LibraryPrefs {
             using(var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 JsonSerializer.Serialize(stream,this);stream.Flush(true);
             }
-            if(File.Exists(FileName))File.Replace(tmp,FileName,recovered?FileName+".corrupt":Backup);
-            else File.Move(tmp,FileName);
+            if(File.Exists(FileName)){
+                File.Replace(tmp,FileName,recovered?FileName+".corrupt":Backup);
+                // After recovering from two damaged copies the backup is still
+                // damaged; seed it from the new valid primary instead of leaving
+                // the next corruption with no usable copy.
+                if(recovered)EnsureBackup();
+            }else{
+                File.Copy(tmp,Backup,true);
+                File.Move(tmp,FileName);
+            }
             recovered=false;
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
