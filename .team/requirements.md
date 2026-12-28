@@ -157,6 +157,14 @@ REQ-040 [DSH 只读辅助审查](relay/review.md) 已接通。pc-b 复用原生 
 - [KubeVela 分诊](https://github.com/kubevela/community/blob/main/ISSUE_TRIAGE.md) 分开处理紧迫性和待调查状态。[VS Code 开发流程](https://github.com/microsoft/vscode/wiki/Development-Process) 在迭代中优先处理关键问题。这里沿用单写入者队列。
 - [qBittorrent 缺陷模板](https://github.com/qbittorrent/qBittorrent/blob/master/.github/ISSUE_TEMPLATE/bug_report.yml) 要求确认版本和复现步骤。本项目另查下载任务、文件与重启后状态。
 
+### REQ-040 补充 · 自动需求链规划与推进（2026-12-29）
+
+用户要求调研 Linux.do 与 GitHub 主流开源架构，选合适方案落地“自动把需求串成有序链并推进”，写入并推送。调研与比较见 [chain.md](relay/chain.md)：检查 Beads、Archon、grow-loop、Spec Kit、LangGraph、OpenAI Agents SDK、FlowPilot、Servo、Dagain 的来源、许可证和边界。没有单个项目同时满足从现有队列/台账自动串相邻链、同链同会话续接、DSH/Codex/MiniMax 可参与，以及本项目只接队首、单写者、PR 门禁；未直接部署外部运行器。Archon 原生 provider 为 Claude Code/Codex/Pi；grow-loop 依赖手写清单且跨包重开会话；Beads 会新增第二套任务库且本机 npm 安装失败。按 REQ-001 采用薄层自研，借鉴依赖图/就绪检查、持久状态、人工 gate 和会话键，未复制第三方代码，无新增运行依赖。
+
+新增 `.team/relay/chain.ps1`、`chain-tags.json`、`chain-test.ps1`、`chain.md`。工具只读 `queue.json` 的 `next` 顺序与 `requirements.md` 正文；相邻项按正文前置引用、共享具体标签、共享检索标签或 bigram cosine 连链；显式依赖句式检查暂停前置、顺序冲突、台账缺失与未确认，就绪问题阻塞队首。完成证据取活动/历史链的 `done`、已离队且未暂停的当前项，以及人工 `confirm` 写入本机 `confirmations.json` 的确认；未排队且无证据的前置不按已完成放行，台账存在也不能单独放行。状态只写本机 `.team/chains/`（Git 忽略），不改队列、不提交/合并、不启动 Agent。`next` 返回标题与 start/continue；当前项合并并同步 main 后 `advance` 自动补记完成，同链继续并保留/追加标题，换链要求新会话。当前项离队后，仅当剩余成员仍在队列、顺序未变且最新链一致时才续链；剩余成员换序、多成员同时离队、暂停或链重算不一致均阻塞，`-Replan` 经人工确认后才重开且不补记未完成成员。当前项仍在队首但分链变化时，成员/标题/提示会持久刷新。已接入 AGENTS、NEXT、接力手册和上下文管理。
+
+测试：`chain-test.ps1` 52 项通过（引用/标签/相似度分链、幂等、自动推进与标题、队首活动时分链刷新、完成后换序/多成员离队/暂停、`-Replan`、NoWrite 不落盘、未排队或未知前置、前置完成离队后依赖项接续、完成证据跨 `next` 保持、`confirm` 写入/拒绝排队或暂停或未知项/NoWrite、确认后重新暂停或后置仍阻塞、人类可读输出、依赖环、当前队列覆盖）；`relay/test.ps1` 通过；`git diff --check` 通过。当前队列计划 6 链、无错误。未验证或未做：真实缓存命中/耗时收益未测；工具不识别或创建客户端会话，DSH/Codex/MiniMax 的自动续接未统一；仅本机 Windows/PowerShell 7 验证；相邻启发式可能误连或漏连，需复核 `plan.json`；完成对账只按当前项是否离开队列，不查 GitHub 合并/PR；`confirm` 是人工核对后的本机声明，不自动验证合并，不跨设备同步，也无独立撤销命令。
+
 ## REQ-041 远端发布与保留数据更新（架构待选型）
 
 **已规划，未实施。** 现在确定文件归属、版本和数据兼容边界，不提前改造下载引擎。先补齐现有追番、同步、补集、下载、断线恢复、播放及速度验收，仅做解决实际问题所需的优化。保留在途 PR。REQ-003、014 后优先处理 REQ-023、010、013、022，随后复核 REQ-025、027、024。其余现有功能按[验收清单](workbench/docs/remote-updates.md)检查。发现关键故障先按 REQ-040 处理，不能凭测试数量认定已达标。

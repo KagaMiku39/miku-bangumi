@@ -7,6 +7,7 @@
 1. 在规范根按下文 fetch、检查干净 main 并只快进同步。核对 `git rev-parse HEAD origin/main` 两行一致。网络、分支、工作树或版本检查失败就停，不用缓存规则开工。
 2. **同步后必须显式重读** `Get-Content -Encoding utf8 AGENTS.md,.team/NEXT.md,.team/relay/README.md,.team/relay/queue.json,.team/relay/routing.json`，包括启动时已加载过的文件。以这一版为准，核对 GitHub 在途状态、主控、预检和所选需求后才开发。不要依赖客户端在 Git 更新后自动刷新指令。
 3. 默认多端共用同一仓库，任一时刻只有一个设备上的一个 owner 写入。允许并行只读分析、检索、审查与隔离测试，禁止并行改码、自动续跑或常驻调度。同一需求链完成节点后，会话名保留已完成的 REQ 编号并追加后续编号（如 `REQ-044、REQ-045`），不得覆盖旧编号；全新需求链另起会话。详见[手册](.team/relay/README.md)和[上下文管理](.team/relay/context-cache.md)。
+4. 产品开发在同步、预检并核对无在途后运行 `pwsh -NoProfile -File .team/relay/chain.ps1 next`，按返回标题与动作执行：`start` 为新链另开会话，`continue` 留在当前链会话并保留/追加编号，`blocked` 先查原因、不跳项（`unverified` 前置只在人工核对真实完成依据后，用 `chain.ps1 confirm -CompletedReq REQ-xxx -Note '依据'` 记录本机证据，不能把台账存在当完成）。当前需求合并并同步 main 后运行 `pwsh -NoProfile -File .team/relay/chain.ps1 advance` 对账；队首或剩余成员变化需人工核对，只有已确认的换序/成员变化才用 `-Replan`。工具只读队列与台账、只写本机 `.team/chains/`，不提交、不合并、不启动 Agent，也不替代上面的预检与在途核对；缓存收益按[上下文管理](.team/relay/context-cache.md)记录。详见[自动需求链](.team/relay/chain.md)。
 
 Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/relay/pilot.md)，代码审查由 DSH 只读辅助、UI 设计与视觉审查调用 MiniMax；调用规则、输入范围和回退见 pilot 与 review。产品开发，每项执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，不跳项、不代写、不自动切主控；在途 PR 只由分支 owner 继续。用户明确指定的规则维护独立走 PR，执行无 -Agent 的状态预检和主控检查，核对无冲突在途，不得借此接产品任务。
 
