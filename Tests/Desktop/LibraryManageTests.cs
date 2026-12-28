@@ -300,8 +300,6 @@ partial class Desk {
 
             Click(Card("9505"));Application.DoEvents();
             DesktopTests.Check(picked.SetEquals(["9505"]),"wait fixture selects the pending direct follow");
-            bool waitDialog=false;
-            BeginInvoke((Action)(()=>{if(OwnedForms.Any(f=>f.Visible&&f.Text=="取消追番"))waitDialog=true;}));
             directWorking=true;
             cancelSelected.PerformClick();
             DesktopTests.Check(status.Text=="正在刷新任务，请稍候…"&&!working,
@@ -310,7 +308,8 @@ partial class Desk {
             directWorking=false;
             for(int i=0;i<300&&status.Text!="追番列表已变化，请重新选择。";i++){Application.DoEvents();Thread.Sleep(10);}
             Application.DoEvents();
-            DesktopTests.Check(!waitDialog&&status.Text=="追番列表已变化，请重新选择。"&&!working&&DirectStore.All.ContainsKey("9505"),
+            DesktopTests.Check(status.Text=="追番列表已变化，请重新选择。"&&!working&&DirectStore.All.ContainsKey("9505")&&
+                !OwnedForms.Any(f=>f.Visible&&f.Text=="取消追番"),
                 "a selection change while waiting cancels the batch request without opening a dialog");
 
             search.Text="管理";Application.DoEvents();
