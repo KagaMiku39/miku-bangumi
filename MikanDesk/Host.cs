@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Net;
 using System.Net.Sockets;
+using System.Diagnostics;
 
 static class Host {
     internal static string Root {get;private set;}=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Videos","Anime");
@@ -125,20 +126,22 @@ static class Host {
         }
         return null;
     }
-    public static void Play(string file,string player="PotPlayer"){
+    public static void Play(string file,string player="PotPlayer")=>Play(file,player,PlaybackPath.DefaultRoot,psi=>Process.Start(psi));
+    internal static void Play(string file,string player,string aliasRoot,Action<ProcessStartInfo> launch){
         if(!Path.GetFullPath(file).StartsWith(Prefix,StringComparison.OrdinalIgnoreCase)||!File.Exists(file))throw new IOException();
+        string target=PlaybackPath.ForPlayer(file,aliasRoot);
         if(player=="VLC"&&FindVlc() is {} vlc){
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(vlc){ArgumentList={file},UseShellExecute=false});return;
+            launch(new ProcessStartInfo(vlc){ArgumentList={target},UseShellExecute=false});return;
         }
         if(player=="PotPlayer")foreach(var dir in new[]{@"D:\PotPlayer",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"DAUM","PotPlayer"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PotPlayer")}){
             string exe=Path.Combine(dir,"PotPlayerMini64.exe");
-            if(File.Exists(exe)&&System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).ProductName?.Contains("PotPlayer",StringComparison.OrdinalIgnoreCase)==true){
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe){ArgumentList={file},UseShellExecute=false});return;
+            if(File.Exists(exe)&&FileVersionInfo.GetVersionInfo(exe).ProductName?.Contains("PotPlayer",StringComparison.OrdinalIgnoreCase)==true){
+                launch(new ProcessStartInfo(exe){ArgumentList={target},UseShellExecute=false});return;
             }
         }
         if(player=="PotPlayer"&&FindVlc() is {} fallback){
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(fallback){ArgumentList={file},UseShellExecute=false});return;
+            launch(new ProcessStartInfo(fallback){ArgumentList={target},UseShellExecute=false});return;
         }
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file){UseShellExecute=true});
+        launch(new ProcessStartInfo(target){UseShellExecute=true});
     }
 }
