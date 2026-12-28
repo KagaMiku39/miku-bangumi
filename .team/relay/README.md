@@ -2,6 +2,8 @@
 
 先读 [routing.json](routing.json) 和[单机试点入口](pilot.md)。ready 仅允许人工核对队首。非 owner 不得接续、跳项或代改。旧项全清后依次执行两个试点，再回默认 owner。
 
+Codex 负责的风险改动可同时由 DSH [只读审查冻结材料](review.md)。审查者无工具、无工作树、无队列权限。仅此例外，其余开发和交接仍串行。
+
 ## 预检
 
 1. 在 PowerShell 7 进入规范仓库。运行 `git fetch origin --prune`、`git status -sb`，仅在干净 main 上执行 `git merge --ff-only origin/main`。每步失败即停。使用同步后的 AGENTS 和 [NEXT](../NEXT.md)。运行 `pwsh -NoProfile -File .team/team.ps1 status`，按实时代次执行 check。每次接续重新同步。
