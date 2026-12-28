@@ -39,6 +39,18 @@ static partial class DesktopTests {
         Check(Desk.ChooseEpisodes(rows,Best,after:9,latestOnly:true).Single().Episode==12,"latest-only picks newest of several missed updates");
         var all=Desk.ChooseEpisodes(rows,Best);
         Check(all.Select(r=>r.Episode).SequenceEqual(new[]{10,11,12}),"explicit full plan includes old and new episodes");
+        // REQ-026: 128 shows, duplicate selections and two skipped episodes per show.
+        var bulkIds=Enumerable.Range(0,128).Select(i=>"bulk-"+i).ToArray();
+        var bulk=bulkIds.ToDictionary(id=>id,id=>Enumerable.Range(1,82).Select(Ep).ToList());
+        var paused=t with{state="pausedDL"};
+        var retained=PlanJob(1,82);
+        bool BulkSkip(string id,int n)=>n==41?Desk.SkipExisting(null,paused):
+            n==82&&Desk.SkipExisting(retained,null);
+        var batch=Desk.BuildQueue(bulkIds.Concat(bulkIds),bulk,true,true,new(),BulkSkip);
+        var expected=Enumerable.Range(1,81).Reverse().Where(n=>n!=41)
+            .SelectMany((n,wave)=>bulkIds.Select(id=>(id,n,wave)));
+        Check(batch.Count==10240&&batch.Select(e=>(e.SubscriptionId,e.Episode,e.Wave)).SequenceEqual(expected),
+            "REQ-026 10240 queued episodes preserve waves and skip paused and saved jobs");
         var shows=new Dictionary<string,List<DirectRelease>>{{"A",all},{"B",all}};
         bool Skip(string id,int n)=>id=="A"&&n==12||id=="B"&&n==11;
         var q=Desk.BuildQueue(["B","A","A"],shows,true,true,new(),Skip);
