@@ -154,11 +154,14 @@ internal static partial class Setup {
                 HappyPathAndConfirm();
                 RollbackAndRetryPolicy();
                 ManifestRejections();
+                ExtraManifestRejections();
                 PackageAndInstallRejections();
                 ShortcutBoundary();
                 MidApplyFailure();
+                PostReplaceHookFailure();
                 RegistrationFailure();
                 IncompleteUndoKeepsBackup();
+                CleanupRegistrationFailure();
                 BackupLossAndConfirmTamper();
                 Console.WriteLine("App update prototype tests: " + passed + " passed");
             } finally {
@@ -348,6 +351,35 @@ internal static partial class Setup {
             File.WriteAllBytes(path, new UTF8Encoding(false).GetBytes(change(text)));
         }
 
+        static void ExtraManifestRejections() {
+            NewInstall("policy2", "0.4.12", 40, false, false);
+            var original = SnapshotApp();
+            string pkg;
+            pkg = BuildPackage("pkg-dup-version", "0.4.13", 41, "0.4.12", "release-a", keyA, null, null, null,
+                "version=0.4.13");
+            Signal(delegate { Apply(pkg, false); }, "清单字段重复", "duplicate scalar field is rejected");
+            pkg = BuildPackage("pkg-dup-engine", "0.4.13", 41, "0.4.12", "release-a", keyA, null, null, null,
+                "engine=qb/qbittorrent.exe|5.3.1|" + engineDigest);
+            Signal(delegate { Apply(pkg, false); }, "清单 engine 重复", "duplicate engine line is rejected");
+            pkg = BuildPackage("pkg-dup-appfile", "0.4.13", 41, "0.4.12", "release-a", keyA, null, null, null,
+                "app_file=MikuBangumi.exe|1|" + new string('A', 64));
+            Signal(delegate { Apply(pkg, false); }, "清单 app_file 重复", "duplicate app_file entry is rejected");
+            pkg = BuildPackage("pkg-missing-product", "0.4.13", 41, "0.4.12", "release-a", keyA, null, null, "product", null);
+            Signal(delegate { Apply(pkg, false); }, "缺少必需字段", "manifest missing required product field is rejected");
+            pkg = BuildPackage("pkg-missing-engine", "0.4.13", 41, "0.4.12", "release-a", keyA, null, null, "engine", null);
+            Signal(delegate { Apply(pkg, false); }, "缺少 engine", "manifest missing engine line is rejected");
+            SameApp(original, "extra malformed manifests leave every installed file untouched");
+            Check(!HasPendingAppUpdate() && Directory.GetDirectories(target, "Backup-*").Length == 0,
+                "extra malformed manifests leave no journal or backup");
+
+            string good = Pkg("pkg-good-for-journal", "0.4.13", 41);
+            Check(Apply(good, false) != null, "update applies before journal corruption check");
+            File.WriteAllText(Path.Combine(target, UpdateJournalFile), "corrupt");
+            Signal(delegate { RollbackAppUpdate(Refresh); }, "更新日志格式无效",
+                "corrupt update journal is rejected without touching files");
+            Check(HasPendingAppUpdate(), "corrupt update journal is left for manual recovery");
+        }
+
         static void PackageAndInstallRejections() {
             NewInstall("integrity", "0.4.12", 40, false, false);
             var original = SnapshotApp();
@@ -518,6 +550,59 @@ internal static partial class Setup {
                 "retry rollback refreshes registration and cleans journal/backup");
             Check(Hash(Path.Combine(target, @"qb\qbittorrent.exe")) == qbHash && Hash(Path.Combine(target, "state.json")) == stateHash,
                 "retry rollback keeps engine and user data");
+        }
+
+        static void PostReplaceHookFailure() {
+            NewInstall("post-replace", "0.4.12", 40, true, true);
+            var original = SnapshotApp();
+            string qbHash = Hash(Path.Combine(target, @"qb\qbittorrent.exe"));
+            string stateHash = Hash(Path.Combine(target, "state.json"));
+            string receiptHash = Hash(Path.Combine(target, Receipt));
+            string releaseHash = Hash(Path.Combine(target, ReleaseStateFile));
+            string pkg = Pkg("pkg-post-replace", "0.4.13", 41);
+            try {
+                ReplaceHook = delegate(string name) {
+                    if (name == "miku.jpg") throw new IOException("injected post-replace hook failure");
+                };
+                Signal(delegate { Apply(pkg, false); }, "injected post-replace hook failure",
+                    "a hook failure after replacing the current file rolls that file back too");
+            } finally {
+                ReplaceHook = null;
+            }
+            SameApp(original, "post-replace hook failure restores all app files including the current one");
+            Check(Hash(Path.Combine(target, Receipt)) == receiptHash &&
+                Hash(Path.Combine(target, ReleaseStateFile)) == releaseHash,
+                "post-replace hook failure restores receipt and release state");
+            Check(registered == 40, "post-replace hook failure refreshes registration back to 40");
+            Check(!HasPendingAppUpdate() && Directory.GetDirectories(target, "Backup-*").Length == 0,
+                "post-replace hook failure leaves no journal or backup");
+            Check(Hash(Path.Combine(target, @"qb\qbittorrent.exe")) == qbHash &&
+                Hash(Path.Combine(target, "state.json")) == stateHash,
+                "post-replace hook failure keeps engine and user data");
+            Check(Apply(pkg, false) != null && ConfirmAppUpdate(), "retry after the post-replace hook failure succeeds");
+        }
+
+        static void CleanupRegistrationFailure() {
+            NewInstall("cleanup-reg", "0.4.12", 40, false, false);
+            var original = SnapshotApp();
+            string pkg = Pkg("pkg-cleanup-reg", "0.4.13", 41);
+            int calls = 0;
+            Action flaky = delegate {
+                calls++;
+                if (calls == 1) throw new IOException("injected cleanup registration failure");
+                registered = (int)ReadReleaseState(Path.Combine(Target, ReleaseStateFile)).Sequence;
+            };
+            using (var block = new FileStream(Path.Combine(target, "miku-tray.ico"), FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                Signal(delegate { ApplyAppUpdate(pkg, trusted, desktop, startup, flaky, Now, false); }, "回滚后清理未完成",
+                    "a registration failure during rollback cleanup keeps the backup and journal");
+                Check(calls == 1 && HasPendingAppUpdate() && Directory.GetDirectories(target, "Backup-*").Length == 1,
+                    "cleanup registration failure retains journal and backup");
+                SameApp(original, "cleanup registration failure still restores all app files");
+            }
+            Check(!RollbackAppUpdate(flaky), "retry rollback with nothing left to restore still refreshes registration and cleans up");
+            Check(calls == 2 && registered == 40, "retry rollback refreshes registration from the restored release");
+            Check(!HasPendingAppUpdate() && Directory.GetDirectories(target, "Backup-*").Length == 0,
+                "retry rollback after cleanup failure removes journal and backup");
         }
     }
 }

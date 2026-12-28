@@ -244,7 +244,7 @@ internal static partial class Setup {
     }
 
     static ReleaseState ReadReleaseState(string path) {
-        if (!File.Exists(path)) UpdateDeny("当前安装缺少版本记录，无法使用主程序增量更新，请使用完整安装包。");
+        if (!File.Exists(path)) UpdateDeny("当前安装缺少版本记录（旧版），不能使用主程序增量更新；需先用完整安装包升级到支持本通道的首版。");
         PlainFile(path);
         string[] lines = File.ReadAllLines(path, Utf8);
         if (lines.Length < 4 || lines[0] != "miku-release-v1") { UpdateDeny("版本记录格式无效。"); return null; }
@@ -408,31 +408,31 @@ internal static partial class Setup {
         }
 
         string receipt = Path.Combine(target, Receipt);
-        if (!File.Exists(receipt)) { UpdateDeny("找不到原安装清单，请使用完整安装包。"); return null; }
+        if (!File.Exists(receipt)) { UpdateDeny("找不到原安装清单，不能使用主程序增量更新；请使用完整安装包重装，若原目录被拒绝请先卸载再重装。"); return null; }
         Dictionary<string, string> owned = Owned(receipt);
         string releasePath = Path.Combine(target, ReleaseStateFile);
         ReleaseState state = ReadReleaseState(releasePath);
         if (state.Channel != manifest.Channel) { UpdateDeny("发布通道不兼容。"); return null; }
         if (manifest.Sequence <= state.Sequence) UpdateDeny("发布序号未递增，拒绝降级或重复更新。");
-        if (CompareVersions(state.Version, manifest.MinVersion) < 0) UpdateDeny("当前版本过旧，需要完整安装包。");
+        if (CompareVersions(state.Version, manifest.MinVersion) < 0) UpdateDeny("当前版本过旧，需要完整安装包升级到兼容版本。");
         if (CompareVersions(manifest.Version, state.Version) <= 0) UpdateDeny("目标版本号未递增。");
         if (!allowRetryFailed && state.FailedSequence > 0 && manifest.Sequence <= state.FailedSequence)
-            UpdateDeny("该版本此前更新失败，已暂停自动重试；请手动重试或使用完整安装包。");
+            UpdateDeny("该版本此前更新失败，已暂停自动重试；请手动重试；若文件或回执异常，需先卸载后用完整安装包重装。");
 
         foreach (string name in AppOnlyFiles) {
-            if (!owned.ContainsKey(name)) { UpdateDeny("安装记录缺少主程序文件：" + name + "，请使用完整安装包。"); return null; }
+            if (!owned.ContainsKey(name)) { UpdateDeny("安装记录缺少主程序文件：" + name + "；完整安装包不会覆盖回执外的已有文件，请先卸载后用完整安装包重装，或等待适配恢复入口。"); return null; }
             string installed = Path.Combine(target, name);
             PlainFile(installed);
             if (!File.Exists(installed)) throw new IOException("已安装文件缺失：" + name);
-            if (Hash(installed) != owned[name]) { UpdateDeny("已安装文件与安装记录不同，请使用完整安装包修复：" + name); return null; }
+            if (Hash(installed) != owned[name]) { UpdateDeny("已安装文件与安装记录不同（完整安装包不会直接覆盖回执不符的文件）；请先卸载后用完整安装包重装，或等待适配恢复入口：" + name); return null; }
         }
         string enginePath = Path.Combine(target, manifest.EnginePath.Replace('/', '\\'));
         PlainFile(enginePath);
-        if (!File.Exists(enginePath)) { UpdateDeny("缺少内置下载器，请使用完整安装包。"); return null; }
+        if (!File.Exists(enginePath)) { UpdateDeny("缺少内置下载器，已停止主程序更新；请先修复内置下载器（完整安装包/重装）后再试。"); return null; }
         if (!owned.ContainsKey(manifest.EnginePath) || owned[manifest.EnginePath] != manifest.EngineDigest)
-            { UpdateDeny("内置下载器版本与本次更新要求不一致，请使用完整安装包。"); return null; }
+            { UpdateDeny("内置下载器版本与本次更新要求不一致，已停止主程序更新（避免混装）；请先修复/更新内置下载器后再试。"); return null; }
         if (Hash(enginePath) != manifest.EngineDigest)
-            { UpdateDeny("内置下载器文件校验不符，请使用完整安装包。"); return null; }
+            { UpdateDeny("内置下载器文件校验不符，已停止主程序更新；请先修复内置下载器后再试。"); return null; }
 
         string deskLink = String.IsNullOrEmpty(desktopDir) ? null : Path.Combine(TrimDir(desktopDir), Product + ".lnk");
         string loginLink = String.IsNullOrEmpty(startupDir) ? null : Path.Combine(TrimDir(startupDir), Product + ".lnk");
@@ -466,10 +466,11 @@ internal static partial class Setup {
                 if (Hash(staged) != digest) throw new InvalidDataException("更新包文件复制后校验失败：" + name);
                 string prior = Path.Combine(backup, name);
                 File.Replace(staged, dst, prior);
-                if (Hash(dst) != digest) throw new InvalidDataException("替换后的主程序文件校验失败：" + name);
-                if (ReplaceHook != null) ReplaceHook(name);
                 string capturedDst = dst, capturedPrior = prior;
                 undo.Push(delegate { File.Replace(capturedPrior, capturedDst, null); });
+                // Register undo before any post-replace check or hook can throw.
+                if (Hash(dst) != digest) throw new InvalidDataException("替换后的主程序文件校验失败：" + name);
+                if (ReplaceHook != null) ReplaceHook(name);
                 owned[name] = digest;
             }
             var receiptLines = new List<string>();
@@ -589,6 +590,7 @@ internal static partial class Setup {
             changed = true;
         }
         if (!changed) {
+            if (refreshRegistration != null) refreshRegistration();
             DeleteBackupDir(backup);
             PlainFile(journalPath);
             File.Delete(journalPath);
