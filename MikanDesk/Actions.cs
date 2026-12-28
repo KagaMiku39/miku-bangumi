@@ -106,7 +106,23 @@ partial class Desk{
             }
             var main=clip?.Hash==hash&&clip.MainVideo!=null?clip:state.Jobs.Values.FirstOrDefault(j=>j.Hash==hash&&j.MainVideo!=null);
             if(main!=null&&MainReady(main)){Launch(Path.GetFullPath(Path.Combine(main.Folder,main.MainVideo!)));return true;}
-            if(!tasks.TryGetValue(hash,out var t)||t.progress<1){status.Text="该集尚未完成，下载后即可播放。";return false;}
+            if(!tasks.TryGetValue(hash,out var t)||t.progress<1){
+                // REQ-042: an unfinished owned qB task may enter same-machine
+                // streaming; the player receives a loopback URL, never the
+                // preallocated file itself.
+                if(t==null){status.Text="下载任务尚未载入，暂时不能边下边看。";return false;}
+                if(clip?.MainVideo!=null){status.Text="补充片段需等待下载完成后再播放。";return false;}
+                var job=state.Jobs.Values.FirstOrDefault(j=>j.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
+                if(job==null||job.Local||!Own(job,t)||state.ExternalJobs.ContainsKey(t.hash)||job.MainVideo!=null||
+                    state.DirectSwitches.GetValueOrDefault(job.Key)?.Pending()==true){
+                    status.Text="该任务不支持边下边看，将继续普通下载，完成后可播放。";return false;
+                }
+                if(Paused&&!Streams.Has(hash)){status.Text="当前为全局暂停，请先继续下载后再边下边看。";return false;}
+                var started=await Streams.Begin(hash,job.Folder);
+                status.Text=started.Message;
+                nextView=DateTime.MinValue;Render();
+                return started.Started;
+            }
             await client.Play(t,Launch);return true;
         }catch{status.Text="没有找到已完成的视频，请打开下载目录检查。";return false;}
     }
@@ -172,6 +188,12 @@ partial class Desk{
         if(selected.Length==0){status.Text="请先在下载列表中选择剧集。";return;}
         var first=selected[0];
         if(action=="play"){if(selected.Length==1)await Play(first.Hash);else OpenSelection(true);return;}
+        if(action=="leave"){
+            var leaving=selected.Where(j=>streams?.Has(j.Hash)==true).Select(j=>j.Hash).Distinct().ToArray();
+            if(leaving.Length==0){status.Text="所选任务不在边下边看模式。";return;}
+            foreach(var hash in leaving)await Streams.Leave(hash,"已退出边看");
+            nextView=DateTime.MinValue;Render();return;
+        }
         if(action=="folder"||action=="copy"){
             try{
                 bool switchedSeries=state.DirectSwitches.Values.Concat(state.PastTrials).Any(s=>s.Phase==DirectSwitchPhase.Switched&&IdOf(s.OldJob.Key)==IdOf(first.Key))||

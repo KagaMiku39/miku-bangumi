@@ -147,4 +147,28 @@ static class Host {
         }
         launch(new ProcessStartInfo(target){UseShellExecute=true});
     }
+    // REQ-042: the URL is served by the loopback range server, so it is not a
+    // library path and needs no PlaybackPath alias. Sidecar subtitles that
+    // already exist are attached with the player's own option; nothing is
+    // copied or renamed for streaming.
+    public static Process? PlayStream(string url,string player="PotPlayer",string[]? subtitles=null)
+        =>PlayStream(url,player,subtitles??[],psi=>Process.Start(psi));
+    internal static Process? PlayStream(string url,string player,string[] subtitles,Func<ProcessStartInfo,Process?> launch){
+        Process? Start(string exe,string[] extra){
+            var psi=new ProcessStartInfo(exe){UseShellExecute=false};
+            psi.ArgumentList.Add(url);
+            foreach(string arg in extra)psi.ArgumentList.Add(arg);
+            return launch(psi);
+        }
+        if(player=="VLC"&&FindVlc() is {} vlc)
+            return Start(vlc,subtitles.Select(s=>"--sub-file="+s).ToArray());
+        if(player=="PotPlayer")foreach(var dir in new[]{@"D:\PotPlayer",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"DAUM","PotPlayer"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PotPlayer")}){
+            string exe=Path.Combine(dir,"PotPlayerMini64.exe");
+            if(File.Exists(exe)&&FileVersionInfo.GetVersionInfo(exe).ProductName?.Contains("PotPlayer",StringComparison.OrdinalIgnoreCase)==true)
+                return Start(exe,subtitles.Select(s=>"/sub="+s).ToArray());
+        }
+        if(player=="PotPlayer"&&FindVlc() is {} fallback)
+            return Start(fallback,subtitles.Select(s=>"--sub-file="+s).ToArray());
+        return launch(new ProcessStartInfo(url){UseShellExecute=true});
+    }
 }

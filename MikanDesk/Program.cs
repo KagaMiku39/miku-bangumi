@@ -28,6 +28,8 @@ partial class Desk:Form{
     readonly DirectSpeeds speeds=new();
     readonly DirectShadow shadow=new();
     readonly Downloader client=new();
+    StreamCoordinator? streams;
+    StreamCoordinator Streams=>streams??=new StreamCoordinator(client,Host.Root,LaunchStream,NoteStream);
     readonly TextBox rss=new(){UseSystemPasswordChar=true,PlaceholderText="粘贴蜜柑的个人 RSS 链接（含 token）"};
     readonly Label status=new(){AutoEllipsis=true,ForeColor=muted,BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label elapsed=new(){TextAlign=ContentAlignment.MiddleRight,ForeColor=muted,BackColor=Color.Transparent};
@@ -154,7 +156,7 @@ partial class Desk:Form{
         tray.ContextMenuStrip=CreateTrayMenu();
         FormClosing+=(_,e)=>{
             if(!quit && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}
-            else{quit=true;RestoreUploadOnExit();tray.Visible=false;tray.Dispose();}
+            else{quit=true;try{streams?.ShutdownAsync().Wait(TimeSpan.FromSeconds(4));}catch{}RestoreUploadOnExit();tray.Visible=false;tray.Dispose();}
         };
         Shown+=(_,_)=>{if(silent)Hide();else PrepareLayout();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}
         VisibleChanged+=(_,_)=>{if(Visible && WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;EnsureCalendar();}};
@@ -198,7 +200,7 @@ partial class Desk:Form{
             }
             if(!busy&&!working&&!directWorking&&!directPlanning&&!Paused)_=AdvanceDirectPlan();
             if(!working&&!directPlanning&&!updating&&DateTime.Now>=nextView&&
-                (DirectPlanStore.Data.Active||Visible||prefs.Floating||!Paused&&state.Jobs.Count>0))_=UpdateJobs();
+                (DirectPlanStore.Data.Active||Visible||prefs.Floating||!Paused&&state.Jobs.Count>0||streams?.Any==true))_=UpdateJobs();
         };clock.Start();
     }
     async Task Run(bool change){
@@ -248,10 +250,11 @@ partial class Desk:Form{
                 await RecoverBlockedQueue();
             }else recovery.Clear();
         }else tasks.Clear();}catch{if(!Downloader.Running())tasks.Clear();}
-        finally{
-            updating=false;
-            RefreshJobView(sampled,unrestricted);
+        updating=false;
+        if(streams?.Any==true){
+            try{await streams.TickAsync(tasks);}catch(Exception ex)when(CleanupError(ex)){Sync.Note("边下边看刷新 · "+Sync.Explain(ex));}
         }
+        RefreshJobView(sampled,unrestricted);
         if(sampled&&!busy&&!working){_=MatchFinished();_=CommitBilingual();_=FillExtras();}
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
@@ -342,6 +345,10 @@ partial class Desk:Form{
             }else if(busy || !viewChecked)msg="获取状态中";
             if(mismatch)msg="目录不符 · 未接管";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";
+            if(!j.Local&&!state.ExternalJobs.ContainsKey(j.Hash)&&snapshot!=null&&snapshot.progress<1&&streams?.Has(j.Hash)==true){
+                var label=streams.Label(j.Hash);
+                if(label!=null)msg=label;
+            }
             if(movable.Contains(j.Hash))msg=$"↕ {DisplayPriority(j.Hash)} · {msg}";
             string number=j.ExtraLabel??j.Episode.ToString("00");
             if(j.MainVideo!=null&&snapshot?.progress<1)msg="补充 · "+msg;

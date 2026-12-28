@@ -146,6 +146,7 @@ partial class Desk {
                 "设置"=>new("\uE713",Tone.Accent),
                 "退出米库追番" or "退出"=>new("\uE7E8",Tone.Rose),
                 "播放 Enter"=>new("\uE768",Tone.Accent),
+                "退出边看"=>new("\uE7E8",Tone.Accent),
                 "继续所选"=>new("\uE761",Tone.Green),
                 "暂停所选"=>new("\uE769",Tone.Rose),
                 "换下载器…"=>new("\uE8AB",Tone.Violet),

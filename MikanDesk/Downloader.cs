@@ -8,7 +8,10 @@ using System.Text;
 
 record Transfer(string hash,string name,string state,double progress,long dlspeed,string content_path,string save_path,long amount_left,
     long upspeed=0,long creation_date=0,int priority=0,long downloaded=0,long uploaded=0,long num_seeds=0,long num_leechs=0,
-    double availability=0,long eta=0,long total_size=0,long dl_limit=0,long completed=0,long downloaded_session=0,int trackers_count=0);
+    double availability=0,long eta=0,long total_size=0,long dl_limit=0,long completed=0,long downloaded_session=0,int trackers_count=0,
+    bool seq_dl=false,bool f_l_piece_prio=false);
+record TorrentFile(int index,string name,long size,double progress,int priority);
+record TorrentProperties(long piece_size,long total_size,int pieces_num);
 class Downloader {
     // 64 attempts × 500ms ≈ 31.5s covers the full 30s deadline when qB rejects
     // connections immediately; the linked deadline still caps slower probes.
@@ -152,6 +155,28 @@ class Downloader {
     public Task Start(string hash)=>PauseSet([hash],false);
     public Task PauseSet(IEnumerable<string> hashes,bool stop)=>Post("torrents/"+(stop?"stop":"start"),new(){["hashes"]=Hashes(hashes)});
     public Task RemoveLinks(IEnumerable<string> hashes)=>Post("torrents/delete",new(){["hashes"]=Hashes(hashes),["deleteFiles"]="false"});
+    // REQ-042: read-only streaming metadata. Every caller validates the hash
+    // through Hashes(), so a malformed or empty value never reaches the API.
+    internal async Task<Transfer?> Torrent(string hash){
+        var rows=await Read<Transfer[]>("torrents/info?hashes="+Hashes([hash]));
+        return rows?.FirstOrDefault(t=>t.hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
+    }
+    internal async Task<TorrentFile[]> FilesDetail(string hash){
+        var files=await Read<TorrentFile[]>("torrents/files?hash="+Hashes([hash]));
+        return files??[];
+    }
+    internal async Task<TorrentProperties?> Properties(string hash)=>
+        await Read<TorrentProperties>("torrents/properties?hash="+Hashes([hash]));
+    internal async Task<int[]> PieceStates(string hash){
+        var states=await Read<int[]>("torrents/pieceStates?hash="+Hashes([hash]));
+        return states??[];
+    }
+    // Toggles are not idempotent. The streaming coordinator reads the current
+    // flags first, calls these at most once per desired change, and reads back
+    // to confirm; it never replays a failed toggle just because the response
+    // was lost.
+    internal Task ToggleSequential(string hash)=>Post("torrents/toggleSequentialDownload",new(){["hashes"]=Hashes([hash])});
+    internal Task ToggleFirstLast(string hash)=>Post("torrents/toggleFirstLastPiecePrio",new(){["hashes"]=Hashes([hash])});
     // Trial cutover needs the selected file's expected size as well as its
     // name. Do not mistake one finished video in a partial selection for success.
     internal async Task<(string Name,long Size)?> TrialVideo(string hash){
