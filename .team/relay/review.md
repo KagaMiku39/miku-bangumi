@@ -1,6 +1,6 @@
 # REQ-040 · Codex 开发，DSH 只读审查
 
-此流程仅限 Codex 担任 owner 的当前项。写入者、队首、主控、两遍自查和合并条件不变。DSH 担任 REQ-014 owner 时仍按原路由独立开发。无需 Gemini。用户负责 UI 和实际体验反馈，技术验证由 owner 完成。
+此流程仅限 Codex 担任 owner 的当前项。写入者、队首、主控、两遍自查和合并条件不变。DSH 不接产品需求。用户负责 UI 和实际体验反馈，技术验证由 owner 完成。
 
 ## 何时用
 
@@ -8,7 +8,7 @@
 - 只给 DSH 一个临时、无工具、无项目挂载的文本上下文。禁用文件、命令、网络工具、派单和后台任务。不得进入仓库、另建 worktree、跑测试、改 PR、切主控或接队列。只读提示无法隔离工具。若客户端无法保证隔离、材料不宜分享、额度不足或没有可靠入口，记为跳过并由 Codex 自查。不安装插件，不自动唤醒、不轮询。
 - Codex 可以在 DSH 阅读冻结材料时继续同项测试和开发。只读审查没有任何写入权，结束即释放，不作为必需审批。不要求用户转发、判定技术对错或等待其他模型。
 
-优先复用 [DSH headless](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) 和 [CLI 补丁](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md)。默认 headless 不继承桌面认证。本仓库用已审阅的 flash-review.yml 模板启用本机凭据服务，review-isolation.yml 禁用工具、工程指令、技能和派单，临时保存本次会话。无需安装第三方插件或传入密钥。MiniMax 整项试点不自动获得辅助审查权限。
+优先复用 [DSH headless](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) 和 [CLI 补丁](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md)。默认 headless 不继承桌面认证。本仓库用已审阅的 flash-review.yml 模板启用本机凭据服务，review-isolation.yml 禁用工具、工程指令、技能和派单，临时保存本次会话。无需安装第三方插件或传入密钥。视觉设计另见[辅助分工](pilot.md)。
 
 ## 材料与复核
 
