@@ -52,7 +52,7 @@ pc-b 在冻结 head 上复验。dotnet build Tests/Desktop -c Release 零警告�
 
 验收对照（REQ-010 清单）：关闭自动仍可手动 → `SyncSwitchTests` 与本测试；暂停下载与暂停同步独立、手动同步恢复全局暂停 → `CalendarDownloadTests`、`SyncSwitchTests`；重启保留 → `Phase54DailyCatchup`（重建 Desk 后 `State.Read` 恢复原有任务，重启后仅补新集）、`CalendarDownloadTests`；一次新增 1/2/K 集 → `Phase54DailyCatchup`（逐日 1/2/5/0/3/1/4/2 集）与本测试（手动 K=3）；部分源失败 → `Phase54SyncFailureIsolation`、`BaselineTests` 与本测试（手动）；重复点按/无重复任务 → 本测试、`Phase54DailyCatchup` 空转 tick、`DirectAddTests`；不误补历史 → 本测试与既有边界断言；区分真正订阅和一次性任务 → `CalendarDownloadTests` 与本测试（一次性任务不进入订阅、手动同步不查询/不添加其旧集）。
 
-残留（未在本次扩大范围）：`Baseline<0`（边界未确认，如追番时查询失败，或未开播且自动同步关闭）时，手动同步仍按原 latest-only 只补最新一集、不自动建立边界，以避免把“查询失败但已有历史”误当新集补下；实网/安装版复验前需确认用户订阅的 `Baseline`，如需覆盖另开项。手动同步遇到部分源错误时仍只添加已找到集合并依赖用户再次点击补齐，不保留 `LastError` 或定时重试；该错误可见性/退避归 REQ-013 处理。`SyncDirect` 的既有差异（首集修复 839940559 仅自动同步触发、双语升级仅无新集时考虑、`newHeads` 取最新集）本次未改，均非本 PR 引入。
+残留（未在本次扩大范围）：`Baseline<0`（边界未确认，如追番时查询失败，或未开播且自动同步关闭）时，手动同步仍按原 latest-only 只补最新一集、不自动建立边界，以避免把“查询失败但已有历史”误当新集补下；实网/安装版复验前需确认用户订阅的 `Baseline`，如需覆盖另开项。手动同步遇到部分源错误时的错误保留、可见性与退避已在 REQ-013 修复（见下）。`SyncDirect` 的既有差异（首集修复 839940559 仅自动同步触发、双语升级仅无新集时考虑、`newHeads` 取最新集）本次未改，均非本 PR 引入。
 
 ## REQ-011 第 1 集漏下与通用补洞
 特例已修，通用策略待定。D1:5–6，G1:104,118。69af8e1 针对《名侦探 光之美少女》指定订阅一次性回查第 1 集。字体压缩包校验、检索边界和手动选集是不同环节。核对 ManualEpisodes.cs、DirectSync.cs、Ep1RepairTests.cs。验证已存在、已忽略、失败重试、重启不重复。不可推断所有老集会自动补齐，也不要擅自扩大范围。
@@ -68,6 +68,12 @@ pc-b 在冻结提交运行 Release 八组隔离测试。SwitchRecovery 54、Feed
 
 ## REQ-013 检索频率、超时与站点负载
 部分完成。G1:125–128，D1:1，D6:10，B14–15、B19、B30。每轮判断是否需要查新，合并重复请求、缓存、按失败退避，避免逐集高频访问。部分源超时不能吞掉其他结果或被成功项清掉错误。检查 0f812ea、46b107c 和 PublicRssCache.cs；验证慢源与冷启动超时、换源检查未完成时重试可见、主界面仍可操作。
+
+**P1 下载受阻（部分源失败被成功项吞掉、提示失实），已修复并隔离验收，实网待验。** 2026-12-29 在 main `e1a551c` 复核：自动同步 `SyncDirect` 已保留部分失败（0f812ea、46b107c，`Phase54SyncFailureIsolation`、`BaselineTests`）；但手动路径 `DownloadDirectAvailable` 只在 `rows.Count==0` 时统计错误，`rows.Count>0` 时丢弃 `LookupEpisodes` 返回的 `error`。结果：部分源超时/失败后，已找到的新集被添加并清空 `LastError`（成功项把错误清掉），状态只显示“已添加 N 集”或重复点击显示“追番已是最新”；手动检查不更新 `LastAttemptUtc`，在它较旧时自动同步下一次 tick 会立即重查失败源（`ReleaseCache` 不缓存错误），没有 2 分钟退避。
+
+修复（分支 `pc-b-dsh-req-013`）：`ManualEpisodes.cs` 的手动下载/同步路径：只有订阅同步检查（`single==null && skipRemoved`，即 `RefreshAll` 与追番当前集）写 `LastAttemptUtc=UtcNow` 与 `LastError=error`（干净结果清空），避免一次性任务、全集/选集或取消选集改动定时重试状态；行数为 0、`rows.Max<Baseline`、无待补集等分支在 `error` 非空时计失败并显示错误，不再计作“跳过/已是最新”；添加成功后若存在部分错误则（同步检查）回写 `LastError` 并计 1 部失败；连接下载器失败提前返回前（同步检查）落盘状态；双语升级状态保留失败后缀。未改 `SyncDirect`、`ReleaseCache`/`PublicRssCache`/`SiteGate` 的缓存、合并与退避算法，未改队列顺序、路由或安装版。
+
+红→绿回归：新增 `Tests/Desktop/SearchErrorTests.cs`，DesktopTests 末尾调用。修复前把最终 9 条断言版本放到 main `e1a551c` 临时工作树运行，首断言即失败（部分错误未被保留，`req013-red-final.log`）；修复后 Desktop 全量 1389 项通过（原 1380 + 9 项新断言；复核补齐了 `LastAttemptUtc` 写入的区分性断言），Release 构建 0 警告 0 错误（`req013-build.log`）。覆盖：部分失败仍添加已找到集合并持久化 `LastError`；状态显示新增数与“1 部失败”且不称“已是最新”；重复手动同步保留错误可见；手动检查记录尝试、旧定时器不会立即重查；错误驱动 2 分钟定时退避；恢复后定时补缺集并清错；干净手动同步把下次定时检查推到正常间隔；全源失败保留错误；干净空结果清除错误。`rows.Max<Baseline`+error、双语失败后缀、`all`/`choose`/`single` 的部分错误计数已实现但未单列断言（`all`/`choose`/`single` 不更新 `LastAttemptUtc`、不写入 lookup error；成功添加仍沿用既有逻辑清 `LastError`）。相邻回归：`MikanDesk` Release 构建、Downloader 41、Feed 49、TorrentGuard 8 接受+163 拒绝、YucCalendar 21、PublicRssCache 8/8 复跑通过；日志保存在本机 `.dsh/`（`req013-red-final.log`、`req013-green2.log`、`req013-adjacent2.log`、`req013-build.log`），不入 Git。既有覆盖：`ReleaseCache` 合并/缓存/取消（`AliasTests`）、`PublicRssCache` 8 项、`Phase54SyncFailureIsolation`/`BaselineTests`（自动路径部分失败与重试）、`DirectSwitchTests`（换源检查未完成/超时提示与 5 分钟复查）、`CalendarDownloadTests`（慢源等待期间仍可切页操作）等。未访问真实片源/下载器，未部署；429/403 冷却与实网负载、冷启动超时、慢源端到端表现仍待实网验证。`DirectPlan.cs:193-196` 的计划检索仍只写 `LastError`、不更新 `LastAttemptUtc`/状态文本，属用户主动计划检索的既有行为，本次未扩大范围。
 
 ## REQ-014 倪亚第 12 集简中片源解析
 已修复，见 #43（c6bb65b）。D3:3，B20，Phase 56。基线 382e232 对历史 Prejudice-Studio 样例能解析第 12 集，却在 NYAA 候选过滤时漏掉中文全名与罗马字连写的简繁内封版。新增候选入口要求核验过的中文全名，支持繁转简及完整拉丁别名。历史短罗马字限定 Bangumi 624085。自动换源保留严格匹配，新增路径不参与双语升级。
