@@ -395,6 +395,7 @@ partial class Desk {
         summary.Visible=!home;priorityHint.Visible=downloads;jobs.Visible=downloads;
         shelf.Visible=hints.Visible=seasonBox.Visible=library;
         foreach(var b in shelfActions)b.Visible=library;
+        foreach(var b in manageActions)b.Visible=library&&managing;
         foreach(var b in jobActions)b.Visible=downloads;
     }
     void Stats(){

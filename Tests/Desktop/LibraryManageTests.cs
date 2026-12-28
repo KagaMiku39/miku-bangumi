@@ -1,0 +1,295 @@
+using System.Drawing.Imaging;
+using System.Reflection;
+
+partial class Desk {
+    // REQ-046: the library's normal single-click stays tied to episodes, while
+    // batch management turns the same cards into a multi-select surface whose
+    // unsubscribe action only removes the chosen direct subscriptions.
+    internal void ExerciseLibraryBatchManage(){
+        string root=Host.Root;
+        string dirA=Path.Combine(root,"管理甲"),dirB=Path.Combine(root,"管理乙"),dirLocal=Path.Combine(root,"本地视频甲");
+        string hashA=new('a',40),hashB=new('b',40),hashM=new('e',40),hashL=new('f',40);
+        var savedJobs=state.Jobs.ToDictionary(p=>p.Key,p=>p.Value);
+        var savedBlocked=state.Blocked.ToArray();
+        var savedIntents=state.DirectAddIntents.ToDictionary(p=>p.Key,p=>p.Value);
+        var savedDirect=DirectStore.All.ToDictionary(p=>p.Key,p=>p.Value);
+        var savedTasks=tasks.ToDictionary(p=>p.Key,p=>p.Value);
+        var savedLatest=prefs.LatestOnly.ToArray();
+        var savedManual=prefs.ManualThrough.ToDictionary(p=>p.Key,p=>p.Value);
+        var savedRequested=prefs.Requested.ToArray();
+        var savedResume=prefs.Resume.ToArray();
+        bool savedMikan=prefs.MikanEnabled;
+        int savedSeason=shelfSeason,savedDay=shelfDay;
+        try{
+            state.Jobs.Clear();state.Blocked.Clear();state.DirectAddIntents.Clear();DirectStore.All.Clear();tasks.Clear();
+            picked.Clear();anchor=null;search.Clear();
+            prefs.MikanEnabled=false;
+            prefs.LatestOnly.Clear();prefs.ManualThrough.Clear();prefs.Requested.Clear();prefs.Resume.Clear();
+            Directory.CreateDirectory(dirA);Directory.CreateDirectory(dirB);Directory.CreateDirectory(dirLocal);
+            File.WriteAllBytes(Path.Combine(dirA,"01.mkv"),[1,2,3]);
+            File.WriteAllBytes(Path.Combine(dirB,"01.mkv"),[1,2,3]);
+            File.WriteAllBytes(Path.Combine(dirLocal,"01.mkv"),[1,2,3]);
+            foreach(var (id,name,day) in new[]{("9501","管理甲",1),("9502","管理乙",2),("9503","管理丙",3)})
+                DirectStore.All[id]=new(){Id=id,Title=name,Baseline=1,Day=day};
+            state.Jobs["9501-1"]=new("9501-1","管理甲",1,"第 1 集",hashA,dirA);
+            state.Jobs["9502-1"]=new("9502-1","管理乙",1,"第 1 集",hashB,dirB);
+            state.Jobs["4598-1"]=new("4598-1","本地视频甲",1,"本地剧集",hashL,dirLocal,Local:true,FileName:"01.mkv");
+            state.Jobs["9504-1"]=new("9504-1","蜜柑番剧",1,"第 1 集",hashM,Path.Combine(root,"蜜柑番剧"));
+            tasks[hashA]=new Transfer(hashA,"管理甲","downloading",0.25,0,"",dirA,100);
+            tasks[hashB]=new Transfer(hashB,"管理乙","downloading",0.50,0,"",dirB,100);
+            var relA=new DirectRelease("NYAA","管理甲 第 2 集",new string('c',40),"","",2,300,100,5);
+            var relB=new DirectRelease("NYAA","管理乙 第 2 集",new string('d',40),"","",2,300,100,5);
+            var relC=new DirectRelease("NYAA","管理丙 第 2 集",new string('9',40),"","",2,300,100,5);
+            state.DirectAddIntents["9501-2"]=new("9501-2","9501","管理甲",relA,Path.Combine(root,Feed.FolderName("管理甲")),JobOrigin.AutoFollow,false,false,false,false,false);
+            state.DirectAddIntents["9502-2"]=new("9502-2","9502","管理乙",relB,Path.Combine(root,Feed.FolderName("管理乙")),JobOrigin.AutoFollow,false,false,false,false,false);
+            state.DirectAddIntents["9503-2"]=new("9503-2","9503","管理丙",relC,Path.Combine(root,Feed.FolderName("管理丙")),JobOrigin.AutoFollow,false,false,false,false,false);
+            prefs.LatestOnly.UnionWith(["9501","9502","9503"]);
+            prefs.ManualThrough["9501"]=5;prefs.ManualThrough["9502"]=7;prefs.ManualThrough["9503"]=9;
+            prefs.Requested.UnionWith(["9501-2","9502-2","9503-2"]);
+            state.Save();DirectStore.Save();prefs.Save();
+            ShowInTaskbar=false;Opacity=0;Show();Switch(true);SelectSeason(0);SelectDay(-1);UpdateShelf();Application.DoEvents();
+            Poster Card(string id)=>shelf.Controls.OfType<Poster>().Single(p=>p.Id==id);
+            void Click(Poster p)=>typeof(Control).GetMethod("OnMouseClick",BindingFlags.NonPublic|BindingFlags.Instance)!
+                .Invoke(p,[new MouseEventArgs(MouseButtons.Left,1,20,20,0)]);
+            void Shot(string name){
+                using var bitmap=new Bitmap(Width,Height);
+                DrawToBitmap(bitmap,new Rectangle(0,0,Width,Height));
+                bitmap.Save(name+".png",ImageFormat.Png);
+            }
+            DesktopTests.Check(shelf.Controls.OfType<Poster>().Count()==5,"batch management fixture shows direct, local and Mikan cards");
+            DesktopTests.Check(managing==false&&manageButton.Text=="批量管理"&&shelfActions[1]==manageButton&&
+                manageActions.All(b=>!b.Visible)&&!shelfActions.Any(b=>b.Text=="取消追番"),
+                "normal library toolbar opens batch management instead of a single unsubscribe action");
+            Shot("req046-normal");
+
+            int selectionDialogs=0;
+            BeginInvoke((Action)(()=>{
+                var dialog=OwnedForms.Single(f=>f.Visible&&f.Text=="选集播放");
+                selectionDialogs++;dialog.Close();
+            }));
+            Click(Card("9501"));Application.DoEvents();
+            DesktopTests.Check(selectionDialogs==1&&picked.SetEquals(["9501"]),"normal single click still opens the episode selector");
+
+            manageButton.PerformClick();Application.DoEvents();
+            DesktopTests.Check(managing&&manageButton.Text=="退出管理"&&picked.Count==0&&anchor==null&&
+                manageActions.All(b=>b.Visible)&&shelfActions.All(b=>b.Visible)&&hints.Text=="批量管理 · 已选 0 部"&&
+                selectAllShelf.Text=="全选"&&status.Text.Contains("批量管理"),
+                "batch management enters with a cleared selection, its own row and a visible hint");
+            DesktopTests.Check(shelf.Controls.OfType<Poster>().All(p=>!p.Picked),"entering batch management clears old poster marks");
+            cancelSelected.PerformClick();Application.DoEvents();
+            DesktopTests.Check(DirectStore.All.Count==3&&state.Jobs.Count==4&&status.Text=="请先选择要取消追番的番剧。",
+                "empty batch unsubscribe asks for a selection and changes nothing");
+
+            BeginInvoke((Action)(()=>{
+                foreach(var dialog in OwnedForms.Where(f=>f.Visible&&f.Text=="选集播放").ToArray()){selectionDialogs++;dialog.Close();}
+            }));
+            Click(Card("9501"));Application.DoEvents();
+            DesktopTests.Check(selectionDialogs==1&&picked.SetEquals(["9501"])&&Card("9501").Picked&&hints.Text=="批量管理 · 已选 1 部",
+                "managing single click selects a card without opening playback");
+            Click(Card("9502"));Application.DoEvents();
+            Click(Card("9503"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9501","9502","9503"])&&hints.Text=="批量管理 · 已选 3 部"&&selectionDialogs==1,
+                "managing plain clicks multi-select cards");
+            Click(Card("9502"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9501","9503"]),"a second managing click toggles only that card off");
+
+            search.Text="管理";Application.DoEvents();
+            DesktopTests.Check(shelf.Controls.OfType<Poster>().Select(p=>p.Id).ToHashSet().SetEquals(["9501","9502","9503"])&&
+                picked.SetEquals(["9501","9503"])&&selectAllShelf.Text=="全选","search narrows management cards and keeps only visible selections");
+            selectAllShelf.PerformClick();Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9501","9502","9503"])&&selectAllShelf.Text=="取消全选"&&!picked.Contains("4598")&&!picked.Contains("9504"),
+                "select-all covers only currently filtered cards");
+            selectAllShelf.PerformClick();Application.DoEvents();
+            DesktopTests.Check(picked.Count==0&&selectAllShelf.Text=="全选","select-all clears when every filtered card is already selected");
+            Message key=default;ProcessCmdKey(ref key,Keys.Control|Keys.A);Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9501","9502","9503"])&&selectAllShelf.Text=="取消全选","Ctrl+A selects only the filtered cards");
+            Click(Card("9501"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9502","9503"]),"clicking a selected card under a filter toggles it off");
+            invertShelf.PerformClick();Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9501"])&&hints.Text=="批量管理 · 已选 1 部","invert flips the current filtered selection");
+            search.Clear();Application.DoEvents();
+            DesktopTests.Check(selectAllShelf.Text=="全选"&&picked.SetEquals(["9501"]),"clearing the filter keeps only visible selections");
+            invertShelf.PerformClick();Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9502","9503","9504","4598"]),"invert across the full shelf includes local and Mikan cards");
+            Click(Card("9503"));Click(Card("9504"));Click(Card("9501"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9501","9502","4598"]),"management selection can mix direct, local and Mikan cards");
+            DesktopTests.Check(manageActions.All(b=>ClientRectangle.Contains(b.Bounds))&&
+                manageActions.Zip(manageActions.Skip(1),(a,b)=>!a.Bounds.IntersectsWith(b.Bounds)).All(x=>x)&&
+                !manageActions.Any(b=>b.Bounds.IntersectsWith(planButton.Bounds)||b.Bounds.IntersectsWith(manageButton.Bounds)||b.Bounds.IntersectsWith(shelfActions[2].Bounds)),
+                "management actions fit the bottom toolbar without overlapping");
+            Shot("req046-manage-light");
+            SetTheme(true);Application.DoEvents();Shot("req046-manage-dark");SetTheme(false);Application.DoEvents();
+            var originalSize=ClientSize;
+            ClientSize=new Size(LogicalToDeviceUnits(MinWidth),LogicalToDeviceUnits(MinHeight));Application.DoEvents();
+            DesktopTests.Check(manageActions.All(b=>ClientRectangle.Contains(b.Bounds))&&
+                manageActions.Zip(manageActions.Skip(1),(a,b)=>!a.Bounds.IntersectsWith(b.Bounds)).All(x=>x)&&
+                !manageActions.Any(b=>b.Bounds.IntersectsWith(planButton.Bounds)||b.Bounds.IntersectsWith(manageButton.Bounds)||b.Bounds.IntersectsWith(shelfActions[2].Bounds)),
+                "management actions stay inside and non-overlapping at the minimum window size");
+            ClientSize=originalSize;Application.DoEvents();
+
+            int batchDialogs=0;bool batchChecked=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(f=>f.Visible&&f.Text=="取消追番");
+                batchDialogs++;
+                var labels=d.Controls.OfType<Label>().Select(l=>l.Text).ToArray();
+                var buttons=d.Controls.OfType<SoftButton>().ToArray();
+                var back=buttons.Single(x=>x.Text=="返回");
+                batchChecked=labels.Any(t=>t=="取消所选 2 部追番？")&&
+                    labels.Any(t=>t.Contains("管理甲")&&t.Contains("管理乙")&&!t.Contains("管理丙"))&&
+                    labels.Any(t=>t=="只取消追番，已有任务和文件会保留。")&&labels.Any(t=>t=="另有 1 项未处理，将保留。")&&
+                    !d.Controls.OfType<CheckBox>().Any()&&d.AcceptButton==back&&d.CancelButton==back&&d.ActiveControl==back;
+                using var shot=new Bitmap(d.Width,d.Height);
+                d.DrawToBitmap(shot,new Rectangle(0,0,d.Width,d.Height));shot.Save("req046-confirm.png",ImageFormat.Png);
+                buttons.Single(x=>x.Text=="取消追番").PerformClick();
+            }));
+            cancelSelected.PerformClick();
+            for(int i=0;i<200&&working;i++){Application.DoEvents();Thread.Sleep(10);}
+            Application.DoEvents();
+            DesktopTests.Check(batchDialogs==1&&batchChecked,"batch confirmation lists direct targets, keeps downloads and names skipped cards");
+            DesktopTests.Check(DirectStore.All.Count==1&&DirectStore.All.ContainsKey("9503")&&
+                state.Jobs.Count==4&&state.Jobs.ContainsKey("9501-1")&&state.Jobs.ContainsKey("9502-1")&&
+                state.Jobs.ContainsKey("4598-1")&&state.Jobs.ContainsKey("9504-1")&&
+                File.Exists(Path.Combine(dirA,"01.mkv"))&&File.Exists(Path.Combine(dirB,"01.mkv"))&&File.Exists(Path.Combine(dirLocal,"01.mkv"))&&
+                tasks.Count==2&&tasks[hashA].progress==0.25&&tasks[hashB].progress==0.50,
+                "batch unsubscribe removes only the two selected direct follows and leaves tasks and files untouched");
+            DesktopTests.Check(state.DirectAddIntents.Count==1&&state.DirectAddIntents.ContainsKey("9503-2")&&
+                prefs.LatestOnly.SetEquals(["9503"])&&prefs.ManualThrough.Count==1&&prefs.ManualThrough["9503"]==9&&prefs.Requested.SetEquals(["9503-2"]),
+                "batch unsubscribe clears intents and follow preferences only for the cancelled shows");
+            var persistedState=State.Read();var persistedPrefs=LibraryPrefs.Read();
+            DesktopTests.Check(persistedState.DirectAddIntents.Count==1&&persistedState.DirectAddIntents.ContainsKey("9503-2")&&
+                persistedPrefs.LatestOnly.SetEquals(["9503"])&&persistedPrefs.ManualThrough.Count==1&&persistedPrefs.ManualThrough["9503"]==9&&
+                persistedPrefs.Requested.SetEquals(["9503-2"])&&
+                File.Exists("direct-subs.json")&&File.ReadAllText("direct-subs.json").Contains("9503")&&!File.ReadAllText("direct-subs.json").Contains("9501"),
+                "batch unsubscribe persistence keeps the untouched show's follow data");
+            DesktopTests.Check(picked.SetEquals(["4598"])&&hints.Text=="批量管理 · 已选 1 部"&&
+                status.Text=="已取消 2 部追番 · 已有任务和文件保留 · 未处理：1 部本地视频不是追番订阅。",
+                "batch unsubscribe leaves skipped cards selected and reports exactly what was skipped");
+
+            manageButton.PerformClick();Application.DoEvents();
+            DesktopTests.Check(!managing&&manageButton.Text=="批量管理"&&picked.Count==0&&hints.Text==""&&
+                manageActions.All(b=>!b.Visible)&&status.Text=="已退出批量管理。",
+                "exit management restores the normal library toolbar and clears the selection");
+
+            prefs.MikanEnabled=true;UpdateShelf();Application.DoEvents();
+            var mikanMenu=Card("9504").ContextMenuStrip!;
+            mikanMenu.Show(Card("9504"),new Point(0,0));Application.DoEvents();
+            var cancelMikan=mikanMenu.Items.OfType<ToolStripMenuItem>().Single(m=>m.Text=="取消追番");
+            bool mikanCancelVisible=cancelMikan.Visible&&cancelMikan.Enabled;
+            mikanMenu.Close();Application.DoEvents();
+            DesktopTests.Check(mikanCancelVisible,"a Mikan-tracked card keeps single unsubscribe in its context menu");
+            bool mikanDialog=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(f=>f.Visible&&f.Text=="退订");
+                mikanDialog=true;d.Close();
+            }));
+            cancelMikan.PerformClick();
+            for(int i=0;i<200&&working;i++){Application.DoEvents();Thread.Sleep(10);}
+            Application.DoEvents();
+            DesktopTests.Check(mikanDialog&&state.Jobs.ContainsKey("9504-1")&&DirectStore.All.Count==1,
+                "Mikan single unsubscribe keeps the existing guided dialog and requires confirmation");
+
+            manageButton.PerformClick();Application.DoEvents();
+            Click(Card("9503"));Click(Card("9504"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9503","9504"]),"management selection can mix direct and Mikan follows");
+            bool skipDialog=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(f=>f.Visible&&f.Text=="取消追番");
+                var labels=d.Controls.OfType<Label>().Select(l=>l.Text).ToArray();
+                skipDialog=labels.Any(t=>t=="取消所选 1 部追番？")&&
+                    labels.Any(t=>t.Contains("管理丙")&&!t.Contains("蜜柑番剧"))&&labels.Any(t=>t=="另有 1 项未处理，将保留。");
+                d.Controls.OfType<SoftButton>().Single(b=>b.Text=="取消追番").PerformClick();
+            }));
+            cancelSelected.PerformClick();
+            for(int i=0;i<200&&working;i++){Application.DoEvents();Thread.Sleep(10);}
+            Application.DoEvents();
+            DesktopTests.Check(skipDialog&&DirectStore.All.Count==0&&state.Jobs.Count==4&&state.Jobs.ContainsKey("9504-1")&&
+                picked.SetEquals(["9504"])&&
+                status.Text=="已取消 1 部追番 · 已有任务和文件保留 · 未处理：1 部蜜柑追番需在卡片右键菜单逐一取消。",
+                "batch unsubscribe skips Mikan follows with per-show guidance and keeps them selected");
+
+            DirectStore.All["9505"]=new(){Id="9505",Title="回滚番",Baseline=1};
+            DirectStore.Save();UpdateShelf();Application.DoEvents();
+            Click(Card("9504"));Click(Card("9505"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9505"]),"rollback fixture selects only the new direct follow");
+            bool failureDialog=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(f=>f.Visible&&f.Text=="取消追番");
+                failureDialog=d.Controls.OfType<Label>().Any(l=>l.Text=="取消所选 1 部追番？");
+                d.Controls.OfType<SoftButton>().Single(b=>b.Text=="取消追番").PerformClick();
+            }));
+            using(var hold=new FileStream("direct-subs.json",FileMode.Open,FileAccess.Read,FileShare.None)){
+                cancelSelected.PerformClick();
+                for(int i=0;i<200&&working;i++){Application.DoEvents();Thread.Sleep(10);}
+                Application.DoEvents();
+                DesktopTests.Check(failureDialog&&DirectStore.All.ContainsKey("9505")&&picked.SetEquals(["9505"])&&
+                    status.Text.StartsWith("取消追番失败")&&DirectStore.All.Count==1,
+                    "a failed subscription save rolls every selected follow back and reports the failure");
+            }
+
+            DirectStore.All["9506"]=new(){Id="9506",Title="清理番",Baseline=1};
+            var rel6=new DirectRelease("NYAA","清理番 第 2 集",new string('8',40),"","",2,300,100,5);
+            state.DirectAddIntents["9506-2"]=new("9506-2","9506","清理番",rel6,Path.Combine(root,Feed.FolderName("清理番")),JobOrigin.AutoFollow,false,false,false,false,false);
+            DirectStore.Save();state.Save();UpdateShelf();Application.DoEvents();
+            Click(Card("9505"));Click(Card("9506"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9506"]),"partial-cleanup fixture selects the follow with a pending intent");
+            bool partialDialog=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(f=>f.Visible&&f.Text=="取消追番");
+                partialDialog=d.Controls.OfType<Label>().Any(l=>l.Text=="取消所选 1 部追番？");
+                d.Controls.OfType<SoftButton>().Single(b=>b.Text=="取消追番").PerformClick();
+            }));
+            using(var hold=new FileStream("state.json",FileMode.Open,FileAccess.Read,FileShare.None)){
+                cancelSelected.PerformClick();
+                for(int i=0;i<200&&working;i++){Application.DoEvents();Thread.Sleep(10);}
+                Application.DoEvents();
+                DesktopTests.Check(partialDialog&&!DirectStore.All.ContainsKey("9506")&&!picked.Contains("9506")&&
+                    state.DirectAddIntents.ContainsKey("9506-2")&&status.Text.StartsWith("已取消 1 部追番，清理未完成")&&
+                    File.Exists("direct-subs.json")&&!File.ReadAllText("direct-subs.json").Contains("9506"),
+                    "a cleanup failure after saving reports partial success and keeps the pending intent for retry");
+            }
+
+            search.Text="管理";Application.DoEvents();
+            DesktopTests.Check(shelf.Controls.OfType<Poster>().Count()==2&&managing,"search still narrows cards in management mode");
+            Message escape=default;
+            ProcessCmdKey(ref escape,Keys.Escape);
+            DesktopTests.Check(search.Text.Length==0&&managing,"first escape in management mode only clears the search");
+            ProcessCmdKey(ref escape,Keys.Escape);
+            DesktopTests.Check(!managing&&picked.Count==0&&manageButton.Text=="批量管理"&&manageActions.All(b=>!b.Visible)&&
+                hints.Text==""&&status.Text=="已退出批量管理。","second escape exits management and clears the selection");
+
+            manageButton.PerformClick();Application.DoEvents();
+            Click(Card("9501"));Application.DoEvents();
+            DesktopTests.Check(managing&&picked.SetEquals(["9501"]),"management can be re-entered after leaving");
+            Switch(false);Application.DoEvents();
+            DesktopTests.Check(!managing&&picked.Count==0&&manageActions.All(b=>!b.Visible)&&manageButton.Text=="批量管理",
+                "switching pages exits management and clears the selection");
+            Switch(true);SelectSeason(0);SelectDay(-1);Application.DoEvents();
+            DesktopTests.Check(!managing&&hints.Text==""&&shelf.Controls.OfType<Poster>().All(p=>!p.Picked),
+                "returning to the library is back in normal mode");
+            Click(Card("9505"));Application.DoEvents();
+            DesktopTests.Check(picked.SetEquals(["9505"])&&status.Text=="等待新集 · 右键可选集下载",
+                "exiting management restores normal card click behavior");
+        }finally{
+            if(managing){managing=false;manageButton.Text="批量管理";}
+            picked.Clear();anchor=null;search.Clear();
+            state.Jobs.Clear();foreach(var saved in savedJobs)state.Jobs[saved.Key]=saved.Value;
+            state.Blocked.Clear();foreach(var blocked in savedBlocked)state.Blocked.Add(blocked);
+            state.DirectAddIntents.Clear();foreach(var saved in savedIntents)state.DirectAddIntents[saved.Key]=saved.Value;
+            DirectStore.All.Clear();foreach(var saved in savedDirect)DirectStore.All[saved.Key]=saved.Value;
+            tasks.Clear();foreach(var saved in savedTasks)tasks[saved.Key]=saved.Value;
+            prefs.LatestOnly.Clear();prefs.LatestOnly.UnionWith(savedLatest);
+            prefs.ManualThrough.Clear();foreach(var saved in savedManual)prefs.ManualThrough[saved.Key]=saved.Value;
+            prefs.Requested.Clear();prefs.Requested.UnionWith(savedRequested);
+            prefs.Resume.Clear();prefs.Resume.UnionWith(savedResume);
+            prefs.MikanEnabled=savedMikan;
+            shelfSeason=savedSeason;shelfDay=savedDay;
+            try{state.Save();}catch(IOException){}catch(UnauthorizedAccessException){}
+            try{DirectStore.Save();}catch(IOException){}catch(UnauthorizedAccessException){}
+            try{prefs.Save();}catch(IOException){}catch(UnauthorizedAccessException){}
+            foreach(var dir in new[]{dirA,dirB,dirLocal}){
+                try{if(Directory.Exists(dir))Directory.Delete(dir,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+            Hide();
+        }
+    }
+}
