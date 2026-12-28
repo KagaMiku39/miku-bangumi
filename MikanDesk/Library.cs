@@ -224,12 +224,13 @@ partial class Desk{
     Dictionary<string,string> Shows()=>Episodes().Where(e=>!state.Blocked.Contains(e.Id)||e.Job!=null)
         .GroupBy(e=>e.Id).OrderBy(g=>g.First().Name).ToDictionary(g=>g.Key,g=>g.First().Name);
     void BuildLibrary(){
-        floatButton=Put(this,new SwitchBox{Text="悬浮窗",Checked=prefs.Floating,BackColor=paper,ForeColor=ink},17,556,159,36);
-        floatButton.Click+=(_,_)=>ShowBall(floatButton.Checked);
-        // Sits above the 悬浮窗 switch, same size and style, because the top band
-        // has no room left. It only gates the clock's automatic paths.
-        syncButton=Put(this,new SwitchBox{Text="自动同步",Checked=prefs.AutoSync,BackColor=paper,ForeColor=ink},17,505,159,36);
+        // The two settings share a bottom anchor. Only the timer reads AutoSync.
+        syncButton=Put(this,new SwitchBox{Text="自动同步",Checked=prefs.AutoSync,BackColor=paper,ForeColor=ink,
+            AccessibleDescription="定时检查追番更新，关闭后仍可立即同步"},17,DesignHeight-SwitchGroupBottomOffset,159,32);
         syncButton.Click+=(_,_)=>{prefs.AutoSync=syncButton.Checked;prefs.Save();};
+        floatButton=Put(this,new SwitchBox{Text="悬浮窗",Checked=prefs.Floating,BackColor=paper,ForeColor=ink},
+            17,DesignHeight-SwitchGroupBottomOffset+38,159,32);
+        floatButton.Click+=(_,_)=>ShowBall(floatButton.Checked);
         Place(shelf,207,121,795,450);shelf.BackColor=paper;
         navigation.Add(Btn("新番表",14,73,165,CalendarView,icon:"\uE787"));
         navigation.Add(Btn("我的番剧",14,120,165,()=>Switch(true),icon:"\uE7F4"));

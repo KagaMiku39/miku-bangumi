@@ -127,7 +127,8 @@ partial class Desk:Form{
         DoubleBuffered=true;Text="米库追番";FormBorderStyle=FormBorderStyle.Sizable;MaximizeBox=true;ClientSize=new(DesignWidth,DesignHeight);StartPosition=FormStartPosition.CenterScreen;
         Side();
         Caption(summary,"",801,570,195,27,muted,9);summary.TextAlign=ContentAlignment.MiddleRight;
-        refresh=Btn("同步",622,18,83,()=>_=RefreshAll(),false,"\uE72C");
+        refresh=Btn("立即同步",595,18,106,()=>_=RefreshAll(),false,"\uE72C");
+        refresh.AccessibleDescription="手动同步追番更新（F5），不受自动同步开关限制";
         pause=Btn("暂停下载",713,18,109,()=>_=ToggleDownloads(requestStop:!showResume),false,"\uE769");
         var garden=Btn("资源站",830,18,87,()=>SourceBrowser(this),icon:"\uE774");
         var settings=Btn("设置",924,18,72,Settings,false,"\uE713");
