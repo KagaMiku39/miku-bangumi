@@ -31,3 +31,9 @@ Windows、.NET 10.0.405、qB 5.3.2。用户的热点断网原因仍未知。未�
 参考 [qB 连接状态](https://github.com/qbittorrent/qBittorrent/blob/master/src/webui/api/transfercontroller.cpp)、[偏好接口](https://github.com/qbittorrent/qBittorrent/blob/master/src/webui/api/appcontroller.cpp) 和 [会话配置](https://github.com/qbittorrent/qBittorrent/blob/master/src/base/bittorrent/sessionimpl.cpp)，区分监听、BT 代理和 Peer 代理。参考 [libtorrent 代理设置](https://www.libtorrent.org/reference-Settings.html#proxy_peer_connections) 与 [Web Seed 测试](https://github.com/arvidn/libtorrent/blob/RC_2_0/test/test_web_seed.cpp)，分开测量文件和节点路径。采用 [Windows 默认连接费用](https://learn.microsoft.com/en-us/windows/win32/api/netlistmgr/nf-netlistmgr-inetworkcostmanager-getcost) 和现有 WinForms 控件，未引入第三方代码或依赖。
 
 Desktop 的 --network-preview 在隔离数据下绘制设置页。175% 缩放、明暗两套按钮都在窗内且不重叠。M4 通过 API Key 审查模拟页脚，认为入口易被误认为文字，采用已有圆角按钮后由 Codex 复查。DSH 对 0439938 的网络恢复文件审查超时，未产生有效结论。Codex 复核首次空队列、稍后载入、重复停止、手动同步、配置冲突和计划检索失败，增加持久暂停期间复查和手动同步防护。
+
+### 用户授权的手机热点小流量复核
+
+电脑通过 Wi-Fi 接入手机蜂窝热点，Windows 标记非计量。原无线网卡 IPv6 绑定关闭，IPv4 有默认路由。在授权范围内临时启用该绑定观察 18 秒，仍未见无线 IPv6 默认路由或系统 IPv6 联网信号。已恢复并复核绑定关闭，未改全局策略。不能由这次观察推断运营商是否始终支持 IPv6，也没有复现原路由器的双栈条件。
+
+只发公开 HEAD 请求，沿用系统路径。本机代理能接受 TCP 连接，初测元数据端点成功，复测元数据、资源和通用站点均约 5 秒后失败，恢复绑定后仍相同。未绕过代理做真实直连对照。两个时点 qB 的已建立 TCP 连接分别为 26、54，目标为本次系统代理回环端口的均为 0。只读操作系统汇总，不读取 qB 任务。时点计数不是峰值或流量证据，未覆盖 UDP、其他代理或 TUN。无法据此归因 IPv6、代理、手机网络或 qB。原运行中程序未更新，非候选包验收。
