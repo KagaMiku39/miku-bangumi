@@ -89,7 +89,7 @@ function Get-MachineId {
 
 function Ensure-ValidTaskArgs {
     if ([string]::IsNullOrWhiteSpace($Agent) -or [string]::IsNullOrWhiteSpace($Task)) {
-        throw '此操作需要 -Agent（codex/dsh/minimax）和 -Task（如 req-030 或 workspace-01）。'
+        throw '此操作需要 -Agent（codex/dsh/minimax）和 -Task（如 workspace-01 或 req-010）。'
     }
 }
 

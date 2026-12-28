@@ -76,12 +76,12 @@ Codex 的参考信任片段在 [templates/codex-project-snippet.toml](../templat
 三端都可以先打开规范路径再开始；**开发任务开始后，每个任务使用独立的同名分支和 worktree**（`.agents\worktrees\<设备>-<端>-<任务>`），不再让三端争抢同一个业务工作树：
 
 ```powershell
-pwsh -NoProfile -File .\.team\work.ps1 new -Agent dsh -Task req-030
+pwsh -NoProfile -File .\.team\work.ps1 new -Agent dsh -Task workspace-01
 # 只在该命令输出的路径内开发、测试、提交
-pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task req-030
+pwsh -NoProfile -File .\.team\work.ps1 publish -Agent dsh -Task workspace-01
 ```
 
-- DSH 创建后可用 `enter_worktree -Name pc-b-dsh-req-030` 进入（worktree 池和分支名对齐 DSH 原生设置）。
+- DSH 创建后可用 `enter_worktree -Name pc-b-dsh-workspace-01` 进入（worktree 池和分支名对齐 DSH 原生设置）。
 - Codex / MiniMax 把绝对任务路径作为会话或命令工作目录；不复制第二份仓库。
 - 详细步骤、PR 和清理方式见 [two-machine.md](two-machine.md)。
 
