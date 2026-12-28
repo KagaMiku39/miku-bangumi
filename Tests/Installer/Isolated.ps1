@@ -19,7 +19,10 @@ try{
         '/r:System.Drawing.dll','/r:System.IO.Compression.dll','/r:Microsoft.CSharp.dll','/r:System.Net.Http.dll')
     & $compiler @common /target:winexe /define:SANDBOX "/out:$root\Sandbox.exe" @src
     if($LASTEXITCODE){throw 'Sandbox compilation failed'}
-    & $compiler @common /target:exe /main:InstallerTestRunner "/out:$root\Tests.exe" @src "$PSScriptRoot\TransactionTests.cs"
+    # REQ-041 isolated prototype: compiled into the test binary only, never into
+    # Setup.exe/Sandbox.exe or the product.
+    $prototype=@('AppUpdatePrototype.cs','AppUpdateTests.cs') | ForEach-Object {Join-Path $PSScriptRoot $_}
+    & $compiler @common /target:exe /main:InstallerTestRunner "/out:$root\Tests.exe" @src "$PSScriptRoot\TransactionTests.cs" @prototype
     if($LASTEXITCODE){throw 'Installer test compilation failed'}
     & "$root\Tests.exe"
     if($LASTEXITCODE){throw 'Installer transaction tests failed'}
