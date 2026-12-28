@@ -78,6 +78,10 @@ static partial class DesktopTests {
             var savedRecovered=LibraryPrefs.Read();
             Check(File.Exists(files[0])&&File.Exists(files[1])&&!savedRecovered.Dark&&savedRecovered.SimplifiedFloor==5,
                 "saving library preferences recovered without a primary writes both copies");
+            File.Delete(files[0]);
+            var fromBackup=LibraryPrefs.Read();
+            Check(!fromBackup.Dark&&fromBackup.SimplifiedFloor==5,
+                "the backup written after recovering without a primary holds the saved library preferences");
             File.WriteAllText(files[0],"{ broken primary");
             File.WriteAllText(files[1],"{ broken backup");
             int logBefore=File.Exists("同步记录.txt")?File.ReadAllLines("同步记录.txt").Length:0;
@@ -140,6 +144,10 @@ static partial class DesktopTests {
             var savedRecovered=ModeConfig.Load();
             Check(File.Exists(files[0])&&File.Exists(files[1])&&savedRecovered.Choice==Choice.Quiet&&savedRecovered.FastJobs==6,
                 "saving mode config recovered without a primary writes both copies");
+            File.Delete(files[0]);
+            var fromBackup=ModeConfig.Load();
+            Check(fromBackup.Choice==Choice.Quiet&&fromBackup.FastJobs==6,
+                "the backup written after recovering without a primary holds the saved mode config");
             File.WriteAllText(files[0],good);
             File.WriteAllText(files[1],"""{"Choice":1}""");
             var primaryWins=ModeConfig.Load();
@@ -178,6 +186,33 @@ static partial class DesktopTests {
             var again=ModeConfig.Load();
             Check(again.Choice==Choice.Fast&&again.IdleMinutes==5&&again.QuietKiB==1024&&again.FastJobs==12,
                 "a recovered mode-config save survives another primary corruption via its repaired backup");
+            // A rebuilt object (recovered flag lost) after both copies were
+            // corrupt must still preserve the damaged primary and rebuild the
+            // backup so one more primary corruption recovers.
+            File.WriteAllText(files[0],"{ broken combo primary");
+            File.WriteAllText(files[1],"{ broken combo backup");
+            var combo=ModeConfig.Load();
+            var comboRebuilt=new ModeConfig(combo.Choice,combo.IdleMinutes,combo.QuietKiB,combo.FastJobs,
+                combo.RecentFirst,combo.IdleBoost,combo.Adaptive) with{Choice=Choice.Auto,IdleMinutes=20};
+            comboRebuilt.Save();
+            File.WriteAllText(files[0],"{ broken combo again");
+            var comboAgain=ModeConfig.Load();
+            Check(File.Exists(files[2])&&File.ReadAllText(files[2])=="{ broken combo primary"&&
+                comboAgain.Choice==Choice.Auto&&comboAgain.IdleMinutes==20&&comboAgain.FastJobs==12,
+                "a rebuilt mode config after a double corruption preserves the damaged primary and rebuilds its backup");
+            // With no primary and only a damaged backup there is no corrupt
+            // primary to keep; saving must still rebuild both usable copies.
+            File.Delete(files[0]);File.Delete(files[2]);
+            File.WriteAllText(files[1],"{ broken orphan backup");
+            var orphan=ModeConfig.Load();
+            var orphanChanged=orphan with{Choice=Choice.Quiet,IdleMinutes=30};
+            orphanChanged.Save();
+            Check(!File.Exists(files[2])&&File.Exists(files[0])&&File.Exists(files[1])&&
+                ModeConfig.Load().Choice==Choice.Quiet&&ModeConfig.Load().IdleMinutes==30,
+                "saving mode config with only a damaged backup rebuilds both copies without a corrupt primary copy");
+            File.WriteAllText(files[0],"{ broken orphan again");
+            Check(ModeConfig.Load().Choice==Choice.Quiet&&ModeConfig.Load().IdleMinutes==30,
+                "the rebuilt mode-config backup after a missing primary is usable");
         }finally{
             foreach(var path in files){
                 if(existed.Contains(path))File.WriteAllBytes(path,bytes[path]);
