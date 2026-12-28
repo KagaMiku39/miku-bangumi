@@ -3,9 +3,9 @@
   "last_device": "pc-b",
   "legacy": [],
   "next": [
+    "REQ-045",
     "REQ-010",
     "REQ-013",
-    "REQ-045",
     "REQ-022",
     "REQ-025",
     "REQ-027",
