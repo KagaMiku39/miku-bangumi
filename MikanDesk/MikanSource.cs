@@ -34,7 +34,7 @@ partial class Desk {
             string length=item.Descendants().FirstOrDefault(e=>e.Name.LocalName=="contentLength")?.Value??"";
             if(!long.TryParse(length,NumberStyles.None,CultureInfo.InvariantCulture,out size)||size<=0)
                 long.TryParse(enclosure.Attribute("length")?.Value,NumberStyles.None,CultureInfo.InvariantCulture,out size);
-            var a=index.Analyze(title);
+            var a=index.AnalyzeCandidate(title);
             if(a.episode<=0)continue;
             rows.Add(new("蜜柑计划",title,hash,"","magnet:?xt=urn:btih:"+hash,a.episode,a.score,size));
         }
