@@ -41,3 +41,11 @@ Desktop 的 --network-preview 在隔离数据下绘制设置页。175% 缩放、
 用户切回路由器 Wi-Fi 后，IPv6 绑定仍关闭。沿用相同系统代理选择、8 秒连接和 12 秒总超时复测。元数据 200（7034 ms）、检索 200（1674 ms）、通用站点 403（823 ms，收到 HTTP 拒绝，未验证页面内容）。GitHub API 恢复。两组差异与接入网络切换同时出现，未证明因果关系。
 
 接手 bc9b00e 后按固定可执行路径复测。上表为最初临时副本运行数据。新脚本首次在停止后固定 0.8 秒读取时未见 stoppedDL。改为最多 8 秒只读轮询，严格检查唯一哈希、零下载和停止状态，停止命令仍只发一次。五组复跑通过，无代理、检索全速、检索保守、显式代理故障和重启后继续分别为 2.58、2.55、4.12、5.08、2.64 秒。文件、代理和 Peer 字节结论不变。
+
+### 默认 Clash 系统代理与 TUN 复核（2026-12-29）
+
+用户要求不手改 Windows 配置，只用 Clash Party 自带开关。实测：
+
+- Clash Party 默认 mixed-port 7890 与 HTTP port 7892 均可连接。将 Clash 的 sysProxy 开关置为启用并重启 Clash Party 后，Windows 系统代理由 Clash 写为 `127.0.0.1:7890`（ProxyEnable=1），用户级 HTTP(S)_PROXY 已清空；.NET 系统代理路径访问 mikanani.me、yuc.wiki、api.github.com、microsoft.com 均 200。显式 `--noproxy '*'` 访问 mikanani.me 仍超时，说明成功路径确实经过 Clash 系统代理。
+- 在 Clash 核心启用 TUN（虚拟网卡 Mihomo）后，清空代理环境变量、显式绕过系统代理的请求访问 mikanani.me、yuc.wiki、api.github.com 均 200；测试后已关闭 TUN，保留 Clash 系统代理开启。IPv6 保持关闭。
+- 产品代码不硬编码代理端口，仍跟随系统代理；该项不改变 MikanDesk 的路由策略。
