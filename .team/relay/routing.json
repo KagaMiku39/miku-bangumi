@@ -1,0 +1,13 @@
+{
+  "defaultOwner": "codex",
+  "parallelWriters": false,
+  "pilots": {
+    "REQ-003": "minimax",
+    "REQ-014": "dsh"
+  },
+  "apps": {
+    "codex": "Codex / GPT-6.3 Astra",
+    "minimax": "MiniMax Code / MiniMax M4",
+    "dsh": "DeepSeek Harness / DeepSeek V4.1 Flash 1214"
+  }
+}

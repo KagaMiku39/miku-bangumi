@@ -2,19 +2,21 @@
 
 ## 新会话启动
 
-收到「先获取新需求」或明确接续指令后，Codex 先执行下方同步步骤，用户无需粘贴规则。同步前不选任务。仅更新规则、讨论或查询状态时不得启动产品开发。
+收到「先获取新需求」或明确接续指令后，当前 App 先执行下方同步步骤，用户无需粘贴规则。同步前不选任务。仅更新规则、讨论或查询状态时不得启动产品开发。
 
 1. 在规范根按下文 fetch、检查干净 main 并只快进同步。核对 `git rev-parse HEAD origin/main` 两行一致。网络、分支、工作树或版本检查失败就停，不用缓存规则开工。
-2. **同步后必须显式重读** `Get-Content -Encoding utf8 AGENTS.md,.team/NEXT.md,.team/relay/README.md,.team/relay/queue.json`，包括启动时已加载过的文件。以这一版为准，核对 GitHub 在途状态、主控、预检和所选需求后才开发。不要依赖客户端在 Git 更新后自动刷新指令。
+2. **同步后必须显式重读** `Get-Content -Encoding utf8 AGENTS.md,.team/NEXT.md,.team/relay/README.md,.team/relay/queue.json,.team/relay/routing.json`，包括启动时已加载过的文件。以这一版为准，核对 GitHub 在途状态、主控、预检和所选需求后才开发。不要依赖客户端在 Git 更新后自动刷新指令。
 3. 常规任务只开一个 medium 会话，全程固定模型和推理强度。high 仅按[串行交接条件](.team/relay/README.md#推理强度与串行交接)另开，严禁中途切档、并行或自动启动第二个会话。不安装第三方上下文/缓存插件或 hooks；确认 `[desktop] ambient-suggestions-enabled=false`，不续旧大线程、不事后改写历史输出；见 [context-cache.md](.team/relay/context-cache.md)。
+
+同步后按[试点入口](.team/relay/pilot.md)确定本人 codex / minimax / dsh。必须执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，非 owner 报对应 App 后停止，不跳项、不代写、不自动切主控。
 
 ## 工作边界
 
-「先获取新需求」只授权一个工作项。遵守规范 main 的 [.team/NEXT.md](.team/NEXT.md) 和 [接力手册](.team/relay/README.md)。旧分支、旧会话、旧工作台的并行、夜间、检查点等待和跨机强制审阅规则全部停用。一个设备、一个 Codex 会话、一个写入者，无常驻线程或自动续跑。
+「先获取新需求」只授权一个工作项。遵守规范 main 的 [.team/NEXT.md](.team/NEXT.md) 和 [接力手册](.team/relay/README.md)。旧分支、旧会话、旧工作台的并行、夜间、检查点等待和跨机强制审阅规则全部停用。一个设备、一个 owner 会话、一个写入者，无常驻线程或自动续跑。
 
 - 每台电脑仅一份规范仓库 D:\agent\ai\software\miku-bangumi。先 git fetch origin --prune，检查 git status -sb，干净 main 才能只快进同步。失败即停。核对最新入口、队列、GitHub 在途 PR 与当前需求。切设备或账号前按手册确认旧会话及自动化停止。
-- PowerShell 7 在规范根运行 .team/team.ps1 status，创建、接管、合并、部署前按实时身份和代次运行 .team/team.ps1 check -As codex -Generation <代次>。主控不符即停，仅用户要求时由旧主控 switch。
-- 新任务用 .team/work.ps1 new -Agent codex -Task <任务>，仅在 .agents/worktrees/<设备>-codex-<任务> 的同名分支开发。明确范围，按具体路径审阅、暂存、提交，work.ps1 publish 后走 PR。需要同步时 work.ps1 sync -Agent codex -Task <任务>，重测冲突处理。接管原 PR 见手册。
+- PowerShell 7 在规范根运行 .team/team.ps1 status，创建、接管、合并、部署前按实时身份和代次运行 .team/team.ps1 check -As <本人> -Generation <代次>。主控不符即停，仅用户要求时由旧主控 switch。
+- 新任务用 .team/work.ps1 new -Agent <本人> -Task <任务>，仅在 .agents/worktrees/<设备>-<本人>-<任务> 的同名分支开发。明确范围，按具体路径审阅、暂存、提交，work.ps1 publish 后走 PR。需要同步时 work.ps1 sync -Agent <本人> -Task <任务>，重测冲突处理。接管原 PR 见手册。
 - 不切换或直接写规范 main，不直推 main、强推、改写历史、批量暂存、reset、clean、stash、restore 或碰他人现场。安装版仅用户要求实机交付时部署。隔离测试，保护用户数据。凭据、订阅、下载、日志、缓存、会话、本机控制和任务状态不入 Git。见 [安全边界](.team/workbench/docs/security.md)。
 - 跨模块检索先用 & 'D:\agent\ai\projects\rag\search.ps1' '标识符'，不可用则 git grep。按需读取。新需求追加稳定编号，更新 .team/requirements.md 原条目中的证据、未决项和验收状态。
 

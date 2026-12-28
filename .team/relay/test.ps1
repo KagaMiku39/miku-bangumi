@@ -45,3 +45,34 @@ try {
         'PASS ambient missing'
     } finally { Remove-Item -LiteralPath $cfg.FullName -ErrorAction SilentlyContinue }
 } finally { Remove-Item -LiteralPath $f.FullName }
+
+$r = Get-Content "$PSScriptRoot/routing.json" -Raw | ConvertFrom-Json
+function Test-Route($agent, $expected, $snapshot=$null) {
+    try { $value = Get-RelayRoute $fixture $r $agent $snapshot }
+    catch { $value = "STOP $_" }
+    if ($value -notmatch $expected) { throw "expected $expected got $value" }
+    "PASS $value"
+}
+Get-RelayRoute $q $r $null $null
+$fixture = '{"legacy":[{"req":"002","pr":13,"branch":"pc-a-codex-mid"}],"next":["REQ-003","REQ-014","REQ-004"],"paused":[]}' | ConvertFrom-Json
+Test-Route codex '^REQ-002'
+Test-Route minimax '^STOP.*不能跳项'
+$fixture.legacy = @()
+Test-Route codex '^STOP.*不能跳项'
+Test-Route minimax '^REQ-003 owner=minimax' @{branch='pc-a-minimax-req-003'}
+Test-Route minimax '^STOP.*在途' @{branch='pc-a-dsh-req-014'}
+$fixture.next = @('REQ-014','REQ-003')
+Test-Route dsh '^STOP.*顺序'
+$fixture.next = @('REQ-014','REQ-014')
+Test-Route dsh '^STOP.*冲突'
+$fixture.next = @('REQ-014','REQ-004')
+Test-Route dsh '^REQ-014 owner=dsh'
+$fixture.next = @('REQ-004')
+Test-Route codex '^REQ-004 owner=codex'
+$fixture.next = @()
+Test-Route $null '^EMPTY'
+$r.parallelWriters = $true
+Test-Route codex '^STOP.*策略'
+$r.parallelWriters = $false
+$r.pilots.'REQ-003' = 'gemini'
+Test-Route codex '^STOP.*策略'
