@@ -1,10 +1,10 @@
-# REQ-040 单机整项试点
+# REQ-040 整项试点
 
 ## 人工入口
 
-在同一设备的规范根打开对应 App 的新会话。先读 AGENTS 并同步重读，核对界面模型、档位及实际登录。Codex 沿用 medium。试点若无 medium 选项、无法确认目标版本或需要换模型时停报，不按别名猜版本。三种短提示任选当前身份一条。
+在当前写入设备的规范根使用对应 App。两项跨 owner 试点各自开新会话。先读 AGENTS 并同步重读，核对界面模型、档位及实际登录。Codex 沿用 medium。试点若无 medium 选项、无法确认目标版本或需要换模型时停报，不按别名猜版本。三种短提示任选当前身份一条。
 
-| App | 发给新会话 | 新任务参数 |
+| App | 发给对应会话 | 新任务参数 |
 | --- | --- | --- |
 | Codex · GPT-6.3 Astra | 先获取新需求。按 AGENTS 同步，以 codex 预检，只接自己的队首。 | -Agent codex -Task req-004（示例） |
 | MiniMax Code · M4 | 先获取新需求。按 AGENTS 同步，以 minimax 预检，只接队首 REQ-003。 | -Agent minimax -Task req-003 |
@@ -19,7 +19,7 @@
 
 3. 创建、发布和合并前用实时值执行 .team/team.ps1 check -As $agent -Generation $generation。新项在规范根运行 .team/work.ps1 new 加表中参数。确认 .agents/worktrees/设备-agent-任务 与同名分支、git rev-parse --show-toplevel 一致。DSH 可用 enter_worktree -Name 同名分支，其余设命令工作目录。该 owner 独立完成需求、实现、测试、二遍复核及合并。只按路径提交，规范根 .team/work.ps1 publish 加相同参数，按手册开 Draft，更新原 PR 快照。无安全提交点就保留现场报告。不得另建同项 PR。
 4. Codex 开发时按 [DSH 只读审查](review.md) 分离审查上下文。只允许独立阅读冻结文本，可与同项开发重叠。其他 owner 自查。禁止第二个写入者。
-5. 完成时同 PR 更新原台账、移除 next 首项、写 last_device，保留路由表。复跑 relay/test.ps1、git diff --check 及需求测试，核对远端与审批 CI，按已审 SHA 合并。规范根 .team/work.ps1 sync，确认 main 与 origin/main 一致。仅对自己已合并且干净的树运行 git worktree remove 对应路径。停止，等用户下一次触发。
+5. 完成时同 PR 更新原台账、移除 next 首项、写 last_device，保留路由表。复跑 relay/test.ps1、git diff --check 及需求测试，核对远端与审批 CI，按已审 SHA 合并。规范根 .team/work.ps1 sync，确认 main 与 origin/main 一致。仅对自己已合并且干净的树运行 git worktree remove 对应路径。试点到此停止。常规功能块按 NEXT 重验。
 
 ## 每项 PR 记录模板
 

@@ -1,7 +1,7 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-管理米库追番的任务分支与 Git worktree，供三端和两台电脑同时开发使用。
+管理米库追番的任务分支与 Git worktree，供多端单写者串行接力使用。
 
 .DESCRIPTION
 规范主工作树始终留在 main。每个任务创建独立的分支和 worktree，提交后推送该分支并通过 GitHub PR 合入 main。
