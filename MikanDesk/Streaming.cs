@@ -14,11 +14,12 @@ using System.Text;
 // waits while the next range is still downloading, and resolves the final or
 // ".<ext>.!qB" name on every read so qB can rename/move the file freely.
 sealed record StreamTarget(string Hash,string Name,long FileOffset,long FileSize,int PieceSize,int PieceCount);
-sealed record StreamBacking(int[] PieceStates,string TorrentState,double Progress);
+sealed record StreamBacking(int[] PieceStates,string TorrentState,double Progress,bool SeqDl=false,bool FirstLast=false);
 sealed record StreamReadiness(bool Playable,string Kind,long Prefix,long Required,long Window,string Reason,bool IndexReady,bool IndexKnown,bool Supported);
 sealed record StreamStart(bool Started,string Message);
 sealed class StreamPolicy {
     internal bool SeqOriginal,FirstOriginal,SeqChanged,FirstChanged;
+    internal bool SeqUserTouched,FirstUserTouched;
     internal bool SeqApplied=true,FirstApplied=true;
 }
 
@@ -496,6 +497,7 @@ sealed class StreamSession : IDisposable {
     internal string Hash=>Target.Hash;
     internal string Folder=>folder;
     internal void SetFolder(string value)=>folder=value;
+    internal StreamBacking? LatestBacking=>Volatile.Read(ref backing);
     internal bool Closed=>closed;
     internal CancellationToken CancelToken=>cancel.Token;
     internal double Progress=>Volatile.Read(ref backing)?.Progress??0;
@@ -721,14 +723,15 @@ sealed class StreamServer : IDisposable {
 // go through this gate; HTTP data-plane requests only read the session snapshot.
 sealed class StreamCoordinator : IDisposable {
     readonly Downloader qb;
-    readonly string root;
+    readonly Func<string> rootOf;
+    internal string Root=>rootOf();
     readonly Func<string,string[],Process?> launch;
     readonly Action<string> note;
     readonly ConcurrentDictionary<string,StreamSession> sessions=new(StringComparer.OrdinalIgnoreCase);
     readonly SemaphoreSlim gate=new(1,1);
     StreamServer? server;
-    internal StreamCoordinator(Downloader qb,string root,Func<string,string[],Process?> launch,Action<string> note){
-        this.qb=qb;this.root=Path.GetFullPath(root);this.launch=launch;this.note=note;
+    internal StreamCoordinator(Downloader qb,Func<string> root,Func<string,string[],Process?> launch,Action<string> note){
+        this.qb=qb;this.rootOf=root;this.launch=launch;this.note=note;
     }
     internal bool Any=>!sessions.IsEmpty;
     internal bool Has(string hash)=>sessions.ContainsKey(hash);
@@ -745,6 +748,7 @@ sealed class StreamCoordinator : IDisposable {
                 await TryLaunchAsync(existing);
                 return new StreamStart(true,existing.Launched?"已开始边下边看":"边下边看 · "+existing.Label());
             }
+            string root=Path.GetFullPath(Root);
             folder=Path.GetFullPath(folder);
             if(!StreamFiles.FolderSafe(root,folder))return new StreamStart(false,"下载目录不在媒体库内或包含链接，无法边下边看，将继续普通下载。");
             Transfer? t;
@@ -797,7 +801,7 @@ sealed class StreamCoordinator : IDisposable {
         int[] states;
         try{states=await qb.PieceStates(hash);}
         catch(Exception ex)when(ex is System.Text.Json.JsonException or HttpRequestException){states=[];}
-        return new StreamBacking(states,info.state,info.progress);
+        return new StreamBacking(states,info.state,info.progress,info.seq_dl,info.f_l_piece_prio);
     };
 
     internal async Task TickAsync(IReadOnlyDictionary<string,Transfer> tasks){
@@ -818,11 +822,18 @@ sealed class StreamCoordinator : IDisposable {
                         // qB may move a task (relocate/category) while it is
                         // still streaming. Follow the folder only when it stays
                         // inside our library and has no link in the path.
-                        if(!StreamFiles.FolderSafe(root,newest)){await EndCoreAsync(s,"任务目录已移出媒体库，已退出边看");continue;}
+                        if(!StreamFiles.FolderSafe(Root,newest)){await EndCoreAsync(s,"任务目录已移出媒体库，已退出边看");continue;}
                         s.SetFolder(newest);
                     }
                     if(t.state is "error" or "missingFiles"){await EndCoreAsync(s,"任务异常，已退出边看");continue;}
                     var readiness=await s.EvaluateAsync(CancellationToken.None);
+                    if(s.Policy!=null&&s.LatestBacking is {} latest){
+                        // Remember any observed user/other change, even if the
+                        // value is toggled back before exit; only an unchanged
+                        // setting made by this session is restored.
+                        if(s.Policy.SeqChanged&&latest.SeqDl!=s.Policy.SeqApplied)s.Policy.SeqUserTouched=true;
+                        if(s.Policy.FirstChanged&&latest.FirstLast!=s.Policy.FirstApplied)s.Policy.FirstUserTouched=true;
+                    }
                     if(!readiness.Supported){
                         await EndCoreAsync(s,readiness.Reason);
                         continue;
@@ -847,7 +858,7 @@ sealed class StreamCoordinator : IDisposable {
     async Task TryLaunchAsync(StreamSession s){
         if(s.Launched||s.Closed||!s.Playable)return;
         string[] subs;
-        try{subs=StreamFiles.Subtitles(root,s.Folder,s.Target.Name);}catch{subs=[];}
+        try{subs=StreamFiles.Subtitles(Root,s.Folder,s.Target.Name);}catch{subs=[];}
         try{
             var p=launch(s.Url!,subs);
             s.Launched=true;s.Player=p;s.Touch();
@@ -905,8 +916,8 @@ sealed class StreamCoordinator : IDisposable {
         if(t==null)return true;
         bool ok=true;
         try{
-            if(p.SeqChanged&&t.seq_dl==p.SeqApplied&&t.seq_dl!=p.SeqOriginal&&!await EnsureFlag(hash,true,p.SeqOriginal))ok=false;
-            if(ok&&p.FirstChanged&&t.f_l_piece_prio==p.FirstApplied&&t.f_l_piece_prio!=p.FirstOriginal&&!await EnsureFlag(hash,false,p.FirstOriginal))ok=false;
+            if(p.SeqChanged&&!p.SeqUserTouched&&t.seq_dl==p.SeqApplied&&t.seq_dl!=p.SeqOriginal&&!await EnsureFlag(hash,true,p.SeqOriginal))ok=false;
+            if(ok&&p.FirstChanged&&!p.FirstUserTouched&&t.f_l_piece_prio==p.FirstApplied&&t.f_l_piece_prio!=p.FirstOriginal&&!await EnsureFlag(hash,false,p.FirstOriginal))ok=false;
         }catch(Exception ex)when(StreamErrors.Transient(ex)){ok=false;}
         return ok;
     }

@@ -280,7 +280,7 @@ static class LabRunner {
             long launchMs=0;
             var launchTcs=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             if(mode=="stream"){
-                coord=new StreamCoordinator(client,lib,(u,_)=>{launchMs=sw.ElapsedMilliseconds;url=u;launchTcs.TrySetResult(u);return null;},_=>{});
+                coord=new StreamCoordinator(client,()=>lib,(u,_)=>{launchMs=sw.ElapsedMilliseconds;url=u;launchTcs.TrySetResult(u);return null;},_=>{});
                 bool started=false;
                 while(sw.Elapsed<TimeSpan.FromSeconds(20)&&!started){
                     var b=await coord.Begin(mainHash,mainFolder);

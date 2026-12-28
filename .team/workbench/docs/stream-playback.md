@@ -7,7 +7,7 @@
 - 内置 qBittorrent 5.3.1 WebUI API（v2 接口）：
   - 只读：`torrents/info`（`state`、`progress`、`save_path`、`seq_dl`、`f_l_piece_prio`）、`torrents/files`（`index`、`name`、`size`、`priority`、`progress`）、`torrents/properties`（`piece_size`、`total_size`、`pieces_num`）、`torrents/pieceStates`（每片 0=未下载、1=下载中、2=已下载）。
   - 写入：`torrents/toggleSequentialDownload`、`torrents/toggleFirstLastPiecePrio`。两者是 toggle，非幂等：先读当前值，仅在与目标不同时调用一次并读回确认；不因传输错误自动重放，读回不一致才按有限次数纠正。
-- 本机播放器：沿用 PotPlayer / VLC / 系统默认选择。边看时把本地回环 HTTP URL 交给播放器；不新增第三方库或服务，HTTP 范围服务由 .NET `TcpListener` 实现，只绑定 `127.0.0.1` 随机端口，路径含随机令牌。
+- 本机播放器：边看只接受可确认的 PotPlayer 或 VLC（PotPlayer 缺失时回退已装 VLC）；「系统默认」与未检测到可用播放器时不进入边看，继续普通下载并在完成后播放。边看时把本地回环 HTTP URL 交给播放器；不新增第三方库或服务，HTTP 范围服务由 .NET `TcpListener` 实现，只绑定 `127.0.0.1` 随机端口，路径含随机令牌。
 - 仅处理本应用自有内置任务：`Own(Job, Transfer)`（hash 与目录匹配）、非 `ExternalJobs`、无待决换源/升级/双语替换。外部下载、目录不符、本地视频、合集补充片段（`MainVideo`/OP/ED）不进入边看，保留现有完成后播放。
 - 不改变队列优先级、并发、限速、上传与暂停意图；不调用 `start`/`resume`，不重复 `torrents/add`，不写任务文件或改动已有批量/清理路径。不访问真实片源网络或用户数据；安装版不部署。
 
@@ -60,10 +60,10 @@
 
 ## 验证记录（2026-12-29，本机隔离）
 
-- 构建：worktree `pc-b-dsh-req-042`，`dotnet build MikanDesk/MikanDesk.csproj -c Release` 与 `dotnet build Tests/Desktop/DesktopTests.csproj -c Release` 均 0 警告 0 错误；`Tests/Streaming` 0 警告 0 错误。证据日志在本机忽略区 `.dsh/`（不入 Git）：`req042-final-build.log`、`req042-final-desktop.log`、`req042-final-stream.log`、`req042-final-downloader.log`、`req042-final-switch.log`、`req042-lab2.log`、`req042-lab3.log`。
-- Desktop：**1488** 项通过 = main 基线 1476（cc54851）+ 本次 12 项（`Tests/Desktop/StreamingDeskTests.cs`，替身 qB + 真实回环 HTTP + `PreviewPlayback`，不启动真实播放器）。覆盖：未完成任务进入边看；只切换两个下载策略且不发 add/start/stop；列表「正在缓冲」；就绪后自动启动回环 URL；列表「可播放」；右键菜单「退出边看」；退出后恢复本次策略；状态栏提示；全局暂停拒绝进入且不改策略；外部任务不进入；不支持容器保留普通下载且不改 qB 策略；`Host.PlayStream` 传 URL 并附带已有字幕参数。
-- 独立流式测试 `Tests/Streaming`（不接真实 qB 的 124 项）：MKV/WebM、MP4 前置与尾部 moov、TS 的容器头/索引/连续前缀判定；预分配大小、整体百分比和 state=1 不算可读；多文件偏移与共享分片；目标缓冲按码率估计与边界；HTTP 206/200/416/HEAD/404/405、Range、开放结尾逐块验证、未下片段等待、state=1 不读、暂停与恢复、客户端关闭释放等待、`!qB`→最终名与库内移动、令牌；协调器的策略进入/退出、只恢复用户未再改动的项、暂停/排队不恢复、完成后改名继续供流、目录移出库退出、播放器进程退出、应用关闭恢复。
-- 真实 qB 隔离实验（`--lab`，第二轮共 128 项含 4 项实验断言全部通过）：临时 profile、仅回环、DHT/PeX/LSD 关闭、私有合成种子、本地 webseed 限速 3 MiB/s 共享、2 MiB/s 的 HTTP 读取器模拟播放；主片 16 MiB 合成 MKV、同盘另一任务 8 MiB，两轮结果：
+- 构建：worktree `pc-b-dsh-req-042`，`dotnet build MikanDesk/MikanDesk.csproj -c Release` 与 `dotnet build Tests/Desktop/DesktopTests.csproj -c Release` 均 0 警告 0 错误；`Tests/Streaming` 0 警告 0 错误。证据日志在本机忽略区 `.dsh/`（不入 Git）：`req042-final-build.log`、`req042-final-desktop.log`、`req042-final-stream.log`、`req042-final-downloader.log`、`req042-final-switch.log`、`req042-final-login.log`、`req042-lab2.log`、`req042-lab3.log`、`req042-lab4.log`。
+- Desktop：**1489** 项通过 = main 基线 1476（cc54851）+ 本次 13 项（`Tests/Desktop/StreamingDeskTests.cs`，替身 qB + 真实回环 HTTP + `PreviewPlayback`，不启动真实播放器）。覆盖：未完成任务进入边看；只切换两个下载策略且不发 add/start/stop；列表「正在缓冲」；就绪后自动启动回环 URL；列表「可播放」；右键菜单「退出边看」；退出后恢复本次策略；状态栏提示；全局暂停拒绝进入且不改策略；外部任务不进入；不支持容器保留普通下载且不改 qB 策略；系统默认播放器不进入边看；`Host.PlayStream` 传 URL 并附带已有字幕参数。
+- 独立流式测试 `Tests/Streaming`（不接真实 qB 的 **126** 项）：MKV/WebM、MP4 前置与尾部 moov、TS 的容器头/索引/连续前缀判定；预分配大小、整体百分比和 state=1 不算可读；多文件偏移与共享分片；目标缓冲按码率估计与边界；HTTP 206/200/416/HEAD/404/405、Range、开放结尾逐块验证、未下片段等待、state=1 不读、暂停与恢复、客户端关闭释放等待、`!qB`→最终名与库内移动、令牌；协调器的策略进入/退出、只恢复用户未再改动的项（包括观察到用户关掉又开回时仍视为用户改动、不恢复）、暂停/排队不恢复、完成后改名继续供流、目录移出库退出、播放器进程退出、应用关闭恢复。
+- 真实 qB 隔离实验（`--lab`，共 **130** 项 = 126 非实验 + 4 项实验断言全部通过）：临时 profile、仅回环、DHT/PeX/LSD 关闭、私有合成种子、本地 webseed 限速 3 MiB/s 共享、2 MiB/s 的 HTTP 读取器模拟播放；主片 16 MiB 合成 MKV、同盘另一任务 8 MiB。三轮（`req042-lab2/3/4.log`）结果：
 
   | 轮次 | 模式 | 首帧等待（应用可播） | 首个可播窗口（探测） | 主片下载完成 | 另一任务完成 | 主片均速样本 | 卡顿 | 完整性 | 进入后策略/结束恢复 |
   | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -71,10 +71,12 @@
   | 1 | 边下边看 | 10249 ms | 10251 ms | 13259 ms | 7199 ms | 1.40 MiB/s | 0 | 通过 | 2 / 已恢复 |
   | 2 | 普通下载 | 13148 ms | 10155 ms | 13148 ms | 10155 ms | 1.02 MiB/s | 0 | 通过 | 0 / — |
   | 2 | 边下边看 | 10167 ms | 10171 ms | 13194 ms | 7208 ms | 1.42 MiB/s | 0 | 通过 | 2 / 已恢复 |
+  | 3 | 普通下载 | 13221 ms | 10253 ms | 13221 ms | 7215 ms | 1.42 MiB/s | 0 | 通过 | 0 / — |
+  | 3 | 边下边看 | 10162 ms | 10165 ms | 13322 ms | 7203 ms | 1.44 MiB/s | 0 | 通过 | 2 / 已恢复 |
 
-  说明：普通下载按既有行为只在完成后播放，故首帧等待取完成时刻；边下边看实测在完成前约 2.9–3.0 秒开始供流，2 MiB/s 读取全程未出现 >250 ms 等待。qB 检查/连接启动开销约 6 秒，两模式都包含在内。另一任务在边看两轮完成更早（7.2 s 对 10.2 s），这是该单源合成实验的观察值，不作一般提速结论；主片均速样本为下载中 `dlspeed>0` 的均值，不是峰值。两轮均校验最终文件 SHA-256 与原数据一致，qB 临时配置内 `!qB`→最终名过程与 `seq_dl`/`f_l_piece_prio` 读回一致。
-- qB 版本：实验实际使用本机已装 **qBittorrent 5.3.2**（`C:\Program Files\qBittorrent\qbittorrent.exe`，独立临时 profile）。嵌入式 5.3.1 二进制与应用正在运行的内置 qB 相同且同机只允许一个 5.3.1 实例：本次未停止用户正在运行的内置 qB（不改用户任务/现场），另起 5.3.1 临时实例时进程退出，故 **5.3.1 实机实验未完成**；`pieceStates`/`seq_dl`/`f_l_piece_prio` 的语义在 5.3.2 上实测，5.3.1 只按 WebUI API 5.0+ 文档与 fake qB 单测覆盖。实验期间未改用户 qB 的任务、目录、配置与账号。
-- 未验证/限制：真实 PotPlayer/VLC 的窗口首帧、拖动、断网、完成时改名/移动、字幕挂载与系统默认播放器 HTTP 支持未实机；真实 tracker/peer 片源、MP4 尾部 moov 的真实文件、多文件合集、安装版与原生长路径播放未测；边看只覆盖本次进程内正常退出路径，强制结束/崩溃后 qB 的顺序与首尾片标志可能保留；`pieceStates` 读取缓存约 150 ms，期间若其他程序强制重校验存在短暂竞态（只在 qB 校验状态回退时可能影响，读取前仍以最新分片状态为准）；网络地址播放依赖播放器实现，系统默认播放器可能不支持 HTTP 或 Range。
+  说明：普通下载按既有行为只在完成后播放，故首帧等待取完成时刻；边下边看三轮都在完成前 2.9–3.1 秒开始供流（10.16–10.25 s 对 13.15–13.32 s），2 MiB/s 读取全程未出现 >250 ms 等待。qB 检查/连接启动开销约 6 秒，两模式都包含在内。另一任务完成时间在三轮中为 7.2–10.2 s 且两种模式都出现过 7.2 s 与 10.2 s（第 1/2 轮普通模式 10.2 s、第 3 轮普通模式 7.2 s；边看三轮均 7.2 s），**未观察到稳定的其他任务影响差异**，不作一般提速或无损结论；主片均速样本为下载中 `dlspeed>0` 的均值，不是峰值（普通模式 1.01–1.42 MiB/s、边看 1.40–1.44 MiB/s，同样受启动等待与单源调度影响）。三轮均校验最终文件 SHA-256 与原数据一致，qB 临时配置内 `!qB`→最终名过程与 `seq_dl`/`f_l_piece_prio` 读回一致。
+- qB 版本：实验实际使用本机已装 **qBittorrent 5.3.2**（`C:\Program Files\qBittorrent\qbittorrent.exe`，独立临时 profile）。嵌入式 5.3.1 二进制与应用正在运行的内置 qB 相同且同机只允许一个 5.3.1 实例：本次未停止用户正在运行的内置 qB（不改用户任务/现场），另起 5.3.1 临时实例时进程退出，故 **5.3.1 实机实验未完成**；`pieceStates`/`seq_dl`/`f_l_piece_prio` 的语义在 5.3.2 上实测，5.3.1 只按 WebUI API 5.0+ 文档与 fake qB 单测覆盖。实验期间未改用户 qB 的任务、目录、配置与账号。另在 5.3.2 上观察到 `app/setPreferences` 立即读回尚未生效（实验改用 INI 限速，未改产品 `SetProfile`）；5.3.1 的既有 `SetProfile` 行为本项未重验。
+- 未验证/限制：真实 PotPlayer/VLC 的窗口首帧、拖动、断网、完成时改名/移动、字幕挂载未实机；真实 tracker/peer 片源、MP4 尾部 moov 的真实文件、多文件合集、安装版与原生长路径播放未测；边看只覆盖本次进程内正常退出路径，强制结束/崩溃后 qB 的顺序与首尾片标志可能保留；`pieceStates` 读取缓存约 150 ms，期间若其他程序强制重校验存在短暂竞态（只在 qB 校验状态回退时可能影响，读取前仍以最新分片状态为准）；用户把开关关掉又开回即使恰好落在两次轮询之间，也无法从 qB 接口区分，但一旦观察到偏离本次设置值即不再恢复；“系统默认”与未检测到可用播放器时不进入边看；HTTP 播放器兼容性、字幕挂载与索引在末尾时的等待体验仍需真实播放器实测。
 
 ## 来源与取舍
 

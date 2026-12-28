@@ -151,6 +151,21 @@ static class Host {
     // library path and needs no PlaybackPath alias. Sidecar subtitles that
     // already exist are attached with the player's own option; nothing is
     // copied or renamed for streaming.
+    internal static string? FindPotPlayer(){
+        foreach(string dir in new[]{@"D:\PotPlayer",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"DAUM","PotPlayer"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PotPlayer")}){
+            string exe=Path.Combine(dir,"PotPlayerMini64.exe");
+            if(File.Exists(exe)&&FileVersionInfo.GetVersionInfo(exe).ProductName?.Contains("PotPlayer",StringComparison.OrdinalIgnoreCase)==true)return exe;
+        }
+        return null;
+    }
+    // Streaming hands a loopback HTTP URL to the player. A shell handler for
+    // "http" is normally a browser, so only the media players we know can
+    // consume it are accepted; everything else keeps normal download and
+    // completed playback.
+    public static bool CanStream(string player)=>player switch{
+        "VLC"=>FindVlc()!=null,
+        "PotPlayer"=>FindPotPlayer()!=null||FindVlc()!=null,
+        _=>false};
     public static Process? PlayStream(string url,string player="PotPlayer",string[]? subtitles=null)
         =>PlayStream(url,player,subtitles??[],psi=>Process.Start(psi));
     internal static Process? PlayStream(string url,string player,string[] subtitles,Func<ProcessStartInfo,Process?> launch){
@@ -162,11 +177,8 @@ static class Host {
         }
         if(player=="VLC"&&FindVlc() is {} vlc)
             return Start(vlc,subtitles.Select(s=>"--sub-file="+s).ToArray());
-        if(player=="PotPlayer")foreach(var dir in new[]{@"D:\PotPlayer",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"DAUM","PotPlayer"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"PotPlayer")}){
-            string exe=Path.Combine(dir,"PotPlayerMini64.exe");
-            if(File.Exists(exe)&&FileVersionInfo.GetVersionInfo(exe).ProductName?.Contains("PotPlayer",StringComparison.OrdinalIgnoreCase)==true)
-                return Start(exe,subtitles.Select(s=>"/sub="+s).ToArray());
-        }
+        if(player=="PotPlayer"&&FindPotPlayer() is {} pot)
+            return Start(pot,subtitles.Select(s=>"/sub="+s).ToArray());
         if(player=="PotPlayer"&&FindVlc() is {} fallback)
             return Start(fallback,subtitles.Select(s=>"--sub-file="+s).ToArray());
         return launch(new ProcessStartInfo(url){UseShellExecute=true});

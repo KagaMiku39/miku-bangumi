@@ -118,6 +118,9 @@ partial class Desk{
                     status.Text="该任务不支持边下边看，将继续普通下载，完成后可播放。";return false;
                 }
                 if(Paused&&!Streams.Has(hash)){status.Text="当前为全局暂停，请先继续下载后再边下边看。";return false;}
+                if(prefs.Player=="System"||(!testing&&!Host.CanStream(prefs.Player))){
+                    status.Text="当前播放器不能可靠播放边下边看的本机地址，将继续普通下载，完成后可播放。";return false;
+                }
                 var started=await Streams.Begin(hash,job.Folder);
                 status.Text=started.Message;
                 nextView=DateTime.MinValue;Render();

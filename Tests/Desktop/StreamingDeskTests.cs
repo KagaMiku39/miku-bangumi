@@ -106,6 +106,13 @@ partial class Desk {
             var bad=desk.Play(hash);StreamPump(bad);
             DesktopTests.Check(!bad.GetAwaiter().GetResult()&&desk.status.Text.Contains("继续下载")&&toggles==qb.ToggleSeq+qb.ToggleFirst&&!qb.Seq&&!qb.First,
                 "REQ-042 unsupported container keeps normal download and leaves qB flags alone");
+            // System default is a shell HTTP handler (normally a browser), not a reliable media player.
+            string previousPlayer=desk.prefs.Player;
+            desk.prefs.Player="System";
+            var system=desk.Play(hash);StreamPump(system);
+            DesktopTests.Check(!system.GetAwaiter().GetResult()&&desk.status.Text.Contains("不能可靠播放")&&!Host.CanStream("System")&&!desk.Streams.Has(hash),
+                "REQ-042 系统默认播放器 does not enter streaming and keeps normal download");
+            desk.prefs.Player=previousPlayer;
             // Host.PlayStream passes the URL rather than a library path and attaches existing subtitles.
             ProcessStartInfo? psi=null;
             string sub=Path.Combine(folder,"video.chs.ass");

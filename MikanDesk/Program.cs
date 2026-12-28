@@ -29,7 +29,7 @@ partial class Desk:Form{
     readonly DirectShadow shadow=new();
     readonly Downloader client=new();
     StreamCoordinator? streams;
-    StreamCoordinator Streams=>streams??=new StreamCoordinator(client,Host.Root,LaunchStream,NoteStream);
+    StreamCoordinator Streams=>streams??=new StreamCoordinator(client,()=>Host.Root,LaunchStream,NoteStream);
     readonly TextBox rss=new(){UseSystemPasswordChar=true,PlaceholderText="粘贴蜜柑的个人 RSS 链接（含 token）"};
     readonly Label status=new(){AutoEllipsis=true,ForeColor=muted,BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label elapsed=new(){TextAlign=ContentAlignment.MiddleRight,ForeColor=muted,BackColor=Color.Transparent};

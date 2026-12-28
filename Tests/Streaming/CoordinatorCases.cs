@@ -67,7 +67,7 @@ sealed class Scenario : IDisposable {
         Hash=Qb.Hash;
         Http=new HttpClient(Qb){BaseAddress=new Uri("http://fake.invalid/")};
         var dl=new Downloader(Http,()=>true,()=>throw new InvalidOperationException(),()=>"secret",_=>Task.CompletedTask,2,TimeSpan.Zero);
-        Coordinator=new StreamCoordinator(dl,Tmp.Lib,(url,subs)=>{
+        Coordinator=new StreamCoordinator(dl,()=>Tmp.Lib,(url,subs)=>{
             Launches.Add(url);lock(Subs)Subs.AddRange(subs);
             if(launch!=null)return launch(url,subs);
             return null;
@@ -145,6 +145,17 @@ static class CoordinatorCases {
             Check(!sc.Qb.Seq&&!sc.Qb.First,"leave keeps the user's change and restores our untouched change");
             Check(sc.Qb.ToggleSeq==1&&sc.Qb.ToggleFirst==2,"leave does not toggle the user-changed flag");
             Check(sc.NoteContains("已退出边看"),"leave reports exit");
+        }
+
+        // ---- toggling off and back on between polls is still treated as a user change.
+        using(var sc=new Scenario(complete:4)){
+            var start=await sc.Coordinator.Begin(sc.Hash,sc.Folder);
+            Check(start.Started&&sc.Qb.Seq&&sc.Qb.First,"third scenario enters streaming");
+            sc.Qb.Seq=false;await sc.Coordinator.TickAsync(sc.Rows()); // the user turns sequential off
+            sc.Qb.Seq=true;await sc.Coordinator.TickAsync(sc.Rows());  // ...and back on before exit
+            await sc.Coordinator.Leave(sc.Hash);
+            Check(sc.Qb.Seq&&!sc.Qb.First&&sc.Qb.ToggleSeq==1&&sc.Qb.ToggleFirst==2,
+                "an observed user toggle is respected even if it ends at our value; only the untouched flag is restored");
         }
 
         // ---- originally-enabled flags are never changed or restored.
