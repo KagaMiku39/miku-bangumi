@@ -28,6 +28,8 @@ partial class Desk:Form{
     readonly DirectSpeeds speeds=new();
     readonly DirectShadow shadow=new();
     readonly Downloader client=new();
+    StreamCoordinator? streams;
+    StreamCoordinator Streams=>streams??=new StreamCoordinator(client,()=>Host.Root,LaunchStream,NoteStream);
     readonly TextBox rss=new(){UseSystemPasswordChar=true,PlaceholderText="粘贴蜜柑的个人 RSS 链接（含 token）"};
     readonly Label status=new(){AutoEllipsis=true,ForeColor=muted,BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label elapsed=new(){TextAlign=ContentAlignment.MiddleRight,ForeColor=muted,BackColor=Color.Transparent};
@@ -71,6 +73,12 @@ partial class Desk:Form{
         .Where(change=>change.Phase!=DirectSwitchPhase.Switched).Select(change=>change.NewJob))
         .Any(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&Active(t));
     bool showResume;
+    void ShutdownStreamsForExit(){
+        // ShutdownAsync captures the WinForms sync context; waiting for it
+        // directly on the UI thread would deadlock until the timeout and skip
+        // the qB flag restoration. Run it on a worker instead.
+        try{if(streams!=null)Task.Run(()=>streams.ShutdownAsync()).Wait(TimeSpan.FromSeconds(4));}catch{}
+    }
     // The clock's automatic paths. The sidebar switch turns them off; the top
     // 同步 button still runs one sync by hand.
     bool AutoSyncDue=>prefs.AutoSync&&!switchRunning&&!busy&&!working&&DateTime.Now>=next;
@@ -154,7 +162,11 @@ partial class Desk:Form{
         tray.ContextMenuStrip=CreateTrayMenu();
         FormClosing+=(_,e)=>{
             if(!quit && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}
-            else{quit=true;RestoreUploadOnExit();tray.Visible=false;tray.Dispose();}
+            else{
+                quit=true;
+                ShutdownStreamsForExit();
+                RestoreUploadOnExit();tray.Visible=false;tray.Dispose();
+            }
         };
         Shown+=(_,_)=>{if(silent)Hide();else PrepareLayout();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}
         VisibleChanged+=(_,_)=>{if(Visible && WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;EnsureCalendar();}};
@@ -198,7 +210,7 @@ partial class Desk:Form{
             }
             if(!busy&&!working&&!directWorking&&!directPlanning&&!Paused)_=AdvanceDirectPlan();
             if(!working&&!directPlanning&&!updating&&DateTime.Now>=nextView&&
-                (DirectPlanStore.Data.Active||Visible||prefs.Floating||!Paused&&state.Jobs.Count>0))_=UpdateJobs();
+                (DirectPlanStore.Data.Active||Visible||prefs.Floating||!Paused&&state.Jobs.Count>0||streams?.Any==true))_=UpdateJobs();
         };clock.Start();
     }
     async Task Run(bool change){
@@ -248,10 +260,11 @@ partial class Desk:Form{
                 await RecoverBlockedQueue();
             }else recovery.Clear();
         }else tasks.Clear();}catch{if(!Downloader.Running())tasks.Clear();}
-        finally{
-            updating=false;
-            RefreshJobView(sampled,unrestricted);
+        updating=false;
+        if(streams?.Any==true){
+            try{await streams.TickAsync(tasks);}catch(Exception ex)when(CleanupError(ex)){Sync.Note("边下边看刷新 · "+Sync.Explain(ex));}
         }
+        RefreshJobView(sampled,unrestricted);
         if(sampled&&!busy&&!working){_=MatchFinished();_=CommitBilingual();_=FillExtras();}
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
@@ -323,7 +336,10 @@ partial class Desk:Form{
             var snapshot=tasks.GetValueOrDefault(j.Hash);
             bool mismatch=!j.Local&&snapshot!=null&&!Same(j.Folder,snapshot.save_path);
             var meanRate=speeds.Live(j.Hash);
-            var stamp=new PaintedJob(j,shownName,mismatch?"different-folder":snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
+            // The streaming phase is part of the paint stamp: without it a label
+            // change (正在缓冲/可播放/等待数据) would keep the cached row text.
+            var streamLabel=!j.Local&&snapshot!=null&&snapshot.progress<1&&streams?.Has(j.Hash)==true?streams.Label(j.Hash):null;
+            var stamp=new PaintedJob(j,shownName,mismatch?"different-folder":streamLabel??snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
                 snapshot?.dlspeed??0,snapshot?.progress??0,movable.Contains(j.Hash)?DisplayPriority(j.Hash):0,snapshot?.num_seeds??0,snapshot?.num_leechs??0,
                 movable.Contains(j.Hash),state.ExternalJobs.ContainsKey(j.Hash),Night,meanRate,ForeColor);
             bool sameIndex=wanted.Count<current.Count&&current[wanted.Count].Name==j.Hash;
@@ -342,6 +358,7 @@ partial class Desk:Form{
             }else if(busy || !viewChecked)msg="获取状态中";
             if(mismatch)msg="目录不符 · 未接管";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";
+            if(streamLabel!=null&&!state.ExternalJobs.ContainsKey(j.Hash))msg=streamLabel;
             if(movable.Contains(j.Hash))msg=$"↕ {DisplayPriority(j.Hash)} · {msg}";
             string number=j.ExtraLabel??j.Episode.ToString("00");
             if(j.MainVideo!=null&&snapshot?.progress<1)msg="补充 · "+msg;
