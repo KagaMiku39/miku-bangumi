@@ -28,7 +28,7 @@ Codex 负责的风险改动可同时由 DSH [只读审查冻结材料](review.md
 
 ## 选项与恢复
 
-[队列](queue.json) 的 ready 表示可以人工触发。先找唯一标有 MIKU-RELAY-V3 且 status 为 active、blocked 或 handoff 的开放 PR。其次按 legacy 顺序逐个检查，再取 next 首项。未列入的需求不自动补入。首批新项依据台账中的开关灰边、解析复现、目录辨识、同步可靠性和站点负载安排，后续按用户优先级补队列。
+[队列](queue.json) 的 ready 表示可以人工触发。先找唯一标有 MIKU-RELAY-V3 且 status 为 active、blocked 或 handoff 的开放 PR。其次按 legacy 顺序逐个检查，再取 next 首项。未列入的需求不自动补入。按 [Bug 优先级](../../AGENTS.md) 排期，P0–P2 故障优先于工程优化、新功能和纯视觉微调。当前试点后的顺序以 queue.json 为准。
 
 在途必须与全局队首及 owner 一致，否则停止核对。在途只用原分支和原 PR。PR 描述保留原文，附 MIKU-RELAY-V3 和以下 JSON 结构（示意值必须替换）。分支提交保存实现、测试和必要的复现信息。每次推送后从 GitHub 回读并更新描述，避免提交哈希自引用。
 
