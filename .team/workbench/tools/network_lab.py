@@ -8,6 +8,7 @@ LOOP = "127.0.0.1"
 CHUNK = 16384
 DATA = os.urandom(CHUNK * 128)
 counts = {}
+offline = threading.Event()
 cookies = {}
 
 
@@ -38,7 +39,7 @@ class Source(http.server.BaseHTTPRequestHandler):
             data = enc({b"interval": 60, b"peers": b""})
         else:
             key = "webseed"
-            data = DATA
+            data = b"" if offline.is_set() else DATA
         counts[key] = counts.get(key, 0)+1
         counts[key+"_bytes"] = counts.get(key+"_bytes", 0)+len(data)
         self.send_response(200 if data else 503)
@@ -108,7 +109,7 @@ def read_peer(listen, digest):
         raise RuntimeError("no piece")
 
 
-def measure(exe, root, fast, proxy, source, explicit=False, search=True):
+def measure(exe, root, fast, proxy, source, explicit=False, search=True, restart=False):
     counts.clear()
     p, listen = port(), port()
     save = root/"data"
@@ -155,21 +156,30 @@ UseUPnP=false
         if key.lower().endswith("_proxy"):
             del env[key]
     if search: env["HTTP_PROXY"] = env["HTTPS_PROXY"] = f"http://{LOOP}:{proxy}"
-    proc = subprocess.Popen([binary, "--profile="+str(root/"profile")], cwd=root, env=env,
-                            creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def launch():
+        cookies.pop(p,None)
+        proc = subprocess.Popen([binary, "--profile="+str(root/"profile")], cwd=root, env=env,
+                                creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(6):
+                try:
+                    call(p,"auth/login",{"username":"lab","password":password})
+                    prefs = call(p,"app/preferences")
+                    assert prefs["save_path"].rstrip("\\/").lower().replace("\\","/") == save.as_posix().lower()
+                    return proc,prefs
+                except OSError:
+                    if proc.poll() is not None: raise RuntimeError("lab exited")
+                    time.sleep(.2)
+            raise RuntimeError("startup timeout")
+        except BaseException:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(8)
+            raise
+
+    proc,prefs = launch()
     ready = False
     try:
-        for _ in range(4):
-            try:
-                call(p,"auth/login",{"username":"lab","password":password})
-                prefs = call(p, "app/preferences")
-                break
-            except OSError:
-                if proc.poll() is not None: raise RuntimeError("lab exited")
-                time.sleep(.2)
-        else:
-            raise RuntimeError("startup timeout")
-        assert prefs["save_path"].rstrip("\\/").lower().replace("\\","/") == save.as_posix().lower()
         ready = True
         assert not any(prefs[x] for x in ["dht","pex","lsd"])
         assert prefs["current_interface_address"] == LOOP
@@ -192,7 +202,32 @@ UseUPnP=false
         host = f"http://{LOOP}:{source}".encode()
         torrent = enc({b"announce":host+b"/announce",b"info":info,b"url-list":host+b"/sample.bin"})
         start = time.monotonic()
+        if restart:
+            offline.set()
         call(p,"torrents/add",torrent=torrent)
+        if restart:
+            time.sleep(4)
+            rows = call(p,"torrents/info")
+            assert len(rows)==1 and not rows[0]["downloaded"] and counts.get("webseed")
+            assert not counts.get("other_proxy") and not counts.get("tunnels")
+            print("direct unavailable",counts)
+            selected = {"hashes":rows[0]["hash"]}
+            call(p,"torrents/stop",selected)
+            time.sleep(.8)
+            assert call(p,"torrents/info")[0]["state"]=="stoppedDL"
+            call(p,"app/shutdown",{})
+            ready = False
+            proc.wait(12)
+            offline.clear()
+            proc,prefs = launch()
+            ready = True
+            assert prefs["proxy_type"]=="None"
+            time.sleep(1)
+            restored = call(p,"torrents/info")
+            assert len(restored)==1 and restored[0]["state"]=="stoppedDL"
+            assert restored[0]["hash"]==selected["hashes"] and not restored[0]["downloaded"]
+            start = time.monotonic()
+            call(p,"torrents/start",selected)
         peak = peers = 0
         latency = []
         for _ in range(45 if explicit else 150):
@@ -229,6 +264,8 @@ UseUPnP=false
 if __name__=="__main__":
     if not __debug__: raise RuntimeError("assertions required")
     proxy, source = server(True), server(False)
+    with tempfile.TemporaryDirectory(prefix="MikuLab-") as tmp:
+        measure(Path(sys.argv[1]).resolve(),Path(tmp),True,proxy,source,restart=True)
     for fast,explicit,search in [(True,False,False),(True,False,True),(False,False,True),(True,True,True)]:
         with tempfile.TemporaryDirectory(prefix="MikuLab-") as tmp:
             measure(Path(sys.argv[1]).resolve(),Path(tmp),fast,proxy,source,explicit,search)

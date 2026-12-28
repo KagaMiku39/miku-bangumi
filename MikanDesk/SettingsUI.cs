@@ -100,7 +100,6 @@ partial class Desk {
             try{strict=await NetworkDetails(f,strict);if(!f.IsDisposed)network.Text=PolicyLabel();}
             finally{if(!f.IsDisposed)network.Enabled=true;}
         });
-        network.Quiet=true;
         Command(f,"取消",354,314,112,f.Close);
         var apply=Command(f,"保存",478,314,148,()=>{
             if(!network.Enabled)return;

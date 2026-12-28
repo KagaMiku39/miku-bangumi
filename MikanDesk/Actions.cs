@@ -43,6 +43,7 @@ partial class Desk{
     }
     Task ToggleDownloads(bool resumeOnly=false,bool? requestStop=null)=>Work(async()=>{
         bool stop=!resumeOnly&&(requestStop??(!Paused||HasRunningDownloads()));
+        if(!stop&&prefs.StrictPause){status.Text="严格暂停中，请先在设置中核实网络与代理";return;}
         if(resumeOnly&&!Paused)return;
         // Work holds the working flag, so no new submission can start during pause.
         await directSubmission.WaitAsync();

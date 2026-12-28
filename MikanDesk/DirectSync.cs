@@ -321,6 +321,7 @@ partial class Desk {
         }
     }
     async Task RefreshAll(){
+        if(prefs.StrictPause){status.Text="严格暂停中，请先在设置中核实网络与代理";return;}
         if(working||busy||directPlanning||switchRunning||directWorking&&!checkingSubscriptions){
             status.Text="正在处理其他任务，请稍后重试";return;
         }
@@ -421,7 +422,7 @@ partial class Desk {
             await ReconcileDirectAdd(sub,intent,interrupted);
         }
     }
-    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false,bool userInitiated=false,List<DirectRelease>? alternatives=null,bool reconciled=false){
+    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false,bool userInitiated=false,List<DirectRelease>? alternatives=null,bool reconciled=false,Action? lookupUnavailable=null){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
         bool manual=userInitiated||origin==JobOrigin.DirectSelection;
         bool pausedAtRequest=Paused;
@@ -463,6 +464,9 @@ partial class Desk {
                                 attempt=other;r=fallback;
                             }
                         }
+                    }
+                    if(lookupUnavailable!=null&&TemporaryLookupFailure(attempt.Error)){
+                        lookupUnavailable();return;
                     }
                     seed=attempt.Require();
                 }

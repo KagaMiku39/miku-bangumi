@@ -172,6 +172,7 @@ partial class Desk {
     }
 
     async Task StartDirectPlan(string[] ids,string strategy,bool newestFirst,List<string> order,Dictionary<string,string> directions){
+        if(prefs.StrictPause){status.Text="严格暂停中，请先在设置中核实网络与代理";return;}
         if(switchRunning||directWorking||directPlanning||busy||working||PausedQueue){status.Text="当前有操作进行中或下载已暂停，请稍后重试。";return;}
         ResetSwitchWatch();
         directWorking=true;
@@ -222,6 +223,9 @@ partial class Desk {
     }
     static PlanEpisode FromRelease(string id,DirectRelease r,int wave)=>new(){SubscriptionId=id,Episode=r.Episode,Wave=wave,Title=r.Title,Hash=r.Hash,
         Source=r.Source,TorrentUrl=r.TorrentUrl,Magnet=r.Magnet,Score=r.Score,Size=r.Size,Seeders=r.Seeders,Sidecar=r.Sidecar};
+    internal static bool TemporaryLookupFailure(Exception? error)=>error is OperationCanceledException or TimeoutException or
+        System.Net.Http.HttpRequestException{StatusCode:null or System.Net.HttpStatusCode.RequestTimeout or
+            System.Net.HttpStatusCode.TooManyRequests or >=System.Net.HttpStatusCode.InternalServerError};
     long nextPlanProbe;
     async Task AdvanceDirectPlan(){
         if(!StableLink||Environment.TickCount64<nextPlanProbe)return;
@@ -271,9 +275,18 @@ partial class Desk {
                     catch(Exception ex)when(ex is IOException or System.Net.Http.HttpRequestException or OperationCanceledException){}
                     if(!StableLink||Paused||working||busy||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
                 }
-                try{await AddDirectReleases(sub,[PlanRelease(item)],JobOrigin.ManualPlan,alternatives:alternatives);}
+                bool unavailable=false;
+                try{await AddDirectReleases(sub,[PlanRelease(item)],JobOrigin.ManualPlan,alternatives:alternatives,
+                    lookupUnavailable:()=>unavailable=true);}
                 catch(Exception ex)when(ex is TimeoutException or System.Net.Http.HttpRequestException){
                     Sync.Note($"计划提交中断 · {sub.Title} 第 {item.Episode} 集 · {Sync.Explain(ex)}");
+                }
+                if(unavailable){
+                    // No qB mutation was attempted. Don't consume a source attempt.
+                    item.RetryUtc=DateTime.UtcNow.AddMinutes(2);
+                    DirectPlanStore.Save();
+                    status.Text="种子检索暂不可用，2 分钟后重试";
+                    nextPlanProbe=Environment.TickCount64+15000;return;
                 }
                 if(state.Jobs.ContainsKey(Key(item))&&item.Episode>=sub.Baseline&&
                     !cfg.Queue.Any(q=>q.SubscriptionId==item.SubscriptionId&&q.Episode>item.Episode)){

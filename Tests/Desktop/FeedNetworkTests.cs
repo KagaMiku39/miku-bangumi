@@ -21,6 +21,11 @@ static partial class DesktopTests {
         }
     }
     static async Task ExerciseFeedNetworkFallbacks(){
+        Check(Desk.TemporaryLookupFailure(new TaskCanceledException())&&
+            Desk.TemporaryLookupFailure(new HttpRequestException())&&
+            Desk.TemporaryLookupFailure(new HttpRequestException("",null,HttpStatusCode.BadGateway))&&
+            !Desk.TemporaryLookupFailure(new HttpRequestException("",null,HttpStatusCode.NotFound))&&
+            !Desk.TemporaryLookupFailure(new InvalidDataException()),"proxy outages do not exhaust plan source attempts");
         var link=new LinkWatch();
         var wifi=new LinkState(true,1,true);
         var hotspot=new LinkState(true,2,true);
@@ -44,6 +49,17 @@ static partial class DesktopTests {
         Check(!restored.Deferred&&restored.Attempts==1,"restart downtime cannot defer a saved episode");
         const string rss="https://mikanani.me/RSS/Bangumi?bangumiId=1&subgroupid=2";
         static HttpClient Client(FeedHttpHandler handler){var c=new HttpClient(handler);return c;}
+        var metadataDirect=new FaultSource();
+        var metadataSystem=new FaultSource{Reads=1};
+        using(var direct=new HttpClient(metadataDirect))using(var system=new HttpClient(metadataSystem)){
+            bool failed=false;
+            try{using var _=await BangumiInfo.SearchApi("样本",10,default,direct,system);}catch(OperationCanceledException){failed=true;}
+            Check(failed&&metadataDirect.Reads==1&&metadataSystem.Reads==2,"metadata double timeout stops after two routes");
+            using var recovered=await BangumiInfo.SearchApi("样本",10,default,direct,system);
+            Check(recovered.IsSuccessStatusCode&&metadataSystem.Reads==3,"metadata recovers via system client");
+            using var local=await BangumiInfo.SearchApi("样本",10,default,direct,system);
+            Check(local.IsSuccessStatusCode&&metadataSystem.Reads==3,"working direct metadata never touches failed proxy");
+        }
         var outage=new FaultSource();
         var directPath=new FeedHttpHandler(HttpStatusCode.OK);
         using(var system=new HttpClient(outage))using(var direct=Client(directPath)){

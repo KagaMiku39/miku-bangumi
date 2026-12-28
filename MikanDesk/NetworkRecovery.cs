@@ -59,23 +59,33 @@ partial class Desk {
                 MessageBoxDefaultButton.Button2)==DialogResult.Yes?!held:held;
         }catch{return held;}
     }
-    bool pausePending,proxyConflict;
+    bool pausePending,checkingPause,proxyConflict;
     long pauseRetry;
     async Task EnforcePause(){
-        if(!pausePending||working||busy||directWorking||directPlanning||switchRunning||updating||
+        if(checkingPause||working||busy||directWorking||directPlanning||switchRunning||updating||
             Environment.TickCount64<pauseRetry)return;
-        if(!Downloader.Running()){pausePending=false;status.Text="严格暂停 · 内置下载器未运行";return;}
-        pauseRetry=Environment.TickCount64+15000;
-        await ToggleDownloads(requestStop:true);
+        checkingPause=true;
         try{
+            if(!Downloader.Running()){
+                if(pausePending)status.Text="严格暂停 · 内置下载器未运行";
+                pausePending=false;return;
+            }
+            // qB can load resume data after the first empty list. Recheck while
+            // held, but only stop currently active jobs with verified ownership.
             tasks=(await client.List()).ToDictionary(t=>t.hash);
+            if(!prefs.StrictPause||quit)return;
+            if(HasRunningDownloads()||!Paused){
+                await ToggleDownloads(requestStop:true);
+                tasks=(await client.List()).ToDictionary(t=>t.hash);
+            }
             pausePending=!Paused||HasRunningDownloads();
         }catch{pausePending=true;}
+        finally{checkingPause=false;pauseRetry=Environment.TickCount64+15000;}
         if(pausePending)status.Text="未确认全部暂停，请检查内置下载器";
     }
     void SetStrictPause(bool enable){
         try{
-            if(working||busy||directPlanning||directWorking||switchRunning||updating){
+            if(checkingPause||working||busy||directPlanning||directWorking||switchRunning||updating){
                 MessageBox.Show(this,"操作进行中，网络策略未更改，请稍后重试。");return;
             }
             prefs.StrictPause=enable;
