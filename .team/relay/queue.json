@@ -1,0 +1,42 @@
+{
+  "status": "ready",
+  "last_device": "pc-a",
+  "legacy": [
+    {
+      "pr": 13,
+      "req": "002",
+      "branch": "pc-a-codex-mid",
+      "current_head": "98a627400e35e1abc375b3f7bb6c789cc9dffcac"
+    },
+    {
+      "pr": 14,
+      "req": "012",
+      "branch": "pc-a-codex-hi",
+      "current_head": "a679ac048cae0c46fc2adcac96f8a4984e5b4eff"
+    },
+    {
+      "pr": 20,
+      "req": "021",
+      "branch": "pc-b-codex-hi",
+      "current_head": "95f2783ab3546ef20418c19147897bec85977075"
+    },
+    {
+      "pr": 21,
+      "req": "026",
+      "branch": "pc-b-codex-mid",
+      "current_head": "68a107b4d8b9fe665277761a68b7604f2e37a2a2"
+    }
+  ],
+  "next": [
+    "REQ-003",
+    "REQ-004",
+    "REQ-010",
+    "REQ-013",
+    "REQ-014"
+  ],
+  "paused": [
+    "REQ-015",
+    "REQ-028",
+    "REQ-037"
+  ]
+}

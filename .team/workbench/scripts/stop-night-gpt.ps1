@@ -5,8 +5,8 @@ Stop the local nightly Codex auto-continuation supervisor.
 .DESCRIPTION
 Creates the STOP flag, stops the scheduled task, and terminates only the
 supervisor process whose command line references night-gpt-continue.py.
-Use -Unregister to also remove the scheduled task. Re-run install-night-gpt.ps1
-to resume.
+Use -Unregister to also remove the scheduled task.
+
 #>
 [CmdletBinding()]
 param(
@@ -58,5 +58,5 @@ if (Test-Path -LiteralPath $pidFile) {
 Write-Host "STOP flag written: $stopFile"
 if ($task) {
     if ($Unregister) { Write-Host "Unregistered task: $TaskName" }
-    else { Write-Host "Stopped task: $TaskName (task remains registered; install script resumes it)" }
+    else { Write-Host "Stopped task: $TaskName (task remains registered)" }
 }
