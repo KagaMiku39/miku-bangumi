@@ -128,6 +128,11 @@ static partial class DesktopTests {
             openingProbe.CheckOpening(args[1],watch);
             return;
         }
+        if(args is ["--sidebar-check"]){
+            using var deskProbe=new Desk(false,true);
+            deskProbe.CheckSidebar();
+            return;
+        }
         if(args is ["--drag-check"]){
             using var deskProbe=new Desk(false,true);
             deskProbe.CheckRepeatDrag();

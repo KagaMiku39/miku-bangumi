@@ -1,5 +1,6 @@
 partial class Desk {
     const int DesignWidth=1018,DesignHeight=658,MinWidth=930,MinHeight=548;
+    const int SwitchGroupBottomOffset=131;
     readonly Dictionary<Control,Rectangle> layout=new();
     bool arrangingWindow;
     void CaptureLayout(){
@@ -41,13 +42,15 @@ partial class Desk {
                     if(c==art){
                         w+=shrink*2/3;h=w;x-=shrink/3;
                         y+=Math.Max(0,dy)/4;
-                    }else if(r.Y>=550)y+=dy;
+                    }else if(c==syncButton||c==floatButton||r.Y>=550)y+=dy;
                     else if(r.Y>=352){
                         y+=shrink*3/4+Math.Max(0,dy)/3;
+                        if(c is SoftButton mode&&modes.Contains(mode))
+                            y=Math.Min(y,U(DesignHeight)+dy-U(SwitchGroupBottomOffset+11)-h);
                     }
                 }else if(c==jobs||c==shelf||c==calendarPanel){w+=dx;h+=dy;}
                 else if(c is SearchField){w=U(210);}
-                else if((r.Y<60&&r.X>=622)||(r.Y==75&&r.X>=776&&c is SoftButton button&&jobActions.Contains(button)))x+=dx;
+                else if((r.Y<60&&r.X>=layout[refresh].X)||(r.Y==75&&r.X>=776&&c is SoftButton button&&jobActions.Contains(button)))x+=dx;
                 else if(r.Y>=555){
                     y+=dy;
                     if(c==calendarInfo)w+=dx/2+U(98);

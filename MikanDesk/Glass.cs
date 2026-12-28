@@ -346,7 +346,7 @@ partial class Desk {
         g.DrawLine(divider,U(193),0,U(193),r.Height);
         int split=U(347)+Math.Min(0,r.Height-U(DesignHeight))*3/4+Math.Max(0,r.Height-U(DesignHeight))/3;
         g.DrawLine(divider,U(17),split,U(176),split);
-        g.DrawLine(divider,U(17),r.Height-U(111),U(176),r.Height-U(111));
+        g.DrawLine(divider,U(17),r.Height-U(SwitchGroupBottomOffset+6),U(176),r.Height-U(SwitchGroupBottomOffset+6));
         g.DrawLine(divider,U(213),U(65),r.Width-U(22),U(65));
         g.Restore(state);
     }
