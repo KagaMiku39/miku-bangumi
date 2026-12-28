@@ -135,8 +135,9 @@ partial class Desk {
                 // videos directly in the library root must not block recycling an
                 // unrelated series folder, while a local file that really lives in
                 // this folder (or a child when cleaning a parent) stays a peer. A
-                // malformed record in the same folder stays a peer so its manifest
-                // still fails validation instead of being silently ignored.
+                // malformed record in the same folder stays a peer and stays in
+                // Protected as before; a selected malformed manifest still fails
+                // validation instead of being silently ignored.
                 bool LocalPeer(Job j,out string relative){
                     relative="";
                     if(!j.Local)return false;
