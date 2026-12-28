@@ -247,8 +247,10 @@ partial class Desk{
             yield return new(p.Key,s.Id,YucFeed.Name(s.Id,s.Name),e.Number,e.Title,e.Hash,null,p.Value);
         }
     }
+    // Scanned local folders are library cards, not subscriptions: they must not
+    // appear in the Mikan unsubscribe list or the "all shows" download picker.
     Dictionary<string,string> Shows()=>Episodes().Where(e=>!state.Blocked.Contains(e.Id)||e.Job!=null)
-        .GroupBy(e=>e.Id).OrderBy(g=>g.First().Name).ToDictionary(g=>g.Key,g=>g.First().Name);
+        .GroupBy(e=>e.Id).Where(g=>!IsFolderCard(g.Key)).OrderBy(g=>g.First().Name).ToDictionary(g=>g.Key,g=>g.First().Name);
     void BuildLibrary(){
         // The two settings share a bottom anchor. Only the timer reads AutoSync.
         syncButton=Put(this,new SwitchBox{Text="自动同步",Checked=prefs.AutoSync,BackColor=paper,ForeColor=ink,
@@ -544,7 +546,7 @@ partial class Desk{
             jobActions[1].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(t=>t.progress<1&&Stopped(t));
             jobActions[2].Enabled=!busy&&!working&&pickedTasks.Any(Active);
         }
-        shelfActions[1].Enabled=picked.Count>0;
+        shelfActions[1].Enabled=picked.Count>0&&picked.Any(id=>!IsFolderCard(id));
         hints.Text=picked.Count==0?"":"已选 "+picked.Count+" 部";
         planButton.BackColor=aqua;planButton.ForeColor=Color.White;
     }

@@ -123,7 +123,9 @@ partial class Desk{
         int bottom=play?450:490;
         // Scope changes only the rules being edited. Other titles keep their own values.
         if(play){
-            void Pick(){if(list.SelectedItems.Count>0&&list.SelectedItems[0].Tag is Episode x){if(tasks.GetValueOrDefault(x.Hash)?.progress>=1){f.Tag=x;f.DialogResult=DialogResult.OK;}else MessageBox.Show(f,"这集还未下载完成。");}}
+            // Local videos have no queue task; they are ready exactly like the
+            // single-show playback list treats them, so this picker must agree.
+            void Pick(){if(list.SelectedItems.Count>0&&list.SelectedItems[0].Tag is Episode x){if(x.Job?.Local==true||tasks.GetValueOrDefault(x.Hash)?.progress>=1){f.Tag=x;f.DialogResult=DialogResult.OK;}else MessageBox.Show(f,"这集还未下载完成。");}}
             list.DoubleClick+=(_,_)=>Pick();Command(f,"播放所选",598,450,157,Pick,true);
         }else{
             var scope=Put(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="追更设置适用番剧"},24,412,296,32);
