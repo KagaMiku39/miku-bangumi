@@ -34,8 +34,13 @@ record ModeConfig(Choice Choice=Choice.Fast, int IdleMinutes=5, int QuietKiB=102
                 JsonSerializer.Serialize(stream,this);stream.Flush(true);
             }
             if(File.Exists(FileName)){
-                File.Replace(tmp,FileName,recovered?FileName+".corrupt":Backup);
-                if(recovered)EnsureBackup();
+                // The settings dialog rebuilds a ModeConfig with `new`, which
+                // loses the private recovered flag. Check the file on disk as
+                // well so a damaged primary still goes to .corrupt instead of
+                // overwriting the last good backup.
+                bool preserve=recovered||LoadFile(FileName)==null;
+                File.Replace(tmp,FileName,preserve?FileName+".corrupt":Backup);
+                if(preserve)EnsureBackup();
             }else{
                 File.Copy(tmp,Backup,true);
                 File.Move(tmp,FileName);

@@ -58,6 +58,12 @@ static partial class DesktopTests {
                 minimal.Requested!=null&&minimal.Resume!=null&&minimal.Unsubscribed!=null&&
                 minimal.CalendarSource=="yuc"&&minimal.Player=="PotPlayer"&&minimal.Engine=="Default",
                 "library preferences keep safe defaults for omitted fields");
+            File.WriteAllText(files[1],"""{"Dark":false}""");
+            File.WriteAllText(files[0],good);
+            var primaryWins=LibraryPrefs.Read();
+            Check(primaryWins.Dark&&File.ReadAllText(files[1])=="""{"Dark":false}""",
+                "a valid library primary keeps a sparse but valid older backup instead of overwriting it");
+            File.WriteAllText(files[1],good);
             File.WriteAllText(files[0],good[..(good.Length/2)]);
             var half=LibraryPrefs.Read();
             Check(half.Dark&&half.SimplifiedFloor==5,"a half-written library primary recovers the backup");
@@ -68,14 +74,20 @@ static partial class DesktopTests {
             var afterLoss=LibraryPrefs.Read();
             Check(repaired.Dark&&afterLoss.Dark&&afterLoss.SimplifiedFloor==5,
                 "a valid library primary repairs a corrupt backup for the next recovery");
+            afterLoss.Dark=false;afterLoss.Save();
+            var savedRecovered=LibraryPrefs.Read();
+            Check(File.Exists(files[0])&&File.Exists(files[1])&&!savedRecovered.Dark&&savedRecovered.SimplifiedFloor==5,
+                "saving library preferences recovered without a primary writes both copies");
             File.WriteAllText(files[0],"{ broken primary");
             File.WriteAllText(files[1],"{ broken backup");
+            int logBefore=File.Exists("同步记录.txt")?File.ReadAllLines("同步记录.txt").Length:0;
             var damaged=LibraryPrefs.Read();
+            var logLines=File.Exists("同步记录.txt")?File.ReadAllLines("同步记录.txt"):Array.Empty<string>();
             Check(!damaged.Dark&&damaged.SimplifiedFloor==3&&damaged.ManualThrough!=null&&damaged.LatestOnly!=null&&
                 damaged.Requested!=null&&damaged.Resume!=null&&damaged.Unsubscribed!=null&&
                 damaged.CalendarSource=="yuc"&&damaged.Player=="PotPlayer"&&damaged.Engine=="Default"&&
                 File.ReadAllText(files[0])=="{ broken primary"&&File.ReadAllText(files[1])=="{ broken backup"&&
-                File.Exists("同步记录.txt")&&File.ReadAllText("同步记录.txt").Contains("偏好文件不可读且没有可用备份"),
+                logLines.Length==logBefore+1&&logLines[^1].Contains("偏好文件不可读且没有可用备份"),
                 "library preferences with both copies corrupt keep safe defaults, log the loss and leave the damaged files until saving");
             damaged.Dark=true;damaged.Save();
             Check(File.ReadAllText(files[2])=="{ broken primary"&&File.Exists(files[1])&&LibraryPrefs.Read().Dark,
@@ -123,13 +135,41 @@ static partial class DesktopTests {
             var afterLoss=ModeConfig.Load();
             Check(repaired.Choice==Choice.Auto&&afterLoss.Choice==Choice.Auto&&afterLoss.FastJobs==6,
                 "a valid mode config repairs a corrupt backup for the next recovery");
+            var changed=afterLoss with{Choice=Choice.Quiet};
+            changed.Save();
+            var savedRecovered=ModeConfig.Load();
+            Check(File.Exists(files[0])&&File.Exists(files[1])&&savedRecovered.Choice==Choice.Quiet&&savedRecovered.FastJobs==6,
+                "saving mode config recovered without a primary writes both copies");
+            File.WriteAllText(files[0],good);
+            File.WriteAllText(files[1],"""{"Choice":1}""");
+            var primaryWins=ModeConfig.Load();
+            Check(primaryWins.Choice==Choice.Auto&&primaryWins.FastJobs==6&&primaryWins.IdleMinutes==10&&
+                File.ReadAllText(files[1])=="""{"Choice":1}""",
+                "a valid mode config keeps a sparse but valid older backup instead of overwriting it");
+            File.WriteAllText(files[1],good);
+            // The settings dialog rebuilds ModeConfig with `new`, which drops
+            // the private recovered flag; saving must still preserve the
+            // damaged primary and keep the good backup usable.
+            File.WriteAllText(files[0],"{ broken settings primary");
+            var loadedAgain=ModeConfig.Load();
+            var rebuilt=new ModeConfig(loadedAgain.Choice,loadedAgain.IdleMinutes,loadedAgain.QuietKiB,loadedAgain.FastJobs,
+                loadedAgain.RecentFirst,loadedAgain.IdleBoost,loadedAgain.Adaptive) with{Choice=Choice.Quiet};
+            rebuilt.Save();
+            Check(File.Exists(files[2])&&File.ReadAllText(files[2])=="{ broken settings primary"&&ModeConfig.Load().Choice==Choice.Quiet,
+                "a rebuilt mode config still preserves a corrupt primary instead of overwriting the good backup");
+            File.WriteAllText(files[0],"{ broken after settings save");
+            var afterRebuild=ModeConfig.Load();
+            Check(afterRebuild.Choice==Choice.Auto&&afterRebuild.FastJobs==6&&afterRebuild.IdleMinutes==10,
+                "saving a rebuilt mode config keeps the previous good backup usable after another primary corruption");
             File.WriteAllText(files[0],"{ broken mode primary");
             File.WriteAllText(files[1],"{ broken mode backup");
+            int logBefore=File.Exists("同步记录.txt")?File.ReadAllLines("同步记录.txt").Length:0;
             var damaged=ModeConfig.Load();
+            var logLines=File.Exists("同步记录.txt")?File.ReadAllLines("同步记录.txt"):Array.Empty<string>();
             Check(damaged.Choice==Choice.Fast&&damaged.IdleMinutes==5&&damaged.QuietKiB==1024&&damaged.FastJobs==12&&
                 File.ReadAllText(files[0])=="{ broken mode primary"&&File.ReadAllText(files[1])=="{ broken mode backup",
                 "mode config with both copies corrupt falls back to the safe defaults and leaves both files until saving");
-            Check(File.Exists("同步记录.txt")&&File.ReadAllText("同步记录.txt").Contains("模式配置不可读且没有可用备份"),
+            Check(logLines.Length==logBefore+1&&logLines[^1].Contains("模式配置不可读且没有可用备份"),
                 "a double mode-config corruption is recorded visibly in the sync log");
             damaged.Save();
             Check(File.ReadAllText(files[2])=="{ broken mode primary"&&File.Exists(files[1])&&ModeConfig.Load().Choice==Choice.Fast,
@@ -169,6 +209,12 @@ static partial class DesktopTests {
             try{afterLoss=State.Read();}catch(Exception ex)when(ex is JsonException or InvalidDataException){}
             Check(repaired.DownloadsPaused&&afterLoss is {DownloadsPaused:true},
                 "a valid state primary repairs a corrupt backup for the next recovery");
+            File.WriteAllText(files[0],good);
+            File.WriteAllText(files[1],"""{"DownloadsPaused":false,"Jobs":{}}""");
+            var primaryWins=State.Read();
+            Check(primaryWins.DownloadsPaused&&File.ReadAllText(files[1])=="""{"DownloadsPaused":false,"Jobs":{}}""",
+                "a valid state primary keeps a sparse but valid older backup instead of overwriting it");
+            File.WriteAllText(files[1],good);
             string hash=new('b',40);
             foreach(var (name,primary) in new (string,string)[]{
                 ("Covered null entry","{\"DownloadsPaused\":false,\"Jobs\":{},\"Covered\":[null]}"),
@@ -230,6 +276,16 @@ static partial class DesktopTests {
             catch(TargetInvocationException ex)when(ex.InnerException is JsonException or InvalidDataException){}
             Check(repairedPlan.ShowOrder!=null&&afterPlanLoss!=null,
                 "a valid direct-plan primary repairs a corrupt backup for the next recovery");
+            File.WriteAllText(files[0],"{\"813000001\":{\"Id\":\"813000001\",\"Title\":\"good\"}}");
+            File.WriteAllText(files[1],"{}");
+            var subsPrimary=(Dictionary<string,DirectSubscription>)storeLoad.Invoke(null,null)!;
+            Check(subsPrimary.Count==1&&subsPrimary["813000001"].Title=="good"&&File.ReadAllText(files[1])=="{}",
+                "a valid direct-subscription primary keeps a sparse but valid older backup instead of overwriting it");
+            File.WriteAllText(files[3],"{\"Skipped\":1}");
+            File.WriteAllText(files[4],"{}");
+            var planPrimary=(DirectPlanState)planLoad.Invoke(null,null)!;
+            Check(planPrimary.Skipped==1&&File.ReadAllText(files[4])=="{}",
+                "a valid direct-plan primary keeps a sparse but valid older backup instead of overwriting it");
             File.WriteAllText(files[0],"{ broken subs primary");
             File.WriteAllText(files[1],"{ broken subs backup");
             Exception? subsFailure=null;
