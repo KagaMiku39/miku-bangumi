@@ -28,3 +28,18 @@ Test-Rejection @{Files=@('.team/relay/check.ps1','.team/relay/check.ps1')} '重�
 Test-Rejection @{Base=(git rev-parse '1db9d72da01450925e71b9fc29f3b80a1c6ed0c7^'); Head=(git rev-parse 1db9d72da01450925e71b9fc29f3b80a1c6ed0c7)
     Files=@('.team/relay/README.md','.team/relay/design.md','.team/relay/check.ps1','.team/relay/test.ps1','.team/relay/validate.ps1')} '12000'
 'PASS review packet: stable scoped output + 7 rejected cases'
+
+$header = ($a -split '\r?\n')[2]
+if (!$header.StartsWith("$($p.Req) $($p.Base) $($p.Head) ") -or $header -cnotmatch ' [A-F0-9]{64}$') { throw '回包标识错误' }
+$reply = "$header`r`n所给范围未发现"
+if ((& $scriptPath @p -Reply $reply) -notmatch '仍须') { throw '匹配未提示复验' }
+Test-Rejection @{Reply=$reply; Acceptance='不同验收'} '材料不匹配'
+Test-Rejection @{Reply=$reply; Evidence='不同证据'} '材料不匹配'
+Test-Rejection @{Reply=$reply.Replace($p.Head,('0'*40))} '材料不匹配'
+Test-Rejection @{Reply=$reply.Replace($p.Base,('0'*40))} '材料不匹配'
+Test-Rejection @{Reply=$reply; Req='REQ-003'} '材料不匹配'
+Test-Rejection @{Reply="$header`n  "} '正文'
+Test-Rejection @{Reply="$header`n" + ('a'*501)} '正文'
+Test-Rejection @{Reply=$reply.Insert(3, [char]0x200B)} '材料不匹配'
+Test-Rejection @{Reply='批准合并'} '材料不匹配'
+'PASS review reply: matched + 9 rejected cases'
