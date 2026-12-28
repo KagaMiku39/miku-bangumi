@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -256,13 +257,44 @@ sealed class AliasIndex {
         // A slash can also be part of the official name.
         return Matches(s)||s.IndexOfAny(['/','|'])>=0&&s.Split(['/','|']).Any(Matches);
     }
-    internal (int episode,int score) Analyze(string title){
+    // Discovery only. Never use this fallback to validate a replacement, extra or upgrade.
+    internal (int episode,int score) AnalyzeCandidate(string title)=>Analyze(title,true);
+    internal (int episode,int score) Analyze(string title)=>Analyze(title,false);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern int LCMapStringEx(string locale,uint flags,string input,int length,
+        [Out] char[] output,int capacity,nint version,nint reserved,nint sort);
+
+    bool JoinedEdition(string stem){
+        if(ForeignSubject is not {NameCn:{Length:>=6} chinese} subject)return false;
+        string expected=Compact(chinese);
+        if(expected.Length<6||expected.Any(c=>c is <'一' or >'鿿'))return false;
+        string name=Regex.Replace(stem,@"^\s*(?:\[[^\]]+\]|【[^】]+】)\s*","");
+        string key=Compact(name);
+        if(key.Length<expected.Length)return false;
+        string suffix=key[expected.Length..];
+        // Compare a complete second title, never an arbitrary Latin tail. The
+        // historical release uses a short romaji title absent from NameCn.
+        if(suffix.Length>0&&!(subject.Id==624085&&suffix=="kyouranreijounialiston")&&
+            !(suffix.Length>=5&&suffix.All(char.IsAsciiLetter)&&extraKeys.Contains(suffix)))return false;
+        string heading=key[..expected.Length];
+        if(heading==expected)return true;
+        if(heading.Any(c=>c is <'一' or >'鿿'))return false;
+        // Windows NLS returns zero on failure. Never compare a partial conversion.
+        const uint SimplifiedChinese=0x02000000;
+        var simplified=new char[expected.Length];
+        return LCMapStringEx("zh-CN",SimplifiedChinese,heading,heading.Length,simplified,simplified.Length,0,0,0)==expected.Length&&
+            simplified.AsSpan().SequenceEqual(expected);
+    }
+    (int episode,int score) Analyze(string title,bool candidate){
         if(title.Length>512)return default;
         string full=Normalize(title);
         // Disambiguate "第 2 季" from an episode and "Season 2 - 03" from a batch.
         string input=Season.Replace(full,m=>m.Index+m.Length<full.Length&&full[m.Index+m.Length]=='e'
             ?m.Value:"第"+m.Groups["n"].Value+"季");
         var a=Feed.Analyze(input,out string stem);
-        return a.episode>0&&MatchesStem(stem,full)?(a.episode,a.score):default;
+        if(a.episode<=0)return default;
+        if(MatchesStem(stem,full))return (a.episode,a.score);
+        if(!candidate||season!=1||a.score/100 is not (1 or 3)||SeasonOf(full)!=0||Sequel.IsMatch(full))return default;
+        return JoinedEdition(stem)?(a.episode,a.score):default;
     }
 }

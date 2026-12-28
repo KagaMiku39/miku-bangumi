@@ -124,7 +124,7 @@ partial class Desk {
             string title=item.Element("title")?.Value??"";
             var extra=ExtraTag(index,title);
             if(extrasOnly!=(extra!=null))continue;
-            var a=extra!=null?(episode:1,score:extra.Value.Score):index.Analyze(EpisodeTitle(title));
+            var a=extra!=null?(episode:1,score:extra.Value.Score):index.AnalyzeCandidate(EpisodeTitle(title));
             if(foreignNames!=null){
                 if(a.episode>0)continue;
                 a=(ForeignEpisode(title,foreignNames),0);
@@ -157,7 +157,7 @@ partial class Desk {
             if(!titleMatch.Success)continue;
             string title=Regex.Replace(titleMatch.Groups[1].Value,@"<[^>]+>","").Trim();
             title=System.Net.WebUtility.HtmlDecode(title);
-            var a=index.Analyze(title);if(a.episode<=0)continue;
+            var a=index.AnalyzeCandidate(title);if(a.episode<=0)continue;
             var size=Regex.Match(block,@"</a>\s*</td>\s*<td[^>]*align=""center""[^>]*>([^<]*?(?:KB|MB|GB|TB|B))\s*</td>",RegexOptions.IgnoreCase);
             result.Add(new("动漫花园",title,hash,"",magnet,a.episode,a.score,ParseSize(size.Groups[1].Value)));
         }

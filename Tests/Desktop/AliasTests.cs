@@ -51,6 +51,49 @@ static partial class DesktopTests {
         Check(officialStarted&&result.Rows.Any(r=>r.Episode==12),
             "verified official Chinese title starts while translated primary is pending");
     }
+    static void CheckJoinedTitle(AliasIndex index,string full){
+        const string roman="Kyouran Reijou Nia Liston";
+        const string traditional="亂世千金倪亞．利斯頓轉生為嬌弱千金的弒神武人華麗無雙錄";
+        string Title(int ep,string suffix=roman)=>$"[Prejudice-Studio] {full} {suffix} - {ep:00} [B-Intl WEB-DL 1080P AVC 8Bit AAC MKV][简繁内封]";
+        List<DirectRelease> Rows(string title,AliasIndex? source=null){
+            string item=$"<item><title>{title}</title><link>https://nyaa.si/download/1.torrent</link><infoHash>{new string('a',40)}</infoHash><seeders>50</seeders></item>";
+            return Desk.ParseNyaa(source??index,Encoding.UTF8.GetBytes("<rss>"+item+"</rss>"));
+        }
+        string release=Title(12);
+        Check(Feed.Analyze(release).episode==12,"episode 12 survives feed parsing");
+        var rows=Rows(release);
+        Check(rows is [{Episode:12,Score:308}],"REQ-014 verified joined title survives candidate filtering");
+        Check(Rows(Title(1)).Single().Episode==1&&Rows(Title(11)).Single().Episode==11&&
+            Rows(release.Replace(" "+roman,roman)).Single().Episode==12&&
+            Rows(release.Replace("简繁内封","CHS")).Single().Score==300,"joined titles retain actual episode and Chinese tier");
+        Check(Rows(release.Replace(full,traditional).Replace("简繁内封","CHT")).Single().Score==100&&
+            Rows(Title(12,"").Replace(full,traditional)).Single().Episode==12,"traditional full title with or without transliteration");
+        Check(new[]{"Season 2","S02","II","Part 2","Movie","OVA","Special","Gaiden","Extra","Another Story","外传","剧场版"}
+            .All(x=>Rows(Title(12,roman+" "+x)).Count==0)&&Rows(Title(12,"Another Series")).Count==0&&
+            Rows(Title(12,"S02"+roman)).Count==0,"joined title rejects sequels, wrong suffix and season");
+        Check(Rows(release.Replace(full,"乱世千金 倪亚‧利斯顿")).Count==0&&
+            Rows(release.Replace("千金的","千金之")).Count==0&&Rows(release,new AliasIndex("81",full)).Count==0&&
+            Rows(release.Replace("12 [","11-12 [")).Count==0&&Rows(release.Replace("1080P","2160P")).Count==0&&
+            Rows(release.Replace("简繁内封","ENG")).Count==0,"no short, fuzzy, unverified, batch, high resolution or raw fallback");
+        string hash=new('c',40);
+        string html=$"""<tr><td class="title"><a href="/topics/view/3">{release}</a></td><td><a href="magnet:?xt=urn:btih:{hash}"></a></td></tr>""";
+        var garden=JsonSerializer.SerializeToUtf8Bytes(new{resources=new[]{new{type="动画",title=release,size=1000,magnet="magnet:?xt=urn:btih:"+hash}}});
+        Check(Desk.ParseGarden(index,garden).Single().Episode==12&&Desk.ParseDmhy(index,html).Single().Episode==12,
+            "JSON and HTML sources share the joined candidate rule");
+        const string other="完全不同的作品标题";
+        var verified=new AliasIndex("82",other,new(){Id=815,VerifiedAnime=true,Name="別の作品",NameCn=other},["Other Work"]);
+        Check(verified.AnalyzeCandidate(Title(12,"Other Work").Replace(full,other)).episode==12&&
+            verified.AnalyzeCandidate(release.Replace(full,other)).episode==0&&
+            verified.AnalyzeCandidate(Title(12,"Other Work Extra").Replace(full,other)).episode==0,
+            "only the same subject can supply an exact Latin alias");
+        string prior=$"[组] {full} - 12 [1080p][繁]";
+        var job=new Job("81-12",full,12,prior,new string('b',40),Host.Root,Origin:JobOrigin.AutoFollow);
+        var task=new Transfer(job.Hash,prior,"stalledDL",0,0,"",Host.Root,1000);
+        DirectRelease? Pick(DirectRelease row)=>DirectSwitchPolicy.Choose(job,task,index,[row],_=>0,_=>false,measuredTrial:true);
+        Check(Pick(rows[0] with{Title=release.Replace(roman,"/ "+roman)})!=null&&Pick(rows[0])==null&&
+            Pick(rows[0] with{Title=Title(11)})==null&&Rows(release.Replace("简繁内封","简日双语")).Count==0,
+            "joined discovery cannot authorize source switching or bilingual upgrade");
+    }
     static async Task RunShortTitleCases(){
         const string shortName="和没有信徒的女神一起攻略异世界",detail="和没有信徒的女神大人一起攻略异世界";
         const string cover="https://i0.hdslb.com/bfs/new_dyn/same.jpg";
@@ -112,6 +155,7 @@ static partial class DesktopTests {
                 hit.Analyze(release).episode==10&&new AliasIndex("81",title).Analyze(release).episode==0,
                 "cold and persisted aliases recognize full bilingual release "+title);
             if(title==nia){
+                CheckJoinedTitle(hit,full);
                 var slow=await new AliasCache("slow-"+subject.Id+".json").Resolve("81",title,default,async(_,_)=>{
                     await Task.Delay(2300);
                     return subject;

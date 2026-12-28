@@ -69,7 +69,7 @@ partial class Desk {
     internal static List<DirectRelease> ParseExtra(AliasIndex index,ExtraSite site,byte[] bytes){
         List<DirectRelease> rows=[];
         void Add(string source,string title,string hash,long size){
-            var a=index.Analyze(title);
+            var a=index.AnalyzeCandidate(title);
             if(a.episode<=0||hash.Length!=40||!hash.All(char.IsAsciiHexDigit)||hash.All(c=>c=='0'))return;
             hash=hash.ToLowerInvariant();
             rows.Add(new(source,title,hash,"","magnet:?xt=urn:btih:"+hash,a.episode,a.score,size));
@@ -102,7 +102,7 @@ partial class Desk {
                     ?.Elements().FirstOrDefault(e=>e.Name.LocalName=="infohash")?.Value.Trim().ToLowerInvariant()??"";
                 if(!Regex.IsMatch(hash,@"\A[0-9a-f]{40}\z")||hash.All(c=>c=='0'))continue;
                 long size=0;long.TryParse(item.Elements().FirstOrDefault(e=>e.Name.LocalName=="fileSize")?.Value,out size);
-                var a=index.Analyze(title);
+                var a=index.AnalyzeCandidate(title);
                 if(a.episode<=0||a.episode!=episode)continue;
                 rows.Add(new("AniBT",title,hash,"","magnet:?xt=urn:btih:"+hash,a.episode,a.score,size));
             }
