@@ -26,12 +26,13 @@ static class PlaybackPath {
         if(full.Length<LegacyMaxPath||!File.Exists(full))return full;
         string dir=Path.GetDirectoryName(full)!;
         string alias=Path.Combine(Path.GetFullPath(aliasRoot),AliasName(dir));
+        string mapped=Path.Combine(alias,Path.GetFileName(full));
+        if(mapped.Length>=LegacyMaxPath)return full;
         try{
             lock(Gate){
                 Directory.CreateDirectory(aliasRoot);
                 if(!UseAlias(alias,dir))return full;
-                string mapped=Path.Combine(alias,Path.GetFileName(full));
-                return mapped.Length<LegacyMaxPath&&File.Exists(mapped)?mapped:full;
+                return File.Exists(mapped)?mapped:full;
             }
         }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException){
             return full;
@@ -48,7 +49,7 @@ static class PlaybackPath {
         if(Exists(alias)){
             if(!IsReparse(alias))return false;
             string? existing=null;
-            try{existing=new DirectoryInfo(alias).ResolveLinkTarget(true)?.FullName;}catch(IOException){}
+            try{existing=new DirectoryInfo(alias).ResolveLinkTarget(false)?.FullName;}catch(IOException){}
             if(existing!=null&&Same(existing,target))return true;
             Directory.Delete(alias);
         }

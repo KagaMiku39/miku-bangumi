@@ -4,8 +4,11 @@ using System.Text;
 static partial class DesktopTests {
     static void RunPlaybackPathCases(){
         string aliasRoot=Path.Combine(Path.GetTempPath(),"Miku-PlaybackAlias-"+Guid.NewGuid().ToString("N"));
+        string shortAliasRoot=Path.Combine(Path.GetTempPath(),"pa-"+Guid.NewGuid().ToString("N")[..8]);
+        string junctionAliasRoot=Path.Combine(Path.GetTempPath(),"pj-"+Guid.NewGuid().ToString("N")[..8]);
         string caseRoot=Path.Combine(Host.Root,"PlaybackPath-"+Guid.NewGuid().ToString("N")[..8]);
         var aliases=new List<string>();
+        string? mediaLink=null;
         try{
             string shortDir=Directory.CreateDirectory(Path.Combine(caseRoot,"短路径 目录 & 100%")).FullName;
             string shortFile=Path.Combine(shortDir,"第 12 集 [SC_TC] & 100%.mkv");
@@ -76,11 +79,46 @@ static partial class DesktopTests {
             File.Delete(blocker);
             string missing=Path.Combine(deep,new string('缺',100)+".mkv");
             Check(PlaybackPath.ForPlayer(missing,aliasRoot)==Path.GetFullPath(missing),"missing long file is not aliased");
+
+            string edgeDir=Directory.CreateDirectory(Path.Combine(caseRoot,"Edge")).FullName;
+            string prefix=Path.GetFullPath(edgeDir)+Path.DirectorySeparatorChar;
+            if(250-prefix.Length>=8){
+                string edge259=Path.Combine(edgeDir,new string('a',259-prefix.Length-4)+".mkv");
+                string edge260=Path.Combine(edgeDir,new string('b',260-prefix.Length-4)+".mkv");
+                File.WriteAllText(edge259,"edge-259");File.WriteAllText(edge260,"edge-260");
+                Check(edge259.Length==259&&PlaybackPath.ForPlayer(edge259,shortAliasRoot)==Path.GetFullPath(edge259),"259-character path stays unchanged");
+                string edgeMapped=PlaybackPath.ForPlayer(edge260,shortAliasRoot);
+                aliases.Add(Path.GetDirectoryName(edgeMapped)!);
+                Check(edge260.Length==260&&edgeMapped.Length<PlaybackPath.LegacyMaxPath&&File.ReadAllText(edgeMapped)=="edge-260","260-character path is shortened");
+            }else Console.WriteLine("SKIP exact 259/260 boundary: base path too long");
+            string overlong=Path.Combine(edgeDir,new string('c',205)+".mkv");
+            File.WriteAllText(overlong,"overlong");
+            Check(PlaybackPath.ForPlayer(overlong,shortAliasRoot)==Path.GetFullPath(overlong),"overlong filename falls back when the mapped path is still too long");
+
+            string physical=Directory.CreateDirectory(Path.Combine(caseRoot,"physical")).FullName;
+            string chain=caseRoot;
+            foreach(string leaf in new[]{"parent-junction-"+new string('p',55),"第二段 "+new string('q',45),"第三段 "+new string('r',45)})chain=Path.Combine(chain,leaf);
+            Directory.CreateDirectory(chain);
+            mediaLink=Path.Combine(chain,"media");
+            Directory.CreateDirectory(mediaLink);
+            Check(PlaybackPath.CreateJunction(mediaLink,physical),"test can make the media folder itself a junction");
+            string junctionName=new string('v',120)+".mkv";
+            string junctionVideo=Path.Combine(mediaLink,junctionName);
+            File.WriteAllText(Path.Combine(physical,junctionName),"junction-fixture");
+            string junctionMapped=PlaybackPath.ForPlayer(junctionVideo,junctionAliasRoot);
+            aliases.Add(Path.GetDirectoryName(junctionMapped)!);
+            Check(junctionVideo.Length>=PlaybackPath.LegacyMaxPath&&junctionMapped.Length<PlaybackPath.LegacyMaxPath&&File.ReadAllText(junctionMapped)=="junction-fixture","media folder that is itself a junction is mapped safely");
+            DateTime before=Directory.GetLastWriteTimeUtc(junctionAliasRoot);
+            Thread.Sleep(250);
+            Check(PlaybackPath.ForPlayer(junctionVideo,junctionAliasRoot)==junctionMapped&&Directory.GetLastWriteTimeUtc(junctionAliasRoot)==before,"alias is reused when the media folder is itself a junction");
         }finally{
             foreach(string dir in aliases.Distinct()){
                 try{if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)Directory.Delete(dir);}catch{}
             }
-            try{if(Directory.Exists(aliasRoot))Directory.Delete(aliasRoot);}catch{}
+            try{if(mediaLink!=null&&(File.GetAttributes(mediaLink)&FileAttributes.ReparsePoint)!=0)Directory.Delete(mediaLink);}catch{}
+            foreach(string dir in new[]{aliasRoot,shortAliasRoot,junctionAliasRoot}){
+                try{if(Directory.Exists(dir))Directory.Delete(dir);}catch{}
+            }
             try{if(Directory.Exists(caseRoot))Directory.Delete(caseRoot,true);}catch{}
         }
     }
