@@ -80,6 +80,13 @@
 !/.team/relay/chain-tags.json
 !/.team/relay/chain-test.ps1
 !/.team/relay/chain.md
+!/.team/relay/auto-handoff.md
 
 # 自动需求链只保留本机运行状态，不入 Git。
 /.team/chains/
+
+# Session Handoff 的交接文档与转录只留本机，不入 Git（也不自动进 RAG）。
+**/.dsh/
+
+# 插件测试依赖只装在本机，不入 Git。
+**/node_modules/

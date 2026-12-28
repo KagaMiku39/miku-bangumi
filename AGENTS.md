@@ -2,12 +2,14 @@
 
 ## 新会话启动
 
-收到「先获取新需求」或明确接续指令后，当前 App 先执行下方同步步骤，用户无需粘贴规则。同步前不选任务。仅更新规则、讨论或查询状态时不得启动产品开发。
+收到「先获取新需求」、明确接续指令或自动交接续接提示后，当前 App 先执行下方同步步骤，用户无需粘贴规则。同步前不选任务。仅更新规则、讨论或查询状态时不得启动产品开发。
 
 1. 在规范根按下文 fetch、检查干净 main 并只快进同步。核对 `git rev-parse HEAD origin/main` 两行一致。网络、分支、工作树或版本检查失败就停，不用缓存规则开工。
-2. **同步后必须显式重读** `Get-Content -Encoding utf8 AGENTS.md,.team/NEXT.md,.team/relay/README.md,.team/relay/queue.json,.team/relay/routing.json`，包括启动时已加载过的文件。以这一版为准，核对 GitHub 在途状态、主控、预检和所选需求后才开发。不要依赖客户端在 Git 更新后自动刷新指令。
-3. 默认多端共用同一仓库，任一时刻只有一个设备上的一个 owner 写入。允许并行只读分析、检索、审查与隔离测试，禁止并行改码、自动续跑或常驻调度。同一需求链完成节点后，会话名保留已完成的 REQ 编号并追加后续编号（如 `REQ-044、REQ-045`），不得覆盖旧编号；全新需求链另起会话。详见[手册](.team/relay/README.md)和[上下文管理](.team/relay/context-cache.md)。
-4. 产品开发在同步、预检并核对无在途后运行 `pwsh -NoProfile -File .team/relay/chain.ps1 next`，按返回标题与动作执行：`start` 为新链另开会话，`continue` 留在当前链会话并保留/追加编号，`blocked` 先查原因、不跳项（`unverified` 前置只在人工核对真实完成依据后，用 `chain.ps1 confirm -CompletedReq REQ-xxx -Note '依据'` 记录本机证据，不能把台账存在当完成）。当前需求合并并同步 main 后运行 `pwsh -NoProfile -File .team/relay/chain.ps1 advance` 对账；队首或剩余成员变化需人工核对，只有已确认的换序/成员变化才用 `-Replan`。工具只读队列与台账、只写本机 `.team/chains/`，不提交、不合并、不启动 Agent，也不替代上面的预检与在途核对；缓存收益按[上下文管理](.team/relay/context-cache.md)记录。详见[自动需求链](.team/relay/chain.md)。
+2. **同步后必须显式重读** `Get-Content -Encoding utf8 AGENTS.md,.team/NEXT.md,.team/relay/README.md,.team/relay/auto-handoff.md,.team/relay/queue.json,.team/relay/routing.json`，包括启动时已加载过的文件。以这一版为准，核对 GitHub 在途状态、主控、预检和所选需求后才开发。不要依赖客户端在 Git 更新后自动刷新指令。
+3. 默认多端共用同一仓库，任一时刻只有一个设备上的一个 owner 写入。允许并行只读分析、检索、审查与隔离测试；禁止并行改码、绕过队首或在旧会话继续写入。用户 2026-12-29 已授权 DSH goal 驱动的无人值守续跑：每个需求完成并合并同步后自动开启下一个，按需交接/切换会话、压缩和调用只读复核/视觉辅助，不再逐项等待用户确认；单写者、独立复核、PR、检查、失败停链和用户暂停仍必须遵守。同一需求链完成节点后，会话名保留已完成的 REQ 编号并追加后续编号（如 `REQ-044、REQ-045`），不得覆盖旧编号；全新需求链经自动交接、在新会话确认接手后另起。详见[手册](.team/relay/README.md)、[自动交接](.team/relay/auto-handoff.md)和[上下文管理](.team/relay/context-cache.md)。
+4. 产品开发在同步、预检并核对无在途后运行 `pwsh -NoProfile -File .team/relay/chain.ps1 next`，按返回标题与动作执行：`start` 时自动 goal 会话用 `session_handoff` 交接并在新会话继续（`title` 用返回标题；自动交接不可用或失败则停下报告），`continue` 留在当前链会话并保留/追加编号（达到插件压力阈值时按提示交接），`blocked` 先查原因、不跳项（`unverified` 前置只在人工核对真实完成依据后，用 `chain.ps1 confirm -CompletedReq REQ-xxx -Note '依据'` 记录本机证据，不能把台账存在当完成）。当前需求合并并同步 main 后运行 `pwsh -NoProfile -File .team/relay/chain.ps1 advance` 对账；自动续跑不等待用户逐项确认，但队首或剩余成员变化须停下核对，只有人工已确认的换序/成员变化才用 `-Replan`。工具只读队列与台账、只写本机 `.team/chains/`，不提交、不合并、不启动 Agent，也不替代上面的预检与在途核对；缓存收益按[上下文管理](.team/relay/context-cache.md)记录。详见[自动需求链](.team/relay/chain.md)和[自动交接](.team/relay/auto-handoff.md)。
+
+无人值守时以当前 goal 为唯一续跑权威：不创建第二个 goal、不恢复 handed-off 的旧 goal、不在旧会话继续写入；自动交接后新会话先读交接文档再继续。调用 `session_handoff` 时让它成为该 step 唯一工具，不在同一批并行其他工具；交接后旧会话后续工具由插件拒绝，当前 turn 只收尾并写会话日志。自动 PR 合并只在已审 head、检查与独立只读复核通过、基线/队列未变时按仓库规则执行，不自动改范围/换序/跳项/切主控、部署安装版或改账号凭据。完整流程与停止条件见[自动交接](.team/relay/auto-handoff.md)。
 
 Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/relay/pilot.md)，代码审查由 DSH 只读辅助、UI 设计与视觉审查调用 MiniMax；调用规则、输入范围和回退见 pilot 与 review。产品开发，每项执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，不跳项、不代写、不自动切主控；在途 PR 只由分支 owner 继续。用户明确指定的规则维护独立走 PR，执行无 -Agent 的状态预检和主控检查，核对无冲突在途，不得借此接产品任务。
 
