@@ -106,8 +106,11 @@ partial class Desk {
                 var (rows,error)=result;
                 if(IsDisposed||quit)return;
                 if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){note="追番已取消";continue;}
-                if(single==null&&skipRemoved)sub.LastAttemptUtc=DateTime.UtcNow;
-                sub.LastError=error;
+                // Only a subscription sync check owns the timer's retry state;
+                // a one-off or manual selection must not move LastAttemptUtc or
+                // clear a pending partial error.
+                bool syncCheck=single==null&&skipRemoved;
+                if(syncCheck){sub.LastAttemptUtc=DateTime.UtcNow;sub.LastError=error;}
                 if(rows.Count==0){
                     if(error.Length>0){failed++;note="检索失败，请稍后重试";}else{unavailable++;note="暂无可下载的剧集";}
                     continue;
@@ -145,7 +148,7 @@ partial class Desk {
                 if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){note="追番已取消";continue;}
                 status.Text="正在添加 · "+sub.Title;
                 try{await ConnectForQueue();}
-                catch(Exception ex){status.Text="下载器连接失败 · "+Sync.Explain(ex);return;}
+                catch(Exception ex){if(syncCheck)DirectStore.Save();status.Text="下载器连接失败 · "+Sync.Explain(ex);return;}
                 int before=state.Jobs.Count;
                 sub.LastError="";
                 await AddDirectReleases(sub,skipRemoved?choices.OrderByDescending(r=>r.Episode):choices,
@@ -156,7 +159,7 @@ partial class Desk {
                 added+=state.Jobs.Count-before;
                 if(skipRemoved&&state.Jobs.Count>before)newHeads.Add(id+"-"+choices.Max(r=>r.Episode));
                 if(sub.LastError.Length>0){note=sub.LastError;failed++;}
-                else if(error.Length>0){sub.LastError=error;note=error;failed++;}
+                else if(error.Length>0){if(syncCheck)sub.LastError=error;note=error;failed++;}
                 else if(state.Jobs.Count==before)note="该资源已在列表中";
             }
             if(single==null)DirectStore.Save();

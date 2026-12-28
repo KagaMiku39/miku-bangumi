@@ -46,26 +46,36 @@ partial class Desk {
             DesktopTests.Check(qb.AddAttempts.Count==before&&sub.LastError==partial&&desk.state.Jobs.Count==4&&
                 desk.status.Text.Contains("未添加")&&desk.status.Text.Contains(partial)&&!desk.status.Text.Contains("已是最新"),
                 "REQ-013 repeated manual sync keeps the partial error visible instead of claiming up to date");
-            // 3) The recorded error drives the timer backoff: no check before
-            // two minutes, then one clean retry fills the gap and clears it.
-            desk.initialFollowCheck=false;
+            // 3) A manual check records LastAttemptUtc: a stale timer must not
+            // refetch immediately after the click, and the recorded error then
+            // drives the two-minute backoff.
+            sub.LastAttemptUtc=DateTime.UtcNow.AddMinutes(-20);
             int checks=lookups;
+            desk.P54PumpTask(desk.RefreshAll(),"manual partial error with stale timer");
+            desk.initialFollowCheck=false;
+            desk.P54PumpTask(desk.SyncDirect(),"timer right after manual partial error");
+            DesktopTests.Check(lookups==checks+1&&sub.LastAttemptUtc>DateTime.UtcNow.AddSeconds(-10),
+                "REQ-013 a manual check records the attempt so a stale timer does not refetch immediately");
+            int afterManual=lookups;
+            // 4) The recorded error drives the timer backoff: no check before
+            // two minutes, then one clean retry fills the gap and clears it.
             sub.LastAttemptUtc=DateTime.UtcNow.AddSeconds(-60);
             desk.P54PumpTask(desk.SyncDirect(),"timer before backoff");
-            DesktopTests.Check(lookups==checks,"REQ-013 recorded partial error keeps the two-minute timer backoff");
+            DesktopTests.Check(lookups==afterManual,"REQ-013 recorded partial error keeps the two-minute timer backoff");
             rows=Releases(1,5);error="";
             sub.LastAttemptUtc=DateTime.UtcNow.AddMinutes(-3);
             desk.P54PumpTask(desk.SyncDirect(),"timer after partial recovery");
-            DesktopTests.Check(lookups==checks+1&&sub.LastError==""&&desk.state.Jobs.ContainsKey(id+"-4")&&desk.state.Jobs.Count==5,
+            DesktopTests.Check(lookups==afterManual+1&&sub.LastError==""&&desk.state.Jobs.ContainsKey(id+"-4")&&desk.state.Jobs.Count==5,
                 "REQ-013 timer retry after a partial failure adds the missing episode and clears the error");
-            // 4) A clean manual check moves the next check out to the normal
+            // 5) A clean manual check moves the next check out to the normal
             // interval instead of letting the timer refetch right away.
+            sub.LastAttemptUtc=DateTime.UtcNow.AddMinutes(-20);
             desk.P54PumpTask(desk.RefreshAll(),"manual clean sync");
             checks=lookups;
             desk.P54PumpTask(desk.SyncDirect(),"timer after clean manual sync");
             DesktopTests.Check(lookups==checks&&desk.status.Text.Contains("已是最新"),
                 "REQ-013 a clean manual sync schedules the next timer check at the normal interval");
-            // 5) No rows at all: keep the lookup error; a later clean empty
+            // 6) No rows at all: keep the lookup error; a later clean empty
             // result clears it and reports no available episode.
             DirectStore.All.Clear();desk.state.Jobs.Clear();
             string id2="860200002",name2="全源失败";
