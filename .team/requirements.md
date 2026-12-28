@@ -44,6 +44,16 @@ pc-b 在冻结 head 上复验。dotnet build Tests/Desktop -c Release 零警告�
 ## REQ-010 自动同步、手动补集和连续更新
 下载可靠性重点，待端到端验收。G1:22,66–69,83–84,103,125，D1:1,5，D4:2–3，M:59,61。d5f1636 已加开关。手动同步应检查并启动应补的下载；关闭自动后仍可手动，暂停下载与暂停同步独立。验证重启保留、一次新增 1/2/K 集、部分源失败、重复点按、无重复任务、不误补历史。区分真正订阅和一次性任务。
 
+**P1 下载受阻（手动同步漏集），已修复并隔离验收，待实网/安装版复验。** 2026-12-29 在 main `ad91ca6` 复核：`立即同步` 走 `DownloadDirectAvailable(skipRemoved:true)` → `ManualChoices` 的 latest-only 路径。自动同步关闭后累计 K 集新番时，手动同步只补最新一集；再次点击因最新集已在列表而提示“已是最新”，其余新集继续漏掉；同时忽略 `IncludeCurrent=false`（“追番并选集…”未选当前集时，手动同步会补回该集）。同一根因：手动同步复用了手动选集的选择器，而不是自动追番的边界规则。
+
+修复（分支 `pc-b-dsh-req-010`）：`ManualEpisodes.cs` 新增 `SyncChoices`；`立即同步` 与追番当前集路径在 `Baseline>=0` 时按 `Baseline`、`prefs.LatestOnly` 选择所有越界新集，过滤已有任务与 `Dismissed`，仅当 `IncludeCurrent` 为真且无越界新集时才回退当前集；`Baseline<0` 维持原 latest-only，不误补历史；追番路径新增任务按集号降序提交（与自动同步一致）。未改自动同步 `SyncDirect`、队列顺序、路由或安装版。
+
+红→绿回归：新增 `Tests/Desktop/SyncAcceptanceTests.cs` 并在 DesktopTests 末尾调用。修复前首个新断言即失败（“manual sync catches up every missed episode newest first with auto sync off”）；修复后 Desktop 全量 1380 项通过（原 1366 + 14 项新断言），Release 构建零警告零错误。覆盖：自动同步关闭时手动补 K=3 集且最新优先、状态报告新增数、重复点击不重复/不补历史、只追最新集仍只补最新、选集追番不补未选当前集而后续新集仍可越界添加、部分源失败时先添加已找到的集合并于源恢复后只补缺集、一次性任务不进入订阅且手动同步不查询/不添加其旧集、未确认边界/已有与 Dismissed/最新集限制等选择器边界。相邻回归：Downloader 41、Feed 49、TorrentGuard 8 接受+163 拒绝、YucCalendar 21、PublicRssCache 8/8 通过；`MikanDesk` 与 Desktop Release 构建零警告零错误（红/绿/相邻日志保存在本机 `.dsh/`，不入 Git）。未访问真实片源/下载器，未部署；实网与安装版端到端验收仍待，交接时需补真实同步记录。
+
+验收对照（REQ-010 清单）：关闭自动仍可手动 → `SyncSwitchTests` 与本测试；暂停下载与暂停同步独立、手动同步恢复全局暂停 → `CalendarDownloadTests`、`SyncSwitchTests`；重启保留 → `Phase54DailyCatchup`（重建 Desk 后 `State.Read` 恢复原有任务，重启后仅补新集）、`CalendarDownloadTests`；一次新增 1/2/K 集 → `Phase54DailyCatchup`（逐日 1/2/5/0/3/1/4/2 集）与本测试（手动 K=3）；部分源失败 → `Phase54SyncFailureIsolation`、`BaselineTests` 与本测试（手动）；重复点按/无重复任务 → 本测试、`Phase54DailyCatchup` 空转 tick、`DirectAddTests`；不误补历史 → 本测试与既有边界断言；区分真正订阅和一次性任务 → `CalendarDownloadTests` 与本测试（一次性任务不进入订阅、手动同步不查询/不添加其旧集）。
+
+残留（未在本次扩大范围）：`Baseline<0`（边界未确认，如追番时查询失败，或未开播且自动同步关闭）时，手动同步仍按原 latest-only 只补最新一集、不自动建立边界，以避免把“查询失败但已有历史”误当新集补下；实网/安装版复验前需确认用户订阅的 `Baseline`，如需覆盖另开项。手动同步遇到部分源错误时仍只添加已找到集合并依赖用户再次点击补齐，不保留 `LastError` 或定时重试；该错误可见性/退避归 REQ-013 处理。`SyncDirect` 的既有差异（首集修复 839940559 仅自动同步触发、双语升级仅无新集时考虑、`newHeads` 取最新集）本次未改，均非本 PR 引入。
+
 ## REQ-011 第 1 集漏下与通用补洞
 特例已修，通用策略待定。D1:5–6，G1:104,118。69af8e1 针对《名侦探 光之美少女》指定订阅一次性回查第 1 集。字体压缩包校验、检索边界和手动选集是不同环节。核对 ManualEpisodes.cs、DirectSync.cs、Ep1RepairTests.cs。验证已存在、已忽略、失败重试、重启不重复。不可推断所有老集会自动补齐，也不要擅自扩大范围。
 

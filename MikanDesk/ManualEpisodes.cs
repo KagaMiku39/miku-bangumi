@@ -55,6 +55,20 @@ partial class Desk {
         selected.RemoveAll(r=>exists(r.Episode)||skipRemoved&&(r.Episode<sub.Baseline||sub.Dismissed.Contains(r.Episode)));
         return selected;
     }
+    // "立即同步" is the timer's catch-up, not the manual "追番并下最新集" click:
+    // with a confirmed boundary it starts every episode past that boundary
+    // (unless "只追最新集" is on) and only falls back to the current episode
+    // when IncludeCurrent allows it. An unconfirmed baseline keeps the old
+    // latest-only behavior and never backfills history.
+    internal static List<DirectRelease> SyncChoices(DirectSubscription sub,List<DirectRelease> rows,
+        Func<IEnumerable<DirectRelease>,DirectRelease> best,bool latestOnly,Func<int,bool> exists){
+        if(sub.Baseline<0)return ManualChoices(sub,rows,best,true,true,exists);
+        var selected=ChooseEpisodes(rows,best,sub.Baseline,latestOnly)
+            .Where(r=>!exists(r.Episode)&&!sub.Dismissed.Contains(r.Episode)).ToList();
+        if(selected.Count==0&&sub.IncludeCurrent&&sub.Baseline>0)
+            selected=ManualChoices(sub,rows,best,true,true,exists);
+        return selected;
+    }
     // One-off, user-requested repair for the followed show whose first episode
     // is missing. Only this subscription is opted in; no other show or older
     // episode changes its automatic-sync boundary.
@@ -97,7 +111,9 @@ partial class Desk {
                     continue;
                 }
                 bool Exists(int ep)=>state.Jobs.ContainsKey(id+"-"+ep);
-                var choices=ManualChoices(sub,rows,BestDirectRelease,!all&&!choose,skipRemoved,Exists);
+                var choices=skipRemoved&&!all&&!choose
+                    ?SyncChoices(sub,rows,BestDirectRelease,prefs.LatestOnly.Contains(id),Exists)
+                    :ManualChoices(sub,rows,BestDirectRelease,!all&&!choose,skipRemoved,Exists);
                 if(skipRemoved&&rows.Max(r=>r.Episode)<sub.Baseline){unavailable++;note="暂未找到最新集";continue;}
                 if(skipRemoved&&choices.Count==0)ConsiderBilingual(sub,rows,upgrades);
                 int[] gaps=[];
@@ -123,7 +139,8 @@ partial class Desk {
                 catch(Exception ex){status.Text="下载器连接失败 · "+Sync.Explain(ex);return;}
                 int before=state.Jobs.Count;
                 sub.LastError="";
-                await AddDirectReleases(sub,choices,skipRemoved?JobOrigin.AutoFollow:JobOrigin.DirectSelection,detached:single!=null,userInitiated:true,alternatives:rows);
+                await AddDirectReleases(sub,skipRemoved?choices.OrderByDescending(r=>r.Episode):choices,
+                    skipRemoved?JobOrigin.AutoFollow:JobOrigin.DirectSelection,detached:single!=null,userInitiated:true,alternatives:rows);
                 if(all||state.Jobs.Count>before){
                     ScheduleExtras(id,Math.Max(sub.Baseline,rows.Max(x=>x.Episode)));state.Save();
                 }
