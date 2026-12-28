@@ -743,7 +743,7 @@ sealed class StreamCoordinator : IDisposable {
             if(sessions.TryGetValue(hash,out var existing)){
                 await existing.EvaluateAsync(CancellationToken.None);
                 await TryLaunchAsync(existing);
-                return new StreamStart(true,existing.Launched?"已开始边下边看":existing.Label());
+                return new StreamStart(true,existing.Launched?"已开始边下边看":"边下边看 · "+existing.Label());
             }
             folder=Path.GetFullPath(folder);
             if(!StreamFiles.FolderSafe(root,folder))return new StreamStart(false,"下载目录不在媒体库内或包含链接，无法边下边看，将继续普通下载。");
@@ -787,7 +787,7 @@ sealed class StreamCoordinator : IDisposable {
             sessions[hash]=session;
             await session.EvaluateAsync(CancellationToken.None);
             await TryLaunchAsync(session);
-            return new StreamStart(true,session.Launched?"已开始边下边看":session.Label());
+            return new StreamStart(true,session.Launched?"已开始边下边看":"边下边看 · "+session.Label());
         }finally{gate.Release();}
     }
 

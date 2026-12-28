@@ -1,0 +1,119 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+
+// REQ-042: desk-level streaming wiring against a fake qB Web API. Real sockets
+// are the loopback range server; the player is only PreviewPlayback, so no
+// PotPlayer/VLC window, user data or real download is touched.
+sealed class StreamingDeskQb : HttpMessageHandler {
+    internal string Hash="",Folder="",Name="video.mkv";
+    internal int PieceSize=256<<10;internal long FileSize=8<<20;internal int Pieces=32;
+    internal int[] States=Fixtures.States(32,0,1,2,3);
+    internal string State="downloading";internal double Progress=0;
+    internal bool Seq,First,Present=true;
+    internal int ToggleSeq,ToggleFirst,Adds,Starts,Stops;
+    internal Transfer Row()=>new(Hash,"测试",State,Progress,0,Path.Combine(Folder,Name),Folder,FileSize,seq_dl:Seq,f_l_piece_prio:First);
+    static HttpResponseMessage Text(string s)=>new(HttpStatusCode.OK){Content=new StringContent(s,Encoding.UTF8,"text/plain")};
+    static HttpResponseMessage Json(string s)=>new(HttpStatusCode.OK){Content=new StringContent(s,Encoding.UTF8,"application/json")};
+    static HttpResponseMessage Fail(HttpStatusCode c)=>new(c){Content=new StringContent("err",Encoding.UTF8,"text/plain")};
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){
+        string path=request.RequestUri!.AbsolutePath;
+        if(path=="/app/version")return Text("5.3.1");
+        if(path=="/auth/login")return Text("Ok.");
+        if(path=="/torrents/info")return Json(Present?JsonSerializer.Serialize(new[]{Row()}):"[]");
+        if(path=="/torrents/files")return Present?Json(JsonSerializer.Serialize(new[]{new TorrentFile(0,Name,FileSize,Progress,1)})):Fail(HttpStatusCode.NotFound);
+        if(path=="/torrents/properties")return Present?Json(JsonSerializer.Serialize(new TorrentProperties(PieceSize,FileSize,Pieces))):Fail(HttpStatusCode.NotFound);
+        if(path=="/torrents/pieceStates")return Present?Json(JsonSerializer.Serialize(States)):Fail(HttpStatusCode.NotFound);
+        if(path is "/torrents/toggleSequentialDownload" or "/torrents/toggleFirstLastPiecePrio"){
+            await request.Content!.ReadAsStringAsync(ct);
+            if(path.EndsWith("toggleSequentialDownload",StringComparison.Ordinal)){Seq=!Seq;ToggleSeq++;}else{First=!First;ToggleFirst++;}
+            return Text("Ok.");
+        }
+        if(path=="/torrents/add"){Adds++;return Text("Fails.");}
+        if(path=="/torrents/start"){Starts++;return Text("Ok.");}
+        if(path=="/torrents/stop"){Stops++;return Text("Ok.");}
+        throw new InvalidOperationException("unexpected fake qB request "+path);
+    }
+}
+
+partial class Desk {
+    static void StreamPump(Task task){
+        var watch=Stopwatch.StartNew();
+        while(!task.IsCompleted){Application.DoEvents();if(watch.ElapsedMilliseconds>10000)throw new TimeoutException();Thread.Sleep(1);}
+        task.GetAwaiter().GetResult();
+    }
+    internal static void ExerciseStreamingDesk(){
+        string name="边看测试";
+        string folder=Path.Combine(Host.Root,Feed.FolderName(name));
+        Directory.CreateDirectory(folder);
+        string hash=new string('e',40);
+        string key="960300000-1";
+        byte[] data=Fixtures.Mkv(8<<20,256<<10,false);
+        File.WriteAllBytes(Path.Combine(folder,"video.mkv.!qB"),data);
+        var qb=new StreamingDeskQb{Hash=hash,Folder=folder};
+        using var http=new HttpClient(qb){BaseAddress=new Uri("http://fake.invalid/")};
+        using var desk=new Desk(new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
+        desk.ShowInTaskbar=false;desk.Opacity=0;desk.Show();
+        try{
+            desk.state.Jobs.Clear();desk.state.ExternalJobs.Clear();desk.state.DownloadsPaused=false;desk.prefs.Resume.Clear();
+            desk.state.Jobs[key]=new Job(key,name,1,"测试发布",hash,folder);
+            desk.tasks=new(){[hash]=qb.Row()};
+            string played="";
+            desk.PreviewPlayback=url=>played=url;
+            desk.Switch(false);
+            var start=desk.Play(hash);StreamPump(start);
+            DesktopTests.Check(start.GetAwaiter().GetResult()&&desk.status.Text.Contains("边下边看"),
+                "REQ-042 Enter on an unfinished task enters 边下边看 and reports it");
+            DesktopTests.Check(qb.Seq&&qb.First&&qb.ToggleSeq==1&&qb.ToggleFirst==1&&qb.Starts==0&&qb.Stops==0&&qb.Adds==0,
+                "REQ-042 desk entry toggles only the two download flags and never starts/stops/adds");
+            desk.Render();
+            var row=desk.jobs.Items.Cast<ListViewItem>().Single(i=>i.Name==hash);
+            DesktopTests.Check(row.SubItems[2].Text=="正在缓冲","REQ-042 download list shows 正在缓冲 while the start window is missing");
+            qb.States=Fixtures.States(32,Enumerable.Range(0,16).ToArray());
+            desk.tasks=new(){[hash]=qb.Row()};
+            StreamPump(desk.Streams.TickAsync(desk.tasks));
+            DesktopTests.Check(played.StartsWith("http://127.0.0.1:")&&played.EndsWith("/video.mkv")&&played.Contains(hash),
+                "REQ-042 the ready task auto-launches the loopback URL through the player preview");
+            desk.Render();
+            row=desk.jobs.Items.Cast<ListViewItem>().Single(i=>i.Name==hash);
+            DesktopTests.Check(row.SubItems[2].Text=="可播放","REQ-042 download list shows 可播放 once the start window is verified");
+            var menu=desk.jobs.ContextMenuStrip!.Items.Cast<ToolStripItem>().Select(i=>i.Text).ToArray();
+            DesktopTests.Check(menu.Contains("退出边看"),"REQ-042 downloads context menu offers 退出边看");
+            row.Selected=true;
+            var leave=desk.Act("leave");StreamPump(leave);
+            DesktopTests.Check(!desk.Streams.Has(hash)&&!qb.Seq&&!qb.First&&qb.ToggleSeq==2&&qb.ToggleFirst==2,
+                "REQ-042 退出边看 closes the session and restores the flags it changed");
+            DesktopTests.Check(desk.status.Text.Contains("已退出边看"),"REQ-042 退出边看 is reported in the status line");
+            // Global pause must not be bypassed by streaming.
+            desk.state.DownloadsPaused=true;
+            qb.States=Fixtures.States(32,0,1,2,3);
+            int toggles=qb.ToggleSeq+qb.ToggleFirst;
+            var paused=desk.Play(hash);StreamPump(paused);
+            DesktopTests.Check(!paused.GetAwaiter().GetResult()&&desk.status.Text.Contains("全局暂停")&&toggles==qb.ToggleSeq+qb.ToggleFirst&&!desk.Streams.Has(hash),
+                "REQ-042 global pause refuses streaming without changing any flag");
+            desk.state.DownloadsPaused=false;
+            // External tasks keep normal download/completed playback.
+            desk.state.ExternalJobs[hash]="X";
+            var external=desk.Play(hash);StreamPump(external);
+            DesktopTests.Check(!external.GetAwaiter().GetResult()&&desk.status.Text.Contains("不支持边下边看"),"REQ-042 external tasks are not streamed");
+            desk.state.ExternalJobs.Clear();
+            // Unsupported container falls back before touching qB flags.
+            File.WriteAllBytes(Path.Combine(folder,"video.mkv.!qB"),Fixtures.Pattern(8<<20));
+            qb.States=Fixtures.States(32,0,1,2,3);
+            toggles=qb.ToggleSeq+qb.ToggleFirst;
+            var bad=desk.Play(hash);StreamPump(bad);
+            DesktopTests.Check(!bad.GetAwaiter().GetResult()&&desk.status.Text.Contains("继续下载")&&toggles==qb.ToggleSeq+qb.ToggleFirst&&!qb.Seq&&!qb.First,
+                "REQ-042 unsupported container keeps normal download and leaves qB flags alone");
+            // Host.PlayStream passes the URL rather than a library path and attaches existing subtitles.
+            ProcessStartInfo? psi=null;
+            string sub=Path.Combine(folder,"video.chs.ass");
+            Host.PlayStream("http://127.0.0.1:12345/miku/token/x/video.mkv","PotPlayer",new[]{sub},p=>{psi=p;return null;});
+            bool handed=psi!=null&&(psi.UseShellExecute?psi.FileName=="http://127.0.0.1:12345/miku/token/x/video.mkv":
+                psi.ArgumentList.Count>=1&&psi.ArgumentList[0]=="http://127.0.0.1:12345/miku/token/x/video.mkv"&&
+                psi.ArgumentList.Any(a=>a.EndsWith("video.chs.ass")&&(a.StartsWith("/sub=")||a.StartsWith("--sub-file="))));
+            DesktopTests.Check(handed,"REQ-042 Host.PlayStream hands over the stream URL and attaches an existing subtitle path");
+        }finally{desk.Hide();}
+    }
+}

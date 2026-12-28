@@ -557,6 +557,7 @@ static partial class DesktopTests {
         Desk.ExerciseSearchErrorRetention();
         Desk.ExercisePauseConsistency();
         ExerciseHostLibraryPath();
+        Desk.ExerciseStreamingDesk();
         Console.WriteLine("Desktop tests passed "+passed);
     }
 }

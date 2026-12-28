@@ -326,7 +326,10 @@ partial class Desk:Form{
             var snapshot=tasks.GetValueOrDefault(j.Hash);
             bool mismatch=!j.Local&&snapshot!=null&&!Same(j.Folder,snapshot.save_path);
             var meanRate=speeds.Live(j.Hash);
-            var stamp=new PaintedJob(j,shownName,mismatch?"different-folder":snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
+            // The streaming phase is part of the paint stamp: without it a label
+            // change (正在缓冲/可播放/等待数据) would keep the cached row text.
+            var streamLabel=!j.Local&&snapshot!=null&&snapshot.progress<1&&streams?.Has(j.Hash)==true?streams.Label(j.Hash):null;
+            var stamp=new PaintedJob(j,shownName,mismatch?"different-folder":streamLabel??snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
                 snapshot?.dlspeed??0,snapshot?.progress??0,movable.Contains(j.Hash)?DisplayPriority(j.Hash):0,snapshot?.num_seeds??0,snapshot?.num_leechs??0,
                 movable.Contains(j.Hash),state.ExternalJobs.ContainsKey(j.Hash),Night,meanRate,ForeColor);
             bool sameIndex=wanted.Count<current.Count&&current[wanted.Count].Name==j.Hash;
@@ -345,10 +348,7 @@ partial class Desk:Form{
             }else if(busy || !viewChecked)msg="获取状态中";
             if(mismatch)msg="目录不符 · 未接管";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";
-            if(!j.Local&&!state.ExternalJobs.ContainsKey(j.Hash)&&snapshot!=null&&snapshot.progress<1&&streams?.Has(j.Hash)==true){
-                var label=streams.Label(j.Hash);
-                if(label!=null)msg=label;
-            }
+            if(streamLabel!=null&&!state.ExternalJobs.ContainsKey(j.Hash))msg=streamLabel;
             if(movable.Contains(j.Hash))msg=$"↕ {DisplayPriority(j.Hash)} · {msg}";
             string number=j.ExtraLabel??j.Episode.ToString("00");
             if(j.MainVideo!=null&&snapshot?.progress<1)msg="补充 · "+msg;
