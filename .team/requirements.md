@@ -239,7 +239,7 @@ pc-b 冻结提交 Release 构建零警告零错误。Verify.ps1 的 ASS、SRT �
 
 2026-12-28 REQ-040 补充 [整项路由与验收](relay/pilot.md)。原作者串行清完四个旧 PR 后，REQ-003 归 minimax，REQ-014 归 dsh，其余默认 codex。预检和模拟队列见 [测试](relay/test.ps1)。两项均未启动，实际模型、成本、交接和用户验收待记录。扩大范围和并行另议。
 
-REQ-040 [DSH 只读辅助审查](relay/review.md) 已有材料生成（74a2b33），本轮补回包与范围、版本、验收绑定及[反例测试](relay/review-test.ps1)。pc-b 桌面端在运行，隔离命令行虚构反例预检缺少独立认证，未发送项目差异，真实回包待验。优先在下一次具备隔离条件的 Codex 风险改动首测后试用，记录可复现发现、误报、耗时与两端用量。owner 负责复验及合并。MiniMax 仍为 REQ-003 整项试点，DSH 的 REQ-014 归属不变。
+REQ-040 [DSH 只读辅助审查](relay/review.md) 已接通。pc-b 复用原生 CLI 及凭据模板，解决默认 headless 认证缺失。首次双文件请求 90 秒超时。缩至 431bdc6 的 review-test.ps1 后真实回包匹配，采纳一条测试隔离建议。以空目录屏蔽真实客户端，移除版本检查的临时副本仍无法调用 CLI。仅代表该历史范围，后续修改由 Codex 复验。耗时收益、两端用量与跨端兼容待测。保留 [离线测试](relay/review-test.ps1) 与 owner 复验。MiniMax 仍负责 REQ-003，DSH 仍负责 REQ-014。
 
 ### REQ-040 补充 · 下载与正常使用故障优先
 
