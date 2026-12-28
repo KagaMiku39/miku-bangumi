@@ -220,3 +220,15 @@ pc-b 在冻结 head 上复验。dotnet build Tests/Desktop -c Release 零警告�
 2026-12-28 REQ-040 补充 [整项路由与验收](relay/pilot.md)。原作者串行清完四个旧 PR 后，REQ-003 归 minimax，REQ-014 归 dsh，其余默认 codex。预检和模拟队列见 [测试](relay/test.ps1)。两项均未启动，实际模型、成本、交接和用户验收待记录。扩大范围和并行另议。
 
 REQ-040 补充 [DSH 只读辅助审查](relay/review.md)。Codex 独占开发、测试及合并，DSH 只看固定版本的最小材料，可与同项开发重叠。用户主要反馈 UI 和使用体验。材料生成边界见 [测试](relay/review-test.ps1)。原队列与整项归属不变。真实隔离审查、节省时间、两端 token 与缓存命中率待对照验证。
+
+### REQ-040 补充 · 下载与正常使用故障优先
+
+按 [开发规范](../AGENTS.md) 执行。P0 数据损失或普遍不可用先止损，P1 下载和正常使用关键阻断优先修复，P2 有绕行办法的功能故障仍排在 P3 工程优化、P4 新功能、P5 纯视觉微调之前。每次改排期写明影响和依据。每个 Bug 在所属 REQ 记录级别、复现、根因、回归和残余风险，证据不足标待调查，不能仅凭合入认定实机通过。
+
+本轮保留旧 PR 和两个固定试点。试点后先验 REQ-010 的漏集、重复提交，再验 REQ-013 的慢源超时、部分结果丢失和主界面响应，均排在 REQ-004 图标调整之前。待验风险不等同已复现故障。验收以队列顺序、原路由测试、故障隔离样例和关联回归为准。
+
+依据与取舍（P0–P5 为本项目约定）：
+
+- [Linux.do 回归讨论](https://linux.do/t/topic/1377036) 提醒按优先级逐项修复并验证旧功能，作为社区经验。
+- [KubeVela 分诊](https://github.com/kubevela/community/blob/main/ISSUE_TRIAGE.md) 分开处理紧迫性和待调查状态。[VS Code 开发流程](https://github.com/microsoft/vscode/wiki/Development-Process) 在迭代中优先处理关键问题。这里沿用单写入者队列。
+- [qBittorrent 缺陷模板](https://github.com/qbittorrent/qBittorrent/blob/master/.github/ISSUE_TEMPLATE/bug_report.yml) 要求确认版本和复现步骤。本项目另查下载任务、文件与重启后状态。
