@@ -46,16 +46,18 @@ static class YucCalendar {
     internal static List<YucEntry> Parse(string html,int season=0){
         var daily=ParseDaily(html);
         var detailed=ParseDetailed(html);
-        if(daily.Count==0)return detailed;
-        if(detailed.Count==0)return daily;
         // A page can contain both layouts (the daily schedule plus the full
         // detailed list). Keep the daily rows first and append only cards that
-        // are not already present by normalized title or public cover.
+        // are not already present by normalized title or public cover. The
+        // same dedup also collapses duplicates inside the detailed list.
         var keys=new HashSet<string>(daily.Select(x=>TitleMatch.Key(x.Title)),StringComparer.Ordinal);
         var covers=new HashSet<string>(daily.Where(x=>x.Cover.Length>0).Select(x=>x.Cover),StringComparer.Ordinal);
         var merged=new List<YucEntry>(daily);
-        foreach(var entry in detailed)
-            if(!keys.Contains(TitleMatch.Key(entry.Title))&&!(entry.Cover.Length>0&&covers.Contains(entry.Cover)))merged.Add(entry);
+        foreach(var entry in detailed){
+            string key=TitleMatch.Key(entry.Title);
+            if(keys.Contains(key)||(entry.Cover.Length>0&&covers.Contains(entry.Cover)))continue;
+            merged.Add(entry);keys.Add(key);if(entry.Cover.Length>0)covers.Add(entry.Cover);
+        }
         return merged;
     }
     static List<YucEntry> ParseDaily(string html){
@@ -109,7 +111,7 @@ static class YucCalendar {
         for(int m=0;m<markers.Count;m++){
             int start=markers[m].Index+markers[m].Length;
             int end=m+1<markers.Count?markers[m+1].Index:html.Length;
-            if(future>=0&&future<end)end=future;
+            if(future>=start&&future<end)end=future;
             if(end<=start)continue;
             if(EntryFromCard(html.Substring(start,end-start),out var entry))result.Add(entry);
         }
@@ -118,7 +120,6 @@ static class YucCalendar {
     static List<YucEntry> ParseCardsByTitle(string html){
         var result=new List<YucEntry>();
         var titles=Regex.Matches(html,@"<td[^>]*class=[""'][^""']*\btitle_main_r\b[^""']*[""'][^>]*>(.*?)</td>",Opt,TimeSpan.FromSeconds(1));
-        int future=html.IndexOf("future_intro_",StringComparison.Ordinal);
         for(int i=0;i<titles.Count;i++){
             int start=titles[i].Index,previous=i>0?titles[i-1].Index:-1;
             int marker=html.LastIndexOf("<!--#",start,StringComparison.Ordinal);
@@ -127,7 +128,8 @@ static class YucCalendar {
             // Without a boundary after the previous card, do not borrow its cover.
             if(boundary<=previous||start-boundary>2500)boundary=start;
             int end=i+1<titles.Count?titles[i+1].Index:html.Length;
-            if(future>=0&&future<end)end=future;
+            int nextFuture=html.IndexOf("future_intro_",start,StringComparison.Ordinal);
+            if(nextFuture>=0&&nextFuture<end)end=nextFuture;
             if(end<=start)continue;
             if(EntryFromCard(html.Substring(boundary,end-boundary),out var entry))result.Add(entry);
         }

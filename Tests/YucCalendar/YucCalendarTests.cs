@@ -49,6 +49,13 @@ static class YucCalendarTests {
             +"<div style=\"float:left\"></div><div><table><tr><td class=\"title_main_r extra\"><p class=\"title_cn_r1\">无标记条目</p></td></tr></table></div>";
         var partialRows=YucCalendar.Parse(partial,202701);
         Check(partialRows.Count==2&&partialRows[0].Title=="有标记条目"&&partialRows[0].Cover.EndsWith(hash+".jpg")&&partialRows[0].Day==5&&partialRows[1].Title=="无标记条目"&&partialRows[1].Cover==""&&partialRows[1].Updated==""&&partialRows[1].Day==0,"unmarked card without cover or broadcast keeps its own data");
+        var futureRows=YucCalendar.Parse("<p class=\"future_intro_\">说明</p>"+detailed,202701);
+        Check(futureRows.Count==2&&futureRows[0].Title=="新番甲 第二行","future_intro text before cards does not truncate the detailed list");
+        string dupCards="<!--#A01--><div style=\"float:left\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash+".jpg\"></div><table><tr><td class=\"title_main_r\"><p class=\"title_cn_r\">重复标题</p></td></tr><tr><td><p class=\"broadcast_r\">1/8周五深夜</p></td></tr></table>"
+            +"<!--#A02--><div style=\"float:left\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash2+".jpg\"></div><table><tr><td class=\"title_main_r\"><p class=\"title_cn_r\">重复标题</p></td></tr></table>"
+            +"<!--#A03--><div style=\"float:left\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash+".jpg\"></div><table><tr><td class=\"title_main_r\"><p class=\"title_cn_r\">同封面不同名</p></td></tr></table>";
+        var dupRows=YucCalendar.Parse(dupCards,202701);
+        Check(dupRows.Count==1&&dupRows[0].Title=="重复标题"&&dupRows[0].Cover.EndsWith(hash+".jpg"),"detailed-only duplicate title or cover keeps the first card");
         Check(TitleMatch.Key("为美好的世界献上祝福！ 第三季")==TitleMatch.Key("为美好的世界献上祝福! 3rd Season"),"season forms normalize together");
         Check(TitleMatch.Key("MIX Season 2")==TitleMatch.Key("MIX 第2季"),"season word normalizes");
         Check(TitleMatch.Key("作品 Part.2")==TitleMatch.Key("作品 第二期"),"part normalizes to season");
