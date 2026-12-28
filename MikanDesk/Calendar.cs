@@ -269,6 +269,7 @@ partial class Desk {
                         if(!token.IsCancellationRequested){rows=items.OrderBy(a=>a.Day==0?8:a.Day).ToArray();Filter();}
                     });
                     var result=await Task.Run(()=>YucFeed.Read(requested,token,preview.Report,mikan),token);
+                    if(token.IsCancellationRequested)return;
                     if(result.Rows.Count==0){
                         info.Text=summary="yuc.wiki 暂无数据或连接失败，点季度重试";
                         return;
