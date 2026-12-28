@@ -29,4 +29,19 @@ try {
     Test-RelayCase moved '漂移'
     'name = "米库追番"', 'status = "ACTIVE"' | Set-Content $f
     Test-RelayCase active '自动化'
+    $cfg = New-TemporaryFile
+    try {
+        "[desktop]`nambient-suggestions-enabled = false" | Set-Content -LiteralPath $cfg.FullName
+        if ((Assert-AmbientSuggestionsDisabled $cfg.FullName) -ne 'disabled') { throw 'ambient disabled state unexpected' }
+        'PASS ambient disabled'
+        "[desktop]`nambient-suggestions-enabled = true" | Set-Content -LiteralPath $cfg.FullName
+        $ambientThrew = $false
+        try { Assert-AmbientSuggestionsDisabled $cfg.FullName } catch {
+            if ($_.Exception.Message -match 'ambient suggestions') { $ambientThrew = $true } else { throw }
+        }
+        if (-not $ambientThrew) { throw 'ambient enabled did not fail' }
+        'PASS ambient enabled'
+        if ((Get-CodexAmbientSuggestionState "$($cfg.FullName).missing") -ne 'missing') { throw 'ambient missing state unexpected' }
+        'PASS ambient missing'
+    } finally { Remove-Item -LiteralPath $cfg.FullName -ErrorAction SilentlyContinue }
 } finally { Remove-Item -LiteralPath $f.FullName }
