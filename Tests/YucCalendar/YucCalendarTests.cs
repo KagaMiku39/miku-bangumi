@@ -19,6 +19,43 @@ static class YucCalendarTests {
         Check(rows[0].Day==1&&rows[0].Title=="乱世千金 倪亚‧利斯顿"&&rows[0].Updated=="10/5 20:30","parses day, br title, date and time");
         Check(rows[0].Cover==$"https://i0.hdslb.com/bfs/new_dyn/{hash}.jpg","accepts only strict public cover URL");
         Check(rows[1].Day==0&&rows[1].Cover=="","maps non-weekday section to Other and rejects foreign host");
+        string oldOther="<td class=\"date2\">网络放送 &amp; 其他</td>"
+            +$"<div class=\"div_date_\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/{hash}.jpg\"></div>"
+            +"<div><table width=\"120px\"><tr><td class=\"date_title__\">JOJO奇妙冒险<br>飙马野郎</td></tr>"
+            +"<tr><td><p class=\"pmfs2\">9/25网络放送</p><p class=\"pmex\">(全11话)</p></td></tr></table></div>";
+        var otherRows=YucCalendar.Parse(oldOther,202610);
+        Check(otherRows.Count==1&&otherRows[0].Day==0&&otherRows[0].Title=="JOJO奇妙冒险 飙马野郎"&&otherRows[0].Updated=="9/25网络放送"&&otherRows[0].Cover.EndsWith(hash+".jpg"),"parses old Other cards with div_date_ and pmfs2");
+        var otherPmfs=YucCalendar.Parse("<td class=\"date2\">网络放送 &amp; 其他</td><div class=\"div_date_\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash+".jpg\"></div><div><table><tr><td class=\"date_title_\">四月泡面番</td></tr><tr><td><p class=\"pmfs\">4月放送</p></td></tr></table></div>",202604);
+        Check(otherPmfs.Count==1&&otherPmfs[0].Day==0&&otherPmfs[0].Updated=="4月放送","parses Other cards using pmfs");
+        const string hash2="fedcba9876543210fedcba9876543210";
+        string detailed="<!--#A01--><div style=\"float:left\"><img width=\"180px\" data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash+".jpg\"></div>"
+            +"<div><table width=\"500px\"><tr><td class=\"title_main_r\" colspan=\"2\" rowspan=\"2\"><p class=\"title_cn_r2\">新番甲<br>第二行</p><p class=\"title_jp_r1\">テスト</p></td><td class=\"type_a_r\">原创动画</td></tr>"
+            +"<tr><td class=\"link_a_r\"><a href=\"#\">官网</a><p class=\"broadcast_r\">1/8周五深夜</p><p class=\"broadcast_ex_r\">(全12话)</p></td></tr></table></div><div style=\"clear:both\"></div>"
+            +"<!--#C02--><div style=\"float:left\"><img width=\"180px\" data-src=\"http://i0.hdslb.com/bfs/new_dyn/"+hash2+".jpg\"></div>"
+            +"<div><table width=\"500px\"><tr><td class=\"title_main_r\"><p class=\"title_cn_r\">网络新番</p><p class=\"title_jp_r\">ネット</p></td></tr>"
+            +"<tr><td class=\"link_a_r\"><p class=\"broadcast_r\">2/4网络放送</p></td></tr></table></div><div style=\"clear:both\"></div>"
+            +"<p class=\"future_intro_\"><b>*本季度动态漫</b></p><div class=\"future_div\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash+".jpg\"></div><table class=\"future_table\"><tr class=\"future_tr\"><td class=\"future_title_\">动态漫</td></tr></table>";
+        var detailedRows=YucCalendar.Parse(detailed,202701);
+        Check(detailedRows.Count==2&&detailedRows[0].Day==5&&detailedRows[0].Title=="新番甲 第二行"&&detailedRows[0].Updated=="1/8周五深夜"&&detailedRows[0].Cover.EndsWith(hash+".jpg"),"parses detailed title, cover, weekday and broadcast");
+        Check(detailedRows[1].Day==0&&detailedRows[1].Title=="网络新番"&&detailedRows[1].Updated=="2/4网络放送"&&detailedRows[1].Cover=="https://i0.hdslb.com/bfs/new_dyn/"+hash2+".jpg","detailed network broadcast maps to Other and http cover is normalized");
+        var mixed=YucCalendar.Parse("<td class=\"date2\">周一</td><div class=\"div_date\"><p class=\"imgtext4\">20:30~</p><p class=\"imgep\">10/5~</p></div><div><td class=\"date_title_\">旧版一行</td></div>"+detailed,202610);
+        Check(mixed.Count==3&&mixed[0].Title=="旧版一行"&&mixed[1].Title=="新番甲 第二行"&&mixed[2].Title=="网络新番","mixed layouts keep unique detailed cards after legacy rows");
+        var dupKey=YucCalendar.Parse("<td class=\"date2\">周一</td><div class=\"div_date\"><p class=\"imgtext4\">20:30~</p><p class=\"imgep\">10/5~</p></div><div><td class=\"date_title_\">新番甲 第二行</td></div>"+detailed,202610);
+        Check(dupKey.Count==2&&dupKey[0].Updated=="10/5 20:30"&&dupKey[1].Title=="网络新番","mixed layouts drop titles already present in legacy rows");
+        var dupCover=YucCalendar.Parse("<td class=\"date2\">周一</td><div class=\"div_date\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash+".jpg\"><p class=\"imgtext4\">20:30~</p><p class=\"imgep\">10/5~</p></div><div><td class=\"date_title_\">旧版简称</td></div>"+detailed,202610);
+        Check(dupCover.Count==2&&dupCover[0].Title=="旧版简称"&&dupCover[1].Title=="网络新番","mixed layouts drop covers already present in legacy rows");
+        string partial="<!--#A01--><div style=\"float:left\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash+".jpg\"></div>"
+            +"<div><table><tr><td class=\"title_main_r extra\"><p class=\"title_cn_r1\">有标记条目</p></td></tr><tr><td><p class=\"broadcast_r\">1/8周五深夜</p></td></tr></table></div>"
+            +"<div style=\"float:left\"></div><div><table><tr><td class=\"title_main_r extra\"><p class=\"title_cn_r1\">无标记条目</p></td></tr></table></div>";
+        var partialRows=YucCalendar.Parse(partial,202701);
+        Check(partialRows.Count==2&&partialRows[0].Title=="有标记条目"&&partialRows[0].Cover.EndsWith(hash+".jpg")&&partialRows[0].Day==5&&partialRows[1].Title=="无标记条目"&&partialRows[1].Cover==""&&partialRows[1].Updated==""&&partialRows[1].Day==0,"unmarked card without cover or broadcast keeps its own data");
+        var futureRows=YucCalendar.Parse("<p class=\"future_intro_\">说明</p>"+detailed,202701);
+        Check(futureRows.Count==2&&futureRows[0].Title=="新番甲 第二行","future_intro text before cards does not truncate the detailed list");
+        string dupCards="<!--#A01--><div style=\"float:left\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash+".jpg\"></div><table><tr><td class=\"title_main_r\"><p class=\"title_cn_r\">重复标题</p></td></tr><tr><td><p class=\"broadcast_r\">1/8周五深夜</p></td></tr></table>"
+            +"<!--#A02--><div style=\"float:left\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash2+".jpg\"></div><table><tr><td class=\"title_main_r\"><p class=\"title_cn_r\">重复标题</p></td></tr></table>"
+            +"<!--#A03--><div style=\"float:left\"><img data-src=\"https://i0.hdslb.com/bfs/new_dyn/"+hash+".jpg\"></div><table><tr><td class=\"title_main_r\"><p class=\"title_cn_r\">同封面不同名</p></td></tr></table>";
+        var dupRows=YucCalendar.Parse(dupCards,202701);
+        Check(dupRows.Count==1&&dupRows[0].Title=="重复标题"&&dupRows[0].Cover.EndsWith(hash+".jpg"),"detailed-only duplicate title or cover keeps the first card");
         Check(TitleMatch.Key("为美好的世界献上祝福！ 第三季")==TitleMatch.Key("为美好的世界献上祝福! 3rd Season"),"season forms normalize together");
         Check(TitleMatch.Key("MIX Season 2")==TitleMatch.Key("MIX 第2季"),"season word normalizes");
         Check(TitleMatch.Key("作品 Part.2")==TitleMatch.Key("作品 第二期"),"part normalizes to season");
