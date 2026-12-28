@@ -1,6 +1,6 @@
 {
   "status": "ready",
-  "last_device": "pc-a",
+  "last_device": "pc-b",
   "legacy": [
     {
       "pr": 13,
@@ -32,7 +32,8 @@
     "REQ-014",
     "REQ-004",
     "REQ-010",
-    "REQ-013"
+    "REQ-013",
+    "REQ-009"
   ],
   "paused": [
     "REQ-015",
