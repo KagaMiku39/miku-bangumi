@@ -23,22 +23,31 @@ static class YucCalendar {
     // by its unique cover; never borrow the next card's name.
     internal static string? DetailedName(string html,string cover){
         if(cover.Length<24||!cover.StartsWith("https://i0.hdslb.com/bfs/new_dyn/",StringComparison.Ordinal))return null;
-        string marker="data-src=\""+cover+"\"";
-        int pos=0;string? found=null;
-        while((pos=html.IndexOf(marker,pos,StringComparison.Ordinal))>=0){
-            pos+=marker.Length;
-            string block=html.Substring(pos,Math.Min(1300,html.Length-pos));
-            int end=block.IndexOf("data-src=",StringComparison.Ordinal);
-            if(end>=0)block=block[..end];
-            var m=Regex.Match(block,@"<p\b[^>]*class=[""']title_cn[\w-]*[""'][^>]*>(.{2,420}?)</p>",Opt,TimeSpan.FromMilliseconds(50));
-            if(!m.Success)continue;
-            string name=Clean(Regex.Replace(m.Groups[1].Value,@"<[^>]+>",""));
-            if(name.Length is <3 or >150||found!=null&&found!=name)return null;
-            found=name;
+        string? found=null;
+        // Newer pages may emit the same public cover over http; the parser
+        // normalizes covers to https for the image loader.
+        foreach(string picture in new[]{cover,"http://"+cover["https://".Length..]}){
+            string marker="data-src=\""+picture+"\"";
+            int pos=0;
+            while((pos=html.IndexOf(marker,pos,StringComparison.Ordinal))>=0){
+                pos+=marker.Length;
+                string block=html.Substring(pos,Math.Min(1300,html.Length-pos));
+                int end=block.IndexOf("data-src=",StringComparison.Ordinal);
+                if(end>=0)block=block[..end];
+                var m=Regex.Match(block,@"<p\b[^>]*class=[""']title_cn[\w-]*[""'][^>]*>(.{2,420}?)</p>",Opt,TimeSpan.FromMilliseconds(50));
+                if(!m.Success)continue;
+                string name=Clean(Regex.Replace(m.Groups[1].Value,@"<[^>]+>",""));
+                if(name.Length is <3 or >150||found!=null&&found!=name)return null;
+                found=name;
+            }
         }
         return found;
     }
     internal static List<YucEntry> Parse(string html,int season=0){
+        var daily=ParseDaily(html);
+        return daily.Count>0?daily:ParseDetailed(html);
+    }
+    static List<YucEntry> ParseDaily(string html){
         var result=new List<YucEntry>();
         var headings=Regex.Matches(html,@"<td[^>]*class=[""'][^""']*\bdate2\b[^""']*[""'][^>]*>(.*?)</td>",Opt,TimeSpan.FromSeconds(1));
         for(int h=0;h<headings.Count;h++){
@@ -47,21 +56,57 @@ static class YucCalendar {
             int end=h+1<headings.Count?headings[h+1].Index:html.Length;
             if(end<=start)continue;
             string section=html.Substring(start,end-start);
-            var blocks=Regex.Matches(section,@"class=[""']div_date[""']",Opt,TimeSpan.FromMilliseconds(500));
+            // The non-weekday "Other" cards use div_date_ and pmfs2 instead of
+            // the weekday layout's div_date, imgtext4 and imgep.
+            var blocks=Regex.Matches(section,@"class=[""']div_date_?[""']",Opt,TimeSpan.FromMilliseconds(500));
             for(int b=0;b<blocks.Count;b++){
                 int a=blocks[b].Index+blocks[b].Length;
                 int z=b+1<blocks.Count?blocks[b+1].Index:section.Length;
                 string block=section.Substring(a,z-a);
                 string time=Text(block,"imgtext4"),date=Text(block,"imgep");
+                if(time.Length==0&&date.Length==0){time=Text(block,"pmfs2");if(time.Length==0)time=Text(block,"pmfs");}
                 string title=Text(block,"date_title_*");
                 if(title.Length is <2 or >300)continue;
-                var cover=Regex.Match(block,@"data-src=[""'](https://i0\.hdslb\.com/bfs/new_dyn/[0-9a-f]{32,64}\.(?:jpg|png))[""']",Opt,TimeSpan.FromMilliseconds(200));
-                string picture=cover.Success?cover.Groups[1].Value:"";
+                var cover=Regex.Match(block,@"data-src=[""'](https?://i0\.hdslb\.com/bfs/new_dyn/[0-9a-f]{32,64}\.(?:jpg|png))[""']",Opt,TimeSpan.FromMilliseconds(200));
+                string picture=cover.Success?cover.Groups[1].Value.Replace("http://","https://"):"";
                 string updated=string.Join(' ',new[]{date.TrimEnd('~'),time.TrimEnd('~')}.Where(x=>x.Length>0));
                 result.Add(new(title,picture,day,updated));
             }
         }
         return result;
+    }
+    // Newer season pages put the detailed cards first (title_main_r) and no
+    // longer ship the date2 weekday tables. Read those cards when the daily
+    // layout produced nothing; older pages still use their daily rows so the
+    // same series is never listed twice.
+    static List<YucEntry> ParseDetailed(string html){
+        var result=new List<YucEntry>();
+        var titles=Regex.Matches(html,@"<td[^>]*class=[""']title_main_r[""'][^>]*>(.*?)</td>",Opt,TimeSpan.FromSeconds(1));
+        for(int i=0;i<titles.Count;i++){
+            int start=Math.Max(0,titles[i].Index-2000);
+            int marker=html.LastIndexOf("<!--#",titles[i].Index,StringComparison.Ordinal);
+            if(marker>=0&&marker>=titles[i].Index-2000)start=marker;
+            int next=titles.Count>i+1?titles[i+1].Index:html.Length;
+            int stop=next;
+            int future=html.IndexOf("future_intro_",titles[i].Index,StringComparison.Ordinal);
+            if(future>=0&&future<stop)stop=future;
+            if(stop<=titles[i].Index)stop=Math.Min(html.Length,titles[i].Index+1);
+            string before=html.Substring(start,titles[i].Index-start);
+            var cover=Regex.Matches(before,@"data-src=[""'](https?://i0\.hdslb\.com/bfs/new_dyn/[0-9a-f]{32,64}\.(?:jpg|png))[""']",Opt,TimeSpan.FromMilliseconds(200));
+            string picture=cover.Count>0?cover[^1].Groups[1].Value.Replace("http://","https://"):"";
+            string title=DetailText(titles[i].Groups[1].Value,"title_cn_r[^\"']*");
+            if(title.Length is <2 or >300)title=DetailText(titles[i].Groups[1].Value,"title_jp_r[^\"']*");
+            if(title.Length is <2 or >300)continue;
+            string after=html.Substring(titles[i].Index,Math.Min(stop-titles[i].Index,12000));
+            var air=Regex.Match(after,@"<p[^>]*class=[""']broadcast_r[""'][^>]*>(.*?)</p>",Opt,TimeSpan.FromMilliseconds(300));
+            string updated=air.Success?Clean(Regex.Replace(air.Groups[1].Value,@"<[^>]+>"," ")):"";
+            result.Add(new(title,picture,DayOf(updated),updated));
+        }
+        return result;
+    }
+    static string DetailText(string block,string cls){
+        var m=Regex.Match(block,$@"<p[^>]*class=[""']{cls}[""'][^>]*>(.*?)</p>",Opt,TimeSpan.FromMilliseconds(200));
+        return m.Success?Clean(Regex.Replace(m.Groups[1].Value,@"<[^>]+>"," ")):"";
     }
 }
 
