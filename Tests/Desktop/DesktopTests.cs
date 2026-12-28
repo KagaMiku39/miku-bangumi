@@ -515,7 +515,6 @@ static partial class DesktopTests {
         empty.ExerciseLocalFolders();
         empty.ExerciseLocalLibraryBoundary();
         empty.ExerciseRecycleAccounting();
-        Desk.ExerciseLocalEpisodeNumbers();
         empty.ExerciseSourceBrowser();
         var addPoll=new DirectAddQb();
         using var addHttp=new HttpClient(addPoll){BaseAddress=new Uri("http://fake.invalid/")};

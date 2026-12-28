@@ -57,11 +57,11 @@ partial class Desk{
             }finally{working=false;UpdateHead();nextView=DateTime.MinValue;Render();}
             return;
         }
-        // Local folder cards are library records, not subscriptions: ignore them
-        // when a tracked show is selected too, and never open the Mikan dialog for
-        // a folder-only selection.
-        var targets=picked.Where(id=>!IsFolderCard(id)).ToHashSet();
-        if(targets.Count==0){status.Text="本地文件夹不是追番订阅，可在下载列表删除记录。";return;}
+        // Local-only records (scanned folder cards and older scanned records that
+        // kept a Mikan id) are library videos, not subscriptions: ignore them when
+        // a tracked show is selected too, and never open the Mikan dialog for them.
+        var targets=picked.Where(id=>!LocalOnlyShow(id)).ToHashSet();
+        if(targets.Count==0){status.Text="本地视频不是追番订阅，可在下载列表删除记录。";return;}
         if(!prefs.MikanEnabled){status.Text="请选择正在追的番剧。";return;}
         var map=Shows();
         if(map.Count==0){status.Text="暂无可退订的番剧";return;}

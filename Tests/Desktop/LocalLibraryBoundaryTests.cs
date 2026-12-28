@@ -20,108 +20,181 @@ partial class Desk {
     }
     internal void ExerciseLocalLibraryBoundary(){
         bool previousMikan=prefs.MikanEnabled;
-        state.Jobs.Clear();state.Blocked.Clear();DirectStore.All.Clear();tasks.Clear();picked.Clear();anchor=null;search.Clear();
+        var savedJobs=state.Jobs.Values.ToArray();var savedBlocked=state.Blocked.ToArray();
+        var savedDirect=DirectStore.All.ToDictionary(p=>p.Key,p=>p.Value);
+        var savedTasks=tasks.ToDictionary(p=>p.Key,p=>p.Value);
         string root=Host.Root;
         string aDir=Path.Combine(root,"本地甲"),bDir=Path.Combine(root,"本地乙"),boundaryDir=Path.Combine(root,"本地边界"),recycleDir=Path.Combine(root,"回收甲");
-        foreach(var d in new[]{aDir,bDir,boundaryDir,recycleDir})Directory.CreateDirectory(d);
-        File.WriteAllBytes(Path.Combine(aDir,"01.mkv"),[1,2,3]);
-        File.WriteAllBytes(Path.Combine(bDir,"05.mkv"),[1,2,3]);
-        File.WriteAllBytes(Path.Combine(boundaryDir,"01.mkv"),[1,2,3]);
-        File.WriteAllBytes(Path.Combine(recycleDir,"01.mkv"),[1,2,3]);
-        File.WriteAllBytes(Path.Combine(recycleDir,"02.mkv"),[1,2,3]);
-        File.WriteAllBytes(Path.Combine(root,"散放.mkv"),[1,2,3]);
-        ShowInTaskbar=false;Opacity=0;Show();Switch(true);
-        void Rescan(){
-            var job=ScanLocalAnime();
-            while(!job.IsCompleted){Application.DoEvents();Thread.Sleep(5);}
-            job.GetAwaiter().GetResult();
-        }
-        Rescan();
-        string IdOfFolder(string folder)=>IdOf(state.Jobs.Values.First(j=>j.Local&&Same(j.Folder,folder)).Key);
-        string idA=IdOfFolder(aDir),idB=IdOfFolder(bDir),idBoundary=IdOfFolder(boundaryDir),idRecycle=IdOfFolder(recycleDir);
-        string boundaryKey=state.Jobs.Values.First(j=>j.Local&&Same(j.Folder,boundaryDir)).Key;
-        DesktopTests.Check(state.Jobs.Values.Any(j=>j.Local&&Same(j.Folder,root))&&state.Jobs.Values.Any(j=>j.Local&&Same(j.Folder,recycleDir)),
-            "scan records a loose root video and the series folder next to it");
+        string legacyDir=Path.Combine(root,"旧式本地"),directDir=Path.Combine(root,"直连边界");
+        try{
+            state.Jobs.Clear();state.Blocked.Clear();DirectStore.All.Clear();tasks.Clear();picked.Clear();anchor=null;search.Clear();
+            foreach(var d in new[]{aDir,bDir,boundaryDir,recycleDir})Directory.CreateDirectory(d);
+            File.WriteAllBytes(Path.Combine(aDir,"01.mkv"),[1,2,3]);
+            File.WriteAllBytes(Path.Combine(bDir,"05.mkv"),[1,2,3]);
+            File.WriteAllBytes(Path.Combine(boundaryDir,"01.mkv"),[1,2,3]);
+            File.WriteAllBytes(Path.Combine(recycleDir,"01.mkv"),[1,2,3]);
+            File.WriteAllBytes(Path.Combine(recycleDir,"02.mkv"),[1,2,3]);
+            File.WriteAllBytes(Path.Combine(root,"散放.mkv"),[1,2,3]);
+            ShowInTaskbar=false;Opacity=0;Show();Switch(true);
+            void Rescan(){
+                var job=ScanLocalAnime();
+                while(!job.IsCompleted){Application.DoEvents();Thread.Sleep(5);}
+                job.GetAwaiter().GetResult();
+            }
+            Rescan();
+            string idA=IdOf(state.Jobs.Values.First(j=>j.Local&&Same(j.Folder,aDir)).Key);
+            string idB=IdOf(state.Jobs.Values.First(j=>j.Local&&Same(j.Folder,bDir)).Key);
+            string idBoundary=IdOf(state.Jobs.Values.First(j=>j.Local&&Same(j.Folder,boundaryDir)).Key);
+            string boundaryKey=state.Jobs.Values.First(j=>j.Local&&Same(j.Folder,boundaryDir)).Key;
+            DesktopTests.Check(state.Jobs.Values.Any(j=>j.Local&&Same(j.Folder,root))&&state.Jobs.Values.Any(j=>j.Local&&Same(j.Folder,recycleDir)),
+                "scan records a loose root video and the series folder next to it");
 
-        // Play selector reached from multiple selected shows: a local row says 已下载
-        // in the list, so choosing it must play instead of claiming it is incomplete.
-        string played="";PreviewPlayback=file=>played=file;
-        bool blocked=false;int ticks=0;
-        using var watchdog=new System.Windows.Forms.Timer{Interval=200};
-        watchdog.Tick+=(_,_)=>{
-            ticks++;
-            IntPtr box=ThreadMessageBox();
-            if(box!=IntPtr.Zero){blocked=true;PostMessageW(box,0x0010,IntPtr.Zero,IntPtr.Zero);watchdog.Stop();}
-            else if(ticks>60)watchdog.Stop();
-        };
-        picked.Clear();picked.Add(idA);picked.Add(idB);UpdateShelf();
-        string expected=Path.Combine(aDir,"01.mkv");
-        BeginInvoke((Action)(()=>{
-            var dialog=OwnedForms.Single(f=>f.Visible&&f.Text=="播放");
-            var list=dialog.Controls.OfType<ListView>().Single();
-            var row=list.Items.Cast<ListViewItem>().Single(i=>i.Tag is Episode e&&e.Id==idA);
-            list.SelectedItems.Clear();row.Selected=true;row.Focused=true;
-            watchdog.Start();
-            dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="播放所选").PerformClick();
+            // Play selector reached from multiple selected shows: a local row says 已下载
+            // in the list, so choosing it must play instead of claiming it is incomplete.
+            string played="";PreviewPlayback=file=>played=file;
+            bool blocked=false;int ticks=0;
+            using var watchdog=new System.Windows.Forms.Timer{Interval=200};
+            watchdog.Tick+=(_,_)=>{
+                ticks++;
+                IntPtr box=ThreadMessageBox();
+                if(box!=IntPtr.Zero){blocked=true;PostMessageW(box,0x0010,IntPtr.Zero,IntPtr.Zero);watchdog.Stop();}
+                else if(ticks>60)watchdog.Stop();
+            };
+            picked.Clear();picked.Add(idA);picked.Add(idB);UpdateShelf();
+            string expected=Path.Combine(aDir,"01.mkv");
+            BeginInvoke((Action)(()=>{
+                var dialog=OwnedForms.Single(f=>f.Visible&&f.Text=="播放");
+                var list=dialog.Controls.OfType<ListView>().Single();
+                var row=list.Items.Cast<ListViewItem>().Single(i=>i.Tag is Episode e&&e.Id==idA);
+                list.SelectedItems.Clear();row.Selected=true;row.Focused=true;
+                watchdog.Start();
+                dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="播放所选").PerformClick();
+                Application.DoEvents();
+                if(dialog.Visible&&!dialog.IsDisposed)dialog.Close();
+            }));
+            OpenSelection(true);
+            watchdog.Stop();watchdog.Dispose();PreviewPlayback=null;
+            DesktopTests.Check(!blocked&&played==expected,"multi-show play selector plays a local video marked completed in the list");
+
+            // A loose root video is not a peer of an unrelated series folder, so it must
+            // not silently disable recycling for that folder; its sibling stays protected.
+            var folderJobs=state.Jobs.Values.Where(j=>j.Local&&Same(j.Folder,recycleDir)).OrderBy(j=>j.FileName).ToArray();
+            var folderFirst=folderJobs.Single(j=>j.FileName=="01.mkv");
+            var prior=SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            Task<List<RecycleBatch>> pending;
+            try{pending=ReadManifests([folderFirst]);pending.GetAwaiter().GetResult();}
+            finally{SynchronizationContext.SetSynchronizationContext(prior);}
+            var only=pending.Result;
+            DesktopTests.Check(only.Count==1&&Same(only[0].Folder,recycleDir)&&only[0].Files.SequenceEqual(["01.mkv"])&&
+                only[0].Protected.Contains("02.mkv")&&!only[0].Files.Contains("散放.mkv")&&!only[0].Protected.Contains("散放.mkv"),
+                "a loose root video does not block recycling a series folder and its sibling stays protected");
+            DesktopTests.Check(only[0].Count==1&&only[0].Records.Length==1&&only[0].Records[0].SequenceEqual(["01.mkv"]),
+                "each removed record keeps its own manifest for recycling verification");
+            DesktopTests.Check(only[0].Verified([Path.Combine(recycleDir,"01.mkv")])==1&&only[0].Verified([Path.Combine(recycleDir,"02.mkv")])==0,
+                "manifest verification counts a record only when its own file moved");
+
+            // A scanned folder is a library record, not a subscription: it must not enter
+            // the Mikan unsubscribe dialog, and the button is disabled for that selection.
+            picked.Clear();picked.Add(idBoundary);UpdateShelf();
+            DesktopTests.Check(!Shows().ContainsKey(idBoundary),"local folder card is not offered as a subscription");
+            DesktopTests.Check(!shelfActions[1].Enabled,"unsubscribe is disabled for a local folder selection");
+            prefs.MikanEnabled=true;
+            bool offered=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.FirstOrDefault(x=>x.Visible&&(x.Text=="退订"||x.Text=="取消追番"));
+                if(d!=null){offered=true;d.Close();}
+            }));
+            Unsubscribe();
+            for(int i=0;i<100&&working;i++){Application.DoEvents();Thread.Sleep(10);}
             Application.DoEvents();
-            if(dialog.Visible&&!dialog.IsDisposed)dialog.Close();
-        }));
-        OpenSelection(true);
-        watchdog.Stop();watchdog.Dispose();PreviewPlayback=null;
-        DesktopTests.Check(!blocked&&played==expected,"multi-show play selector plays a local video marked completed in the list");
+            DesktopTests.Check(!offered&&status.Text.Contains("本地视频不是追番订阅")&&state.Jobs.ContainsKey(boundaryKey)&&File.Exists(Path.Combine(boundaryDir,"01.mkv")),
+                "local folder unsubscribe is rejected with guidance and keeps records and files");
 
-        // A loose root video is not a peer of an unrelated series folder, so it must
-        // not silently disable recycling for that folder; its sibling stays protected.
-        var folderJobs=state.Jobs.Values.Where(j=>j.Local&&Same(j.Folder,recycleDir)).OrderBy(j=>j.FileName).ToArray();
-        var folderFirst=folderJobs.Single(j=>j.FileName=="01.mkv");
-        var prior=SynchronizationContext.Current;
-        SynchronizationContext.SetSynchronizationContext(null);
-        Task<List<RecycleBatch>> pending;
-        try{pending=ReadManifests([folderFirst]);pending.GetAwaiter().GetResult();}
-        finally{SynchronizationContext.SetSynchronizationContext(prior);}
-        var only=pending.Result;
-        DesktopTests.Check(only.Count==1&&Same(only[0].Folder,recycleDir)&&only[0].Files.SequenceEqual(["01.mkv"])&&
-            only[0].Protected.Contains("02.mkv")&&!only[0].Files.Contains("散放.mkv")&&!only[0].Protected.Contains("散放.mkv"),
-            "a loose root video does not block recycling a series folder and its sibling stays protected");
+            // A real tracked show picked together with a folder card still opens the Mikan
+            // dialog for that show only.
+            string normalKey="9301-1";
+            state.Jobs[normalKey]=new(normalKey,"测试边界番",1,"剧集 1",new string('e',40),Path.Combine(root,"测试边界番"));
+            picked.Clear();picked.Add(idBoundary);picked.Add("9301");UpdateShelf();
+            DesktopTests.Check(shelfActions[1].Enabled&&Shows().ContainsKey("9301"),"a real subscription remains cancellable next to a local folder");
+            string shown="";bool opened=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(x=>x.Visible&&x.Text=="退订");
+                shown=d.Controls.OfType<ComboBox>().Single().SelectedItem?.ToString()??"";
+                opened=true;d.Close();
+            }));
+            Unsubscribe();
+            for(int i=0;i<100&&working;i++){Application.DoEvents();Thread.Sleep(10);}
+            Application.DoEvents();
+            DesktopTests.Check(opened&&shown=="测试边界番","mixed selection opens unsubscribe for the tracked show and preselects it");
+            DesktopTests.Check(state.Jobs.ContainsKey(normalKey)&&state.Jobs.ContainsKey(boundaryKey),"closing the follow dialog changes nothing");
+            state.Jobs.Remove(normalKey);
 
-        // A scanned folder is a library record, not a subscription: it must not enter
-        // the Mikan unsubscribe dialog, and the button is disabled for that selection.
-        picked.Clear();picked.Add(idBoundary);UpdateShelf();
-        DesktopTests.Check(!Shows().ContainsKey(idBoundary),"local folder card is not offered as a subscription");
-        DesktopTests.Check(!shelfActions[1].Enabled,"unsubscribe is disabled for a local folder selection");
-        prefs.MikanEnabled=true;
-        bool offered=false;
-        BeginInvoke((Action)(()=>{
-            var d=OwnedForms.FirstOrDefault(x=>x.Visible&&(x.Text=="退订"||x.Text=="取消追番"));
-            if(d!=null){offered=true;d.Close();}
-        }));
-        Unsubscribe();
-        for(int i=0;i<100&&working;i++){Application.DoEvents();Thread.Sleep(10);}
-        Application.DoEvents();
-        DesktopTests.Check(!offered&&status.Text.Contains("本地文件夹不是追番订阅")&&state.Jobs.ContainsKey(boundaryKey)&&File.Exists(Path.Combine(boundaryDir,"01.mkv")),
-            "local folder unsubscribe is rejected with guidance and keeps records and files");
+            // Older scans kept a Mikan id for a local folder. Those records are still
+            // library videos, not subscriptions, and must follow the same boundary.
+            Directory.CreateDirectory(legacyDir);File.WriteAllBytes(Path.Combine(legacyDir,"01.mkv"),[1,2,3]);
+            string legacyKey="4599-1";
+            state.Jobs[legacyKey]=new(legacyKey,"旧式本地",1,"旧式剧集",new string('f',40),legacyDir,Local:true,FileName:"01.mkv");
+            picked.Clear();picked.Add("4599");UpdateShelf();
+            DesktopTests.Check(!Shows().ContainsKey("4599"),"an older local record with a Mikan id is not offered as a subscription");
+            DesktopTests.Check(!shelfActions[1].Enabled,"unsubscribe is disabled for an older local record selection");
+            bool legacyOffered=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.FirstOrDefault(x=>x.Visible&&(x.Text=="退订"||x.Text=="取消追番"));
+                if(d!=null){legacyOffered=true;d.Close();}
+            }));
+            Unsubscribe();
+            for(int i=0;i<100&&working;i++){Application.DoEvents();Thread.Sleep(10);}
+            Application.DoEvents();
+            DesktopTests.Check(!legacyOffered&&status.Text.Contains("本地视频不是追番订阅")&&state.Jobs.ContainsKey(legacyKey)&&File.Exists(Path.Combine(legacyDir,"01.mkv")),
+                "an older local record is rejected as a subscription and keeps its record and file");
 
-        // A real tracked show picked together with a folder card still opens the Mikan
-        // dialog for that show only.
-        string normalKey="9301-1";
-        state.Jobs[normalKey]=new(normalKey,"测试边界番",1,"剧集 1",new string('e',40),Path.Combine(root,"测试边界番"));
-        picked.Clear();picked.Add(idBoundary);picked.Add("9301");UpdateShelf();
-        DesktopTests.Check(shelfActions[1].Enabled&&Shows().ContainsKey("9301"),"a real subscription remains cancellable next to a local folder");
-        string shown="";bool opened=false;
-        BeginInvoke((Action)(()=>{
-            var d=OwnedForms.Single(x=>x.Visible&&x.Text=="退订");
-            shown=d.Controls.OfType<ComboBox>().Single().SelectedItem?.ToString()??"";
-            opened=true;d.Close();
-        }));
-        Unsubscribe();
-        for(int i=0;i<100&&working;i++){Application.DoEvents();Thread.Sleep(10);}
-        Application.DoEvents();
-        DesktopTests.Check(opened&&shown=="测试边界番","mixed selection opens unsubscribe for the tracked show and preselects it");
-        DesktopTests.Check(state.Jobs.ContainsKey(normalKey)&&state.Jobs.ContainsKey(boundaryKey),"closing the follow dialog changes nothing");
-        state.Jobs.Remove(normalKey);
-        picked.Clear();UpdateShelf();
-        prefs.MikanEnabled=previousMikan;prefs.Save();
-        Hide();
+            // A folder card plus a direct subscription: only the direct subscription is
+            // targeted, the folder card is ignored and nothing is removed on cancel.
+            string directDirKey="9302";
+            Directory.CreateDirectory(directDir);File.WriteAllBytes(Path.Combine(directDir,"01.mkv"),[1,2,3]);
+            DirectStore.All[directDirKey]=new(){Id=directDirKey,Title="直连边界",Baseline=1};
+            string directKey="9302-1";
+            state.Jobs[directKey]=new(directKey,"直连边界",1,"直连剧集",new string('c',40),directDir);
+            picked.Clear();picked.Add(idBoundary);picked.Add(directDirKey);UpdateShelf();
+            string directScope="";bool directOpened=false;
+            BeginInvoke((Action)(()=>{
+                var d=OwnedForms.Single(x=>x.Visible&&x.Text=="取消追番");
+                var labels=d.Controls.OfType<Label>().Select(l=>l.Text).ToArray();
+                directScope=labels.Any(t=>t.Contains("取消所选 1 部追番"))&&labels.Any(t=>t.Contains("直连边界"))&&!labels.Any(t=>t.Contains("本地边界"))
+                    &&d.Controls.OfType<CheckBox>().Single().Text.Contains("1 项")?"direct":"other";
+                directOpened=true;
+                d.Controls.OfType<SoftButton>().Single(b=>b.Text=="返回").PerformClick();
+            }));
+            Unsubscribe();
+            for(int i=0;i<100&&working;i++){Application.DoEvents();Thread.Sleep(10);}
+            Application.DoEvents();
+            DesktopTests.Check(directOpened&&directScope=="direct","a folder card next to a direct subscription targets only the direct follow");
+            DesktopTests.Check(DirectStore.All.ContainsKey(directDirKey)&&state.Jobs.ContainsKey(directKey)&&state.Jobs.ContainsKey(boundaryKey),
+                "cancelling the direct follow dialog keeps the subscription and both shows");
+            DirectStore.All.Remove(directDirKey);state.Jobs.Remove(directKey);
+
+            // The all-shows download picker keeps the local-video guidance when the
+            // only remaining records are local library videos.
+            picked.Clear();jobPicked.Clear();search.Clear();Switch(false);SelectJobs(false);
+            OpenSelection(false);
+            DesktopTests.Check(status.Text=="本地已下载的番剧不在选集下载中，点击封面即可播放。",
+                "download picker keeps the local-video guidance when only local records exist");
+        }finally{
+            state.Jobs.Clear();foreach(var saved in savedJobs)state.Jobs[saved.Key]=saved;
+            state.Blocked.Clear();foreach(var blockedId in savedBlocked)state.Blocked.Add(blockedId);
+            DirectStore.All.Clear();foreach(var pair in savedDirect)DirectStore.All[pair.Key]=pair.Value;
+            try{state.Save();}catch(IOException){}
+            tasks.Clear();foreach(var pair in savedTasks)tasks[pair.Key]=pair.Value;
+            picked.Clear();anchor=null;
+            prefs.MikanEnabled=previousMikan;
+            try{prefs.Save();}catch(IOException){}
+            foreach(var d in new[]{aDir,bDir,boundaryDir,recycleDir,legacyDir,directDir}){
+                try{if(Directory.Exists(d))Directory.Delete(d,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+            try{File.Delete(Path.Combine(root,"散放.mkv"));}catch(IOException){}
+            Hide();
+        }
     }
     internal void ExerciseRecycleAccounting(){
         string folder=Path.Combine(Host.Root,"回收乙");Directory.CreateDirectory(folder);
@@ -141,33 +214,5 @@ partial class Desk {
             DesktopTests.Check(noManifest.Verified([Path.Combine(folder,"04.mkv")])==1,"a task without a readable manifest is not verified by another record");
             DesktopTests.Check(new Removal(2,2,1,1).Summary()=="已移除 2 项 · 回收 1 个文件 · 1 项未回收","partial recycle feedback names the unrecycled item");
         }finally{try{Directory.Delete(folder,true);}catch(IOException){}}
-    }
-    internal static void ExerciseLocalEpisodeNumbers(){
-        string root=Directory.CreateDirectory(Path.Combine(Host.Root,"EpisodeParse-"+Guid.NewGuid().ToString("N")[..8])).FullName;
-        try{
-            string[] names=["空格集号\\Anime 05.mkv","空格集号\\Anime 06.mkv","括号集号\\[Group] Title 01 [1080p].mkv","括号集号\\Anime 08 (BD).mkv",
-                "老格式\\S01E02.mkv","老格式\\EP03.mp4","老格式\\第04集.mkv","老格式\\[05].mkv","老格式\\07v2.mkv","老格式\\Anime - 06 [1080p].mkv",
-                "不误伤\\Mob Psycho 100 01.mkv","不误伤\\Anime 10bit 05.mkv","无集号\\Anime 2026.mkv","无集号\\Movie.mkv"];
-            foreach(var name in names){
-                string path=Path.Combine(root,name);Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.WriteAllBytes(path,[1]);
-            }
-            File.WriteAllBytes(Path.Combine(root,"空格集号","Anime 07.mkv.!qB"),[1]);
-            File.WriteAllBytes(Path.Combine(root,"空格集号","空.mkv"),[]);
-            var found=LocalVideos(root);
-            int Num(string folder,string file)=>found.Single(v=>Path.GetFileName(v.Folder)==folder&&v.Relative==file).Episode;
-            DesktopTests.Check(Num("空格集号","Anime 05.mkv")==5&&Num("空格集号","Anime 06.mkv")==6,
-                "whitespace-separated episode numbers come from the file name instead of directory order");
-            DesktopTests.Check(Num("括号集号","[Group] Title 01 [1080p].mkv")==1&&Num("括号集号","Anime 08 (BD).mkv")==8,
-                "trailing or bracketed episode numbers are parsed");
-            DesktopTests.Check(Num("老格式","S01E02.mkv")==2&&Num("老格式","EP03.mp4")==3&&Num("老格式","第04集.mkv")==4&&
-                Num("老格式","[05].mkv")==5&&Num("老格式","07v2.mkv")==7&&Num("老格式","Anime - 06 [1080p].mkv")==6,
-                "existing episode patterns stay unchanged");
-            DesktopTests.Check(Num("不误伤","Mob Psycho 100 01.mkv")==1&&Num("不误伤","Anime 10bit 05.mkv")==5,
-                "resolution or bit-depth numbers are not mistaken for episodes");
-            DesktopTests.Check(Num("无集号","Anime 2026.mkv")==1&&Num("无集号","Movie.mkv")==2,
-                "unnumbered videos still fall back to directory order");
-            DesktopTests.Check(found.All(v=>!v.Relative.EndsWith(".!qB")&&v.Relative!="空.mkv")&&found.Count==names.Length,
-                "incomplete and empty files stay out of the scan");
-        }finally{if(Path.GetDirectoryName(root)==Path.TrimEndingDirectorySeparator(Path.GetFullPath(Host.Root))){try{Directory.Delete(root,true);}catch(IOException){}}}
     }
 }

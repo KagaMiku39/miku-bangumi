@@ -134,12 +134,16 @@ partial class Desk {
                 // A local record owns exactly the file under its own folder. Loose
                 // videos directly in the library root must not block recycling an
                 // unrelated series folder, while a local file that really lives in
-                // this folder (or a child when cleaning a parent) stays a peer.
+                // this folder (or a child when cleaning a parent) stays a peer. A
+                // malformed record in the same folder stays a peer so its manifest
+                // still fails validation instead of being silently ignored.
                 bool LocalPeer(Job j,out string relative){
                     relative="";
-                    if(!j.Local||string.IsNullOrWhiteSpace(j.FileName)||Path.IsPathRooted(j.FileName))return false;
+                    if(!j.Local)return false;
+                    if(Same(folder,j.Folder)){relative=j.FileName??"";return true;}
+                    if(string.IsNullOrWhiteSpace(j.FileName))return false;
                     string prefix=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder))+Path.DirectorySeparatorChar;
-                    string full=Path.GetFullPath(Path.Combine(j.Folder,j.FileName));
+                    string full=Path.GetFullPath(Path.IsPathRooted(j.FileName)?j.FileName:Path.Combine(j.Folder,j.FileName));
                     if(!full.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))return false;
                     relative=Path.GetRelativePath(folder,full);return true;
                 }

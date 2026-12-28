@@ -66,7 +66,7 @@ partial class Desk{
         var ids=library?(whole||picked.Count==0?shelf.Controls.OfType<Poster>().Select(p=>p.Id).ToArray():picked.ToArray())
             :Selected().Select(j=>IdOf(j.Key)).Distinct().ToArray();
         if(!library&&ids.Length==0)ids=Shows().Keys.ToArray();
-        if(ids.Length==0){status.Text="当前没有可选番剧";return;}
+        if(ids.Length==0){status.Text=!play&&Episodes().Any(e=>e.Job?.Local==true)?"本地已下载的番剧不在选集下载中，点击封面即可播放。":"当前没有可选番剧";return;}
         var eps=Episodes().Where(e=>ids.Contains(e.Id)&&!state.Blocked.Contains(e.Id)&&(play||e.Job?.Local!=true)).OrderBy(e=>e.Name).ThenBy(e=>e.Number).ToList();
         var waitingDirect=ids.Where(id=>DirectStore.All.ContainsKey(id)&&!Episodes().Any(e=>e.Id==id)).ToArray();
         if(waitingDirect.Length>0&&waitingDirect.Length==ids.Length){

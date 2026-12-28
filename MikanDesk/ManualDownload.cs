@@ -70,12 +70,7 @@ partial class Desk {
             foreach(string path in Directory.EnumerateFiles(dir,"*",options).Where(IsVideo).Order(StringComparer.OrdinalIgnoreCase)){
                 var file=new FileInfo(path);
                 if(!file.Exists||file.Length==0||file.Name.StartsWith('.'))continue;
-                // Whitespace before the number only counts at the end of the stem
-                // or before a bracket/edition tag, so "Mob Psycho 100 01" and
-                // "Anime 10bit 05" keep the episode number instead of a prefix or
-                // an unrelated count. Plain "Title 01" and "Title 01 [1080p]" now
-                // resolve from the file name rather than from directory order.
-                var match=Regex.Match(Path.GetFileNameWithoutExtension(path),@"(?:\[\s*|(?:S\d{1,2})?EP?|第|\s-\s|^|\s(?=\d{1,3}(?:\s*[\[\(【（]|\s*$)))(\d{1,3})(?:\]|集|话|v\d+|\b)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+                var match=Regex.Match(Path.GetFileNameWithoutExtension(path),@"(?:\[\s*|(?:S\d{1,2})?EP?|第|\s-\s|^)(\d{1,3})(?:\]|集|话|v\d+|\b)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
                 index++;
                 int ep=match.Success&&int.TryParse(match.Groups[1].Value,out var n)&&n>0?n:index;
                 results.Add((top,top==root?"本地视频":Path.GetFileName(top),Path.GetRelativePath(top,path),ep));
