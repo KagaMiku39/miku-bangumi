@@ -1,5 +1,5 @@
 {
-  "defaultOwner": "codex",
+  "defaultOwner": "any",
   "parallelWriters": false,
   "assistants": {
     "ui": "minimax",

@@ -29,8 +29,6 @@ try{
     }
     if($Action -eq 'status'){ $state|ConvertTo-Json -Depth 10;return }
     if(!$As -or $As -ne $state.lead -or $Generation -ne $state.generation){throw '主控或代次已变更，请先读取 status'}
-    if($Action -eq 'switch' -and $To -ne 'codex'){throw '仅允许交还 Codex 主控'}
-    if($Action -ne 'switch' -and $As -ne 'codex'){throw '辅助端不能接单'}
     if($Action -eq 'check'){Write-Output "OK $As $Generation";return}
     if($Action -eq 'switch'){
         if(!$To -or $As -eq $To -or !$Note){throw '请指定另一位主控和交接说明'}

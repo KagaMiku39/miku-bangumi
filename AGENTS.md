@@ -6,16 +6,16 @@
 
 1. 在规范根按下文 fetch、检查干净 main 并只快进同步。核对 `git rev-parse HEAD origin/main` 两行一致。网络、分支、工作树或版本检查失败就停，不用缓存规则开工。
 2. **同步后必须显式重读** `Get-Content -Encoding utf8 AGENTS.md,.team/NEXT.md,.team/relay/README.md,.team/relay/queue.json,.team/relay/routing.json`，包括启动时已加载过的文件。以这一版为准，核对 GitHub 在途状态、主控、预检和所选需求后才开发。不要依赖客户端在 Git 更新后自动刷新指令。
-3. 默认多端共用同一仓库，任一时刻只有一个设备上的一个 owner 写入。允许并行只读分析、检索、审查与隔离测试，禁止并行改码、自动续跑或常驻调度。详见[手册](.team/relay/README.md)和[上下文管理](.team/relay/context-cache.md)。
+3. 默认多端共用同一仓库，任一时刻只有一个设备上的一个 owner 写入。允许并行只读分析、检索、审查与隔离测试，禁止并行改码、自动续跑或常驻调度。同一需求链完成节点后，会话名保留已完成的 REQ 编号并追加后续编号（如 `REQ-044、REQ-045`），不得覆盖旧编号；全新需求链另起会话。详见[手册](.team/relay/README.md)和[上下文管理](.team/relay/context-cache.md)。
 
-GPT/Codex 唯一主开发。按[分工](.team/relay/pilot.md)由 MiniMax M4 辅助 UI 设计和视觉审查、DSH 辅助代码审查。产品开发，每项执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，非 owner 报对应 App 后停止，不跳项、不代写、不自动切主控。用户明确指定的规则维护独立走 PR，执行无 -Agent 的状态预检和主控检查，核对无冲突在途，不得借此接产品任务。
+Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/relay/pilot.md)，代码审查由 DSH 只读辅助、UI 设计与视觉审查调用 MiniMax；调用规则、输入范围和回退见 pilot 与 review。产品开发，每项执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，不跳项、不代写、不自动切主控；在途 PR 只由分支 owner 继续。用户明确指定的规则维护独立走 PR，执行无 -Agent 的状态预检和主控检查，核对无冲突在途，不得借此接产品任务。
 
 ## 工作边界
 
 收到一项或多项需求时，主动按规模、模块、关联度、依赖与上下文价值分类。默认聚合用户提出的相关小项，复用有效会话，统一或分阶段规划、串行实现。无关项分开，大项独立规划。重大架构变化或依赖不明先说明依据，简单低风险修改可直接做。讨论转实现以用户授权为界，不自行扩项。裸指令“先获取新需求”只接队首。按 [NEXT](.team/NEXT.md) 核对范围和停止点。
 
 - 每台电脑仅一份规范仓库 D:\agent\ai\software\miku-bangumi。先 git fetch origin --prune，检查 git status -sb，干净 main 才能只快进同步。失败即停。核对最新入口、队列、GitHub 在途 PR 与当前需求。切设备或账号前按手册确认旧会话及自动化停止。
-- PowerShell 7 在规范根运行 .team/team.ps1 status，创建、接管、合并、部署前按实时身份和代次运行 .team/team.ps1 check -As <本人> -Generation <代次>。主控不符即停，仅用户要求时由旧主控 switch。
+- PowerShell 7 在规范根运行 .team/team.ps1 status；部署、切换主控或修改安装控制前按实时身份和代次运行 .team/team.ps1 check -As <本人> -Generation <代次>。主控不符即停，仅用户要求时由旧主控 switch。产品任务的创建、接管、合并由任一 Agent 按本文件、[接力手册](.team/relay/README.md)和 `check.ps1` 执行，不以 `control.json` 的 lead 限制开发。
 - 新任务用 .team/work.ps1 new -Agent <本人> -Task <任务>，仅在 .agents/worktrees/<设备>-<本人>-<任务> 的同名分支开发。明确范围，按具体路径审阅、暂存、提交，work.ps1 publish 后走 PR。需要同步时 work.ps1 sync -Agent <本人> -Task <任务>，重测冲突处理。接管原 PR 见手册。
 - 不切换或直接写规范 main，不直推 main、强推、改写历史、批量暂存、reset、clean、stash、restore 或碰他人现场。安装版仅用户要求实机交付时部署。隔离测试，保护用户数据。凭据、订阅、下载、日志、缓存、会话、本机控制和任务状态不入 Git。见 [安全边界](.team/workbench/docs/security.md)。
 - 跨模块检索先用 & 'D:\agent\ai\projects\rag\search.ps1' '标识符'，不可用则 git grep。按需读取。新需求追加稳定编号，更新 .team/requirements.md 原条目中的证据、未决项和验收状态。
