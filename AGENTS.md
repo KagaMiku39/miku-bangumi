@@ -1,5 +1,15 @@
 # 米库追番 · REQ-040
 
+## 新会话启动
+
+收到「先获取新需求」或明确接续指令后，Codex 先执行下方同步步骤，用户无需粘贴规则。同步前不选任务。仅更新规则、讨论或查询状态时不得启动产品开发。
+
+1. 在规范根按下文 fetch、检查干净 main 并只快进同步。核对 `git rev-parse HEAD origin/main` 两行一致。网络、分支、工作树或版本检查失败就停，不用缓存规则开工。
+2. **同步后必须显式重读** `Get-Content -Encoding utf8 AGENTS.md,.team/NEXT.md,.team/relay/README.md,.team/relay/queue.json`，包括启动时已加载过的文件。以这一版为准，核对 GitHub 在途状态、主控、预检和所选需求后才开发。不要依赖客户端在 Git 更新后自动刷新指令。
+3. 常规任务只开一个 medium 会话，全程固定模型和推理强度。high 仅按[串行交接条件](.team/relay/README.md#推理强度与串行交接)另开，严禁中途切档、并行或自动启动第二个会话。
+
+## 工作边界
+
 「先获取新需求」只授权一个工作项。遵守规范 main 的 [.team/NEXT.md](.team/NEXT.md) 和 [接力手册](.team/relay/README.md)。旧分支、旧会话、旧工作台的并行、夜间、检查点等待和跨机强制审阅规则全部停用。一个设备、一个 Codex 会话、一个写入者，无常驻线程或自动续跑。
 
 - 每台电脑仅一份规范仓库 D:\agent\ai\software\miku-bangumi。先 git fetch origin --prune，检查 git status -sb，干净 main 才能只快进同步。失败即停。核对最新入口、队列、GitHub 在途 PR 与当前需求。切设备或账号前按手册确认旧会话及自动化停止。

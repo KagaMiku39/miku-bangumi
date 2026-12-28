@@ -1,5 +1,13 @@
 # REQ-040 决策记录 · 2026-12-28
 
+## 补充决策：一个固定档位，按需串行交接
+
+日常一个 medium 会话足够。保留两遍检查，取消同会话临时升降档。独立 high 仅用于已确认的难题，目的是限制范围和交接成本。新会话需要重建上下文，不能保证复用旧缓存。不给每项安排两个会话，不启用额外插件或修改全局配置。
+
+- [OpenAI 缓存机制](https://developers.openai.com/api/docs/guides/prompt-caching)和[保持前缀](https://developers.openai.com/api/docs/guides/keep-prefix-unchanged)说明请求级强度变化可能改变前缀。支持的模型可追加 configuration_update。[Codex 实现](https://github.com/openai/codex/blob/main/codex-rs/core/src/session/reasoning_effort.rs)区分原请求档位和后续更新。开关状态不能证明某次实际请求命中。
+- [Linux.do 讨论](https://linux.do/t/topic/2965399)涉及旧版开关和切档效果。[Windows 案例](https://github.com/openai/codex/issues/35416)报告切档后单次命中率从 99.9% 降至 9.7%，随后恢复至 97%，请求间隔也可能影响结果。[另一份反馈](https://github.com/openai/codex/issues/47843)质疑部分模型切档后的实际效果。没有证据证明所有版本必然失效。若后续有可比数据，记录模型、版本、请求间隔、缓存及总输入量，按每个完成项比较成本。
+- [Codex 指令加载](https://developers.openai.com/codex/guides/agents-md/)发生在运行开始时。启动时加载的本地规则可能早于本轮 fetch，所以同步后显式重读规范 main，禁止根据旧分支或对话记忆选项。
+
 ## 第一遍，适用性与成本
 
 单人两机串行时，一次一个工作项可行。一次点击处理整队会让旧上下文、重试和误选项累积。需求核对与开发串行，高风险才先写短规格。无需独立需求线程、调度器、数据库或轮询。只参考机制，未引入第三方代码和依赖。
