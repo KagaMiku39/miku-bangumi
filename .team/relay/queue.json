@@ -1,14 +1,7 @@
 {
   "status": "ready",
   "last_device": "pc-b",
-  "legacy": [
-    {
-      "pr": 21,
-      "req": "026",
-      "branch": "pc-b-codex-mid",
-      "current_head": "68a107b4d8b9fe665277761a68b7604f2e37a2a2"
-    }
-  ],
+  "legacy": [],
   "next": [
     "REQ-003",
     "REQ-014",
