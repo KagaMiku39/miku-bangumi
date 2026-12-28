@@ -4,7 +4,7 @@
 
 ## 状态
 
-- 已离线验证（main `d7cbfe3` 的 1389 项 + 本次 `Program.cs` 一行修复与 `PauseConsistencyTests` 2 项断言 → Desktop 1391 项通过）：内置下载器的暂停/继续、空暂停不生效、无可暂停项置灰、qB 重启后的暂停复现、全局暂停保留单独暂停任务、手动同步恢复只恢复全局暂停的任务、自动同步开关与下载逻辑独立；外部下载参数与预览边界经隔离测试核对（`CalendarDownloadTests`、`SyncSwitchTests`、`NetworkDialogTests`、`ClientHandoffTests`、`MenuMarkTests`）。
+- 已离线验证（main `d7cbfe3` 的 1389 项 + 本次 `Program.cs` 暂停条件修复与 `PauseConsistencyTests` 2 项断言 → Desktop 1391 项通过）：内置下载器的暂停/继续、空暂停不生效、无可暂停项置灰、qB 重启后的暂停复现、全局暂停保留单独暂停任务、手动同步恢复只恢复全局暂停的任务、自动同步关闭只停自动同步/自动追更而不影响手动立即同步、手动下载计划与队列控制；外部下载参数与预览边界经隔离测试核对（`CalendarDownloadTests`、`SyncSwitchTests`、`NetworkDialogTests`、`ClientHandoffTests`、`MenuMarkTests`）。
 - 已重跑 GUI 启动探针（`--opening-check background`、`--opening-check first`，均 exit 0，`req022-opening.log` 本机忽略）：静默启动保持隐藏，首次打开与重开后无白块；background `show=7 firstSample=265 queued=212 frames=37`，first `show=198 firstSample=361 queued=335 frames=35`，`peak=23 stable=23 patchFrames=0`。这只证明窗口启动/重开，不等同于真实 qB 进程后台运行。
 - 本次未验证：真实 qB 进程的后台运行/退出行为；迅雷、比特彗星真实启动与接管；真实网络下四种下载器的速度、并发、限速、上传与失败率。实网测试使用另行确认的范围（资源、时段、带宽、额度）；未部署安装版，未修改现有网络/账号配置。
 
@@ -23,7 +23,7 @@
 ## 内置 qB 的控制边界
 
 - 内置 qB 由本应用随附，并于 `127.0.0.1` 随机端口提供只限回环的 Web API；口令为本机随机生成的 `qb.key`（DPAPI 保存），默认关闭 UPnP/端口转发（`Host.InitializeEngine`、`Downloader`）。
-- 暂停/继续只作用于本应用队列中 hash 与目录都匹配、且不属于 `ExternalJobs` 的内置任务；全局暂停把本次实际暂停的 `state.Jobs` 运行中任务记入恢复集合（`DirectSwitches` 的暂停候选不写入恢复集合），单独暂停/已停止的任务不自动恢复；qB 重启后界面按真实运行态显示，用户可再次全局暂停。恢复/继续按钮只在全局暂停且 `prefs.Resume` 非空时显示；没有可暂停/可恢复任务（无任务、全部完成、仅剩单独暂停项，或全局暂停后其恢复集合已被逐个暂停清空）时按钮置灰，空暂停状态保留但不显示“继续下载”。本次修复了“全局暂停后逐个暂停所选导致 `Resume` 清空、按钮仍显示可点击的继续下载”的状态不一致（`Program.cs`、`PauseConsistencyTests`）。
+- 暂停/继续只作用于本应用队列中 hash 与目录都匹配、且不属于 `ExternalJobs` 的内置任务；全局暂停把本次实际暂停的 `state.Jobs` 运行中任务记入恢复集合（`DirectSwitches` 的暂停候选不写入恢复集合），单独暂停/已停止的任务不自动恢复；qB 重启后界面按真实运行态显示，用户可再次全局暂停。恢复/继续按钮只在全局暂停、`prefs.Resume` 非空且仍有未完成/待恢复任务（`HasDownloadWork`）时显示；没有可暂停/可恢复任务（无任务、全部完成、仅剩单独暂停项，或全局暂停后其恢复集合已被逐个暂停清空）时按钮置灰，空暂停状态保留但不显示“继续下载”。本次修复了“全局暂停后逐个暂停所选导致 `Resume` 清空、按钮仍显示可点击的继续下载”的状态不一致（`Program.cs`、`PauseConsistencyTests`）。
 - 自动同步开关只停时钟的自动同步/自动追更；顶部“立即同步”/F5、手动下载计划与队列控制不受影响（REQ-003/REQ-010，`SyncSwitchTests`）。严格暂停会暂停本应用内置活跃任务并拦截添加/启动与源查询，不控制独立 qB、外部下载器或其他程序，也不保证控制接口就绪前的流量；详见 [network-recovery.md](network-recovery.md)。
 - 后台运行：`Host.BackgroundEngine` 仅把内置 qB 的 INI 启动窗口状态改为隐藏；`--tray`/`--background` 启动时不显示主窗，通过托盘/浮窗恢复；单实例互斥下，非静默再次启动只触发已有窗口显示（`show.flag`），`--tray`/`--background` 再次启动不显示已有窗口；首次运行确认只在 `FirstRun` 缺少 profile/key 时出现。`--opening-check first|background` 已重跑通过（隐藏启动保持隐藏、重开无白块，见上节与 `req022-opening.log`）；真实 qB 进程行为未验证。
 

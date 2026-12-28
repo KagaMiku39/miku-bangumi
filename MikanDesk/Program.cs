@@ -79,7 +79,7 @@ partial class Desk:Form{
         bool running=HasRunningDownloads();
         // Only tasks recorded by the global pause are resumed by this control.
         // Individually paused tasks must not keep a misleading "继续下载" enabled.
-        bool resume=showResume=Paused&&!running&&prefs.Resume.Count>0;
+        bool resume=showResume=Paused&&!running&&prefs.Resume.Count>0&&HasDownloadWork();
         pause.Text=resume?"继续下载":"暂停下载";
         pause.Symbol=resume?"\uE768":"\uE769";
         pause.Danger=!resume;
