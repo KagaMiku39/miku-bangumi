@@ -1,3 +1,24 @@
+function Get-CodexAmbientSuggestionState {
+    param([AllowNull()][string]$ConfigPath)
+    if ([string]::IsNullOrWhiteSpace($ConfigPath) -or -not (Test-Path -LiteralPath $ConfigPath)) { return 'missing' }
+    $text = Get-Content -LiteralPath $ConfigPath -Raw -Encoding utf8
+    $section = [regex]::Match($text, '(?ms)^\s*\[desktop\]\s*(.*?)(?=^\s*\[|\z)')
+    if (-not $section.Success) { return 'unset' }
+    $body = $section.Groups[1].Value
+    if ($body -match '(?m)^\s*ambient-suggestions-enabled\s*=\s*false\s*(?:#.*)?$') { return 'disabled' }
+    if ($body -match '(?m)^\s*ambient-suggestions-enabled\s*=\s*true\s*(?:#.*)?$') { return 'enabled' }
+    return 'unset'
+}
+
+function Assert-AmbientSuggestionsDisabled {
+    param([AllowNull()][string]$ConfigPath)
+    $state = Get-CodexAmbientSuggestionState -ConfigPath $ConfigPath
+    if ($state -eq 'enabled') {
+        throw 'Codex ambient suggestions 仍开启：将 ~/.codex/config.toml 的 [desktop] ambient-suggestions-enabled 设为 false，并重启 Codex。'
+    }
+    return $state
+}
+
 function Assert-RelayState($Queue, $Device, $LocalMain, $RemoteMain, $AutomationFiles, $Tasks, $Watchers, $Account, $Peer, $Snapshot, $Refs) {
     if ($Device -notin 'pc-a','pc-b' -or $Queue.last_device -notin 'pc-a','pc-b') { throw '设备标识缺失或无效' }
     if (!$LocalMain -or $LocalMain -ne $RemoteMain) { throw 'main 未同步' }

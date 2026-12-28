@@ -60,6 +60,7 @@
 !/.team/relay/
 /.team/relay/*
 !/.team/relay/README.md
+!/.team/relay/context-cache.md
 !/.team/relay/design.md
 !/.team/relay/queue.json
 !/.team/relay/check.ps1
