@@ -65,7 +65,7 @@ internal static partial class Setup {
         if(new DriveInfo(Path.GetPathRoot(p)).DriveType!=DriveType.Fixed)throw new IOException("请选择本地固定磁盘。");
         for(var dir=new DirectoryInfo(p);dir!=null;dir=dir.Parent)
             if(Occupied(dir.FullName))DirectoryOnly(dir.FullName);
-        // Host.Configure expects this exact spelling, even on case-insensitive disks.
+        // Normalize to the canonical "Anime" spelling used by the installer and Host.SetRoot.
         return Path.Combine(Path.GetDirectoryName(p),"Anime");
     }
     internal static void CheckSeparate(string target,string anime){

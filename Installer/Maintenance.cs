@@ -123,7 +123,9 @@ internal static partial class Setup {
                 var digest=Hash(src);
                 if(File.Exists(dst)){
                     var old=Hash(dst);
-                    if(old==digest)continue;
+                    // A byte-identical shipped file is still ours: record it so
+                    // a later version may replace it and uninstall may remove it.
+                    if(old==digest){owned[name]=digest;continue;}
                     if(name.StartsWith("qb/")||(!legacy&&(!owned.ContainsKey(name)||owned[name]!=old))||
                         (legacy&&name=="Uninstall.ps1"))throw new IOException("已有文件与安装记录不同，已保留 "+name);
                     Directory.CreateDirectory(backup);DirectoryOnly(backup);
@@ -147,6 +149,7 @@ internal static partial class Setup {
                 var path=Path.Combine(dir,Product+".lnk");
                 if(Occupied(path)){
                     if(!MatchesShortcut(path,auto))throw new IOException("快捷方式已被占用，未覆盖原文件。");
+                    owned[link]=Hash(path);
                     continue;
                 }
                 var checksum=Shortcut(dir,auto);

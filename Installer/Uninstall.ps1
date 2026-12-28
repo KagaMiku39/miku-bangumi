@@ -64,6 +64,35 @@ function Test-MikuAnimeDirectory([string]$dir,[string]$installDir){
     }
     return $dir
 }
+function Test-MikuOwnedStartupShortcut([string]$path,[string]$installDir){
+    # The desktop app can create or refresh this shortcut from Settings, so its
+    # bytes may differ from the installer receipt. Only a plain shortcut that
+    # still targets this installation with --tray belongs to the product; any
+    # foreign, unreadable or reparse-point entry is left untouched.
+    try{
+        if([string]::IsNullOrWhiteSpace($path) -or [string]::IsNullOrWhiteSpace($installDir)){return $false}
+        if(-not (Test-Path -LiteralPath $path -PathType Leaf)){return $false}
+        $item=Get-Item -LiteralPath $path -Force
+        if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){return $false}
+        $targetText='';$argumentText=''
+        $shell=$null;$shortcut=$null
+        try{
+            $shell=New-Object -ComObject WScript.Shell
+            $shortcut=$shell.CreateShortcut($path)
+            $targetText=[string]$shortcut.TargetPath
+            $argumentText=[string]$shortcut.Arguments
+        }finally{
+            if($null -ne $shortcut){[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shortcut)}
+            if($null -ne $shell){[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)}
+        }
+        if($argumentText.Trim() -cne '--tray'){return $false}
+        $targetText=$targetText.Trim().Trim('"')
+        if([string]::IsNullOrWhiteSpace($targetText) -or -not [IO.Path]::IsPathRooted($targetText)){return $false}
+        $actual=[IO.Path]::GetFullPath($targetText)
+        $expected=[IO.Path]::GetFullPath((Join-Path $installDir 'MikuBangumi.exe'))
+        return [string]::Equals($actual,$expected,[StringComparison]::OrdinalIgnoreCase)
+    }catch{return $false}
+}
 function Clear-MikuAnimeDirectory([string]$dir){
     if(-not [IO.Directory]::Exists($dir)){return}
     foreach($entry in [IO.Directory]::GetFileSystemEntries($dir)){
@@ -158,6 +187,13 @@ try{
         Assert-MikuPath $path
         if((Get-FileHash -LiteralPath $path).Hash -eq $digest){$files+=$path}
     }
+    # Login autostart toggled in the desktop app is created by the app, not by
+    # this installer, so the receipt hash may not match (or the receipt may not
+    # list it). Remove it only when it still targets this installation.
+    $startupLink=Join-Path ([Environment]::GetFolderPath('Startup')) '米库追番.lnk'
+    if(($startupLink -notin $files) -and (Test-MikuOwnedStartupShortcut $startupLink $homeDir)){
+        $files+=(Get-Item -LiteralPath $startupLink -Force).FullName
+    }
     foreach($p in Get-Process -Name MikuBangumi,qbittorrent -ErrorAction SilentlyContinue){
         if($p.Path -and $p.Path -in $files){throw '请先退出米库追番和内置 qBittorrent 后重试。'}
     }
@@ -170,11 +206,12 @@ try{
     if($PSCommandPath -in $files){Remove-Item -LiteralPath $PSCommandPath}
     # Clean app data only. Do not erase unrelated contents, changed bundle files or another qB installation.
     $data=@('state.json','library.json','library.path','modes.json','engine.port','qb.key','personal.bin',
+        'personal.new','pack-holds.json',
         'direct-plan.json','direct-subs.json','direct-aliases.json','direct-speeds.json','direct-shadow.v1.json',
         'bangumi-info.json','float.position','moegirl-aliases.json','yuc-days.json','yuc-names.json',
         'bitcomet.path','thunder.path','同步记录.txt','上次同步记录.txt')
     foreach($name in $data){
-        foreach($suffix in '','.bak','.tmp'){
+        foreach($suffix in '','.bak','.tmp','.corrupt'){
             $item=Join-Path $homeDir ($name+$suffix)
             if(Test-Path -LiteralPath $item -PathType Leaf){Assert-MikuPath $item;Remove-Item -LiteralPath $item -Force}
         }

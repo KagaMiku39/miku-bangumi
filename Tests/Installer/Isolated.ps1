@@ -10,6 +10,10 @@ try{
     '[assembly:System.Reflection.AssemblyProduct("qBittorrent Fixture")] class Fixture {}' | Set-Content -LiteralPath $fixture
     & $compiler /nologo /target:library "/out:$root\Fixture.dll" $fixture
     if($LASTEXITCODE){throw 'Fixture compilation failed'}
+    $mikuFixture=Join-Path $root 'MikuFixture.cs'
+    '[assembly:System.Reflection.AssemblyProduct("MikuBangumi · 米库追番")] class MikuFixture {}' | Set-Content -LiteralPath $mikuFixture
+    & $compiler /nologo /target:library "/out:$root\MikuFixture.dll" $mikuFixture
+    if($LASTEXITCODE){throw 'Miku fixture compilation failed'}
     $src=@('Setup.cs','Maintenance.cs','Wizard.cs','Dependencies.cs') | ForEach-Object {Join-Path $source $_}
     $common=@('/nologo','/platform:x64','/optimize+','/codepage:65001','/r:System.Windows.Forms.dll',
         '/r:System.Drawing.dll','/r:System.IO.Compression.dll','/r:Microsoft.CSharp.dll','/r:System.Net.Http.dll')
@@ -24,7 +28,7 @@ try{
     $errors=$null
     $tree=[Management.Automation.Language.Parser]::ParseFile("$source\Uninstall.ps1",[ref]$null,[ref]$errors)
     if($errors){throw $errors[0]}
-    foreach($name in 'Get-NormalizedDirectory','Assert-MikuPath','Get-MikuAnimeDirectory','Test-MikuAnimeDirectory'){
+    foreach($name in 'Get-NormalizedDirectory','Assert-MikuPath','Get-MikuAnimeDirectory','Test-MikuAnimeDirectory','Test-MikuOwnedStartupShortcut'){
         $node=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$false)
         if(!$node){throw "Missing uninstall function $name"}
         . ([scriptblock]::Create($node.Extent.Text))
@@ -41,6 +45,44 @@ try{
         if(!$rejected){throw "Unsafe deletion target accepted $invalid"}
     }
     Write-Output 'PASS uninstall media checks'
+
+    # The desktop app manages the same Startup link when the user toggles
+    # "开机自启并继续下载"; its bytes can then differ from the installer receipt.
+    $startupDir=(New-Item -ItemType Directory -Path "$root\UninstallStartup").FullName
+    $fakeInstall=(New-Item -ItemType Directory -Path "$root\UninstallApp").FullName
+    $fakeExe=Join-Path $fakeInstall 'MikuBangumi.exe'
+    Set-Content -LiteralPath $fakeExe -Value 'fixture'
+    $shell=New-Object -ComObject WScript.Shell
+    try{
+        function New-TestShortcut([string]$path,[string]$target,[string]$arguments){
+            $shortcut=$shell.CreateShortcut($path)
+            $shortcut.TargetPath=$target
+            $shortcut.Arguments=$arguments
+            $shortcut.Save()
+        }
+        $ours=Join-Path $startupDir '米库追番.lnk'
+        New-TestShortcut $ours $fakeExe '--tray'
+        if(-not (Test-MikuOwnedStartupShortcut $ours $fakeInstall)){throw 'Owned startup shortcut not recognized'}
+        $foreign=Join-Path $startupDir 'foreign.lnk'
+        New-TestShortcut $foreign (Join-Path $fakeInstall 'Other.exe') '--tray'
+        if(Test-MikuOwnedStartupShortcut $foreign $fakeInstall){throw 'Foreign startup shortcut accepted'}
+        $wrongArgs=Join-Path $startupDir 'wrong-args.lnk'
+        New-TestShortcut $wrongArgs $fakeExe '--something-else'
+        if(Test-MikuOwnedStartupShortcut $wrongArgs $fakeInstall){throw 'Startup shortcut with other arguments accepted'}
+        $padded=Join-Path $startupDir 'padded.lnk'
+        New-TestShortcut $padded $fakeExe '  --tray  '
+        if(-not (Test-MikuOwnedStartupShortcut $padded $fakeInstall)){throw 'Padded startup arguments not recognized'}
+        $plain=Join-Path $startupDir 'plain.lnk'
+        Set-Content -LiteralPath $plain -Value 'not a shortcut'
+        if(Test-MikuOwnedStartupShortcut $plain $fakeInstall){throw 'Plain file accepted as startup shortcut'}
+        if(Test-MikuOwnedStartupShortcut (Join-Path $startupDir 'missing.lnk') $fakeInstall){throw 'Missing startup shortcut accepted'}
+        $dirLink=Join-Path $startupDir 'folder.lnk'
+        $null=New-Item -ItemType Directory -Path $dirLink
+        if(Test-MikuOwnedStartupShortcut $dirLink $fakeInstall){throw 'Directory accepted as startup shortcut'}
+    }finally{
+        if($null -ne $shell){[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)}
+    }
+    Write-Output 'PASS uninstall startup shortcut checks'
 }finally{
     if((Split-Path -Parent $root) -ne $base -or (Split-Path -Leaf $root) -ne $id){throw 'Unexpected fixture location'}
     Remove-Item -LiteralPath $root -Recurse -Force
