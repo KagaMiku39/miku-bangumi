@@ -129,12 +129,90 @@ foreach ($target in 'DeepSeek Harness.exe','resources\app.asar','resources\runti
     & {
         function Get-FileHash($LiteralPath) {
             if ($LiteralPath.EndsWith($target)) { return @{Hash='changed'} }
-            # Other files match, regardless of enumeration order.
+            if ($LiteralPath.EndsWith('DeepSeek Harness.exe')) { return @{Hash='F651678719F4EDAE0818F335A720086628FFC20BBDE6104ADED83E040BAF5F3C'} }
             @{Hash=$expected[$file]}
         }
         try { Assert-ReviewRuntime $PSScriptRoot }
-        catch { if ($_.Exception.Message.EndsWith("备用调用：$target")) { return }; throw }
+        catch { if ($_.Exception.Message.EndsWith("核验：$target")) { return }; throw }
         throw "未拒绝变动的 $target"
     }
 }
 'PASS launcher, executable and packed CLI drift rejected'
+
+foreach ($new in $false,$true) {
+    & {
+        function Get-FileHash($LiteralPath) {
+            if ($LiteralPath.EndsWith('DeepSeek Harness.exe')) {
+                if ($new) { return @{Hash='745E641F74CAA44E1D5FFA4C4514B512FD8470C4942E48C7F165D6E942D414D5'} }
+                return @{Hash='F651678719F4EDAE0818F335A720086628FFC20BBDE6104ADED83E040BAF5F3C'}
+            }
+            if ($LiteralPath.EndsWith('app.asar') -and $mixed) { return @{Hash=$other} }
+            @{Hash=$expected[$file]}
+        }
+        $mixed=$false
+        $stamp=Assert-ReviewRuntime $PSScriptRoot
+        $profileStamp=if ($new) {'94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE'}
+            else {'579A557AF6ACCA23EDBD26D83805CF0FC1A4FEB370C817384630BA3D9468E91A'}
+        if ($profileStamp -cne $stamp) { throw 'wrong profile' }
+        $mixed=$true
+        $other=if ($new) {'B641E38981F3DD26B1BC872D364DF14F9958C06F31CDE0DD9C8165CDB5108B29'}
+            else {'8BD391308EEA31D55C4D23011861421BAE1144265F793EE38B7B1974B03CCCB4'}
+        try { Assert-ReviewRuntime $PSScriptRoot }
+        catch { if ($_.Exception.Message.EndsWith('app.asar')) { return }; throw }
+        throw 'mixed package accepted'
+    }
+}
+'PASS known profiles and mismatched packages'
+
+if ($IsWindows) {
+    $cleanup=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $n.Name -eq 'Remove-ReviewEmptyDirectory'},$false)
+    . ([scriptblock]::Create($cleanup.Extent.Text))
+    # A blanket delay before the first delete must not satisfy the lock test.
+    & {
+        function Start-Sleep([int]$Milliseconds) { throw 'unexpected wait on unlocked directory' }
+        $freeDir=[IO.Directory]::CreateTempSubdirectory('MikuReview-')
+        try {
+            Remove-ReviewEmptyDirectory $freeDir
+            if (Test-Path -LiteralPath $freeDir.FullName) { throw 'unlocked cleanup incomplete' }
+        } finally {
+            $freeDir.Refresh()
+            if ($freeDir.Exists -and !$freeDir.LinkTarget -and !$freeDir.GetFileSystemInfos().Count) { $freeDir.Delete() }
+        }
+    }
+    'PASS unlocked directory without delay'
+    $testDir=[IO.Directory]::CreateTempSubdirectory('MikuReview-')
+    try {
+        $info=[Diagnostics.ProcessStartInfo]::new()
+        $info.FileName="$env:SystemRoot\System32\cmd.exe"
+        $info.WorkingDirectory=$testDir.FullName
+        $info.UseShellExecute=$false
+        $info.CreateNoWindow=$true
+        # Keep the working directory locked until the first actual retry.
+        $info.RedirectStandardInput=$true
+        $info.Arguments='/d /q /c set /p release='
+        $child=[Diagnostics.Process]::Start($info)
+        try {
+            & {
+                $waits=[Collections.Generic.List[int]]::new()
+                function Start-Sleep([int]$Milliseconds) {
+                    $waits.Add($Milliseconds)
+                    if ($child.HasExited) { throw 'lock fixture exited early' }
+                    $child.StandardInput.Close()
+                    if (!$child.WaitForExit(5000)) { throw 'lock fixture did not exit' }
+                }
+                Remove-ReviewEmptyDirectory $testDir
+                if ($waits.Count -ne 1 -or $waits[0] -ne 100) { throw 'missing or unexpected retry' }
+            }
+            if (Test-Path $testDir.FullName) { throw 'cleanup incomplete' }
+        } finally {
+            $child.StandardInput.Close()
+            $null=$child.WaitForExit(5000)
+            $child.Dispose()
+        }
+    } finally {
+        $testDir.Refresh()
+        if ($testDir.Exists -and !$testDir.LinkTarget -and $testDir.GetFileSystemInfos().Count -eq 0) { $testDir.Delete() }
+    }
+    'PASS transient directory lock'
+}
