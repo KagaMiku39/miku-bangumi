@@ -123,7 +123,10 @@ D7:6，D2:3，G1:58–64,94，B01–02、B21。用《我的青春恋爱物语果
 - 队列/链：`queue.json` 已移除 REQ-018，`last_device=pc-b`，下一项 REQ-019；`chain.ps1 advance` 返回新链 `start`，标题「米库追番｜开发 REQ-019 · OVA、特典、OP/ED 与半集」（REQ-019→REQ-020→REQ-021→REQ-048）。按用户“让 GPT 下次直接进入下次开发”，本轮不接 REQ-019。
 
 ## REQ-019 OVA、特典、OP/ED 与半集
-部分待核对。G1:105–108，B11。当前最新正片下载完即可补附加内容，无需等整季完结。列表中附加项排末尾，特典排在 OP/ED 前。查 SeasonExtras.cs、Feed.cs，分别验证 OVA、OAD、SP、无字幕片头片尾及 12.5 集不会挤占正片编号。半集编号策略属调研发现，待定。
+[PR #80](https://github.com/KagaMiku39/miku-bangumi/pull/80) · 基线 4316e6a。G1:105–108，B11。沿用最新正片完成后补充、无需等全季的机制。正片入口排除 OVA/OAD、SP、特典、OP/ED 和半集。附加项用 Episode=0 与独立标签，12.5 不占 12/13，兼容旧 012.5；仅片头片尾可免字幕。下载列表正片在前，特典与半集同级，随后 OP、ED，不改变 qB 优先级。参照 [Anitomy 集号解析](https://github.com/erengy/anitomy/blob/HEAD/include/anitomy/detail/parser/episode.hpp) 和[样例](https://github.com/erengy/anitomy/blob/HEAD/test/data.json)，复用现有分类器，未引入第三方代码。未明确匹配的命名不承诺自动补下。
+- DSH headless 隔离只读审查 4d8439d（.dsh/dsh019.log，CLI 未返回用量）。复现并修正 CRC 含 ED 和 2.5次元片名误拦；[OP][01] 归一为 OP1，未复现其进入正片的推断。最终 head 的独立复核与合并状态以 PR 回读为准。
+- MiniMax-M4 high，api.minimax.cn/anthropic/v1/messages，设计 0 图 292/1752，按显示层分组。截图发现 NCOP 截断，加宽集数列。审图 1 图 1427/1225，初判 12.5 为正片；明确半集分类后同图 1 图 1452/3641，所见排序和列宽通过。日志在任务树 .dsh/m4-design019.log、m4-review019.log、m4-class019.log。
+- 隔离验证 Release 构建 0 警告 0 错误，Feed 64、Desktop 1651 通过（.dsh/desktop019.log）。短临时路径解决联接夹具问题；早期星期弹窗断言一次失败，后续全套通过。最终测试截图与审图 SHA-256 一致。未部署，未实网下载。REQ-043 同包安装至卸载、真实重连等证据仍缺，暂不建议外测。
 
 ## REQ-020 多源检索和蜜柑扩展
 部分完成。G1:6,17–21,29–31,58–64,94，D6:9，D7:2,6。比较国内外可信资源、字幕组站与中日英别名；防止错季、钓鱼跳转和单源失败阻断。蜜柑公开检索与个人 RSS 订阅解耦，停订仍能手动搜索。资源站汇总链接和合集入口，磁链添加放下载页。Bangumi、Yuc、TMDB 等元数据与实际下载源区分。

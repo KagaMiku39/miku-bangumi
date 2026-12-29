@@ -95,6 +95,8 @@ class Tests {
         Check(Feed.Parse(Rss(Stub(1,1)+Stub(1,1)+Stub(2,2,"繁日双语")+Stub(3,3,def:"720p")+Stub(4,4).Replace("mikanani.me","other.test"))).Count==2,"duplicate, bilingual Traditional fallback, host and quality filtering");
         foreach(string marker in new[]{"OVA01","OAD2","SP02","特典","特别篇","特別篇","NCOP1","ED02","12.5","第12.5话","S01E12.5"})
             Check(Feed.Analyze($"[组] 测试番 [01][{marker}][简中][1080p]").episode==0,"bonus cannot claim episode one "+marker);
+        foreach(string title in new[]{"Show - 01 [ABCD12ED]","Show - 01 [12ED34]","2.5次元の誘惑 - 01"})
+            Check(Feed.Analyze($"[Group] {title} [1080p][CHS]").episode==1,"title and checksum are not extras "+title);
         Check(Feed.Analyze("SPEED OPEN 2.5D [12][1080p][CHS][5.1][1.5 GiB]").episode==12,"ordinary title and audio");
         Check(Feed.Analyze("[组] 测试番 [02][简中][1080p]").score>Feed.Analyze("[组] 测试番 [02][简日双语][1080p]").score&&Feed.Analyze("[组] 测试番 [02][简日双语][1080p]").score>Feed.Analyze("[组] 测试番 [02][繁中][1080p]").score,"simplified > bilingual > traditional tiers");
         Check(Feed.Analyze("[组] 测试番 [02][繁中][1080p]").episode==2&&Feed.Analyze("[组] 测试番 [02][日本語][1080p]").episode==0,"Traditional accepted as language floor; Japanese raw rejected");

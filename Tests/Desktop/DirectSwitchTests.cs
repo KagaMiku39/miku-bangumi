@@ -99,7 +99,9 @@ static partial class DesktopTests {
                     {Episode:0,ExtraLabel:not null},"extras only via supplement feed "+tag);
             }
             Check(Desk.ExtraOrder(null)<Desk.ExtraOrder("OVA")&&Desk.ExtraOrder("特典")<Desk.ExtraOrder("NCOP")&&Desk.ExtraOrder("OP")<Desk.ExtraOrder("ED"),"bonus playback order");
-            Check(Desk.ExtraTag(bonusIndex,"月光旅人 [OP][02][1080p]")==null,"raw music cannot claim numbered release");
+            Check(Desk.ExtraTag(bonusIndex,"月光旅人 [OP][01][1080p][CHS]")?.Label=="OP1"&&
+                bonusIndex.Analyze("月光旅人 [OP][01][1080p][CHS]").episode==0,"separate track is not an episode");
+            Check(Desk.ExtraTag(bonusIndex,"月光旅人 [OP] S01E02 [1080p]")==null,"raw music cannot claim numbered release");
             var schedule=new State();
             schedule.Jobs["1-extra-012.5"]=new("1-extra-012.5","月光旅人",0,"","bonus",slow.save_path);
             Check(Desk.HasExtra(schedule,"1","12.5")&&!Desk.HasExtra(schedule,"2","12.5"),"legacy padded half remains reserved per show");

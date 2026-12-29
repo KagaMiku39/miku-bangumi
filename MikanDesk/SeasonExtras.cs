@@ -15,6 +15,12 @@ partial class Desk {
         // Reuse the episode classifier for season, language and resolution only.
         // A music-only extra does not require subtitles. Never publish the dummy episode.
         string suffix=title[(m.Index+m.Length)..];
+        // A separate two-digit track tag is also used for OP/ED releases.
+        var track=Regex.Match(suffix,@"^\s*\[([0-9]{1,2})\]");
+        if(music&&track.Success&&m.Groups["num"].Length==0){
+            tag+=track.Groups[1].Value.TrimStart('0');
+            suffix=suffix[track.Length..];
+        }
         if(Regex.IsMatch(suffix,@"(?i)(?:[\[【(]|第|\bEP?|S\d{1,2}E|\s-\s)\s*\d{1,3}(?=v\d|[\s\]】)话話集]|$)"))return null;
         string normalized=title[..m.Index]+"[01]"+suffix;
         if(music)normalized=normalized.Replace("无字幕","").Replace("無字幕","")+" [CHS]";
