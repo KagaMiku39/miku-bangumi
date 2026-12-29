@@ -1,9 +1,22 @@
 #requires -Version 7.3
 [CmdletBinding()]
-param([ValidateSet('Inventory','DSH','Recovery','M4','CodexVersion','MCode')][string]$Action='Inventory',
-      [string]$MCodeRoot=(Join-Path $env:LOCALAPPDATA "MikuBangumi-Tools/mcode-0.9.3"))
+param([ValidateSet('Inventory','DSH','Recovery','M4','CodexVersion','MCode')][string]$Action='Inventory')
+$MCodeRoot=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'MikuBangumi-Tools/mcode-0.9.3'
 $ErrorActionPreference='Stop'
 # No caller-supplied commands, task text, environment changes or credentials.
+function Get-MCodeDigest([string]$Root) {
+    if ((Get-Item -LiteralPath $Root -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'MCode linked directory' }
+    $entries = [Collections.Generic.List[string]]::new()
+    foreach ($entry in Get-ChildItem -LiteralPath $Root -Recurse -Force) {
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'MCode linked dependency' }
+        if (!$entry.PSIsContainer) {
+            $name = [IO.Path]::GetRelativePath($Root, $entry.FullName)
+            $entries.Add("$name $((Get-FileHash -LiteralPath $entry.FullName).Hash)")
+        }
+    }
+    $entries.Sort([StringComparer]::Ordinal)
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($entries -join [char]10))))
+}
 function Get-ClientVersion([string]$Name,[string]$Path,[string]$Baseline) {
     $v = if ($Path -and (Test-Path -LiteralPath $Path -PathType Leaf)) {
         (Get-Item -LiteralPath $Path).VersionInfo.ProductVersion
@@ -38,15 +51,15 @@ switch ($Action) {
     'Recovery' { & "$PSScriptRoot/review-dsh.ps1" -Probe -RecoveryProbe }
     'MCode' {
         # Trusted local CLI only. Never forward prompts, project files or account data.
-        if (!$MCodeRoot -or ![IO.Path]::IsPathFullyQualified($MCodeRoot)) { throw 'Specify trusted MCode installation root' }
+        if ($env:NODE_OPTIONS -or $env:NODE_PATH) { throw 'MCode needs a clean Node environment' }
+        $node = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'nodejs/node.exe'
+        if ((Get-FileHash -LiteralPath $node).Hash -cne '9A4EB5F1C29C6A2E93852EAD46B999E284A6A5CA8BAB4D4E241D587D025A52DE') {
+            throw 'MCode Node runtime changed'
+        }
+        if ((Get-MCodeDigest $MCodeRoot) -cne '22B43DCD6B705A90A5A316BF50AA0CB924F93643FE773B1C3724198C9B70FD3F') {
+            throw 'MCode installation changed'
+        }
         $cli = Join-Path $MCodeRoot 'node_modules/@minimax-ai/code/cli.js'
-        if ((Get-FileHash -LiteralPath $cli).Hash -cne '8CFE5FE1A5E5CF1A1C528B9BFF82A38EEC62BEB40C0CA7096A033773BF34150F') {
-            throw 'MCode launcher changed'
-        }
-        if ((Get-Content -LiteralPath (Join-Path $MCodeRoot 'node_modules/@minimax-ai/code/package.json') -Raw | ConvertFrom-Json).version -cne '0.9.3') {
-            throw 'MCode version changed'
-        }
-        $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
         $telemetry = $env:MCODE_DISABLE_TELEMETRY
         $dir = [IO.Directory]::CreateTempSubdirectory('Miku-MCode-')
         try {
@@ -68,6 +81,7 @@ switch ($Action) {
         } finally {
             $env:MCODE_DISABLE_TELEMETRY = $telemetry
             if (!$dir.LinkTarget -and !$dir.GetFileSystemInfos().Count) { $dir.Delete() }
+            else { Write-Warning "MCode temporary directory retained for inspection: $($dir.Name)" }
         }
     }
     'M4' {
