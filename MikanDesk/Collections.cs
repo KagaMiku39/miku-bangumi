@@ -36,7 +36,8 @@ partial class Desk {
         using var stop=new CancellationTokenSource();
         var token=stop.Token;
         using var f=Dialog("添加磁链",736,486);
-        var input=Put(f,new TextBox{PlaceholderText="粘贴磁链，或输入番名查合集",AccessibleName="磁链或番名",MaxLength=8192,BackColor=soft,ForeColor=ink,BorderStyle=BorderStyle.FixedSingle},24,19,416,34);
+        Say(f,"番名或磁链",24,17,98,36,true);
+        var input=Put(f,new TextBox{PlaceholderText="粘贴磁链，或输入番名查合集",AccessibleName="磁链或番名",MaxLength=8192,BackColor=soft,ForeColor=ink,BorderStyle=BorderStyle.FixedSingle},126,19,314,34);
         var label=Say(f,"保存到",24,353,75,33,true);
         var folderName=Put(f,new TextBox{PlaceholderText="自定义文件夹名称",AccessibleName="保存文件夹",MaxLength=80,BackColor=soft,ForeColor=ink,BorderStyle=BorderStyle.FixedSingle},105,353,607,34);
         label.Visible=folderName.Visible=false;
@@ -79,6 +80,8 @@ partial class Desk {
             toggle.Visible=on&&files.Items.Count>1;
             missing.Visible=on&&entries.Any(x=>x.Missing);
             note.Width=f.LogicalToDeviceUnits(missing.Visible?540:688);
+            searchButton.BackColor=on?soft:aqua;
+            searchButton.ForeColor=on?ink:Color.White;
             list.Visible=sites.Visible=external.Visible=!on;
         }
         byte[]? seed=null;
@@ -165,7 +168,7 @@ partial class Desk {
                 if(entries is [{Missing:true}])files.SetItemChecked(0,true);
                 cancel.Text=list.Items.Count>0?"返回":"取消";
                 toggle.Text="全选";next.Text=files.CheckedItems.Count==1?"开始下载":"选择剧集";
-                note.Text=$"{paths.Length} 个视频 · 可选缺集 {entries.Count(x=>x.Missing)} · 全选含已有集和特典";
+                note.Text=$"{paths.Length} 个视频 · 可选缺集 {entries.Count(x=>x.Missing)} · 全选含已有、特典和手选项";
             }catch(InvalidOperationException ex){if(!token.IsCancellationRequested)note.Text=ex.Message;}
             catch(Exception ex)when(ex is HttpRequestException or IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException or XmlException or OperationCanceledException){
                 if(!token.IsCancellationRequested)note.Text="读取失败，请检查网络、种子格式和大小限制。";
