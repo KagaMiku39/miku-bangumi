@@ -168,6 +168,19 @@ if ($IsWindows) {
     $cleanup=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
         $n.Name -eq 'Remove-ReviewEmptyDirectory'},$false)
     . ([scriptblock]::Create($cleanup.Extent.Text))
+    # A blanket delay before the first delete must not satisfy the lock test.
+    & {
+        function Start-Sleep([int]$Milliseconds) { throw 'unexpected wait on unlocked directory' }
+        $freeDir=[IO.Directory]::CreateTempSubdirectory('MikuReview-')
+        try {
+            Remove-ReviewEmptyDirectory $freeDir
+            if (Test-Path -LiteralPath $freeDir.FullName) { throw 'unlocked cleanup incomplete' }
+        } finally {
+            $freeDir.Refresh()
+            if ($freeDir.Exists -and !$freeDir.LinkTarget -and !$freeDir.GetFileSystemInfos().Count) { $freeDir.Delete() }
+        }
+    }
+    'PASS unlocked directory without delay'
     $testDir=[IO.Directory]::CreateTempSubdirectory('MikuReview-')
     try {
         $info=[Diagnostics.ProcessStartInfo]::new()
