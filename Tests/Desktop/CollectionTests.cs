@@ -10,6 +10,8 @@ static partial class DesktopTests {
         Check(Desk.Collections(Feed("约会大作战 S02E03")).Length==0,"single SxxExx is not a batch");
         Check(Desk.Collections(Feed("约会大作战 S02 01-12 合集")).Length==1,"explicit episode range batch");
         Check(Desk.Collections(Feed("约会大作战 Season 2")).Length==1,"standalone season batch");
+        Check(Desk.Collections(Feed("SPY×FAMILY Season 2")).Length==1,"SP in a title is not a special marker");
+        Check(Desk.Collections(Feed("SPY×FAMILY Season 2 SP01")).Length==0,"standalone SP remains excluded");
         var batch=Feed("[组] 约会大作战 S02 [01-12] [合集]");
         Check(Desk.BatchMatches(second,batch)&&!Desk.BatchMatches(first,batch),"batch respects season");
         Check(!Desk.BatchMatches(second,Feed("其他作品 S02 [01-12]")),"batch must match title");

@@ -8,7 +8,7 @@ partial class Desk {
         var rest=SeasonMarker.Replace(title," ");
         if(BatchMarker.IsMatch(rest))return true;
         if(!SeasonMarker.IsMatch(title))return false;
-        return !Regex.IsMatch(rest,@"(?i)(?:\b(?:ep?|episode)\s*|第|[-–\[\s])\d{1,3}(?:v\d)?(?!\d|[pi])|(?:OVA|OAD|SP|NCOP|NCED)\d*");
+        return !Regex.IsMatch(rest,@"(?i)(?:\b(?:ep?|episode)\s*|第|[-–\[\s])\d{1,3}(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
     }
     internal static bool BatchMatches(AliasIndex index,byte[] rss)=>Collections(rss).Any(row=>{
         var stem=Regex.Replace(row.Title,@"(?i)\[1080p?\]|\(1080p?\)"," ");
