@@ -11,7 +11,7 @@
 
 无人值守时以当前 goal 为唯一续跑权威：不创建第二个 goal、不恢复 handed-off 的旧 goal、不在旧会话继续写入；自动交接后新会话先读交接文档再继续。调用 `session_handoff` 时让它成为该 step 唯一工具，不在同一批并行其他工具；交接后旧会话后续工具由插件拒绝，当前 turn 只收尾并写会话日志。自动 PR 合并只在已审 head、检查与独立只读复核通过、基线/队列未变时按仓库规则执行，不自动改范围/换序/跳项/切主控、部署安装版或改账号凭据。完整流程与停止条件见[自动交接](.team/relay/auto-handoff.md)。
 
-Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/relay/pilot.md)，代码审查由 DSH 只读辅助、UI 设计与视觉审查调用 MiniMax；调用规则、输入范围和回退见 pilot 与 review。产品开发，每项执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，不跳项、不代写、不自动切主控；在途 PR 只由分支 owner 继续。用户明确指定的规则维护独立走 PR，执行无 -Agent 的状态预检和主控检查，核对无冲突在途，不得借此接产品任务。
+Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/relay/pilot.md)，代码审查由 DSH 只读辅助、UI 设计与视觉审查调用 MiniMax；**UI 任务必须实际调用 MiniMax-M4**：用 `.team/relay/minimax-review.ps1` 读取本机官方 API Key（`%USERPROFILE%\.minimax\config.yaml` 的 `api.minimax.cn/anthropic` custom provider），正式设计/合并前审查默认 `-Effort high`（快速初筛可 medium，max 仅复杂多屏/多约束设计且 high 不足，low 仅 Probe/极简），**不得走 M Plan/Go Plan / `agent.minimaxi.com/mavis` 订阅网关，不用 M3/Highspeed 等替代，不打印/提交 Key**；先给目标/尺寸/交互限制比较布局，再用同版脱敏截图审查，并在 PR/台账记录模型、effort、截图数、用量、发现、采纳与日志路径。**只有脚本实跑失败才可回退 owner 复验并记录命令/错误；不得以“无法核实接口/额度未知”未尝试就跳过或用 owner 自查冒充 M4 审查。** DSH 只读代码审查同样必须实际执行（[review.md](.team/relay/review.md) 的 `review-dsh.ps1` 或严格只读 DSH 子智能体，固定 head/base/PR/日志），不得跳过。**调用说明见 [minimax-ui-review.md](.team/workbench/docs/minimax-ui-review.md)。** 产品开发，每项执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，不跳项、不代写、不自动切主控；在途 PR 只由分支 owner 继续。用户明确指定的规则维护独立走 PR，执行无 -Agent 的状态预检和主控检查，核对无冲突在途，不得借此接产品任务。
 
 ## 工作边界
 
@@ -47,3 +47,4 @@ Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/rel
 - 工程选型先搜 GitHub，尽量比较多个相关开源项目。读关键源码、测试和文档，弄清模块边界、数据流、异常处理及取舍。优先复用成熟组件，按米库追番的实际需求组合、适配和优化。确需自研时说明现有方案的具体缺口，避免重复造轮子。
 - UI 审美与交互可参考开源应用、设计系统、技术文章和研究论文。结合真实使用场景说明布局、配色、层级和动效的依据，用原型、截图对比或操作测试验证，避免仅凭个人想象定稿。
 - 在方案或交接中附来源链接，简述借鉴了什么、改了什么、如何验证。复用代码、图标、字体等前核对许可、署名和分发要求。
+- UI 设计/视觉检查在定稿与合并前必须实际调用 MiniMax M4 并按 [调用说明](.team/workbench/docs/minimax-ui-review.md) 留证（默认 effort high；不要用 M Plan/Go Plan 或其他模型替代；记录模型、effort、截图、用量、发现/采纳与日志路径）；未调用或仅 owner 自查不得记为完成 UI 审查，除非脚本实跑失败并记录回退。

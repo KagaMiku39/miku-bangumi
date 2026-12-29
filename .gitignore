@@ -76,6 +76,7 @@
 !/.team/relay/review-packet.ps1
 !/.team/relay/review-test.ps1
 !/.team/relay/review-dsh.ps1
+!/.team/relay/minimax-review.ps1
 !/.team/relay/chain.ps1
 !/.team/relay/chain-tags.json
 !/.team/relay/chain-test.ps1

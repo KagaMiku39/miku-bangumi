@@ -7,11 +7,11 @@
 | 角色 | 调用方 | 规则 | 输入与边界 | 结果处理 |
 | --- | --- | --- | --- | --- |
 | 主开发 | 任一 Agent | 只接队首，使用独立 worktree/分支；`check.ps1 -Agent <本人>` 通过后开工 | 唯一写入者；不改他人工作树 | 实现、测试、PR、台账、合并 |
-| 代码审查副手 | owner 调用 DSH | 按[只读代码审查](review.md)运行 `review-dsh.ps1 -Scope ...`；隔离、无工具、只读、固定提交 | 仅发送已脱敏的选定 diff 与必要契约；最多 8 个文件、12000 个 UTF-16 单元 | DSH 不回写；owner 复现、复验并记录，不替代测试与审批 |
-| UI 与视觉审查副手 | owner 调用 MiniMax | MiniMax Code 选择 M4；先给目标、尺寸、交互限制，请其比较布局，再用同版脱敏截图查层级、对齐、裁剪、主题、DPI 与操作语义 | 只发同版脱敏局部截图与界面状态；不传仓库、账号、订阅、日志 | 只取可验证建议；文本建议不算看图验收，owner 复验 |
+| 代码审查副手 | owner 调用 DSH | 按[只读代码审查](review.md)运行 `review-dsh.ps1 -Scope ...`；隔离、无工具、只读、固定提交；本机 headless 不可用时可用严格只读 DSH 子智能体（见 review.md） | 仅发送已脱敏的选定 diff 与必要契约；最多 8 个文件、12000 个 UTF-16 单元 | DSH 不回写；owner 复现、复验并记录，不替代测试与审批；不得跳过 |
+| UI 与视觉审查副手 | owner 调用 MiniMax | **用 `.team/relay/minimax-review.ps1` 调本机官方 API Key 的 MiniMax-M4（见[调用说明](../workbench/docs/minimax-ui-review.md)）**；不得走 M Plan / Go Plan / `agent.minimaxi.com/mavis` 订阅网关，也不用其他模型替代；先给目标、尺寸、交互限制请其比较布局，再用同版脱敏截图查层级、对齐、裁剪、主题、DPI 与操作语义 | 只发同版脱敏截图与界面状态（一次 ≤4 张）；不传仓库、账号、订阅、日志、API Key | 只取可验证建议；文本建议不算看图验收，owner 复验并记录模型、用量、发现与采纳 |
 
-- 同一 Agent 担任主开发时，辅助端须是独立会话、独立实例或只读隔离入口，不能由主写会话自审代替；owner 复验并记录。
-- MiniMax 使用应用或官方模型接口时，记录模型、范围、发现、采纳理由与用量；不要用 M Plan 或未核实模型代替约定的 M4 调用。当前官方 [deepseek-flash](https://api-docs.deepseek.com/updates/) 对应 V4.1 Flash 1214，别名可能更新，变化后核实版本。
-- 不向辅助端开放写入、派单或主控权限，不传用户数据或凭据。无法核实模型、隔离或额度时说明缺口，由 owner 复验。数字、范围和用量未知就写未知；审查不代替测试、审批和实机反馈。
+- 同一 Agent 担任主开发时，辅助端须是独立会话、独立实例或只读隔离入口，不能由主写会话自审代替；owner 复验并记录。**UI 需求必须实际调用 MiniMax M4 并留证；仅 owner 自查不算完成 UI 审查**（只有脚本实跑失败才按下条回退）。
+- MiniMax 必须使用本机官方 API Key（`%USERPROFILE%\.minimax\config.yaml` 的 `api.minimax.cn/anthropic` custom provider）与 `.team/relay/minimax-review.ps1`，模型固定 `MiniMax-M4`；**正式设计/合并前审查默认 high（`-Effort high`）；快速初筛/迭代可 medium；max 仅复杂多屏/多约束且 high 不足；low 仅 Probe/极简**（依据见 [调用说明](../workbench/docs/minimax-ui-review.md)）；记录模型、effort、截图数/主题/DPI、input/output tokens、发现、采纳理由与日志路径。**不要用 M Plan / Go Plan 或未核实模型代替约定的 M4 调用**。当前官方 [deepseek-flash](https://api-docs.deepseek.com/updates/) 对应 V4.1 Flash 1214，别名可能更新，变化后核实版本。
+- 不向辅助端开放写入、派单或主控权限，不传用户数据或凭据。**只有脚本实跑失败**（缺配置/Key、HTTP 错误、超时）或 **DSH 的 headless 与严格只读子智能体都实跑失败**时，才说明实际命令、错误与缺口并由 owner 复验；不得以“无法核实接口/没有额度”未经尝试直接跳过，不得伪造调用或用其他模型冒充 M4。数字、范围和用量未知就写未知；审查不代替测试、审批和实机反馈。
 
 REQ-003 验证窄窗、明暗、高 DPI、同步语义。REQ-014 保留简繁、连写英文、异季、错集正反例与防自动替换验收。
