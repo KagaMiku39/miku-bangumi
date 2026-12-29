@@ -75,3 +75,49 @@ try {
     $env:LOCALAPPDATA = $originalLocal
     $empty.Delete()
 }
+
+# Exercise the real retry policy with an offline transport. No client or credentials.
+$small = & $scriptPath @p -Compact
+$meta = ($small -split '\r?\n')[-1] | ConvertFrom-Json
+$kept = ($data.diff -split [char]10 | Where-Object { $_ -notmatch '^ ' }) -join [char]10
+if ($meta.fullId -cne $preview.Id -or $meta.changesWithoutContext -cne $kept -or
+    $small.Length -ge $a.Length) { throw '缩包丢行或绑定错误' }
+$shortReply = ($small -split '\r?\n')[2] + "`n所给范围未发现"
+$null = & $scriptPath @p -Compact -Reply $shortReply
+Test-Rejection @{Reply=$shortReply} '材料不匹配'
+Test-Rejection @{Reply=$reply;Compact=$true} '材料不匹配'
+Test-Rejection @{Reply=$shortReply;Compact=$true;Evidence='changed'} '材料不匹配'
+
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($runner,[ref]$null,[ref]$null)
+$policy = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -eq 'Invoke-ReviewWithRecovery'},$false)
+. ([scriptblock]::Create($policy.Extent.Text))
+function Assert-ReviewRevision { if ($case -eq 'drift') { throw 'drift' } }
+function Invoke-IsolatedReview($direct,$packet) {
+    $calls.Add($direct)
+    if (!$direct) {
+        if ($packet -cne $a) { throw 'wrong packet' }
+        if ($case -eq 'pass') { return $reply }
+        if ($case -eq 'auth') { throw 'auth' }
+        if ($case -eq 'config') { throw 'config' }
+        throw [TimeoutException]::new('DSH 审查超时（600000 ms）')
+    }
+    if ($packet -cne $small) { throw 'wrong retry packet' }
+    if ($case -eq 'exhaust') { throw [TimeoutException]::new('DSH 审查超时（600000 ms）') }
+    $shortReply
+}
+$generator=$scriptPath
+$Scope=$p
+$Probe=$RecoveryProbe=$false
+foreach ($case in 'pass','recover','exhaust','drift','changed','auth','config') {
+    $calls=[Collections.Generic.List[bool]]::new()
+    $ApprovedId=if ($case -eq 'changed') { '0'*64 } else { $preview.Id }
+    $actual=$null
+    try { $actual=Invoke-ReviewWithRecovery $a 3>$null }
+    catch { $actual=$_.Exception.Message }
+    $expected=@{pass=$reply;recover=$shortReply;exhaust='DSH 审查超时（600000 ms）';drift='drift';
+        changed='重试材料与核准版本不符';auth='auth';config='config'}[$case]
+    $sequence=if ($case -in 'recover','exhaust') { 'False,True' } else { 'False' }
+    if ($actual -cne $expected -or ($calls -join ',') -cne $sequence) { throw "恢复策略失败 $case $actual" }
+}
+'PASS compact packet + 7 recovery paths'

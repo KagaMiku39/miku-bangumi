@@ -2,6 +2,7 @@
 [CmdletBinding(DefaultParameterSetName='Review')]
 param(
     [Parameter(Mandatory,ParameterSetName='Probe')][switch]$Probe,
+    [Parameter(ParameterSetName='Probe')][switch]$RecoveryProbe,
     [Parameter(Mandatory,ParameterSetName='Review')][hashtable]$Scope,
     [Parameter(ParameterSetName='Review')][string]$ApprovedId
 )
@@ -46,28 +47,48 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
     $start.Environment['MIKU_CLI'] = $cli
     $start.Environment['MIKU_PATCH'] = $templates
     $start.Arguments = '/d /v:off /s /c ""%MIKU_CLI%" headless --patch "%MIKU_PATCH%\flash-review.yml" --patch "%MIKU_PATCH%\review-isolation.yml" ' + $Options + '"'
+    if ($direct) {
+        # Mirror the installed dsh.cmd without a command interpreter.
+        $start.FileName = Join-Path $desktop 'DeepSeek Harness.exe'
+        $start.Environment['ELECTRON_RUN_AS_NODE'] = '1'
+        $hostScript = Join-Path $desktop 'resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js'
+        $start.Arguments = "--expose-internals `"$hostScript`" headless --patch `"$templates\flash-review.yml`" --patch `"$templates\review-isolation.yml`" $Options"
+    }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $output = $process.StandardOutput.ReadToEndAsync()
         $errors = $process.StandardError.ReadToEndAsync()
         if (!$process.StandardInput.WriteAsync($InputText).Wait(10000)) { throw 'DSH 输入超时' }
         $process.StandardInput.Close()
-        $seconds = if ($Options -eq '--dump-config' -or $PSCmdlet.ParameterSetName -eq 'Probe') { 90 } else { 300 }
-        if (!$process.WaitForExit($seconds * 1000)) { throw "DSH 审查超时（$seconds 秒）" }
+        $limit = if ($Options -eq '--dump-config') { 90000 }
+            elseif ($RecoveryProbe -and !$direct) { 1 }
+            elseif ($Probe) { 90000 } else { 600000 }
+        if (!$process.WaitForExit($limit)) {
+            if ($Options -eq '--dump-config' -or ($Probe -and !$RecoveryProbe)) { throw 'DSH 配置或探针超时' }
+            throw [TimeoutException]::new("DSH 审查超时（$limit ms）")
+        }
         if ($process.ExitCode -ne 0) {
             if ($errors.Result -match 'MISSING_CREDENTIAL') { throw 'DSH 缺少本机认证' }
             throw "DSH 调用失败，退出码 $($process.ExitCode)"
         }
         $output.Result.TrimEnd()
     } finally {
-        if (!$process.HasExited) { $process.Kill($true); $process.WaitForExit() }
+        if (!$process.HasExited) {
+            $process.Kill($true)
+            if (!$process.WaitForExit(10000)) { throw 'DSH 进程未退出' }
+        }
         $process.Dispose()
     }
 }
 
-$cli = "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd"
+$desktop = "$env:LOCALAPPDATA\Programs\DeepSeek Harness"
+$cli = Join-Path $desktop 'resources\runtime\cli\bin\dsh.cmd'
 if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { throw '未找到 DSH Desktop CLI' }
 $templates = (Resolve-Path "$PSScriptRoot/../workbench/templates").Path
+function Invoke-IsolatedReview([bool]$direct, [string]$packet) {
+if ($direct -and (Get-FileHash -LiteralPath $cli).Hash -cne 'C6C38BE7F9F66A7BFB96D5AC9490618F9713DF5FFB552CB7E66B831AFFB20AB9') {
+    throw 'DSH 入口已变化，须重新核验备用调用'
+}
 $scratch = [IO.Directory]::CreateTempSubdirectory('MikuReview-')
 try {
     # 仅略过标明补丁绝对路径的 CLI 注释。版本或插件变动后须重新审核隔离设置。
@@ -77,13 +98,14 @@ try {
     if ($stamp -cne '579A557AF6ACCA23EDBD26D83805CF0FC1A4FEB370C817384630BA3D9468E91A') {
         throw 'DSH 隔离配置未核准，停止发送'
     }
+    if (!$Probe) { Assert-ReviewRevision }
     $reply = Invoke-ReviewProcess '--permission-mode read-only --approval-policy never -' $packet
-    if ($PSCmdlet.ParameterSetName -eq 'Probe') {
+    if ($Probe) {
         if ($reply -cnotmatch '^tools=0\s+attempts=3$') { throw 'DSH 探针未通过' }
         return 'PASS DSH probe: tools=0 attempts=3'
     }
     Assert-ReviewRevision
-    $null = & $generator @Scope -Reply $reply
+    $null = & $generator @Scope -Compact:$direct -Reply $reply
     $reply
 } finally {
     $scratch.Refresh()
@@ -109,3 +131,26 @@ try {
     }
     foreach ($dir in $dirs) { $dir.Delete() }
 }
+}
+
+function Invoke-ReviewWithRecovery([string]$packet) {
+    try {
+        $result = Invoke-IsolatedReview $false $packet
+        if ($RecoveryProbe) { throw '未触发超时，恢复探针无效' }
+        $result
+    } catch [TimeoutException] {
+        if ($_.Exception.Message -notlike 'DSH 审查超时*') { throw }
+        Write-Warning "$($_.Exception.Message)，已清理首轮，改用独立 DSH 会话，仅一次"
+        if (!$Probe) {
+            Assert-ReviewRevision
+            $compact = & $generator @Scope -Compact
+            $payload = ($compact -split '\r?\n')[-1] | ConvertFrom-Json
+            if ($payload.fullId -cne $ApprovedId) { throw '重试材料与核准版本不符' }
+            $packet = $compact
+        }
+        $result = Invoke-IsolatedReview $true $packet
+        Write-Warning '备用会话回包已校验；复验请使用 review-packet.ps1 -Compact'
+        $result
+    }
+}
+Invoke-ReviewWithRecovery $packet
