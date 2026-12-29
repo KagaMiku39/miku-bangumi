@@ -13,6 +13,13 @@
 
 Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/relay/pilot.md)，代码审查由 DSH 只读辅助、UI 设计与视觉审查调用 MiniMax；**UI 任务必须实际调用 MiniMax-M4**：用 `.team/relay/minimax-review.ps1` 读取本机官方 API Key（`%USERPROFILE%\.minimax\config.yaml` 的 `api.minimax.cn/anthropic` custom provider），正式设计/合并前审查默认 `-Effort high`（快速初筛可 medium，max 仅复杂多屏/多约束设计且 high 不足，low 仅 Probe/极简），**不得走 M Plan/Go Plan / `agent.minimaxi.com/mavis` 订阅网关，不用 M3/Highspeed 等替代，不打印/提交 Key**；先给目标/尺寸/交互限制比较布局，再用同版脱敏截图审查，并在 PR/台账记录模型、effort、截图数、用量、发现、采纳与日志路径。**只有脚本实跑失败才可回退 owner 复验并记录命令/错误；不得以“无法核实接口/额度未知”未尝试就跳过或用 owner 自查冒充 M4 审查。** DSH 只读代码审查同样必须实际执行（[review.md](.team/relay/review.md) 的 `review-dsh.ps1` 或严格只读 DSH 子智能体，固定 head/base/PR/日志），不得跳过。**调用说明见 [minimax-ui-review.md](.team/workbench/docs/minimax-ui-review.md)。** 产品开发，每项执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，不跳项、不代写、不自动切主控；在途 PR 只由分支 owner 继续。用户明确指定的规则维护独立走 PR，执行无 -Agent 的状态预检和主控检查，核对无冲突在途，不得借此接产品任务。
 
+## 跨 Agent 调用与交接
+
+- 不猜 CLI、可执行路径、模型或 provider；`.team/work.ps1 -Agent` 只是身份与分支标签，不是启动器。跨 App 调用只用本文件、[自动交接](.team/relay/auto-handoff.md)、[分工与辅助入口](.team/relay/pilot.md)和[接力手册](.team/relay/README.md)中已核实的入口；不另建调度器、MCP 或第三方路由插件。
+- 入口以本机只读探测为准。MiniMax Code 桌面会话当前无已验证自动入口，保持人工 GUI；官方独立 CLI（`@minimax-ai/code` 的 `mcode exec`/ACP）在本机尚未安装验证，不得直接写入或使用自动入口；其官方 API 只按[分工](.team/relay/pilot.md)用于 M4 视觉审查，不等于 Agent 交接。DSH 自动续跑与只读审查分别按[自动交接](.team/relay/auto-handoff.md)和 [review.md](.team/relay/review.md)执行，不改隔离模板指纹。
+- 同一入口失败一次即停：保留原始错误并写入交接文档或 PR；缺凭据、未登录、找不到入口、权限不足、配置指纹不符或协议不兼容时，不换命令、模型、provider 或 App 重试。
+- pc-a 的本机入口表、只读探测命令与故障记录见 `D:\agent\dsh\AGENT-HANDOFF.md`；其他设备按本机实测，不照抄绝对路径。探测只用于确认入口，不替代仓库的预检、自动交接或审查流程。
+
 ## 工作边界
 
 收到一项或多项需求时，主动按规模、模块、关联度、依赖与上下文价值分类。默认聚合用户提出的相关小项，复用有效会话，统一或分阶段规划、串行实现。无关项分开，大项独立规划。重大架构变化或依赖不明先说明依据，简单低风险修改可直接做。讨论转实现以用户授权为界，不自行扩项。裸指令“先获取新需求”只接队首。按 [NEXT](.team/NEXT.md) 核对范围和停止点。
