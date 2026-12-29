@@ -48,7 +48,7 @@ partial class Desk {
                 saved++;
             }
             if(skipped==0)subtitleRetry[job.Hash]=long.MaxValue;
-            else if(!quit&&!IsDisposed)status.Text=$"{job.Name} · 字幕待核对，稍后重试";
+            else if(!quit&&!IsDisposed)status.Text=$"{job.Name} · 字幕待核对，稍后重试。已有外挂可在选集播放中调时";
             if(saved+skipped>0)Sync.Note($"字幕 · 已保存 {saved} 集 · 未确认 {skipped} 集");
         }catch(Exception ex){Sync.Note("字幕匹配中断 · "+ex.GetType().Name);}
         finally{matching=false;}

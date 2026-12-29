@@ -196,6 +196,7 @@ partial class Desk{
         UpdateShelf();
         BeginInvoke((Action)(()=>{
             var dialog=OwnedForms.Single(f=>f.Text=="选集播放");
+            CheckTimingEntry(dialog);
             var episode=dialog.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().Single();
             episode.PerformClick();
             DesktopTests.Check(opened==1&&dialog.Visible&&dialog.Tag==episode,"single click plays without exiting the episode window");

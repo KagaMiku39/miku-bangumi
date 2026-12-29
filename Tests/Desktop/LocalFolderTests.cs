@@ -41,6 +41,7 @@ partial class Desk {
         string played="";PreviewPlayback=file=>played=file;
         BeginInvoke((Action)(()=>{
             var modal=OwnedForms.Single(f=>f.Text=="本地视频");
+            CheckTimingEntry(modal);
             var list=modal.Controls.OfType<ListBox>().Single();
             void Choose(string label){
                 list.SelectedIndex=list.Items.Cast<LocalItem>().Select((item,i)=>(item,i)).Single(x=>x.item.Label==label).i;

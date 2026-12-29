@@ -234,6 +234,7 @@ partial class Desk{
             grid.Controls.Add(btn);
         }
         Command(f,"打开目录",22,410,174,()=>Open(eps.Select(x=>x.Job?.Folder).FirstOrDefault(Directory.Exists)??Host.Root));
+        SubtitleButton(f,222,410);
         Command(f,"选集下载",472,410,124,()=>f.DialogResult=DialogResult.Retry,true);
         Command(f,"关闭",609,410,109,f.Close);
         ScaleDialog(f);

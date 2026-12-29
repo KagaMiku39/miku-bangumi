@@ -3,6 +3,20 @@ using System.Text.Json;
 
 static partial class DesktopTests {
     static async Task SubtitleCases(){
+        const string header="\uFEFF1\r\n00:00:01,000 --> 00:00:02,000 X1:20\r\n";
+        const string body="12:30 --> 13:00\r\n下一站\r\n\r\n";
+        string original=Path.GetFullPath("cue.srt"),copy=Path.GetFullPath("cue-copy.srt");
+        File.WriteAllText(original,header+body+"2\n00:00:03,000 --> 00:00:04,000\n结尾");
+        Timing.ManualCopy(original,copy,100,false);
+        Check(Encoding.UTF8.GetString(File.ReadAllBytes(copy))==header.Replace(",000",",100")+body+"2\n00:00:03,100 --> 00:00:04,100\n结尾",
+            "SRT shifts only cue headers, retaining clocks in dialogue, BOM, coordinates and line endings");
+        File.Delete(copy);
+        foreach(string invalid in new[]{"2\n","2\n00:00:00,00 --> 00:00:01,000","00:00:03,000 --> 00:00:04,0001"}){
+            File.WriteAllText(original,header+body+invalid);
+            try{Timing.ManualCopy(original,copy,100,false);Check(false,"invalid cue accepted");}
+            catch(InvalidDataException){Check(!File.Exists(copy),"invalid cue leaves no partial copy");}
+        }
+        File.Delete(original);
         const string stem="[SweetSub&VCB-Studio] Test [01][1080p]";
         var data=Encoding.UTF8.GetBytes("[Script Info]\nTitle: Test\n[Events]\nDialogue: 0,0:00:00.01,0:00:00.50,Default,,0,0,0,,字幕");
         var node=new{path="S/"+stem+".chs.ass",mode="100644",type="blob",size=data.Length};
@@ -25,6 +39,20 @@ static partial class DesktopTests {
             Check(SubtitleCatalog.ConfirmSpeech(candidate,match).Verified,"consistent speech can validate an external subtitle");
             Check(!SubtitleCatalog.ConfirmSpeech(candidate,match! with{Spread=500,Reliable=false}).Verified,"inconsistent voice offsets do not retime subtitles");
             Check(Timing.VoiceFit(new float[voiceFrames.Length],assData,default) is not {Reliable:true},"silence cannot validate a subtitle");
+            bool CanAlign(Func<int,int> delta){
+                var frames=new float[voiceFrames.Length];
+                for(int i=0;i<frames.Length;i++){
+                    int j=i+delta(i);
+                    if(j>=0&&j<frames.Length)frames[j]=voiceFrames[i];
+                }
+                var fit=Timing.VoiceFit(frames,assData,default);
+                Console.WriteLine($"Voice fixture {fit}");
+                return SubtitleCatalog.ConfirmSpeech(candidate,fit).Verified;
+            }
+            Check(CanAlign(i=>i/2000%3-1),"one-frame jitter preserves a stable match");
+            Check(!CanAlign(i=>i<1800?90:0),"different opening blocks automatic voice alignment");
+            Check(!CanAlign(i=>i%2000<1000?25:-25),"different cut blocks automatic voice alignment");
+            Check(!CanAlign(i=>i/1000),"gradual voice drift blocks a fixed offset");
         }
         var source=SubtitleCatalog.Sweet;
         Check(SubtitleCatalog.Provider(stem)==source&&SubtitleCatalog.Provider("[KitaujiSub] A")==SubtitleCatalog.Kitauji&&
