@@ -147,6 +147,16 @@ static partial class DesktopTests {
             openingProbe.CheckOpening(args[1],watch);
             return;
         }
+        if(args is ["--collection-ui"]){
+            using var probe=new Desk(false,true);
+            probe.ExerciseCollectionPreview();
+            return;
+        }
+        if(args is ["--collection-check"]){
+            CollectionCases().GetAwaiter().GetResult();
+            Console.WriteLine($"Collection tests passed {passed}");
+            return;
+        }
         if(args is ["--float-status"]){
             using var probe=new Desk(false,true);
             probe.ExerciseFloatTheme();
@@ -584,6 +594,7 @@ static partial class DesktopTests {
         desk.ExercisePhase54EpisodePickerBatch();
         desk.ExercisePhase54SelectionProperties();
         desk.ExerciseSearchFocus();
+        CollectionCases().GetAwaiter().GetResult();
         ExerciseCoverCard();
         desk.ExerciseAutoSyncSwitch();
         ExercisePhase54SourceSwitchFuzz();

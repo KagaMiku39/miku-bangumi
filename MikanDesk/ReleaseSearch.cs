@@ -2,7 +2,10 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Xml;
 
-record SearchResult(List<DirectRelease> Rows,string Error);
+record SearchResult(List<DirectRelease> Rows,string Error){
+    internal bool HasBatch {get;init;}
+    internal string EmptyHint=>Error.Length>0?"检索失败，请稍后重试":HasBatch?"仅找到合集，请在「添加磁链」按番名选集":"未找到匹配的单集";
+}
 
 sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func<long> clock){
     record struct Key(string Id,string Version,string Query);
@@ -51,7 +54,7 @@ sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func
         SearchResult result=new([],"");
         void Merge(SearchResult next){
             result=new(next.Rows.Count==0?result.Rows:result.Rows.Count==0?next.Rows:Desk.MergeReleases(result.Rows.Concat(next.Rows)),
-                string.Join("，",new[]{result.Error,next.Error}.Where(e=>e.Length>0).Distinct()));
+                string.Join("，",new[]{result.Error,next.Error}.Where(e=>e.Length>0).Distinct())){HasBatch=result.HasBatch||next.HasBatch};
         }
         // One pending alias at a time. A stalled index must not consume the
         // entire title budget before a verified alternate even gets a chance.
@@ -142,10 +145,17 @@ partial class Desk {
                     return new([],name+" 暂时不可用");
                 }
             }
-            var results=await Task.WhenAll(Query("NYAA",NyaaReleases),Query("动漫花园",DmhyReleases),Query("AnimeGarden",GardenReleases),Query("蜜柑计划",MikanReleases)).ConfigureAwait(false);
+            bool batch=false;
+            async Task<List<DirectRelease>> Singles(AliasIndex series,string name,CancellationToken ct){
+                var data=await PublicFeeds.Get(NyaaUrl(name),ct).ConfigureAwait(false);
+                var singles=ParseNyaa(series,data);
+                if(singles.Count==0)batch=BatchMatches(series,data);
+                return singles;
+            }
+            var results=await Task.WhenAll(Query("NYAA",Singles),Query("动漫花园",DmhyReleases),Query("AnimeGarden",GardenReleases),Query("蜜柑计划",MikanReleases)).ConfigureAwait(false);
             var rows=MergeReleases(results.SelectMany(x=>x.Rows));
             string error=string.Join("，",results.Select(x=>x.Error).Where(e=>e.Length>0));
-            return new(rows,error);
+            return new(rows,error){HasBatch=batch};
         }finally{DirectGate.Release();}
     }
 }

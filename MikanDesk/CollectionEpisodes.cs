@@ -1,0 +1,61 @@
+using System.Text.RegularExpressions;
+
+partial class Desk {
+    // A season number is not the beginning of an episode range.
+    static readonly Regex BatchMarker=new(@"(?i)(?<![a-z])(?:batch|complete)(?![a-z])|合[集輯]|全集|全\s*\d+\s*[話话集]|(?<!\d)\d{1,3}\s*[-~～–至]\s*\d{1,3}(?!\d|[pi])");
+    static readonly Regex SeasonMarker=new(@"(?i)(?<![a-z])(?:season[ ._-]*|s)\d{1,2}(?!\d)|第\s*[一二三四五六七八九十兩两\d]+\s*[季期]");
+    static bool IsBatch(string title){
+        var rest=SeasonMarker.Replace(title," ");
+        if(BatchMarker.IsMatch(rest))return true;
+        if(!SeasonMarker.IsMatch(title))return false;
+        return !Regex.IsMatch(rest,@"(?i)(?:\b(?:ep?|episode)\s*|第|[-–\[\s])\d{1,3}(?:v\d)?(?!\d|[pi])|(?:OVA|OAD|SP|NCOP|NCED)\d*");
+    }
+    internal static bool BatchMatches(AliasIndex index,byte[] rss)=>Collections(rss).Any(row=>{
+        var stem=Regex.Replace(row.Title,@"(?i)\[1080p?\]|\(1080p?\)"," ");
+        stem=BatchMarker.Replace(stem," ").Replace("("," ").Replace(")"," ");
+        return index.MatchesStem(Regex.Replace(stem,@"\[\s*\]|【\s*】"," ").Trim());
+    });
+
+    internal record CollectionFile(string Label,bool Missing);
+    readonly record struct BatchEpisode(string Name,int Season,int Episode);
+    static BatchEpisode? FileEpisode(string path){
+        string stem=Path.GetFileNameWithoutExtension(path);
+        int season=AliasIndex.CollectionSeason(path);
+        if(season<0||Regex.IsMatch(stem,@"\d[.．]\d|\d\s*[~～–至]\s*\d"))return null;
+        // For bare episode files only a named root folder can supply the series.
+        var bare=Regex.Match(stem,@"(?i)^(?:S\d{1,2})?(?:EP?|第)?(?<ep>[0-9]{1,3})(?:集|話|话)?$");
+        if(bare.Success&&path.Contains('/')){
+            var root=AliasIndex.CollectionSeries(path.Split('/')[0]);
+            if(root.Name.Length<3||root.Name is "合集下载" or "下载合集" or "BATCH" or "COMPLETE")return null;
+            int number=int.Parse(bare.Groups["ep"].Value);
+            return number==0?null:new(root.Name,season==0?1:season,number);
+        }
+        var parsed=SubtitleCatalog.Key(Regex.Replace(stem,@"第\s*[一二三四五六七八九十兩两\d]+\s*[季期]"," "));
+        if(parsed is not {} ep||season>0&&ep.Season>1&&season!=ep.Season)return null;
+        return new(ep.Name,season==0?ep.Season:season,ep.Number);
+    }
+    internal static CollectionFile[] CollectionFiles(string[] paths,IEnumerable<Job> jobs){
+        var known=jobs.Where(j=>j.Episode>0&&j.ExtraLabel==null&&j.Origin is not (JobOrigin.ManualMagnet or JobOrigin.Supplement))
+            .Select(j=>{
+                var series=AliasIndex.CollectionSeries(j.Name);
+                return new BatchEpisode(series.Name,series.Season,j.Episode);
+            }).ToHashSet();
+        var rows=new List<(string Text,string Tag,bool Existing,BatchEpisode? Key)>();
+        foreach(string path in paths){
+            string text=path[(path.IndexOf('/')+1)..];
+            if(Regex.IsMatch(path,@"(?i)(?<![a-z])(?:OVA|OAD|SP|specials?|extras?|PV|NCOP|NCED|OP|ED|bonus|trailer)(?![a-z])|特典|番外|剧场版|劇場版")){
+                rows.Add((text,"特典",false,null));continue;
+            }
+            if(FileEpisode(path) is not {} key){
+                rows.Add((text,"手选",false,null));continue;
+            }
+            rows.Add((text,$"第{key.Season}季 · {key.Episode:00}",known.Contains(key),key));
+        }
+        var counts=rows.Where(r=>r.Key.HasValue).GroupBy(r=>r.Key!.Value).ToDictionary(g=>g.Key,g=>g.Count());
+        return rows.Select(r=>{
+            bool duplicate=r.Key is {} key&&counts[key]>1;
+            string badge=r.Existing?"已有 · ":duplicate?"多版 · ":"";
+            return new CollectionFile($"[{badge}{r.Tag}]  {r.Text}",r.Key.HasValue&&!r.Existing&&!duplicate);
+        }).ToArray();
+    }
+}

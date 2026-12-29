@@ -113,9 +113,10 @@ partial class Desk {
         double mul=m.Groups[2].Value.ToUpperInvariant() switch{"K"=>1024d,"M"=>1048576d,"G"=>1073741824d,"T"=>1099511627776d,_=>1d};
         return (long)(v*mul);
     }
+    static string NyaaUrl(string query)=>"https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(query)+"&c=1_0&f=0";
     static Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token)=>NyaaReleases(index,query,token,false);
     static async Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token,bool extrasOnly){
-        string url="https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(query)+"&c=1_0&f=0";
+        string url=NyaaUrl(query);
         byte[] data=await PublicFeeds.Get(url,token).ConfigureAwait(false);
         return ParseNyaa(index,data,extrasOnly:extrasOnly);
     }

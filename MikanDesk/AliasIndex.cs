@@ -91,6 +91,12 @@ sealed class AliasIndex {
 
     static string Normalize(string s)=>s.Normalize(NormalizationForm.FormKC).ToLowerInvariant().Replace('_',' ');
     static string Key(string s)=>new(Season.Replace(s,"").Where(char.IsLetterOrDigit).ToArray());
+    internal static int CollectionSeason(string path)=>SeasonOf(Normalize(path));
+    internal static (string Name,int Season) CollectionSeries(string title){
+        string normalized=Normalize(title);
+        int number=SeasonOf(normalized);
+        return (Key(normalized).ToUpperInvariant(),number==0?1:number);
+    }
     static int SeasonOf(string s){
         int number=0;
         foreach(Match match in Season.Matches(s)){
