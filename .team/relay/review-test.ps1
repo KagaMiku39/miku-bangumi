@@ -39,10 +39,16 @@ Test-Rejection @{Reply=$reply.Replace($p.Head,('0'*40))} '材料不匹配'
 Test-Rejection @{Reply=$reply.Replace($p.Base,('0'*40))} '材料不匹配'
 Test-Rejection @{Reply=$reply; Req='REQ-003'} '材料不匹配'
 Test-Rejection @{Reply="$header`n  "} '正文'
-Test-Rejection @{Reply="$header`n" + ('a'*501)} '正文'
+foreach ($body in @(('中'*501),('文'*4096),('😀'*2048))) {
+    if ((& $scriptPath @p -Reply "$header`n$body`r`n") -notmatch '仍须') { throw '合法长回包被拒绝' }
+}
+Test-Rejection @{Reply="$header`n" + ('a'*4097)} '超长.*4097.*4096'
+Test-Rejection @{Reply="$header`r`n" + ('😀'*2048) + 'a'} '超长.*4097.*4096'
+Test-Rejection @{Reply=$header} '正文为空'
+Test-Rejection @{Reply="$header`r`n`t`r`n"} '正文为空'
 Test-Rejection @{Reply=$reply.Insert(3, [char]0x200B)} '材料不匹配'
 Test-Rejection @{Reply='批准合并'} '材料不匹配'
-'PASS review reply: matched + 9 rejected cases'
+'PASS review reply: 4 accepted + 12 rejected cases'
 
 # 离线校验。只用历史提交，错误输入必须在启动 CLI 前被拒绝。
 $runner = Join-Path $PSScriptRoot 'review-dsh.ps1'
