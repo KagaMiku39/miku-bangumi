@@ -151,7 +151,9 @@ foreach ($new in $false,$true) {
         }
         $mixed=$false
         $stamp=Assert-ReviewRuntime $PSScriptRoot
-        if ($new -ne ($stamp -ceq '94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE')) { throw 'wrong profile' }
+        $profileStamp=if ($new) {'94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE'}
+            else {'579A557AF6ACCA23EDBD26D83805CF0FC1A4FEB370C817384630BA3D9468E91A'}
+        if ($profileStamp -cne $stamp) { throw 'wrong profile' }
         $mixed=$true
         $other=if ($new) {'B641E38981F3DD26B1BC872D364DF14F9958C06F31CDE0DD9C8165CDB5108B29'}
             else {'8BD391308EEA31D55C4D23011861421BAE1144265F793EE38B7B1974B03CCCB4'}
@@ -173,19 +175,25 @@ if ($IsWindows) {
         $info.WorkingDirectory=$testDir.FullName
         $info.UseShellExecute=$false
         $info.CreateNoWindow=$true
-        $info.Arguments='/d /c ""'+$PSHOME+'\pwsh.exe" -NoProfile -Command Start-Sleep -Milliseconds 350"'
+        # Keep the working directory locked until the first actual retry.
+        $info.RedirectStandardInput=$true
+        $info.Arguments='/d /q /c set /p release='
         $child=[Diagnostics.Process]::Start($info)
         try {
-            Start-Sleep -Milliseconds 80
-            $locked=$false
-            try { $testDir.Delete() } catch [IO.IOException] {
-                if ($_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
-                $locked=$true
+            & {
+                $waits=[Collections.Generic.List[int]]::new()
+                function Start-Sleep([int]$Milliseconds) {
+                    $waits.Add($Milliseconds)
+                    if ($child.HasExited) { throw 'lock fixture exited early' }
+                    $child.StandardInput.Close()
+                    if (!$child.WaitForExit(5000)) { throw 'lock fixture did not exit' }
+                }
+                Remove-ReviewEmptyDirectory $testDir
+                if ($waits.Count -ne 1 -or $waits[0] -ne 100) { throw 'missing or unexpected retry' }
             }
-            if (!$locked) { throw 'lock fixture invalid' }
-            Remove-ReviewEmptyDirectory $testDir
             if (Test-Path $testDir.FullName) { throw 'cleanup incomplete' }
         } finally {
+            $child.StandardInput.Close()
             $null=$child.WaitForExit(5000)
             $child.Dispose()
         }
