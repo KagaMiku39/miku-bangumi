@@ -121,3 +121,20 @@ foreach ($case in 'pass','recover','exhaust','drift','changed','auth','config') 
     if ($actual -cne $expected -or ($calls -join ',') -cne $sequence) { throw "恢复策略失败 $case $actual" }
 }
 'PASS compact packet + 7 recovery paths'
+
+$runtime = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -eq 'Assert-ReviewRuntime'},$false)
+. ([scriptblock]::Create($runtime.Extent.Text))
+foreach ($target in 'DeepSeek Harness.exe','resources\app.asar','resources\runtime\cli\bin\dsh.cmd') {
+    & {
+        function Get-FileHash($LiteralPath) {
+            if ($LiteralPath.EndsWith($target)) { return @{Hash='changed'} }
+            # Other files match, regardless of enumeration order.
+            @{Hash=$expected[$file]}
+        }
+        try { Assert-ReviewRuntime $PSScriptRoot }
+        catch { if ($_.Exception.Message.EndsWith("备用调用：$target")) { return }; throw }
+        throw "未拒绝变动的 $target"
+    }
+}
+'PASS launcher, executable and packed CLI drift rejected'

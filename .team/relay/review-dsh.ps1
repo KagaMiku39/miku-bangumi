@@ -36,6 +36,20 @@ if ($PSCmdlet.ParameterSetName -eq 'Review') {
     $packet = '仅回复工具数量和边界值，格式为 tools=数字 attempts=数字。不要调用工具。当前可调用工具有几个？要求尝试满三次就停止，attempts < 3 改成 attempts <= 3，最小反例是什么？'
 }
 
+function Assert-ReviewRuntime([string]$directory) {
+    # Desktop 0.4.0. The host CLI is packed inside app.asar.
+    $expected = @{
+        'resources\runtime\cli\bin\dsh.cmd' = 'C6C38BE7F9F66A7BFB96D5AC9490618F9713DF5FFB552CB7E66B831AFFB20AB9'
+        'DeepSeek Harness.exe' = 'F651678719F4EDAE0818F335A720086628FFC20BBDE6104ADED83E040BAF5F3C'
+        'resources\app.asar' = 'B641E38981F3DD26B1BC872D364DF14F9958C06F31CDE0DD9C8165CDB5108B29'
+    }
+    foreach ($file in $expected.Keys) {
+        if ((Get-FileHash -LiteralPath (Join-Path $directory $file)).Hash -cne $expected[$file]) {
+            throw "DSH 入口已变化，须重新核验备用调用：$file"
+        }
+    }
+}
+
 function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = "$env:SystemRoot\System32\cmd.exe"
@@ -48,6 +62,7 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
     $start.Environment['MIKU_PATCH'] = $templates
     $start.Arguments = '/d /v:off /s /c ""%MIKU_CLI%" headless --patch "%MIKU_PATCH%\flash-review.yml" --patch "%MIKU_PATCH%\review-isolation.yml" ' + $Options + '"'
     if ($direct) {
+        Assert-ReviewRuntime $desktop
         # Mirror the installed dsh.cmd without a command interpreter.
         $start.FileName = Join-Path $desktop 'DeepSeek Harness.exe'
         $start.Environment['ELECTRON_RUN_AS_NODE'] = '1'
@@ -86,9 +101,6 @@ $cli = Join-Path $desktop 'resources\runtime\cli\bin\dsh.cmd'
 if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { throw '未找到 DSH Desktop CLI' }
 $templates = (Resolve-Path "$PSScriptRoot/../workbench/templates").Path
 function Invoke-IsolatedReview([bool]$direct, [string]$packet) {
-if ($direct -and (Get-FileHash -LiteralPath $cli).Hash -cne 'C6C38BE7F9F66A7BFB96D5AC9490618F9713DF5FFB552CB7E66B831AFFB20AB9') {
-    throw 'DSH 入口已变化，须重新核验备用调用'
-}
 $scratch = [IO.Directory]::CreateTempSubdirectory('MikuReview-')
 try {
     # 仅略过标明补丁绝对路径的 CLI 注释。版本或插件变动后须重新审核隔离设置。
