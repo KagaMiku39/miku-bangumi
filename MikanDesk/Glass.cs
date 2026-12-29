@@ -93,7 +93,16 @@ static class Glass {
 sealed class SoftButton:Control,IButtonControl {
     bool hot,pressed;
     internal bool Navigation,Quiet,Danger;
-    internal int Season=-1;
+    int Season=-1;
+    string months="";
+    internal void SetQuarter(int index,bool calendar){
+        // Only the calendar uses seasonal tints. The library keeps its mint selection.
+        Season=calendar?index:-1;
+        int start=1+3*index;
+        months=$"{start}–{start+2}月";
+        AccessibleName=$"{Text} {months}";
+        Invalidate();
+    }
     internal void ResetInteraction(){hot=pressed=false;Invalidate();}
     [System.ComponentModel.DefaultValue("")]
     public string Symbol {get;set;}="";
@@ -198,15 +207,7 @@ sealed class SoftButton:Control,IButtonControl {
             return;
         }
         const TextFormatFlags flags=TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.PreserveGraphicsClipping;
-        if(Season>=0){
-            var color=fg==Color.White?fg:Season switch{
-                0=>Color.FromArgb(73,154,208),1=>Color.FromArgb(230,122,156),
-                2=>Color.FromArgb(230,165,42),_=>Color.FromArgb(225,129,60)};
-            using var glyphFont=new Font(Season==3?"Segoe UI Emoji":"Segoe UI Symbol",12,FontStyle.Regular);
-            TextRenderer.DrawText(g,new[]{"❄","✿","☀","🍁"}[Season],glyphFont,
-                new Rectangle(Width/2-U(30),0,U(21),Height),color,flags);
-            rc.X+=U(23);rc.Width-=U(23);
-        }
+        if(months.Length>0){DrawQuarter(g,fg,flags);return;}
         if(Symbol!=""){
             int w=TextRenderer.MeasureText(g,Text,Font,Size.Empty,flags).Width;
             if(Text.Length==0||w+U(26)<Width){
@@ -215,6 +216,32 @@ sealed class SoftButton:Control,IButtonControl {
             }
         }
         if(Text.Length!=0)TextRenderer.DrawText(g,Text,Font,rc,fg,flags);
+    }
+    void DrawQuarter(Graphics g,Color fg,TextFormatFlags flags){
+        int U(int n)=>LogicalToDeviceUnits(n);
+        using var title=new Font(Font.FontFamily,U(13),FontStyle.Bold,GraphicsUnit.Pixel);
+        using var hint=new Font(Font.FontFamily,U(12),FontStyle.Regular,GraphicsUnit.Pixel);
+        // Reserve the same space for all four labels, including the longest range.
+        int name=TextRenderer.MeasureText(g,"秋季",title,Size.Empty,flags).Width;
+        int range=TextRenderer.MeasureText(g,"10–12月",hint,Size.Empty,flags).Width;
+        int gap=U(5),icon=Season>=0&&Width>=U(80)?U(20):0;
+        bool stacked=Width<name+gap+range+icon+U(12);
+        int textWidth=stacked?Math.Max(name,range):name+gap+range;
+        if(Width<textWidth+icon+U(12))icon=0;
+        int x=(Width-textWidth-icon)/2;
+        if(icon>0){
+            using var glyph=new Font(Season==3?"Segoe UI Emoji":"Segoe UI Symbol",U(15),FontStyle.Regular,GraphicsUnit.Pixel);
+            TextRenderer.DrawText(g,new[]{"❄","✿","☀","🍁"}[Season],glyph,
+                new Rectangle(x,0,icon,Height),fg,flags);
+            x+=icon;
+        }
+        var label=stacked?new Rectangle(x,U(2),textWidth,Height/2):
+            new Rectangle(x,0,name,Height);
+        var detail=stacked?new Rectangle(x,Height/2,textWidth,Height/2-U(2)):
+            new Rectangle(x+name+gap,0,range,Height);
+        var secondary=Enabled?Glass.Mix(Desk.muted,Desk.ink,.32f):fg;
+        TextRenderer.DrawText(g,Text,title,label,Season>=0?Glass.Mix(fg,Desk.ink,.32f):fg,flags);
+        TextRenderer.DrawText(g,months,hint,detail,secondary,flags);
     }
 }
 // Rounded artwork painted with an anti-aliased path. Clipping a PictureBox with

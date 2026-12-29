@@ -1206,7 +1206,8 @@ partial class Desk{
                 dialog.DrawToBitmap(snapshot,dialog.ClientRectangle with {Width=dialog.Width,Height=dialog.Height});
                 snapshot.Save("calendar.png",ImageFormat.Png);
                 var expected=Seasons.Parse(File.ReadAllText("calendar/mikan-202610.html")).Where(x=>x.Day==2).Select(x=>x.Id);
-                passed=hovered&&left&&fit&&labels.Count(label=>label.EndsWith("季"))==4&&!labels.Any(label=>label.Contains("月"))&&expected.SequenceEqual(posters.Select(p=>p.Id));
+                passed=hovered&&left&&fit&&labels.Count(label=>label.EndsWith("季"))==4&&
+                    controls.Count(b=>b.AccessibleName?.EndsWith("月")==true)==4&&expected.SequenceEqual(posters.Select(p=>p.Id));
             }finally{OpenCalendarLink=Open;prefs.MikanEnabled=false;prefs.CalendarSource="yuc";Switch(true);}
             DesktopTests.Check(passed,"four seasons, Tuesday filter, full title on hover, visible bounds");
         }

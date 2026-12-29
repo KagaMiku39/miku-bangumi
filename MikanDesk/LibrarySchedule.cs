@@ -96,6 +96,7 @@ partial class Desk {
         for(int i=0;i<4;i++){
             int month=1+i*3;
             choices.Add(Key("冬春夏秋"[i]+"季",10+114*(i%2),52+42*(i/2),108,()=>Choose(year*100+month)));
+            choices[i].SetQuarter(i,calendar:false);
         }
         var allQuarters=Key("全部季度",10,136,222,()=>Choose(0));
         void UpdateYear(){

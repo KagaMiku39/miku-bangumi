@@ -73,18 +73,32 @@ partial class Desk {
             // The picker is a button panel again, so its state lives on the keys.
             SoftButton[] keys()=>((Panel)((ToolStripControlHost)seasonPopup!.Items[0]).Control).Controls.OfType<SoftButton>().ToArray();
             static bool On(SoftButton b)=>b.BackColor==mint&&b.ForeColor==accent;
+            string[] labels=["冬季 1–3月","春季 4–6月","夏季 7–9月","秋季 10–12月"];
+            foreach(var group in new[]{keys(),calendarPanel.Controls.OfType<SoftButton>().ToArray()})
+                DesktopTests.Check(labels.All(label=>group.Count(b=>b.AccessibleName==label&&b.Text==label[..2])==1),
+                    "each season button announces its month range without changing the short title");
             var all=keys().Single(b=>b.Text=="全部季度");
-            DesktopTests.Check(On(all)&&keys().Where(b=>b!=all).All(b=>!On(b)),
+            DesktopTests.Check(On(all)&&all.AccessibleName?.Contains("月")!=true&&keys().Where(b=>b!=all).All(b=>!On(b)),
                 "expanded quarter picker marks 全部季度 when it is the active filter");
-            var autumn=keys().Single(b=>b.Text=="秋季");
+            int year=DateTime.Today.Year;
+            keys().Single(b=>b.Text=="‹").PerformClick();
+            var autumn=keys().Single(b=>b.AccessibleName=="秋季 10–12月");
             autumn.PerformClick();Application.DoEvents();
-            DesktopTests.Check(shelfSeason>0&&seasonPopup==null&&seasonBox.BackColor==soft&&seasonBox.ForeColor==ink,
+            DesktopTests.Check(shelfSeason==(year-1)*100+10&&seasonBox.Text==$"{year-1} 年 秋季  ▾"&&
+                seasonPopup==null&&seasonBox.BackColor==soft&&seasonBox.ForeColor==ink,
                 "choosing a quarter commits it and closes the picker without leaving a selected-looking trigger");
             PickSeason();Application.DoEvents();
             all=keys().Single(b=>b.Text=="全部季度");
             autumn=keys().Single(b=>b.Text=="秋季");
             DesktopTests.Check(!On(all)&&On(autumn),
                 "the chosen quarter key is marked and 全部季度 is not");
+            keys().Single(b=>b.Text=="›").PerformClick();
+            DesktopTests.Check(!On(autumn)&&!On(all),"browsing another year clears the previous year's highlight");
+            keys().Single(b=>b.AccessibleName=="冬季 1–3月").PerformClick();Application.DoEvents();
+            DesktopTests.Check(shelfSeason==year*100+1&&seasonBox.Text==$"{year} 年 冬季  ▾",
+                "next winter uses the January filter and a short closed label");
+            PickSeason();Application.DoEvents();
+            all=keys().Single(b=>b.Text=="全部季度");
             all.PerformClick();Application.DoEvents();
             DesktopTests.Check(shelfSeason==0&&seasonBox.Text=="全部季度  ▾"&&seasonPopup==null&&
                 seasonBox.BackColor==soft,
