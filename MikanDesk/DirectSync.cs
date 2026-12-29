@@ -225,7 +225,8 @@ partial class Desk {
                     s.LastError.Length>0?TimeSpan.FromMinutes(2):TimeSpan.FromMinutes(15))).ToArray();
             initialFollowCheck=false;
             if(due.Length==0)return;
-            checkingSubscriptions=true;UpdateDownloadControls();
+            checkingSubscriptions=true;directFailed=false;Stats();
+            var beforeSync=state.Jobs.Keys.ToHashSet();
             var addedHeads=new List<string>();
             var upgrades=new List<(DirectSubscription,DirectRelease)>();
             // Overlap at most three independent reads, commit in follow order.
@@ -316,10 +317,11 @@ partial class Desk {
             DirectStore.Save();
             await PrioritizeSync(addedHeads);
             await StageBilingual(upgrades);
-        }catch(Exception ex){Sync.Note("直接订阅 · "+Sync.Explain(ex));}
+            NotifyUpdates(CountUpdates(beforeSync));
+        }catch(Exception ex){directFailed=true;Sync.Note("直接订阅 · "+Sync.Explain(ex));}
         finally{
             directWorking=false;
-            if(checkingSubscriptions){nextView=DateTime.MinValue;checkingSubscriptions=false;UpdateDownloadControls();}
+            if(checkingSubscriptions){nextView=DateTime.MinValue;checkingSubscriptions=false;if(!quit&&!IsDisposed)Stats();}
         }
     }
     async Task RefreshAll(){

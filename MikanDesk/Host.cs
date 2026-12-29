@@ -59,6 +59,11 @@ static class Host {
             @"(?m)^StartUpWindowState=(Minimized|Normal)(?=\r?$)","StartUpWindowState=Hidden");
         // The legacy flag makes qB migrate the new enum back to Minimized.
         updated=System.Text.RegularExpressions.Regex.Replace(updated,@"(?m)^General\\StartMinimized=(?:true|false)\r?\n","");
+        // qB 5.3.1 shares one switch for all desktop alerts. Supply a quiet
+        // default only inside our portable GUI section. Keep explicit choices.
+        var gui=System.Text.RegularExpressions.Regex.Match(updated,@"(?ms)^\[GUI\](\r?\n)(.*?)(?=^\[|\z)");
+        if(gui.Success&&!System.Text.RegularExpressions.Regex.IsMatch(gui.Groups[2].Value,@"(?m)^[ \t]*Notifications\\Enabled[ \t]*="))
+            updated=updated.Insert(gui.Groups[2].Index,@"Notifications\Enabled=false"+gui.Groups[1].Value);
         if(updated==text||!text.Contains("[GUI]"))return;
         string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
@@ -83,6 +88,7 @@ static class Host {
         Accepted=true
         [GUI]
         StartUpWindowState=Hidden
+        Notifications\Enabled=false
         [Preferences]
         General\Locale=zh_CN
         [Network]

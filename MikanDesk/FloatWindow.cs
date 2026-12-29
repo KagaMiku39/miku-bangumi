@@ -47,7 +47,7 @@ sealed partial class FloatWindow : Form {
     readonly StringFormat text=new(StringFormat.GenericTypographic){
         LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter
     };
-    string speed="0 KiB/s";
+    string speed="0 KiB/s",activity="";
     FloatEpisode[] active=[];
     int done,total,page,capacity=12;
     FloatProgress? packBar,seriesBar;
@@ -434,22 +434,23 @@ sealed partial class FloatWindow : Form {
             b>=1048576?$"{Rate(b/1048576d)} MiB/s":$"{Rate(b/1024d)} KiB/s";
     }
     public void UpdateStats(int done,int total,double progress,long bytesPerSecond,IEnumerable<FloatEpisode>? downloading=null,
-        FloatProgress? pack=null,FloatProgress? series=null){
+        FloatProgress? pack=null,FloatProgress? series=null,string status=""){
         if(IsDisposed||Disposing)return;
         if(InvokeRequired){
             var items=downloading?.ToArray();
-            BeginInvoke(()=>UpdateStats(done,total,progress,bytesPerSecond,items,pack,series));return;
+            BeginInvoke(()=>UpdateStats(done,total,progress,bytesPerSecond,items,pack,series,status));return;
         }
         total=Math.Max(0,total);done=Math.Clamp(done,0,total);
         var next=Limit(progress);
         var list=downloading?.Select(item=>item with{Progress=Limit(item.Progress)}).ToArray()??[];
         string rate=Speed(bytesPerSecond);
         if(Visible&&!dragging&&!morphing&&card!=ConstrainCard(card)){Trace("stats-constrain");Arrange();}
-        if(this.done==done&&this.total==total&&rate==speed&&fraction==next&&active.SequenceEqual(list)&&packBar==pack&&seriesBar==series)return;
+        if(activity==status&&this.done==done&&this.total==total&&rate==speed&&fraction==next&&active.SequenceEqual(list)&&packBar==pack&&seriesBar==series)return;
         bool resize=!mini&&expanded&&list.Length!=active.Length;
-        bool faceChanged=(active.Length==0)!=(list.Length==0);
+        bool faceChanged=activity!=status||(active.Length==0)!=(list.Length==0);
+        activity=status;
         active=list;this.done=done;this.total=total;speed=rate;fraction=next;packBar=pack;seriesBar=series;
-        AccessibleName=$"下载 {active.Length} 集，{speed}，已完成 {done}/{total} 集，总进度 {Percent(fraction)}"+
+        AccessibleName=(activity==""?"":activity+"，")+$"下载 {active.Length} 集，{speed}，已完成 {done}/{total} 集，总进度 {Percent(fraction)}"+
             (pack==null?"":$"，{pack.Label} {pack.Done}/{pack.Total} 集 {Percent(pack.Fraction)}")+
             (series==null?"":$"，{series.Label} {series.Done}/{series.Total} 集 {Percent(series.Fraction)}");
         if(morphing)return;
@@ -491,8 +492,8 @@ sealed partial class FloatWindow : Form {
         // The compact and expanded summaries describe the whole queue. An
         // individual active episode's percentage belongs in expanded details;
         // showing it here made a nearly finished episode look like all done.
-        string label=total==0?"暂无下载任务":total==done?"全部下载完成":"整体进度";
-        Label(g,label,title,ink,x,20,114);
+        string label=activity!=""?activity:total==0?"暂无下载任务":total==done?"全部下载完成":"整体进度";
+        Label(g,label,title,Alert?pink:ink,x,20,108);
         Label(g,$"{done}/{total} 集",caption,muted,x+109,20,W-x-147,StringAlignment.Far);
         Bar(g,x,38,W-x-66,6,fraction);
         Label(g,Percent(fraction),ratio,teal,W-64,40,48,StringAlignment.Far);
@@ -521,7 +522,7 @@ sealed partial class FloatWindow : Form {
         if(seriesBar!=null)Level(seriesBar,132);
         int header=ListTop-14;
         using(var separator=new Pen(Color.FromArgb(45,Skin.Line)))g.DrawLine(separator,16,header+12,W-16,header+12);
-        Label(g,$"正在下载  ·  {active.Length} 集",title,ink,17,header,171);
+        Label(g,active.Length==0?"当前无传输":$"正在下载  ·  {active.Length} 集",title,ink,17,header,171);
         if(Pages>1){
             Label(g,$"{page+1} / {Pages}",small,muted,W-160,header,76,StringAlignment.Far);
             foreach(var (hit,x,symbol) in new[]{(Hit.Prev,W-72,"‹"),(Hit.Next,W-41,"›")}){
@@ -530,7 +531,7 @@ sealed partial class FloatWindow : Form {
                 Label(g,symbol,number,teal,x,header-2,26,StringAlignment.Center);
             }
         }else Label(g,"单集进度    /    速度",caption,muted,W-164,header,147,StringAlignment.Far);
-        if(active.Length==0)Label(g,"有新任务时将在这里显示",caption,muted,16,ListTop+15,W-32,StringAlignment.Center);
+        if(active.Length==0)Label(g,Alert?"打开米库追番查看详情":"有新任务时将在这里显示",caption,muted,16,ListTop+15,W-32,StringAlignment.Center);
         int start=page*capacity;
         for(int i=start;i<Math.Min(start+capacity,active.Length);i++){
             var ep=active[i];

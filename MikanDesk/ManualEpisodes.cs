@@ -95,7 +95,9 @@ partial class Desk {
         if(switchRunning||directWorking||directPlanning||busy||working){
             status.Text="正在处理其他任务，请稍后重试";return;
         }
-        directWorking=true;UpdateDownloadControls();
+        directWorking=true;
+        var beforeSync=skipRemoved?state.Jobs.Keys.ToHashSet():null;
+        if(skipRemoved){manualSync=true;directFailed=false;Stats();}else UpdateDownloadControls();
         int added=0,failed=0,skipped=0,unavailable=0;
         var newHeads=new List<string>();
         var upgrades=new List<(DirectSubscription,DirectRelease)>();
@@ -172,11 +174,13 @@ partial class Desk {
                 await PrioritizeSync(newHeads);
                 int staged=await StageBilingual(upgrades);
                 if(staged>0)status.Text=$"正在下载 {staged} 个简日双语版 · 保留原版"+(failed>0?$" · {failed} 部失败":"");
+                directFailed=failed>0;
+                NotifyUpdates(CountUpdates(beforeSync!));
                 Sync.Note("同步下载 · "+status.Text);
             }
-        }catch(Exception ex){status.Text=Sync.Explain(ex);Sync.Note("手动下载 · "+status.Text);}
+        }catch(Exception ex){if(skipRemoved)directFailed=true;status.Text=Sync.Explain(ex);Sync.Note("手动下载 · "+status.Text);}
         finally{
-            directWorking=false;nextView=DateTime.MinValue;
+            manualSync=false;directWorking=false;nextView=DateTime.MinValue;
             if(!IsDisposed){UpdateDownloadControls();Render();}
         }
     }
