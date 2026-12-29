@@ -312,7 +312,7 @@ if (-not [string]::IsNullOrWhiteSpace($helper)) {
     Add-Result 'PASS' 'Git credential helper' $helper
 }
 else {
-    Add-Result 'WARN' 'Git credential helper' 'not configured in any scope; use Git Credential Manager for the private clone/push'
+    Add-Result 'WARN' 'Git credential helper' 'not configured in any scope; use Git Credential Manager for authenticated push/PR'
 }
 
 $ragScript = Join-Path $AgentRoot 'ai\projects\rag\search.ps1'
