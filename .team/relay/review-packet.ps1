@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)][ValidateCount(1,8)][string[]]$Files,
     [Parameter(Mandatory)][ValidateLength(1,500)][string]$Acceptance,
     [Parameter(Mandatory)][ValidateLength(1,500)][string]$Evidence,
-    [string]$Reply
+    [string]$Reply,
+    [switch]$Compact
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot/../.."
@@ -41,6 +42,13 @@ $bytes = [Text.Encoding]::UTF8.GetBytes($data)
 $hash = [Security.Cryptography.SHA256]::Create()
 try { $id = [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '') }
 finally { $hash.Dispose() }
+if ($Compact) {
+    # Derive only from the reviewed patch. Keep file/hunk headers and every +/- line.
+    $lines = $patch -split [char]10
+    $changes = ($lines | Where-Object { !$_.StartsWith(' ') }) -join [char]10
+    $data = [ordered]@{fullId=$id;acceptance=$Acceptance;evidence=$Evidence;changesWithoutContext=$changes} | ConvertTo-Json -Compress
+    $id = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($data)))
+}
 $header = "$Req $Base $Head $id"
 $replyLimit = 4096
 $packet = @"
