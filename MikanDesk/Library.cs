@@ -211,6 +211,7 @@ partial class Desk{
         }else ball?.Hide();
         floatButton.Checked=value;
         if(prefs.Floating!=value){prefs.Floating=value;prefs.Save();}
+        if(value)Stats();
     }
     readonly LibraryPrefs prefs=LibraryPrefs.Read();
     readonly ShelfPanel shelf=new();

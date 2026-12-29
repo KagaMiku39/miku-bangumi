@@ -91,6 +91,7 @@ sealed partial class FloatWindow {
         DrawFace(g,card);
         g.Restore(state);
     }
+    bool Alert=>activity is "下载失败" or "同步异常";
     void DrawFace(Graphics g,float card){
         float radius=BallSize/2f-5*card-(Pressing(Hit.Body)?2:0);
         float cx=W-BallMargin-BallSize/2f+(41-(W-BallMargin-BallSize/2f))*card;
@@ -101,6 +102,14 @@ sealed partial class FloatWindow {
         g.FillEllipse(face,x+2,y+2,d-4,d-4);
         float inset=3-2*card;
         Avatar(g,x+inset,y+inset,d-2*inset);
+        if(card==0&&activity!=""){
+            string tag=activity switch{
+                "正在同步"=>"同步","排队中"=>"排队","下载中"=>"下载","已暂停"=>"暂停",
+                "下载失败"=>"失败",_=>"异常"
+            };
+            Pill(g,cx-22,55,44,19,Skin.Face);
+            Label(g,tag,title,Alert?pink:teal,cx-22,64,44,StringAlignment.Center);
+        }
         if(card>.7f){
             int alpha=(int)Math.Clamp(255*(card-.7f)/.3f,0,255);
             using var edge=new SolidBrush(Color.FromArgb(alpha,Skin.Face));

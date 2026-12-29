@@ -94,6 +94,20 @@ partial class Desk {
             DesktopTests.Check(!closeDown.SequenceEqual(day),"the close button answers a press");
             Set("mini",true);
             byte[] ballIdle=Frame();
+            foreach(bool dark in new[]{false,true}){
+                SetTheme(dark);
+                string label=dark?"下载失败":"正在同步";
+                fw.UpdateStats(1,3,.33,0,[],status:label);
+                DesktopTests.Check(fw.AccessibleName!.StartsWith(label),"activity announced "+label);
+                string sample=dark?"alert":"sync";
+                Frame($"float-{sample}-mini.png");
+                Set("mini",false);
+                Frame($"float-{sample}-card.png");
+                Set("mini",true);
+            }
+            SetTheme(false);
+            fw.UpdateStats(7,46,.27,1048576,[new FloatEpisode("示例番剧",12,.5,1048576)]);
+            Rest();
             Set("pressed",Hit("Body"));Set("down",true);
             byte[] ballDown=Frame();
             Rest();Set("mini",false);

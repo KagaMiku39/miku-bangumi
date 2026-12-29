@@ -422,7 +422,10 @@ partial class Desk {
                 .OrderBy(j=>tasks[j.Hash].state=="stalledDL").ThenBy(j=>j.Name).ThenBy(j=>j.Episode)
                 .Select(j=>new FloatEpisode(j.Name,j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed));
             var levels=PackOrder.Progress(state.Jobs.Values,tasks,Own);
-            ball.UpdateStats(levels.Overall.Done,levels.Overall.Total,levels.Overall.Fraction,rate,details,levels.Pack,levels.Series);
+            var activity=FloatStatus(list,busy||checkingSubscriptions||manualSync,
+                Linked&&rssFailed||directFailed||DirectStore.All.Values.Any(s=>s.LastError.Length>0),
+                PausedQueue||prefs.StrictPause,DirectPlanStore.Data.Active);
+            ball.UpdateStats(levels.Overall.Done,levels.Overall.Total,levels.Overall.Fraction,rate,details,levels.Pack,levels.Series,activity);
         }
         if(home)summary.Text=prefs.MikanEnabled&&prefs.CalendarSource=="mikan"?"蜜柑":"yuc.wiki";
         else if(library){

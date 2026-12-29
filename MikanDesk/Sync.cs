@@ -33,6 +33,7 @@ static class SeedBatch {
 
 class Sync(State state,Downloader client) {
     // Tests supply an in-memory transport and an isolated folder.
+    internal Action<Job>? Added {get;init;}
     internal Func<string,Task<byte[]>> ReadUrl {get;init;}=Feed.Fetch;
     internal IReadOnlySet<string> LatestOnly {get;init;}=new HashSet<string>();
     internal string Library {get;init;}=Host.Root;
@@ -186,8 +187,8 @@ class Sync(State state,Downloader client) {
                 if(state.DownloadsPaused)break;
                 index++;
                 if(!state.Pending.TryGetValue(job.Key,out var p)||state.Blocked.Contains(p.Series.Id)||state.Jobs.ContainsKey(job.Key))continue;
+                var queued=known.GetValueOrDefault(e.Hash);
                 try{
-                    var queued=known.GetValueOrDefault(e.Hash);
                     if(queued!=null){
                         if(!Path.TrimEndingDirectorySeparator(queued.save_path).Equals(job.Folder,StringComparison.OrdinalIgnoreCase))
                             throw new FolderConflictException();
@@ -216,6 +217,7 @@ class Sync(State state,Downloader client) {
                 state.Jobs[job.Key]=job;
                 state.Pending.Remove(job.Key);state.Wait.Remove(job.Key);state.Choices.Remove(job.Key);
                 state.Save();
+                if(queued==null)Added?.Invoke(job);
             }
         }
         if(latest.Count==0)return "已连接，订阅里暂时没有符合画质和字幕要求的单集。";

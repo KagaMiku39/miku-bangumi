@@ -7,10 +7,11 @@ static class RecentEpisodes {
         return DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(t.creation_date).LocalDateTime);
     }
     internal static string[] Candidates(IEnumerable<Job> jobs,IReadOnlyDictionary<string,Transfer> tasks,
-        Func<Job,Transfer,bool> owned,int slots,DateOnly today,IReadOnlyCollection<string>? manual=null){
+        Func<Job,Transfer,bool> owned,int slots,DateOnly today,IReadOnlyCollection<string>? manual=null,IReadOnlySet<string>? incoming=null){
         int limit=slots>=6?2:1;
         var recent=new List<(Transfer Task,DateOnly Day)>();
-        foreach(var group in jobs.GroupBy(j=>j.Key.Split('-')[0])){
+        foreach(var group in jobs.Where(j=>j.Episode>0&&j.ExtraLabel==null&&j.Origin!=JobOrigin.Supplement)
+            .GroupBy(j=>j.Key.Split('-')[0])){
             bool Eligible(Job job,out Transfer task,out DateOnly day){
                 task=null!;day=default;
                 if(manual?.Contains(job.Hash)==true||!tasks.TryGetValue(job.Hash,out var t)||!SlotPolicy.Backlog(t)||!owned(job,t))return false;
@@ -34,6 +35,7 @@ static class RecentEpisodes {
         int free=limit-used;
         if(free<=0)return [];
         return recent.Where(item=>item.Task.state=="queuedDL"&&item.Task.priority>limit)
+            .Where(item=>incoming==null||incoming.Contains(item.Task.hash))
             .OrderByDescending(item=>item.Day).ThenBy(item=>item.Task.priority)
             .Take(free).Reverse().Select(item=>item.Task.hash).ToArray();
     }
@@ -46,13 +48,15 @@ partial class Desk {
         await directSubmission.WaitAsync();
         try{
             var live=(await client.List()).ToDictionary(t=>t.hash);
-            var heads=keys.Distinct().Select(key=>state.Jobs.GetValueOrDefault(key)).OfType<Job>()
-                .Where(j=>!j.Local&&live.TryGetValue(j.Hash,out var t)&&Own(j,t)&&t.priority>0&&Active(t))
-                .OrderByDescending(j=>DirectStore.All.TryGetValue(IdOf(j.Key),out var sub)&&sub.Baseline>=0&&j.Episode>sub.Baseline)
-                .Select(j=>j.Hash).ToArray();
-            if(heads.Length==0||heads.Select((hash,i)=>live[hash].priority==i+1).All(x=>x))return;
-            foreach(var hash in heads.Reverse()){
-                if(Paused||working||quit||!config.RecentFirst)return;
+            // Share the same one/two priority slots with the periodic pass.
+            // Never bump a whole catch-up batch ahead of the existing queue.
+            var incoming=keys.Select(key=>state.Jobs.GetValueOrDefault(key)).OfType<Job>()
+                .Where(IsFollowUpdate).Select(j=>j.Hash).ToHashSet();
+            var heads=RecentEpisodes.Candidates(state.Jobs.Values,live,Own,applied?.Jobs??2,
+                DateOnly.FromDateTime(DateTime.Today),incoming:incoming);
+            if(heads.Length==0)return;
+            foreach(var hash in heads){
+                if(Paused||working||quit||!config.RecentFirst||state.AutomaticOrder.Count!=0)return;
                 await client.Prioritize(hash);
             }
             nextPromote=Environment.TickCount64+120000;
@@ -61,13 +65,13 @@ partial class Desk {
         finally{directSubmission.Release();}
     }
     async Task PromoteRecent(){
-        if(!config.RecentFirst||Paused||busy||working||applied==null||Environment.TickCount64<nextPromote)return;
+        if(!config.RecentFirst||Paused||busy||working||directWorking||state.AutomaticOrder.Count!=0||applied==null||Environment.TickCount64<nextPromote)return;
         var candidates=RecentEpisodes.Candidates(state.Jobs.Values,tasks,Own,applied.Jobs,DateOnly.FromDateTime(DateTime.Today),state.AutomaticOrder);
         if(candidates.Length==0)return;
         nextPromote=Environment.TickCount64+120000;
         try{
             foreach(string hash in candidates){
-                if(Paused||busy||working||!config.RecentFirst)return;
+                if(Paused||busy||working||directWorking||state.AutomaticOrder.Count!=0||!config.RecentFirst)return;
                 await client.Prioritize(hash);
             }
         }catch(Exception ex){Sync.Note("追更优先 · "+Sync.Explain(ex));}

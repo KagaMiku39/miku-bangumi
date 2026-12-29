@@ -159,6 +159,7 @@ partial class Desk:Form{
         jobs.HandleCreated+=(_,_)=>Glass.ScrollColors(this);
         jobs.ClientSizeChanged+=(_,_)=>FitColumns();
         tray.DoubleClick+=(_,_)=>Display();
+        tray.BalloonTipClicked+=(_,_)=>OpenUpdates();
         tray.ContextMenuStrip=CreateTrayMenu();
         FormClosing+=(_,e)=>{
             if(!quit && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}
@@ -187,6 +188,7 @@ partial class Desk:Form{
         };
         FormClosed+=(_,_)=>ball?.Dispose();
         clock.Tick+=(_,_)=>{
+            ShowUpdates();
             _=CheckLink();
             if(!prefs.StrictPause&&!proxyConflict)_=Adjust();
             if(busy)elapsed.Text=(DateTime.Now-started).ToString(@"mm\:ss");
@@ -219,12 +221,16 @@ partial class Desk:Form{
         ResetSwitchWatch();
         busy=true;started=DateTime.Now;elapsed.Text="00:00";rss.Enabled=false;UpdateHead();Render();
         bool retry=false;
+        int fresh=0;
+        rssFailed=false;
         string stage="读取个人订阅";
         try{
             string url=change?rss.Text.Trim():Feed.Secret(SecretFile);
             if(!Feed.Personal(url)){status.Text="请粘贴蜜柑个人 RSS 地址，格式为 https://mikanani.me/RSS/MyBangumi?token=…";return;}
             if(state.Jobs.Count>0 && !Downloader.Running())await client.Connect();
-            var result=await new Sync(state,client){LatestOnly=prefs.LatestOnly}.Run(url,t=>{
+            var result=await new Sync(state,client){LatestOnly=prefs.LatestOnly,Added=j=>{
+                if(!change&&j.ReleaseDay is {} day&&DateOnly.FromDateTime(DateTime.Today).DayNumber-day.DayNumber is >=0 and <7)fresh++;
+            }}.Run(url,t=>{
                 stage=status.Text=t;
                 if(state.Jobs.Count!=rendered)Render();
             },()=>{
@@ -233,10 +239,12 @@ partial class Desk:Form{
             },s=>{if(pending.TryAdd(s.Id,s))Render();},Dispatch,IsManual);
             if(prefs.Requested.RemoveWhere(key=>state.Jobs.ContainsKey(key)||
                 prefs.LatestOnly.Contains(IdOf(key))&&state.Choices.ContainsKey(key))>0)prefs.Save();
+            rssFailed=result.Contains("失败")||result.Contains("不足");
             Sync.Note(result);
             status.Text=result.Contains("新增")&&!result.Contains("失败")?$"{DateTime.Now:HH:mm} 已同步"+(state.Choices.Count>0?$"  ·  {state.Choices.Count} 集待选":"")+(state.Pending.Values.Any(x=>!state.Wait.ContainsKey(x.Series.Id+"-"+x.Entry.Number))?"  ·  有待处理剧集":""):result;
-        }catch(Exception ex){retry=ex is not System.Net.Http.HttpRequestException{StatusCode:System.Net.HttpStatusCode.TooManyRequests};status.Text=stage+" · "+Sync.Explain(ex);Sync.Note(status.Text);}
+        }catch(Exception ex){rssFailed=true;retry=ex is not System.Net.Http.HttpRequestException{StatusCode:System.Net.HttpStatusCode.TooManyRequests};status.Text=stage+" · "+Sync.Explain(ex);Sync.Note(status.Text);}
         finally{busy=false;pending.Clear();elapsed.Text="";rss.Enabled=true;UpdateHead();next=DateTime.Now.AddMinutes(retry||status.Text.Contains("失败")?5:20);nextView=DateTime.MinValue;Render();}
+        NotifyUpdates(fresh);
     }
     // A failed read is not a user-imposed speed limit. Skip reconciliation
     // until we have both an authenticated list and a known profile.

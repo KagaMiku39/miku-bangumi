@@ -110,6 +110,25 @@ static partial class DesktopTests {
         var root=Directory.CreateTempSubdirectory("Miku-Desktop-").FullName;
         string? cache=args.Length==1?Path.GetFullPath(args[0]):null;
         Console.WriteLine(root);Directory.SetCurrentDirectory(root);
+        if(args.Length==0){
+            var prev=Directory.GetCurrentDirectory();
+            try{
+                Directory.SetCurrentDirectory(Directory.CreateDirectory("portable").FullName);
+                const string fixtureIni=@"qb\profile\qBittorrent\config\qBittorrent.ini";
+                Directory.CreateDirectory(Path.GetDirectoryName(fixtureIni)!);
+                File.WriteAllText("qb.key","fixture");
+                File.WriteAllText(fixtureIni,"[GUI]\r\nStartUpWindowState=Normal\r\n[Other]\r\nValue=1");
+                Host.BackgroundEngine();
+                var quiet=File.ReadAllText(fixtureIni);
+                Check(quiet=="[GUI]\r\nNotifications\\Enabled=false\r\nStartUpWindowState=Hidden\r\n[Other]\r\nValue=1","portable notifications quiet by default");
+                Host.BackgroundEngine();
+                Check(File.ReadAllText(fixtureIni)==quiet,"portable migration is idempotent");
+                var explicitOn="[GUI]\nNotifications\\Enabled=true\n";
+                File.WriteAllText(fixtureIni,explicitOn);
+                Host.BackgroundEngine();
+                Check(File.ReadAllText(fixtureIni)==explicitOn,"preserve explicit desktop alerts");
+            }finally{Directory.SetCurrentDirectory(prev);}
+        }
         var fixture=Directory.CreateDirectory("eviction");
         var keep=Path.GetFullPath("eviction/3.jpg");
         foreach(string name in new[]{"1","2","3","personal"})File.WriteAllBytes("eviction/"+name+".jpg",new byte[8]);
@@ -126,6 +145,12 @@ static partial class DesktopTests {
             var watch=System.Diagnostics.Stopwatch.StartNew();
             using var openingProbe=new Desk(args[1]=="background",true);
             openingProbe.CheckOpening(args[1],watch);
+            return;
+        }
+        if(args is ["--float-status"]){
+            using var probe=new Desk(false,true);
+            probe.ExerciseFloatTheme();
+            Console.WriteLine($"Float tests passed {passed}");
             return;
         }
         if(args is ["--alias-check"]){
@@ -433,6 +458,14 @@ static partial class DesktopTests {
         Job Release(string key,int days)=>new(key,"例",int.Parse(key.Split('-')[1]),"标题",key,"folder",today.AddDays(-days));
         Job[] releases=[Release("1-1",1),Release("1-2",2),Release("2-1",0),Release("3-1",3),Release("4-1",7),Release("5-1",0)];
         var waiting=releases.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,state=j.Hash=="5-1"?"stoppedDL":"queuedDL",priority=30});
+        Check(Desk.FloatStatus([],true,false,false,false)=="正在同步","sync status without jobs");
+        Check(Desk.FloatStatus([],false,true,false,false)=="同步异常","partial sync failure");
+        Check(Desk.FloatStatus([],false,false,true,true)=="已暂停","paused plan is not waiting");
+        Check(Desk.FloatStatus([],false,false,false,true)=="排队中","pending plan");
+        Check(Desk.FloatStatus([t with{state="missingFiles"}],true,false,false,false)=="下载失败","missing files outrank sync");
+        Check(Desk.FloatStatus([t with{state="downloading",progress=.2}],false,false,false,false)=="下载中","live download");
+        Check(Desk.FloatStatus([t with{state="stoppedUP",progress=1}],false,false,false,false)=="","completed stays quiet");
+        Check(RecentEpisodes.Candidates(releases,waiting,(_,_)=>true,2,today,incoming:new HashSet<string>{"1-2"}).SequenceEqual(["1-2"]),"sync promotes only fresh arrivals");
         string[] Promote(int count)=>RecentEpisodes.Candidates(releases,waiting,(j,_)=>true,count,today);
         Check(Promote(12).SequenceEqual(["1-2","2-1"])&&Promote(2).SequenceEqual(["2-1"]),"newest episodes reach the front in reverse push order");
         Check(RecentEpisodes.Candidates(releases,waiting,(j,_)=>true,2,today,["2-1"]).SequenceEqual(["1-2"]),
