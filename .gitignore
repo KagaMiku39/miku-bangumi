@@ -59,6 +59,8 @@
 
 !/AGENTS.md
 !/README.md
+!/CONTRIBUTING.md
+!/LICENSE
 
 # REQ-040 shared policy only. Never include local handoff snapshots.
 !/.team/relay/

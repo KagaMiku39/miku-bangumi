@@ -9,13 +9,13 @@
 | 项目 | 要求 | 说明 |
 |---|---|---|
 | 系统 | Windows（项目目标为 `net10.0-windows` / WinForms） | 进程、路径和目录联接都按 Windows 设计 |
-| Git | Git for Windows 2.35+ + Git Credential Manager | 用于访问私有仓库并完成 PR；脚本的 common-dir 解析和 `zdiff3` 冲突样式需要较新 Git；不复制另一台的 `.git-credentials` |
+| Git | Git for Windows 2.35+ + Git Credential Manager | 用于克隆仓库、提交分支并完成 PR；公开仓库读取可匿名，推送和 PR 需要自己的 GitHub 账号；脚本的 common-dir 解析和 `zdiff3` 冲突样式需要较新 Git；不复制另一台的 `.git-credentials` |
 | PowerShell | PowerShell 7（`pwsh`） | `.team/team.ps1`、`.team/work.ps1` 要求 7.0；初始化脚本可用 5.1/7，但团队脚本必须 7 |
 | .NET | .NET 10 SDK | 所有产品/测试工程目标为 `net10.0` 或 `net10.0-windows`；只有 .NET 9 或旧运行时不满足构建要求 |
 | 编辑器/测试 | 项目当前所需的 IDE、Node 等按源码和测试说明 | 以仓库当前测试入口为准 |
 | 网络 | 能访问 GitHub、各模型服务和 NuGet（按需） | 代理、镜像、VPN 在新机自行配置，不照抄另一台 |
 | 应用 | DSH、Codex、MiniMax 桌面客户端 | 三个客户端分别登录新机上的有效账号 |
-| GitHub 权限 | 同一账号 `KagaMiku39`，或由仓库所有者添加为私密仓库协作者 | 私有仓库默认只有所有者和受邀协作者可见 |
+| GitHub 权限 | 仓库已公开，克隆无需协作者权限；提交 PR 需自己的 GitHub 账号，或由所有者添加为协作者 | 公开仓库对匿名用户只读；写入仍通过分支和 PR |
 
 Windows 可用 `winget search` / `winget install` 或官网安装包安装 Git、PowerShell 7 和 .NET 10 SDK。安装或缺工具需要系统权限时先征得用户同意；安装后重开终端检查：
 
@@ -27,7 +27,7 @@ dotnet --list-sdks
 
 `dotnet --list-sdks` 必须能看到 `10.x`。只有 `dotnet --info` 中旧版 host 而没有 SDK 不算通过；不要改项目目标框架来迁就旧工具链。
 
-## 1. 取回私有仓库
+## 1. 取回仓库
 
 先创建父目录，再克隆到规范路径：
 
@@ -40,7 +40,7 @@ git branch --show-current
 git remote -v
 ```
 
-预期分支为 `main`，`origin` 指向上述 GitHub 私有仓库。首次访问时 Git Credential Manager 会打开浏览器或设备码登录；不要把令牌、密码、验证码发到聊天里。若目标目录已存在，先停下来检查它是什么，不要覆盖或 `git reset`。不直接拷贝另一台电脑的 `.git` 目录。
+预期分支为 `main`，`origin` 指向上述 GitHub 仓库。公开仓库可直接匿名 clone；首次推送或创建 PR 时 Git Credential Manager 会打开浏览器或设备码登录。不要把令牌、密码、验证码发到聊天里。若目标目录已存在，先停下来检查它是什么，不要覆盖或 `git reset`。不直接拷贝另一台电脑的 `.git` 目录。
 
 ## 2. 重建本机目录骨架和设备标识
 
@@ -121,7 +121,7 @@ pwsh -NoProfile -File "D:\agent\ai\software\miku-bangumi\.team\work.ps1" status
 
 - **`pwsh` 找不到 / 团队脚本报版本错误**：安装 PowerShell 7，重开终端，用 `pwsh` 执行；不要用 Windows PowerShell 5.1 强行跑团队脚本。
 - **`dotnet` 找不到 net10 目标**：安装 .NET 10 SDK 并重开终端；不要改项目目标框架迁就旧 SDK。
-- **`git clone` 要求登录或 404**：私有仓库对未认证用户可能显示 404；先确认登录的是有权限的 GitHub 账号，或在浏览器确认仓库存在且私有可见。
+- **`git clone` 要求登录或 404**：先确认 URL、网络和代理；公开仓库可匿名 clone，推送或创建 PR 时才需要登录有写入权限的 GitHub 账号。若仓库再次变为私有，先确认当前账号有访问权限。
 - **`miku.machineId` 未设置或两台重复**：每台用唯一标识；已设置后 `bootstrap.ps1` 不会覆盖，请联系维护者确认后处理。
 - **重复项目/路径显示不同**：先核对项目指向的真实路径和 junction；显示名、盘符大小写、全半角括号不代表两份源码。任务 worktree 不是第二份 clone，不要另克隆一份产品代码。
 - **Agent 仍提旧工作区或 RAG**：以新对话里的用户本轮指示、仓库当前规则为准；旧会话记录只是线索。RAG 缺失按上节降级。
