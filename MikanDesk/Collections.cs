@@ -15,7 +15,7 @@ partial class Desk {
             string Read(string key)=>item.Elements().FirstOrDefault(x=>x.Name.LocalName==key)?.Value.Trim()??"";
             string title=Read("title"),hash=Read("infoHash").ToLowerInvariant(),url=Read("link");
             if(title.Length>500||!Regex.IsMatch(title,@"(?i)1080")||Regex.IsMatch(title,@"(?i)2160|4320|1440|\b[48]k\b")||
-                !Regex.IsMatch(title,@"(?i)batch|complete|season|\bS\d+\b|\d+\s*[-~]\s*\d+|合集|全集|全\d+話")||
+                !IsBatch(title)||
                 !Regex.IsMatch(hash,@"\A[a-f0-9]{40}\z")||!Regex.IsMatch(url,@"\Ahttps://nyaa\.si/download/[0-9]+\.torrent\z"))continue;
             long size=ParseSize(Read("size"));
             if(size<=0||size>16L<<30)continue;
@@ -31,11 +31,13 @@ partial class Desk {
         try{return !File.Exists(path)&&(!Directory.Exists(path)||!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)&&!Directory.EnumerateFileSystemEntries(path).Any());}
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){return false;}
     }
-    void AddDownloadDialog(){
+    void AddDownloadDialog()=>AddDownloadDialog(null);
+    void AddDownloadDialog(string? initialFile){
         using var stop=new CancellationTokenSource();
         var token=stop.Token;
         using var f=Dialog("添加磁链",736,486);
-        var input=Put(f,new TextBox{PlaceholderText="粘贴磁链，或输入番名查合集",AccessibleName="磁链或番名",MaxLength=8192,BackColor=soft,ForeColor=ink,BorderStyle=BorderStyle.FixedSingle},24,19,416,34);
+        Say(f,"番名或磁链",24,17,98,36,true);
+        var input=Put(f,new TextBox{PlaceholderText="粘贴磁链，或输入番名查合集",AccessibleName="磁链或番名",MaxLength=8192,BackColor=soft,ForeColor=ink,BorderStyle=BorderStyle.FixedSingle},126,19,314,34);
         var label=Say(f,"保存到",24,353,75,33,true);
         var folderName=Put(f,new TextBox{PlaceholderText="自定义文件夹名称",AccessibleName="保存文件夹",MaxLength=80,BackColor=soft,ForeColor=ink,BorderStyle=BorderStyle.FixedSingle},105,353,607,34);
         label.Visible=folderName.Visible=false;
@@ -55,21 +57,37 @@ partial class Desk {
             ClientDialog(f,[new ClientItem(MagnetName(raw,key),key)]);
         });
         var sites=Command(f,"资源站…",176,416,110,()=>SourceBrowser(f));
+        CollectionFile[] entries=[];
         SoftButton toggle=null!;
+        var missing=Command(f,"只选缺集",578,304,134,()=>SelectFiles(false));
+        missing.Visible=false;
+        void SelectFiles(bool all){
+            bool check=!all||files.CheckedItems.Count!=files.Items.Count;
+            files.BeginUpdate();
+            try{
+                for(int i=0;i<files.Items.Count;i++)
+                    files.SetItemChecked(i,check&&(all||entries[i].Missing));
+            }finally{files.EndUpdate();}
+        }
+        files.KeyDown+=(_,e)=>{
+            if(e.Control&&e.KeyCode==Keys.A){
+                e.SuppressKeyPress=true;
+                if(files.CheckedItems.Count!=files.Items.Count)SelectFiles(true);
+            }
+        };
         void Preview(bool on){
             files.Visible=auto.Visible=label.Visible=folderName.Visible=on;
             toggle.Visible=on&&files.Items.Count>1;
+            missing.Visible=on&&entries.Any(x=>x.Missing);
+            note.Width=f.LogicalToDeviceUnits(missing.Visible?540:688);
+            searchButton.BackColor=on?soft:aqua;
+            searchButton.ForeColor=on?ink:Color.White;
             list.Visible=sites.Visible=external.Visible=!on;
         }
         byte[]? seed=null;
         string hash="";
         string[] paths=[];
-        toggle=Command(f,"全选",273,416,100,()=>{
-            bool check=files.CheckedItems.Count!=files.Items.Count;
-            files.BeginUpdate();
-            try{for(int i=0;i<files.Items.Count;i++)files.SetItemChecked(i,check);}
-            finally{files.EndUpdate();}
-        });
+        toggle=Command(f,"全选",273,416,100,()=>SelectFiles(true));
         toggle.Visible=false;
         next=Command(f,"查看选集",505,416,207,Next,true);
         cancel=Command(f,"取消",389,416,100,()=>{
@@ -122,7 +140,7 @@ partial class Desk {
                 }else if(row==null&&file==null){
                     if(query.Length>110){note.Text="请检查番名或磁链";return;}
                     list.Items.Clear();
-                    var rss=await PublicFeeds.Get("https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(query)+"&c=1_0&f=0",timeout.Token);
+                    var rss=await PublicFeeds.Get(NyaaUrl(query),timeout.Token);
                     var rows=await Task.Run(()=>Collections(rss),timeout.Token);
                     token.ThrowIfCancellationRequested();
                     list.Items.AddRange(rows);
@@ -138,7 +156,8 @@ partial class Desk {
                 hash=batch.Hash;
                 paths=batch.Files.Where(p=>Path.GetExtension(p).ToLowerInvariant() is ".mp4" or ".mkv" or ".webm" or ".ts" or ".m4v").Order(StringComparer.OrdinalIgnoreCase).ToArray();
                 if(paths.Length==0)throw new InvalidDataException();
-                files.Items.Clear();files.Items.AddRange(paths.Select(x=>x[(x.IndexOf('/')+1)..]).ToArray());
+                entries=CollectionFiles(paths,state.Jobs.Values);
+                files.Items.Clear();files.Items.AddRange(entries.Select(x=>x.Label).ToArray());
                 Preview(true);
                 var stem=paths[0].Contains('/')?paths[0].Split('/')[0]:Path.GetFileNameWithoutExtension(paths[0]);
                 var suggested=Feed.FolderName(stem);
@@ -146,10 +165,10 @@ partial class Desk {
                 if(!SafeDownloadName(suggested))suggested="下载_"+hash[..8];
                 if(!EmptyTarget(Path.Combine(Host.Root,suggested)))suggested+="_"+hash[..8];
                 folderName.Text=suggested;
-                if(paths.Length==1)files.SetItemChecked(0,true);
+                if(entries is [{Missing:true}])files.SetItemChecked(0,true);
                 cancel.Text=list.Items.Count>0?"返回":"取消";
-                toggle.Text="全选";next.Text=paths.Length==1?"开始下载":"选择剧集";
-                note.Text=(paths.Length==1?"单集":"合集 · "+paths.Length+" 集")+"   ·   "+Host.Root;
+                toggle.Text="全选";next.Text=files.CheckedItems.Count==1?"开始下载":"选择剧集";
+                note.Text=$"{paths.Length} 个视频 · 可选缺集 {entries.Count(x=>x.Missing)} · 全选含已有、特典和手选项";
             }catch(InvalidOperationException ex){if(!token.IsCancellationRequested)note.Text=ex.Message;}
             catch(Exception ex)when(ex is HttpRequestException or IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException or XmlException or OperationCanceledException){
                 if(!token.IsCancellationRequested)note.Text="读取失败，请检查网络、种子格式和大小限制。";
@@ -159,6 +178,7 @@ partial class Desk {
         }
         f.FormClosing+=(_,_)=>stop.Cancel();
         ScaleDialog(f);
+        if(initialFile!=null)f.Shown+=(_,_)=>_=Search(null,initialFile);
         if(f.ShowDialog(this)!=DialogResult.OK||seed==null)return;
         var selected=files.CheckedIndices.Cast<int>().Select(i=>paths[i]).ToArray();
         bool chinese=auto.Checked;

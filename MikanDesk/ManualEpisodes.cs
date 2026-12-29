@@ -114,7 +114,8 @@ partial class Desk {
                 bool syncCheck=single==null&&skipRemoved;
                 if(syncCheck){sub.LastAttemptUtc=DateTime.UtcNow;sub.LastError=error;}
                 if(rows.Count==0){
-                    if(error.Length>0){failed++;note="检索失败，请稍后重试";}else{unavailable++;note="暂无可下载的剧集";}
+                    if(error.Length>0)failed++;else unavailable++;
+                    note=result.EmptyHint;
                     continue;
                 }
                 bool Exists(int ep)=>state.Jobs.ContainsKey(id+"-"+ep);
@@ -169,7 +170,7 @@ partial class Desk {
                 status.Text=$"已添加 {added} 集"+(Paused?" · 等待继续下载":"")+(failed>0?$" · {failed} 部失败":"")+(unavailable>0?$" · {unavailable} 部暂无资源":"");
                 if(gapNote.Length>0)status.Text+=" · "+gapNote;
                 try{tasks=(await client.List()).ToDictionary(t=>t.hash);}catch(Exception ex){Sync.Note("等待下载器更新 · "+Sync.Explain(ex));}
-            }else status.Text=failed>0?$"{failed} 部未添加 · "+(ids.Length==1?note:"请稍后重试"):unavailable>0?$"{unavailable} 部暂无可下载的剧集":skipped==ids.Length&&skipRemoved?"追番已是最新":note.Length>0?note:"没有可添加的剧集";
+            }else status.Text=failed>0?$"{failed} 部未添加 · "+(ids.Length==1?note:"请稍后重试"):unavailable>0?(ids.Length==1?note:$"{unavailable} 部暂无可下载的剧集"):skipped==ids.Length&&skipRemoved?"追番已是最新":note.Length>0?note:"没有可添加的剧集";
             if(skipRemoved){
                 await PrioritizeSync(newHeads);
                 int staged=await StageBilingual(upgrades);
