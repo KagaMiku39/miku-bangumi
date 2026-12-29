@@ -4,12 +4,13 @@
 
 > 仅用于下载和分享你有权使用的内容。本项目与文中提到的片源站点、字幕组及第三方软件没有隶属或合作关系。
 
-**当前状态**：源码已公开；[GitHub Releases](https://github.com/KagaMiku39/miku-bangumi/releases) 提供 Windows x64 安装包（当前为测试版）。
+**当前状态**：源码已公开；当前推荐安装包为 [v0.4.12-test.1](https://github.com/KagaMiku39/miku-bangumi/releases/tag/v0.4.12-test.1)（Windows x64，测试版）。[历史 Wizard 归档](https://github.com/KagaMiku39/miku-bangumi/releases/tag/v0.4.12-wizard-archive-20261229) 仅供比对，请勿安装。
 
 ## 下载安装（直接使用）
 
-不想开发的话，直接去 [GitHub Releases](https://github.com/KagaMiku39/miku-bangumi/releases) 下载最新的 Windows x64 安装包，运行下载的 `.exe`，按向导选择安装位置、下载目录和要安装的组件。安装包已经包含内置 qBittorrent 引擎，并可选择安装 PotPlayer、VLC、迅雷或比特彗星。
+不想开发的话，直接下载 [v0.4.12-test.1 安装包](https://github.com/KagaMiku39/miku-bangumi/releases/download/v0.4.12-test.1/MikuBangumi-Setup-0.4.12-test.1.exe)，运行下载的 `.exe`，按向导选择安装位置、下载目录和要安装的组件。安装包已经包含内置 qBittorrent 引擎，并可选择安装 PotPlayer、VLC、迅雷或比特彗星。
 
+- 请认准 `v0.4.12-test.1`；`v0.4.12-wizard-archive-20261229` 是 2026-12-22 的更早构建，仅作归档比对，不要下载使用。
 - 当前发布为**测试版**，安装器未做代码签名，Windows SmartScreen 或杀毒软件可能提示“未知发布者”；请核对发布页给出的 SHA-256。
 - 安装包体积较大（约 430 MiB），因为内嵌了 qBittorrent 与四个官方可选组件安装包。
 - 安装器会保留已有数据；详细操作见 [使用说明](MikanDesk/使用说明.txt)。
