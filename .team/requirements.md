@@ -490,7 +490,7 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 
 ## REQ-051 内置 qBittorrent 更新弹窗与引擎更新边界
 
-2026-12-30 用户报告，P2 待做（可点「否」绕过，但启动/运行中反复出现且默认按钮会打开外链下载页；关联 REQ-022、REQ-024、REQ-041，查重无同类条目）。内置 qBittorrent 频繁弹出「qBittorrent 有可用更新 / 新版本可用。您想要下载版本 5.3.2 吗？」对话框，遮住米库主界面（用户截图；本机内置 qBittorrent 为 5.3.1，独立安装版为 5.3.2）。用户询问为何不自动更新，要求处理掉这个无必要的弹窗。
+2026-12-30 用户报告，P2 已通过隔离验收（可点「否」绕过，但启动/运行中反复出现且默认按钮会打开外链下载页；关联 REQ-022、REQ-024、REQ-041，查重无同类条目）。内置 qBittorrent 频繁弹出「qBittorrent 有可用更新 / 新版本可用。您想要下载版本 5.3.2 吗？」对话框，遮住米库主界面（用户截图；本机内置 qBittorrent 为 5.3.1，独立安装版为 5.3.2）。用户询问为何不自动更新，要求处理掉这个无必要的弹窗。
 
 事实（用户本机 + qBittorrent `release-5.3.1` 源码核对）：`isUpdateCheckEnabled()` 读取 `Preferences/Advanced/updateCheck`（默认 `true`，[preferences.cpp L1522–1535](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/base/preferences.cpp#L1522-L1535)）；桌面 GUI 的 `Tools → Options → Behavior → Check for program updates` 读写该键（[optionsdialog.cpp L364–368](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/optionsdialog.cpp#L364-L368)、[L551–553](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/optionsdialog.cpp#L551-L553)）。Windows 启动且开关开启时立即检查、之后每 24 小时检查（[mainwindow.cpp L346–351](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/mainwindow.cpp#L346-L351)、[L1479–1495](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/mainwindow.cpp#L1479-L1495)），发现新版本后显示默认按钮为「是」的非模态 `QMessageBox`；「是」只调用 `QDesktopServices::openUrl` 打开 `https://www.qbittorrent.org/download` 或镜像下载页（[mainwindow.cpp L1718–1738](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/mainwindow.cpp#L1718-L1738)、[programupdater.cpp L134–144](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/programupdater.cpp#L134-L144)），不会自动下载、校验或替换内置 qB。该弹窗是 `QMessageBox`，与现有 `[GUI] Notifications\Enabled=false` 无关。本机内置 profile 的 `qBittorrent.ini` 目前没有 `Advanced\updateCheck` 项；`Host.InitializeEngine` 与 `Host.BackgroundEngine` 只配置隐藏启动和通知静音，未关闭更新检查。REQ-041 已明确内置引擎随应用发布并锚定版本/摘要，升级引擎须单独评估；qB 自身不存在可依赖的静默自动更新；WebUI 也没有更新检查开关，只能在 qB 关闭时改 portable INI。
 
@@ -503,3 +503,8 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - 使用说明与文档同步注明「内置 qB 不自动更新，随米库版本升级」；不要把外链下载页当成更新；实机验证须确认 qB 重启后不再弹窗。
 
 验收：隔离临时 profile 覆盖全新初始化、已有 profile 缺键/显式 true/显式 false、其他 `[GUI]`/`[Preferences]` 项保留；更新 `Host.BackgroundEngine`/`InitializeEngine` 相关测试并保留现有通知静音断言；启动内置 qB 后无更新检查/弹窗（实机观察 qB 5.3.1 或可控桩验证）。仅隔离目录与合成数据，不提交用户实际 profile、qb.key 或日志；未部署。
+
+2026-12-30 pc-b Codex，[PR #89](https://github.com/KagaMiku39/miku-bangumi/pull/89)，基线 `84c09ab`，实现 `ff93071`，路径保护 `cabcb6b`。合并以 GitHub 为准。已对照上文 5.3.1 及 [5.3.2 的读写键](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.2/src/base/preferences.cpp)。旧版隔离复现通知静音但未关闭更新检查。首次初始化、米库启动及重新拉起内置引擎前处理便携 INI。保留通知偏好、其余配置与任务，进程运行期间跳过替换，遇目录重解析点拒绝写入。使用说明与 README 已同步。未改变 UI、外部 qB 或引擎版本。
+
+- Release 主程序及 DesktopTests 零警告零错误。隔离目录及受控启动桩覆盖新装、缺段、缺键、显式开关、跨段同名、幂等、换行、通知静音、运行中和替换前启动。桌面 1723、Feed 83、Downloader 41、Streaming 131 通过。第二轮自查隔离复现目录联接误写，修复后外部样例不变，重测桌面 1725、Feed 83 通过。未部署、未接触真实 qB 或用户配置，实机重启观察和 REQ-043 同一候选包试用条件待验。
+- 规范根 `.dsh/req051/` 保存 before、link-before、main、build、desktop2、Feed、Downloader、Streaming 日志。DSH 隔离只读首轮 `dsh89-1.log` 对应 `ff93071`，134 秒，未发现问题，owner 已核对。最终提交复核以 PR 记录为准。无界面改动，未调用 M4。
