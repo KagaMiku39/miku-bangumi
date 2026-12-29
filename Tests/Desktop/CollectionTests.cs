@@ -63,6 +63,11 @@ static partial class DesktopTests {
         Check(Desk.CollectionFiles(["合集/约会大作战 特别篇 01.mkv"],[old])[0] is {Missing:false} specialA&&specialA.Label.Contains("特典"),"特别篇 is a special");
         Check(Desk.CollectionFiles(["合集/[特别篇] 01.mkv"],[old])[0] is {Missing:false} specialB&&specialB.Label.Contains("特典"),"bracketed 特别篇 is a special");
         Check(Desk.CollectionFiles(["合集/约会大作战 总集篇 01.mkv"],[old])[0] is {Missing:false} specialC&&specialC.Label.Contains("特典"),"总集篇 is a special");
+        Check(Desk.Collections(Feed("[组] 月光旅人 The Final Season - 03")).Length==0,"Final Season single episode is not a batch");
+        Check(Desk.BatchMatches(new AliasIndex("2","月光旅人 2nd Season"),Feed("[组] 月光旅人 2nd Season - 01-12")),"2nd Season hyphen range batch matches");
+        Check(Desk.BatchMatches(second,Feed("[组] 约会大作战 S02 [1080] [Batch]")),"bare 1080 bracket is stripped for the batch clue");
+        Check(Desk.CollectionFiles(["Show/Show The Final Season - 01.mkv"],[new Job("f-1","Show The Final Season",1,"旧集","hash","folder")])[0] is {Missing:false} finalEp&&finalEp.Label.Contains("已有"),"Final Season episode file matches its job");
+        Check(Desk.CollectionFiles(["Show/Show The Final Season 01-12.mkv"],[])[0] is {Missing:false} finalRange&&finalRange.Label.Contains("手选"),"Final Season episode range stays manual");
     }
 }
 
