@@ -161,3 +161,37 @@ foreach ($new in $false,$true) {
     }
 }
 'PASS known profiles and mismatched packages'
+
+if ($IsWindows) {
+    $cleanup=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $n.Name -eq 'Remove-ReviewEmptyDirectory'},$false)
+    . ([scriptblock]::Create($cleanup.Extent.Text))
+    $testDir=[IO.Directory]::CreateTempSubdirectory('MikuReview-')
+    try {
+        $info=[Diagnostics.ProcessStartInfo]::new()
+        $info.FileName="$env:SystemRoot\System32\cmd.exe"
+        $info.WorkingDirectory=$testDir.FullName
+        $info.UseShellExecute=$false
+        $info.CreateNoWindow=$true
+        $info.Arguments='/d /c ""'+$PSHOME+'\pwsh.exe" -NoProfile -Command Start-Sleep -Milliseconds 350"'
+        $child=[Diagnostics.Process]::Start($info)
+        try {
+            Start-Sleep -Milliseconds 80
+            $locked=$false
+            try { $testDir.Delete() } catch [IO.IOException] {
+                if ($_.Exception.GetBaseException().HResult -ne -2147024864) { throw }
+                $locked=$true
+            }
+            if (!$locked) { throw 'lock fixture invalid' }
+            Remove-ReviewEmptyDirectory $testDir
+            if (Test-Path $testDir.FullName) { throw 'cleanup incomplete' }
+        } finally {
+            $null=$child.WaitForExit(5000)
+            $child.Dispose()
+        }
+    } finally {
+        $testDir.Refresh()
+        if ($testDir.Exists -and !$testDir.LinkTarget -and $testDir.GetFileSystemInfos().Count -eq 0) { $testDir.Delete() }
+    }
+    'PASS transient directory lock'
+}

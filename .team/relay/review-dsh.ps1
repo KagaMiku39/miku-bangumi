@@ -125,6 +125,19 @@ $desktop = Join-Path $local 'Programs/DeepSeek Harness'
 $cli = Join-Path $desktop 'resources\runtime\cli\bin\dsh.cmd'
 if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { throw '未找到 DSH Desktop CLI' }
 $templates = (Resolve-Path "$PSScriptRoot/../workbench/templates").Path
+function Remove-ReviewEmptyDirectory([IO.DirectoryInfo]$Directory) {
+    # Child processes may retain a shared handle briefly after Kill(true).
+    for ($attempt=0; ; $attempt++) {
+        $Directory.Refresh()
+        if (!$Directory.Exists -or $Directory.LinkTarget -or $Directory.GetFileSystemInfos().Count) { throw '清理目录含未知内容' }
+        try { $Directory.Delete(); return }
+        catch [IO.IOException] {
+            if ($_.Exception.GetBaseException().HResult -ne -2147024864 -or $attempt -ge 20) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
 function Invoke-IsolatedReview([bool]$direct, [string]$packet) {
 $scratch = [IO.Directory]::CreateTempSubdirectory('MikuReview-')
 try {
@@ -168,7 +181,7 @@ try {
             $file.Delete()
         }
     }
-    foreach ($dir in $dirs) { $dir.Delete() }
+    foreach ($dir in $dirs) { Remove-ReviewEmptyDirectory $dir }
 }
 }
 
