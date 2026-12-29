@@ -283,7 +283,7 @@ partial class Desk {
         for(int i=0;i<4;i++){
             int n=i;
             quarters.Add(Command(f,"冬春夏秋"[i]+"季",0,0,60,()=>{q=n;_=Load();}));
-            quarters[i].Season=i;quarters[i].Font=strong;
+            quarters[i].SetQuarter(i,calendar:true);quarters[i].Font=strong;
         }
         foreach(int n in new[]{-1,1,2,3,4,5,6,7,0})
             days.Add(n,Command(f,n==-1?"全部":CalendarGrid.Week[n],0,0,60,()=>{day=n;Filter();}));
