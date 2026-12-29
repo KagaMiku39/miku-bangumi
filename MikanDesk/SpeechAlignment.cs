@@ -91,15 +91,18 @@ static partial class Timing {
         }
         int peak=Array.IndexOf(values,values.Max()),best=peak-range;
         double margin=values[peak]-values.Where((v,i)=>Math.Abs(i-peak)>32).Max();
-        int spread=0,parts=0;
+        int earliest=best,latest=best,parts=0;
         for(int k=0;k<6;k++){
             int left=speech.Length*k/6,right=speech.Length*(k+1)/6;
             int local=Enumerable.Range(best-156,313).MaxBy(l=>Score(l,left,right));
             double strength=Score(local,left,right);
             if(strength<.16)continue;
             parts++;
-            spread=Math.Max(spread,Math.Abs(local-best)*Frame);
+            earliest=Math.Min(earliest,local);
+            latest=Math.Max(latest,local);
         }
+        // The full-track peak can sit halfway between drifting endpoints.
+        int spread=(latest-earliest)*Frame;
         int shift=best*Frame;
         return new(shift,values[peak],margin,spread,parts,values[peak]>=.30&&margin>=.10&&parts>=5&&spread<=256&&Math.Abs(shift)<59500);
     }

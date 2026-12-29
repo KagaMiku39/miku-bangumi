@@ -25,6 +25,20 @@ static partial class DesktopTests {
             Check(SubtitleCatalog.ConfirmSpeech(candidate,match).Verified,"consistent speech can validate an external subtitle");
             Check(!SubtitleCatalog.ConfirmSpeech(candidate,match! with{Spread=500,Reliable=false}).Verified,"inconsistent voice offsets do not retime subtitles");
             Check(Timing.VoiceFit(new float[voiceFrames.Length],assData,default) is not {Reliable:true},"silence cannot validate a subtitle");
+            bool CanAlign(Func<int,int> delta){
+                var frames=new float[voiceFrames.Length];
+                for(int i=0;i<frames.Length;i++){
+                    int j=i+delta(i);
+                    if(j>=0&&j<frames.Length)frames[j]=voiceFrames[i];
+                }
+                var fit=Timing.VoiceFit(frames,assData,default);
+                Console.WriteLine($"Voice fixture {fit}");
+                return SubtitleCatalog.ConfirmSpeech(candidate,fit).Verified;
+            }
+            Check(CanAlign(i=>i/2000%3-1),"one-frame jitter preserves a stable match");
+            Check(!CanAlign(i=>i<1800?90:0),"different opening blocks automatic voice alignment");
+            Check(!CanAlign(i=>i%2000<1000?25:-25),"different cut blocks automatic voice alignment");
+            Check(!CanAlign(i=>i/1000),"gradual voice drift blocks a fixed offset");
         }
         var source=SubtitleCatalog.Sweet;
         Check(SubtitleCatalog.Provider(stem)==source&&SubtitleCatalog.Provider("[KitaujiSub] A")==SubtitleCatalog.Kitauji&&

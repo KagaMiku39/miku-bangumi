@@ -33,6 +33,7 @@ partial class Desk {
         up=Command(f,"上一级",22,16,90,()=>Navigate(Path.GetDirectoryName(relative)??""));
         string Current()=>Path.Combine(root,relative);
         Command(f,"打开目录",22,412,126,()=>{if(Directory.Exists(Current()))OpenDownloadFolder(Current());else detail.Text="目录已移动";});
+        SubtitleButton(f,162,412);
         Command(f,"关闭",540,412,124,f.Close);
         void Describe(){
             if(list.SelectedItem is not LocalItem row){spec.Text=detail.Text="";return;}

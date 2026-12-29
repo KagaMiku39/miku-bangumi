@@ -44,6 +44,7 @@
 删除任务不会取消追番。直连自动追新会跳过已移除的集数，仍可手动安排下载。
 「下载列表 → 添加磁链」粘贴磁链后点「解析」，也可打开本地种子或输入番名查找 1080p 合集。能识别的单个缺集自动选中。合集预览按片名、季和集号与任务列表比对。「只选缺集」仅勾选明确缺少的正片，特典、半集、重名多版和无法确认的文件请手选。已有集仍可手选，「全选」或 Ctrl+A 包含全部视频。不同译名和未入库文件可能无法识别，请核对后再添加。保存目录限当前下载根目录下的空文件夹，可修改名称。每个种子最大 16 GiB，未选文件可能留下少量共享分片。
 「完成后匹配中文字幕」会在手动磁链或合集下载完成后查找外挂字幕。优先同版本，其次按标题、季、集匹配。跨版本用 MKV 内封字幕或同名英日文外挂（.en/.eng/.ja/.jpn 的 ASS、SRT）核对时间轴，并在本机使用 Silero VAD 比对人声。仅对可信的固定偏移自动校正，不上传音频，不翻译字幕。需要 Windows 媒体组件支持音轨解码。未确认时稍后重试。保留已有外挂，不改视频。文件名和时间轴在本地比对。
+「选集播放」或「本地视频」中点「字幕调时」，选择已有的 UTF-8 ASS 或 SRT 原件（最多 4 MiB）。字幕慢半秒就输入 -500，快半秒输入 500。ASS 须按 10 毫秒调整。点「另存副本」后，在播放器内手动加载同目录下带 .miku. 和偏移量的副本。重新选择原件并输入同一偏移量可「撤销副本」，内容未改动的副本会改名保留为 .disabled。越播越偏或片头时长不同请换同版字幕。
 字幕由 SweetSub（https://github.com/SweetSub/SweetSub）、北宇治字幕组（https://github.com/Kitauji-Sub/Subtitles）、绿茶字幕组（https://github.com/Studio-Green-Tea/Studio-GreenTea-Subtitle-Storage）、Haruhana（https://github.com/HaruhanaSub/Haruhana-Storage）、Billion Meta Lab（https://github.com/microseventh/BillionMetaLab_AssSubs）、圣翔燃料生产科（https://github.com/EastonYuu/Seishou-Combustifac_Subtitles）或喵萌奶茶屋 MIR（https://github.com/WingRises/Nekomoekissaten-MIR-Subs）提供，请遵守各组署名和使用要求。
 
 在「下载列表」底部点「下载设置」可调整并发、限速与换源规则。「资源站」可打开站点，添加磁链时也可进入。海盗湾、SubsPlease、Erai-raws 等仅供手动访问。只打开固定的 HTTPS 入口，不代传关键词。

@@ -141,6 +141,24 @@ static partial class DesktopTests {
         Check(Host.ChooseRoot().EndsWith("Anime")&&Path.IsPathFullyQualified(Host.ChooseRoot()),"new Windows profile");
         File.WriteAllText("library.path",Path.Combine(root,"测试 路径","Anime"));
         Host.Configure();
+        if(args is ["--subtitle-speech",var audio,var subtitles]){
+            var frames=Timing.Speech(audio,default);
+            var voice=Timing.VoiceFit(frames,File.ReadAllBytes(subtitles),default);
+            Console.WriteLine($"Speech frames {frames.Length}, fit {voice}");
+            Check(voice is {Reliable:true}&&Math.Abs(voice.ShiftMs-160+2000)<=300,"speech fixture delayed by two seconds");
+            return;
+        }
+        if(args is ["--subtitle-ui"]){
+            using var probe=new Desk(false,true);
+            probe.CheckSubtitleDialog();
+            Console.WriteLine($"Subtitle UI tests passed {passed}");
+            return;
+        }
+        if(args is ["--subtitle-check"]){
+            SubtitleCases().GetAwaiter().GetResult();
+            Console.WriteLine($"Subtitle tests passed {passed}");
+            return;
+        }
         if(args is ["--opening-check","first" or "background"]){
             var watch=System.Diagnostics.Stopwatch.StartNew();
             using var openingProbe=new Desk(args[1]=="background",true);
