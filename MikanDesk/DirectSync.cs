@@ -86,11 +86,12 @@ partial class Desk {
 
     bool directWorking;
     readonly SemaphoreSlim directSubmission=new(1,1);
-    static HttpClient CreateDirectHttp(){
-        var handler=new SocketsHttpHandler{AllowAutoRedirect=true,UseCookies=false,UseProxy=true,
+    internal static SocketsHttpHandler DirectTransport()=>
+        new(){AllowAutoRedirect=false,UseCookies=false,UseProxy=true,
             AutomaticDecompression=System.Net.DecompressionMethods.All,ConnectTimeout=TimeSpan.FromSeconds(5),
             PooledConnectionIdleTimeout=TimeSpan.FromMinutes(2)};
-        var client=new HttpClient(new SiteGate(handler)){Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=4<<20};
+    static HttpClient CreateDirectHttp(){
+        var client=new HttpClient(new SiteGate(DirectTransport())){Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=4<<20};
         client.DefaultRequestHeaders.UserAgent.ParseAdd("MikuBangumi/0.4.0");
         return client;
     }
@@ -113,6 +114,7 @@ partial class Desk {
         double mul=m.Groups[2].Value.ToUpperInvariant() switch{"K"=>1024d,"M"=>1048576d,"G"=>1073741824d,"T"=>1099511627776d,_=>1d};
         return (long)(v*mul);
     }
+    static bool NyaaDownload(string link)=>Regex.IsMatch(link,@"\Ahttps://nyaa\.si/download/[0-9]{1,20}\.torrent\z");
     static string NyaaUrl(string query)=>"https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(query)+"&c=1_0&f=0";
     static Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token)=>NyaaReleases(index,query,token,false);
     static async Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token,bool extrasOnly){
@@ -136,10 +138,10 @@ partial class Desk {
             string hash=item.Elements().FirstOrDefault(e=>e.Name.LocalName=="infoHash")?.Value.Trim().ToLowerInvariant()??"";
             if(!Regex.IsMatch(hash,@"\A[0-9a-f]{40}\z"))continue;
             string link=item.Element("link")?.Value??"";
-            if(!Uri.TryCreate(link,UriKind.Absolute,out var u)||u.Scheme!="https"||!u.IsDefaultPort||u.Host!="nyaa.si"||!u.AbsolutePath.StartsWith("/download/",StringComparison.Ordinal))continue;
+            if(!NyaaDownload(link))continue;
             long size=ParseSize(item.Elements().FirstOrDefault(e=>e.Name.LocalName=="size")?.Value??"");
             int.TryParse(item.Elements().FirstOrDefault(e=>e.Name.LocalName=="seeders")?.Value,out int seeders);
-            result.Add(new("NYAA",title,hash,u.ToString(),"",extrasOnly?0:a.episode,a.score,size,seeders,ExtraLabel:extra?.Label));
+            result.Add(new("NYAA",title,hash,link,"",extrasOnly?0:a.episode,a.score,size,seeders,ExtraLabel:extra?.Label));
         }
         return result;
     }
@@ -162,7 +164,7 @@ partial class Desk {
             title=System.Net.WebUtility.HtmlDecode(title);
             var a=index.AnalyzeCandidate(title);if(a.episode<=0)continue;
             var size=Regex.Match(block,@"</a>\s*</td>\s*<td[^>]*align=""center""[^>]*>([^<]*?(?:KB|MB|GB|TB|B))\s*</td>",RegexOptions.IgnoreCase);
-            result.Add(new("动漫花园",title,hash,"",magnet,a.episode,a.score,ParseSize(size.Groups[1].Value)));
+            result.Add(new("动漫花园",title,hash,"","magnet:?xt=urn:btih:"+hash,a.episode,a.score,ParseSize(size.Groups[1].Value)));
         }
         return result;
     }

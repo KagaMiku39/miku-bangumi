@@ -232,6 +232,16 @@ static partial class DesktopTests {
         Check(Desk.ParseGarden(index,garden).Single().Title==good&&
             Desk.ParseNyaa(index,Encoding.UTF8.GetBytes("<rss>"+Nyaa(wrong)+Nyaa(good)+"</rss>")).Single().Title==good&&
             Desk.ParseDmhy(index,Dmhy(wrong)+Dmhy(good)).Single().Title==good,"three source parsers accept verified Japanese title and reject wrong season");
+        foreach(string link in new[]{"https://nyaa.si/download/3.torrent?redirect=other","https://user@nyaa.si/download/3.torrent",
+            "https://nyaa.si/download/3.torrent#fragment","https://nyaa.si/download/other","https://nyaa.si.example/download/3.torrent"}){
+            var item=Nyaa(good).Replace("https://nyaa.si/download/3.torrent",link);
+            Check(Desk.ParseNyaa(index,Encoding.UTF8.GetBytes("<rss>"+item+"</rss>")).Count==0,"only canonical NYAA downloads "+link);
+        }
+        string injected=Dmhy(good).Replace(hash,hash+"&amp;ws=https://example.invalid/seed&amp;tr=https://example.invalid/track");
+        var safe=Desk.ParseDmhy(index,injected).Single();
+        Check(safe.Magnet=="magnet:?xt=urn:btih:"+hash&&!Desk.CatalogMagnet(safe).Contains("example.invalid"),"public DMHY strips external URLs");
+        var manual=safe with{Source="手动",Magnet=safe.Magnet+"&dn=my-file"};
+        Check(Desk.CatalogMagnet(manual)==manual.Magnet,"manual magnet is not rewritten");
         Check(index.Analyze(good.Replace("1080","2160")).episode==0&&index.Analyze(good.Replace("简日","ENG")).episode==0,
             "aliases retain resolution and subtitle requirements");
 

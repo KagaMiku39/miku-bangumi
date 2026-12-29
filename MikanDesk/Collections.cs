@@ -16,7 +16,7 @@ partial class Desk {
             string title=Read("title"),hash=Read("infoHash").ToLowerInvariant(),url=Read("link");
             if(title.Length>500||!Regex.IsMatch(title,@"(?i)1080")||Regex.IsMatch(title,@"(?i)2160|4320|1440|\b[48]k\b")||
                 !IsBatch(title)||
-                !Regex.IsMatch(hash,@"\A[a-f0-9]{40}\z")||!Regex.IsMatch(url,@"\Ahttps://nyaa\.si/download/[0-9]+\.torrent\z"))continue;
+                !Regex.IsMatch(hash,@"\A[a-f0-9]{40}\z")||!NyaaDownload(url))continue;
             long size=ParseSize(Read("size"));
             if(size<=0||size>16L<<30)continue;
             int.TryParse(Read("seeders"),out int seeds);
