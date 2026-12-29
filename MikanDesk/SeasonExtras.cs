@@ -27,9 +27,14 @@ partial class Desk {
         var a=index.Analyze(normalized);
         return a.episode==1?(tag,a.score):null;
     }
-    internal static bool HasExtra(State s,string id,string label){
+    internal static bool HasExtra(State s,string id,string label,AliasIndex index){
         string prefix=id+"-extra-";
         if(s.Jobs.ContainsKey(prefix+label))return true;
+        // Old [OVA][01] releases used the bare OVA key. Match the saved title
+        // so a different hash for the same track cannot queue a second copy.
+        string bare=label.TrimEnd("0123456789".ToCharArray());
+        if(bare!=label&&s.Jobs.TryGetValue(prefix+bare,out var old)&&
+            !string.IsNullOrEmpty(old.Title)&&ExtraTag(index,old.Title)?.Label==label)return true;
         // Older jobs retained leading zeros on fractional episode labels.
         return label.EndsWith(".5",StringComparison.Ordinal)&&
             s.Jobs.Keys.Any(k=>k.StartsWith(prefix,StringComparison.Ordinal)&&k[prefix.Length..].TrimStart('0')==label.TrimStart('0'));
@@ -114,7 +119,7 @@ partial class Desk {
             foreach(var group in rows.Where(x=>x.Seeders>0&&x.Size is >0 and <=2147483648).GroupBy(x=>x.ExtraLabel)){
                 var r=group.OrderByDescending(InitialUtility).First();
                 string key=id+"-extra-"+r.ExtraLabel;
-                if(HasExtra(state,id,r.ExtraLabel!)||DirectSwitchPolicy.Used(state,tasks.Values,r.Hash))continue;
+                if(HasExtra(state,id,r.ExtraLabel!,index)||DirectSwitchPolicy.Used(state,tasks.Values,r.Hash))continue;
                 if(!Allowed())return;
                 byte[] seed=await DirectHttp.GetByteArrayAsync(r.TorrentUrl,timeout.Token);
                 var meta=TorrentGuard.Inspect(seed,r.Hash);

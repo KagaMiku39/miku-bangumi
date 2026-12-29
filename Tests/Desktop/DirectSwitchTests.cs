@@ -111,7 +111,10 @@ static partial class DesktopTests {
             Check(Desk.ExtraTag(bonusIndex,"月光旅人 [OP] S01E02 [1080p]")==null,"raw music cannot claim numbered release");
             var schedule=new State();
             schedule.Jobs["1-extra-012.5"]=new("1-extra-012.5","月光旅人",0,"","bonus",slow.save_path);
-            Check(Desk.HasExtra(schedule,"1","12.5")&&!Desk.HasExtra(schedule,"2","12.5"),"legacy padded half remains reserved per show");
+            Check(Desk.HasExtra(schedule,"1","12.5",bonusIndex)&&!Desk.HasExtra(schedule,"2","12.5",bonusIndex),"legacy padded half remains reserved per show");
+            schedule.Jobs["1-extra-OVA"]=new("1-extra-OVA","月光旅人",0,"[G] 月光旅人 [OVA][01][1080p][CHS]","old-ova",slow.save_path);
+            Check(Desk.HasExtra(schedule,"1","OVA1",bonusIndex)&&!Desk.HasExtra(schedule,"1","OVA2",bonusIndex)&&
+                !Desk.HasExtra(schedule,"2","OVA1",bonusIndex),"legacy bare bonus key covers only its numbered track");
             schedule.Jobs["1-46"]=new("1-46","月光旅人",46,"","old",slow.save_path);
             var latest=new Dictionary<string,Transfer>{{"old",slow with{progress=1,state="stoppedUP"}}};
             Check(Desk.LatestComplete("1",46,schedule,latest)&&!Desk.LatestComplete("1",47,schedule,latest),"latest first without episodes 1-45");

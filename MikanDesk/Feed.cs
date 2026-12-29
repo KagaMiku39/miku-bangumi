@@ -240,7 +240,9 @@ static class Feed {
     static bool Has(string t,string pattern)=>Regex.IsMatch(t,pattern,RegexOptions.IgnoreCase);
     // Even a second integer tag must not turn a bonus into a regular episode.
     internal static bool BonusTitle(string t)=>Has(t,
-        @"(?<![a-z0-9])(?:NCOP(?:_?ED)?|NCED|OVA|OAD|SP|OP|ED(?![a-f0-9]{6}\b))(?![a-z])|(?:[\[【(]|\s-\s)\s*Specials?(?=[ _.-]*\d|[\]】)]|$)|特典|特别篇|特別篇|(?<!\d)\d{1,4}\.5(?:v\d)?(?=话|話|集|回|[^\p{L}\d]|$)(?!\s+(?:GB|GiB|MB|MiB|fps|Mbps))");
+        @"(?<![a-z0-9])(?:NCOP(?:_?ED)?|NCED|OVA|OAD|SP|OP|ED(?![a-f0-9]{6}\b))(?![a-z])|(?:[\[【(]|\s-\s)\s*Specials?(?=[ _.-]*\d|[\]】)]|$)|特典|特别篇|特別篇|" +
+        // A decimal in a series name (2.5 Dimensional Seduction) is not an episode.
+        @"(?<!\d)\d{1,4}\.5(?:v\d)?(?=话|話|集|回|\s*(?:[\]】)/\[]|$))");
     public static (int episode,int score,string key) Analyze(string text)=>Analyze(text,out _);
     internal static (int episode,int score,string key) Analyze(string text,out string stem) {
         stem="";
