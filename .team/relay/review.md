@@ -5,10 +5,21 @@
 ## 何时用
 
 - 首轮隔离测试后优先，对状态转换、数据恢复、并发、跨模块接口等容易漏测的改动做一次独立审查。文案、机械整理和小改自查即可。拟开发的高风险方案也可提前审查，只给验收条件、接口、失败路径和基线，标明“方案”，不冒充实现复验。每项优先选最有价值的一次。方案审查单独标记，不能当作提交回包。
-- 只给 DSH 一个临时、无工具、无项目挂载的文本上下文。禁用文件、命令、网络工具、派单和后台任务。不得进入仓库、另建 worktree、跑测试、改 PR、切主控或接队列。只读提示无法隔离工具。若客户端无法保证隔离、材料不宜分享、额度不足或没有可靠入口，记为跳过并由 owner 自查。不安装插件，不自动唤醒、不轮询。
+- 只给 DSH 一个临时、无工具、无项目挂载的文本上下文。禁用文件、命令、网络工具、派单和后台任务。不得进入仓库、另建 worktree、跑测试、改 PR、切主控或接队列。只读提示无法隔离工具。若 headless 客户端无法保证隔离、材料不宜分享或没有可靠入口，改用**严格只读的 DSH 子智能体**（固定 head/base/PR/日志与结论；只读文件/只读 git/GitHub GET，不写任何文件含临时文件、不运行构建/测试、不写 PR/评论/队列/chains）并记录；两者都无法执行时停下报告，不得直接跳过或用 owner 自查冒充独立审查。不安装插件，不自动唤醒、不轮询。
 - owner 可以在 DSH 阅读冻结材料时继续同项测试和开发。只读审查没有任何写入权，结束即释放，不作为必需审批。不要求用户转发、判定技术对错或等待其他模型。
 
 优先复用 [DSH headless](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) 和 [CLI 补丁](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md)。默认 headless 不继承桌面认证。本仓库用已审阅的 flash-review.yml 模板启用本机凭据服务，review-isolation.yml 禁用工具、工程指令、技能和派单，临时保存本次会话。无需安装第三方插件或传入密钥。视觉设计另见[辅助分工](pilot.md)。
+
+## UI 与视觉审查（MiniMax M4，必做，不用 M Plan / Go Plan）
+
+有 UI 设计、界面改动或视觉验收时，owner 必须在定稿/合并前实际调用 MiniMax M4；与 DSH 代码审查是两条独立线，不能互相替代。固定入口与完整说明见 [DSH 调用 MiniMax M4](../workbench/docs/minimax-ui-review.md)，要点：
+
+- 调用：`pwsh -NoProfile -File .team/relay/minimax-review.ps1 -Prompt (Get-Content -Raw .dsh/ui-prompt.txt) -ImagePath "a.png,b.png" -Effort high -MaxTokens 8000 | Tee-Object .dsh/ui-review.log`。脚本读取本机 `%USERPROFILE%\.minimax\config.yaml` 的官方 API Key（`api.minimax.cn/anthropic` custom provider），模型固定 `MiniMax-M4`；**不要使用 `provider.minimax`（`agent.minimaxi.com/mavis`）的 M Plan/Go Plan 订阅网关**，不要用 M3/Highspeed 等替代，不打印/提交 Key。
+- 强度：正式设计/方案对比与合并前视觉审查用 **high（默认）**；快速初筛/多轮迭代可 `-Effort medium`；`max` 仅用于复杂多屏/多约束设计且 high 不足；`low` 仅 Probe/极简。官方 M4 省略 effort 时默认 `max`（消耗/耗时不可控），脚本必须显式传 `output_config.effort`；`-Probe` 自动 low，只验证连通性，不能当作正式审查。详见 [调用说明](minimax-ui-review.md) 的查证表。
+- 设计阶段先给目标、尺寸、交互限制让其比较布局；截图阶段用同版、同 DPI、明/暗主题的脱敏截图（一次 1–4 张，建议拆成 1–2 张/轮；避免宽泛长提示耗尽 `max_tokens`）。先 `-Probe` 只验证文本连通性，不能拿 `-Probe` 代替正式审查。
+- 记录：PR 正文与台账写明 `MiniMax-M4`、endpoint、截图数/主题/DPI、input/output tokens、发现、采纳/驳回理由与 `.dsh/` 日志路径；不得把“未调用/无法核实”写成已完成 M4 审查。
+- 回退：只有脚本实跑失败（缺配置/官方 Key、HTTP 错误、超时、输出被截断且重试仍失败）才允许 owner 用同版截图自行复验，并写明实际命令、错误摘要、重试与缺口；不得以“没有工具/额度未知”未尝试就跳过。
+- 安全：只发同版脱敏截图与界面状态，不传仓库、账号、订阅、日志、用户数据；截图与响应日志放 gitignored `.dsh/`，不入 Git；M4 意见需 owner 结合源码/截图复验。
 
 ## 材料与复核
 
