@@ -1,6 +1,7 @@
 // Compile-time stubs only: the test links Downloader.cs and never touches a
 // running qBittorrent, real credentials, real disk cache or real preferences.
 static class Host {
+    public static bool BackgroundEngine(Func<bool> running)=>throw new InvalidOperationException("Tests must not edit a real profile");
     public static int Port=>18947;
     public static string Prefix=>@"C:\MikuDownloaderTests\Anime\";
     public static void Play(string file)=>throw new InvalidOperationException("Tests must not launch a player");

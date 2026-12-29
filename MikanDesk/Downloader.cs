@@ -23,7 +23,7 @@ class Downloader {
     readonly Func<TimeSpan,Task> pause;
     readonly int readAttempts;
     readonly TimeSpan retryDelay;
-    public Downloader():this(new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){BaseAddress=new($"http://127.0.0.1:{Host.Port}/api/v2/"),Timeout=TimeSpan.FromSeconds(12)},Running,()=>Launch(Exe),()=>Feed.Secret("qb.key"),ms=>Task.Delay(ms),DefaultReadAttempts,TimeSpan.FromMilliseconds(180)){}
+    public Downloader():this(new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){BaseAddress=new($"http://127.0.0.1:{Host.Port}/api/v2/"),Timeout=TimeSpan.FromSeconds(12)},Running,()=>{if(Host.BackgroundEngine(Running))Launch(Exe);},()=>Feed.Secret("qb.key"),ms=>Task.Delay(ms),DefaultReadAttempts,TimeSpan.FromMilliseconds(180)){}
     internal Downloader(HttpClient http,Func<bool> running,Action launch,Func<string> secret,Func<TimeSpan,Task> wait,int attempts=DefaultReadAttempts,TimeSpan? delay=null){
         if(attempts<1)throw new ArgumentOutOfRangeException(nameof(attempts));
         if(delay<TimeSpan.Zero)throw new ArgumentOutOfRangeException(nameof(delay));
@@ -31,7 +31,7 @@ class Downloader {
         readAttempts=attempts;retryDelay=delay??TimeSpan.FromMilliseconds(180);
     }
     public static string Exe=>Path.GetFullPath(@"qb\qbittorrent.exe");
-    public static bool Running()=>Process.GetProcessesByName("qbittorrent").Any(p=>{try{return p.MainModule?.FileName==Exe;}catch{return false;}});
+    public static bool Running()=>Process.GetProcessesByName("qbittorrent").Any(p=>{try{return string.Equals(p.MainModule?.FileName,Exe,StringComparison.OrdinalIgnoreCase);}catch{return false;}});
     public static void Launch(string exe,params string[] args){
         var p=new ProcessStartInfo(exe){WorkingDirectory=Path.GetDirectoryName(exe)!,UseShellExecute=false};
         foreach(var arg in args)p.ArgumentList.Add(arg);
