@@ -46,13 +46,29 @@ if (-not (Test-Path -LiteralPath $ConfigPath)) { Fail "找不到 MiniMax 配置�
 if ($ImagePath.Count -gt 4) { Fail '一次最多传 4 张截图（与本地能力配置 max_attachments_count=4 一致）；请分开审查。' }
 
 $raw = Get-Content -LiteralPath $ConfigPath -Raw -Encoding utf8
-$basePattern = '(?m)^\s*baseURL:\s*["'']?(?<url>https://api\.minimax\.cn/anthropic)/?["'']?\s*$'
-$baseMatch = [regex]::Match($raw, $basePattern)
-if (-not $baseMatch.Success) { Fail "未在 $ConfigPath 找到官方 API 的 custom provider（baseURL: https://api.minimax.cn/anthropic）。不要改用 agent.minimaxi.com/mavis 的 M Plan/Go Plan 网关；请核对 MiniMax Code 的供应商配置。" }
-$base = $baseMatch.Groups['url'].Value
-$tail = $raw.Substring($baseMatch.Index)
-$keyMatch = [regex]::Match($tail, '(?m)^[ \t]*apiKey:\s*["'']?(?<key>[^"''\r\n]+?)["'']?\s*$')
-if (-not $keyMatch.Success) { Fail '官方 MiniMax provider 缺少 apiKey；请让用户在 MiniMax Code 中配置官方 API Key。不要使用 provider.minimax 的订阅网关。' }
+$lines = $raw -split "`r?`n"
+$basePattern = '^\s*baseURL:\s*["'']?(?<url>https://api\.minimax\.cn/anthropic)/?["'']?\s*$'
+$baseLine = -1
+for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $basePattern) { $baseLine = $i; break } }
+if ($baseLine -lt 0) { Fail "未在 $ConfigPath 找到官方 API 的 custom provider（baseURL: https://api.minimax.cn/anthropic）。不要改用 agent.minimaxi.com/mavis 的 M Plan/Go Plan 网关；请核对 MiniMax Code 的供应商配置。" }
+$base = ([regex]::Match($lines[$baseLine], $basePattern)).Groups['url'].Value
+$baseIndent = ($lines[$baseLine] -replace '^(\s*).*', '$1').Length
+# 只在官方 baseURL 所在的同缩进块（其 options 块）内找 apiKey，避免换行顺序变化时
+# 读到后面其他 provider 的 Key 并误发到 api.minimax.cn。
+$blockStart = $baseLine; $blockEnd = $baseLine
+while ($blockStart -gt 0) {
+    $prev = $lines[$blockStart - 1]
+    if ($prev.Trim().Length -gt 0 -and ($prev -replace '^(\s*).*', '$1').Length -lt $baseIndent) { break }
+    $blockStart--
+}
+while ($blockEnd -lt $lines.Count - 1) {
+    $next = $lines[$blockEnd + 1]
+    if ($next.Trim().Length -gt 0 -and ($next -replace '^(\s*).*', '$1').Length -lt $baseIndent) { break }
+    $blockEnd++
+}
+$block = ($lines[$blockStart..$blockEnd] -join "`n")
+$keyMatch = [regex]::Match($block, '(?m)^[ \t]*apiKey:\s*["'']?(?<key>[^"''\r\n]+?)["'']?\s*$')
+if (-not $keyMatch.Success) { Fail '官方 MiniMax provider 的 options 块内缺少 apiKey；请让用户在 MiniMax Code 中配置官方 API Key。不要使用 provider.minimax 的订阅网关。' }
 $apiKey = $keyMatch.Groups['key'].Value.Trim()
 if ($apiKey.Length -lt 20 -or -not $apiKey.StartsWith('sk-')) { Fail '读到的 apiKey 形似空值或占位符（不是官方 sk- 开头的 Key）；不要回退到 M Plan/Go Plan，也不要打印密钥。' }
 
@@ -91,14 +107,18 @@ $headers = @{
     'content-type'      = 'application/json'
 }
 $uri = "$($base.TrimEnd('/'))/v1/messages"
+$startedAt = [DateTime]::UtcNow
 try {
     $response = Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec $TimeoutSeconds
 } catch {
     $status = $_.Exception.Response.StatusCode.value__
     $detail = $_.ErrorDetails.Message
     if ([string]::IsNullOrWhiteSpace($detail)) { $detail = $_.Exception.Message }
+    # 错误文本不得带回 Key（正常 API 错误不会回显，这里再做一层保证）。
+    $detail = $detail.Replace($apiKey, '***')
     Fail "调用失败（HTTP $status）：$($detail.Substring(0, [Math]::Min(800, $detail.Length)))" 2
 }
+$durationMs = [int]([DateTime]::UtcNow - $startedAt).TotalMilliseconds
 
 $text = (($response.content | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join "`n").Trim()
 $thinking = (($response.content | Where-Object { $_.type -eq 'thinking' } | ForEach-Object { $_.thinking }) -join "`n")
@@ -114,11 +134,17 @@ $meta = [ordered]@{
     config           = $ConfigPath
     images           = @($imageLabels)
     thinking_chars   = $thinking.Length
+    effort           = $Effort
+    max_tokens       = $MaxTokens
+    thinking         = 'adaptive'
+    probe            = [bool]$Probe
+    duration_ms      = $durationMs
+    started_at       = $startedAt.ToString('o')
 }
 if ($Json) {
     [ordered]@{ meta = $meta; text = $text } | ConvertTo-Json -Depth 8 -Compress
 } else {
     if ($text.Length -gt 0) { $text } else { [Console]::Error.WriteLine('[minimax-review] 响应没有 text 块（可能被 max_tokens 截断或仅返回 thinking）；可提高 -MaxTokens 后重试。') }
-    "[minimax-review] model=$($meta.model) stop=$($meta.stop_reason) input_tokens=$($meta.input_tokens) output_tokens=$($meta.output_tokens) cache_read=$($meta.cache_read_input_tokens) images=$($imageLabels.Count) thinking_chars=$($meta.thinking_chars) endpoint=$($meta.endpoint)"
+    "[minimax-review] model=$($meta.model) effort=$($meta.effort) max_tokens=$($meta.max_tokens) thinking=$($meta.thinking) stop=$($meta.stop_reason) input_tokens=$($meta.input_tokens) output_tokens=$($meta.output_tokens) cache_read=$($meta.cache_read_input_tokens) images=$($imageLabels.Count) thinking_chars=$($meta.thinking_chars) duration_ms=$($meta.duration_ms) probe=$($meta.probe) endpoint=$($meta.endpoint)"
 }
 if ([string]::IsNullOrWhiteSpace($text)) { exit 3 }

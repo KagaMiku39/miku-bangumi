@@ -12,6 +12,6 @@
 
 - 同一 Agent 担任主开发时，辅助端须是独立会话、独立实例或只读隔离入口，不能由主写会话自审代替；owner 复验并记录。**UI 需求必须实际调用 MiniMax M4 并留证；仅 owner 自查不算完成 UI 审查**（只有脚本实跑失败才按下条回退）。
 - MiniMax 必须使用本机官方 API Key（`%USERPROFILE%\.minimax\config.yaml` 的 `api.minimax.cn/anthropic` custom provider）与 `.team/relay/minimax-review.ps1`，模型固定 `MiniMax-M4`；**正式设计/合并前审查默认 high（`-Effort high`）；快速初筛/迭代可 medium；max 仅复杂多屏/多约束且 high 不足；low 仅 Probe/极简**（依据见 [调用说明](../workbench/docs/minimax-ui-review.md)）；记录模型、effort、截图数/主题/DPI、input/output tokens、发现、采纳理由与日志路径。**不要用 M Plan / Go Plan 或未核实模型代替约定的 M4 调用**。当前官方 [deepseek-flash](https://api-docs.deepseek.com/updates/) 对应 V4.1 Flash 1214，别名可能更新，变化后核实版本。
-- 不向辅助端开放写入、派单或主控权限，不传用户数据或凭据。**只有脚本实跑失败**（缺配置/Key、HTTP 错误、超时）或 DSH 隔离入口实跑失败时，才说明实际命令、错误与缺口并由 owner 复验；不得以“无法核实接口/没有额度”未经尝试直接跳过，不得伪造调用或用其他模型冒充 M4。数字、范围和用量未知就写未知；审查不代替测试、审批和实机反馈。
+- 不向辅助端开放写入、派单或主控权限，不传用户数据或凭据。**只有脚本实跑失败**（缺配置/Key、HTTP 错误、超时）或 **DSH 的 headless 与严格只读子智能体都实跑失败**时，才说明实际命令、错误与缺口并由 owner 复验；不得以“无法核实接口/没有额度”未经尝试直接跳过，不得伪造调用或用其他模型冒充 M4。数字、范围和用量未知就写未知；审查不代替测试、审批和实机反馈。
 
 REQ-003 验证窄窗、明暗、高 DPI、同步语义。REQ-014 保留简繁、连写英文、异季、错集正反例与防自动替换验收。

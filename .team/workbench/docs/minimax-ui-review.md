@@ -86,7 +86,7 @@ pwsh -NoProfile -File .team/relay/minimax-review.ps1 `
 ```
 
 - 参数：`-Prompt`（必填文本或 `-Prompt (Get-Content -Raw 文件)`；`-Probe` 时省略）、`-ImagePath`（0–4 张，可用逗号/分号分隔或数组）、`-MaxTokens`（默认 12000）、`-Effort low|medium|high|max`（默认 **high**；`-Probe` 未显式指定时自动 low）、`-Json`（机器可读输出，含 meta 与 text）、`-Probe`、`-ConfigPath`、`-TimeoutSeconds`（默认 600）。
-- 输出：`text` 内容 + 一行 `[minimax-review] model=... stop=... input_tokens=... output_tokens=... images=...`；用 `Tee-Object`/重定向写入 gitignored `.dsh/`，PR/台账只写摘要与用量，不提交截图或整段响应。
+- 输出：`text` 内容 + 一行 `[minimax-review] model=... effort=... max_tokens=... thinking=adaptive stop=... input_tokens=... output_tokens=... images=... duration_ms=... probe=... endpoint=...`；`-Json` 的 meta 同样含这些字段（另有 `started_at`、`thinking_chars`）；用 `Tee-Object`/重定向写入 gitignored `.dsh/`，PR/台账只写摘要与用量，不提交截图或整段响应。
 - 脚本固定模型 `MiniMax-M4`（不提供替换模型的参数）；不读取仓库/账号/订阅/日志，只发送命令行显式给出的提示与截图。
 
 ## 流程要求（写入 pilot / review / AGENTS）
@@ -95,14 +95,14 @@ pwsh -NoProfile -File .team/relay/minimax-review.ps1 `
 2. **截图后**：用同一构建、同一 DPI、明/暗主题的脱敏截图；先 `owner` 自查布局、对齐、裁剪、主题、操作语义，再让 M4 按“必须改 / 建议改 / 可选微调 / 保持现状”给出可执行意见；只发脱敏局部/整窗截图与界面状态，不发仓库、账号、订阅、日志、用户数据。
 3. **记录**：PR 正文与台账写明 `MiniMax-M4`、endpoint（`api.minimax.cn/anthropic`）、截图数量/主题/DPI、input/output tokens、发现与采纳/驳回及理由、日志路径（`.dsh/`，不入 Git）。PR 中不得再把“未调用/无法核实”写成已完成 M4 审查。
 4. **回退**：仅当脚本实跑失败（缺 `config.yaml`/官方 Key、HTTP 错误、超时、输出被截断且重试仍失败）时，允许回退 owner 用自己的同版截图复验；必须写出实际命令、错误摘要、已尝试的重试，并说明缺口。不得用 M Plan/Go Plan 网关、其他模型或“以前调用过”替代。
-5. **DSH 代码审查同样必须实际执行**：按 [review.md](../../relay/review.md) 用 `review-dsh.ps1 -Scope`（隔离 headless），或在本机 headless 不可用时用**严格只读的 DSH 子智能体**（固定 head/base/PR/日志；禁止写文件、运行测试、改 PR/队列）并记录；不得以“无法核实”跳过。UI 审查与 DSH 代码审查是两条独立线，互不替代。
+5. **DSH 代码审查同样必须实际执行**：按 [review.md](../../relay/review.md) 用 `review-dsh.ps1 -Scope`（隔离 headless），或在本机 headless 不可用时用**严格只读的 DSH 子智能体**（固定 head/base/PR/日志；禁止写文件、运行测试、改 PR/队列）并记录；不得以“无法核实”跳过。只有 headless 与严格只读子智能体都实跑失败时，才记录实际命令、错误与缺口并由 owner 复验披露。UI 审查与 DSH 代码审查是两条独立线，互不替代。
 6. **本规则适用于所有 Agent 主开发**；MiniMax 自己主开发时，UI 审查仍须独立调用 M4（独立会话/接口），DSH 侧仍做只读代码审查。
 
 ## 本次实测与 REQ-046 补做记录（2026-12-29）
 
 REQ-046 合并（`d308dcc`）时曾把“无法核实独立 M4 接口”当作回退，属流程遗漏（用户指出）。补做：
 
-- `-Probe`：`MiniMax-M4`，`stop_reason=end_turn`，`input_tokens=12`，`output_tokens=11`，返回 `OK`（脚本日志）。
+- `-Probe`（最新脚本，`effort=low`、`duration_ms=1539`，`.dsh/req046-minimax-probe.log`）：`MiniMax-M4`，`stop_reason=end_turn`，`input_tokens=12`，`output_tokens=11`，返回 `OK`，exit 0。另一次单图 low 自检（`effort=low`、`max_tokens=800`、`duration_ms=2669`、`input=2892/output=89`，`.dsh/req046-minimax-scriptcheck.log`）正确读出管理页底栏按钮文字。
 - 审查 1（普通 + 管理浅色，2 图）：`input_tokens=5900`、`output_tokens=2597`，日志 `.dsh/req046-minimax-review1.log`。要点：普通/管理基本可辨但模式提示偏小；底栏基线一致无裁剪，但主操作/模式切换/选择/危险操作近乎等距连排、分组弱，“取消追番”紧邻“反选”；易误触“取消追番”、误以为会停下载/删文件；全选含本地/非直连再跳过易误判失败。**必须改建议**：危险按钮与选择组隔离并改名“取消直连追番”；确认/状态明确“仅取消已选直连追番，不停止下载、不删除文件”及可处理/跳过数量；加持续模式标识与“单击仅选择”。**建议**：无可处理项时禁用按钮、选择组加底板/分隔。
 - 审查 2（管理深色 + 确认框，2 图）：`input_tokens=3676`、`output_tokens=1957`，日志 `.dsh/req046-minimax-review2.log`。要点：深色下主文字/青色选中描边/状态色清晰，灰色次要文字与深红底粉字对比略弱但 175% 可读；确认框浅色与深色主窗略跳；**发现主界面“已选 3 部”与状态栏纯跳过反馈、确认框“取消 2 部 / 1 项未处理”在截图中形成看似矛盾**（状态栏是上一步动作残留，非计数错误，但确会造成误读）；“返回”缺少焦点/默认按钮标识。**必须改建议**：统一数量/番名/跳过原因；措辞“不会停止下载，也不会删除文件”；列出未处理项与原因；给“返回”明显焦点并确保 Enter 默认触发。**建议**：提高次要文字与危险按钮对比度。
 - high 复跑（脚本默认档，同一对截图）：审查 1 `input_tokens=5893/output_tokens=4473`、65.5 秒（`.dsh/req046-minimax-high1.log`）；审查 2 `input_tokens=3669/output_tokens=3391`、56.3 秒（`.dsh/req046-minimax-high2.log`）。结论与 medium 一致但更具体：危险按钮与反选“距约 15px”；建议按钮改名“取消所选直连追番”/“确认取消追番”、确认与结果统一显示“成功 X；跳过本地 Y、非直连 Z；不停止下载、不删除文件”、退出管理独立靠右/下载计划降级、模式标题加色条与“单击封面仅切换选中”、明确“返回”焦点与粉字对比度；深色下青色同时用于导航/选中/状态语义稍混；确认框“任务和文件会保留”未直说下载继续、文件不删且未列出未处理项名/原因。
@@ -112,5 +112,6 @@ REQ-046 合并（`d308dcc`）时曾把“无法核实独立 M4 接口”当作�
 ## 安全与边界
 
 - API Key 只在运行时从本机 profile 读取，不写入仓库、日志、PR、聊天或脚本参数；`-ConfigPath` 仅用于测试/新机 profile 路径确认。
+- Key 提取限定在官方 `baseURL` 同缩进的 options 块内（不跨 provider）；打印错误详情前将 Key 替换为 `***`；日志/meta 记录 effort、max_tokens、thinking、duration_ms、probe、started_at，便于独立核验档位与耗时。
 - 截图会发送给 MiniMax 官方 API；只发脱敏的同版界面截图/状态，不含账号、订阅、日志、用户数据、真实路径或凭据。截图原图与响应日志放 `.dsh/`（gitignored），不入 Git。
 - 审查是建议，不替代测试、审批、实机验证与 owner 复验；M4 看图结论需 owner 对照源码/截图复验并记录采纳或驳回。
