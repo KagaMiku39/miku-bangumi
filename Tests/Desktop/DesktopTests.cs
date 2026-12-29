@@ -151,6 +151,18 @@ static partial class DesktopTests {
                     prompt=!prefs.Contains(disabled);
                 }
                 Check(!prompt&&File.ReadAllText("qb.key")=="fixture","portable restart sees update checks disabled without changing the key");
+                Directory.SetCurrentDirectory(Directory.CreateDirectory("redirected").FullName);
+                var target=Directory.CreateDirectory("outside").FullName;
+                var link=Directory.CreateDirectory(Path.GetDirectoryName(fixtureIni)!).FullName;
+                var outsideIni=Path.Combine(target,"qBittorrent.ini");
+                File.WriteAllText("qb.key","fixture");
+                File.WriteAllText(outsideIni,enabled);
+                Check(PlaybackPath.CreateJunction(link,target),"test redirects embedded config outside the profile");
+                try{
+                    bool rejected=false;
+                    try{Host.BackgroundEngine(()=>false);}catch(IOException){rejected=true;}
+                    Check(rejected&&File.ReadAllText(outsideIni)==enabled,"refuse to edit a redirected profile");
+                }finally{Directory.Delete(link);}
             }finally{Directory.SetCurrentDirectory(prev);}
         }
         var fixture=Directory.CreateDirectory("eviction");
