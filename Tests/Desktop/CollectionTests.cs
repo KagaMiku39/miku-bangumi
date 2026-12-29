@@ -51,6 +51,18 @@ static partial class DesktopTests {
         Check(!Desk.CollectionFiles(["Show/Show 12.5.mkv"],[])[0].Missing,"half episode stays manual");
         Job plain=new("5-1","SPY×FAMILY",1,"旧集","hash","folder");
         Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY - 01.mkv"],[plain])[0].Label.Contains("已有"),"seasonless job matches default season one");
+        foreach(var namedSeason in new[]{"2nd Season","3rd Season","The Final Season","Season 2 Part 2","S02 Part 2"}){
+            Check(Desk.Collections(Feed("[组] 月光旅人 "+namedSeason)).Length==1,namedSeason+" is a batch");
+        }
+        Check(Desk.Collections(Feed("[组] 月光旅人 2nd Season - 03")).Length==0,"2nd Season single episode is not a batch");
+        var rangeBatch=Feed("[组] 约会大作战 Season 2 - 01-12");
+        Check(Desk.BatchMatches(second,rangeBatch)&&!Desk.BatchMatches(first,rangeBatch),"hyphen range batch keeps the season for matching");
+        Check(Desk.BatchMatches(second,Feed("[组] 约会大作战 Season 2 - 01-12 [BD 1080p HEVC]")),"batch clue ignores bracketed release metadata");
+        var named=new Job("n-1","月光旅人 2nd Season",1,"旧集","hash","folder");
+        Check(Desk.CollectionFiles(["月光旅人/月光旅人 2nd Season - 01.mkv"],[named])[0] is {Missing:false} namedFile&&namedFile.Label.Contains("已有"),"2nd Season job matches its episode file");
+        Check(Desk.CollectionFiles(["合集/约会大作战 特别篇 01.mkv"],[old])[0] is {Missing:false} specialA&&specialA.Label.Contains("特典"),"特别篇 is a special");
+        Check(Desk.CollectionFiles(["合集/[特别篇] 01.mkv"],[old])[0] is {Missing:false} specialB&&specialB.Label.Contains("特典"),"bracketed 特别篇 is a special");
+        Check(Desk.CollectionFiles(["合集/约会大作战 总集篇 01.mkv"],[old])[0] is {Missing:false} specialC&&specialC.Label.Contains("特典"),"总集篇 is a special");
     }
 }
 

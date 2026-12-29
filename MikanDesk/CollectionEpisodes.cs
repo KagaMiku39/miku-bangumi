@@ -3,7 +3,14 @@ using System.Text.RegularExpressions;
 partial class Desk {
     // A season number is not the beginning of an episode range.
     static readonly Regex BatchMarker=new(@"(?i)(?<![a-z])(?:batch|complete)(?![a-z])|合[集輯]|全集|全\s*\d+\s*[話话集]|(?<!\d)\d{1,3}\s*[-~～–至]\s*\d{1,3}(?!\d|[pi])");
-    static readonly Regex SeasonMarker=new(@"(?i)(?<![a-z])(?:season[ ._-]*|s)\d{1,2}(?!\d)|第\s*[一二三四五六七八九十兩两\d]+\s*[季期]");
+    static readonly Regex SeasonMarker=new(@"(?i)(?<![a-z])(?:season[ ._-]*|s)\d{1,2}(?!\d)|(?<!\d)\d{1,2}(?:st|nd|rd|th)\s+season\b|(?<![a-z])(?:the\s+)?(?:final|last)\s+season\b|(?<![a-z])part\s*\d{1,2}(?!\d)|第\s*[一二三四五六七八九十兩两\d]+\s*[季期]");
+    // Season tokens removed from a file title before the series name is compared; Parts stay in the name.
+    static readonly Regex NameSeason=new(@"(?i)(?<![a-z])(?:season[ ._-]*|s)\d{1,2}(?!\d)|(?<!\d)\d{1,2}(?:st|nd|rd|th)\s+season\b|第\s*[一二三四五六七八九十兩两\d]+\s*[季期]");
+    static readonly Regex MetaGroup=new(@"(?i)[\[\(【][^\]\)】]*(?:\d{3,4}[pi]|[48]k|hevc|avc|x26[45]|h\.?26[45]|10bit|8bit|web[-. ]?dl|webrip|bluray|bdrip|hdtv|dvdrip|remux|hdr|aac|flac|ac3|dts|dual[- ]?audio|multi[- ]?sub)[^\]\)】]*[\]\)】]");
+    static string ChineseSeason(string s){
+        s=Regex.Replace(s,@"(?i)(?<![a-z])(?:season[ ._-]*|s)(?<n>\d{1,2})(?!\d)",m=>$" 第{m.Groups["n"].Value}季 ");
+        return Regex.Replace(s,@"(?<!\d)(?<n>\d{1,2})(?:st|nd|rd|th)\s+season\b",m=>$" 第{m.Groups["n"].Value}季 ",RegexOptions.IgnoreCase);
+    }
     static bool IsBatch(string title){
         var rest=SeasonMarker.Replace(title," ");
         if(BatchMarker.IsMatch(rest))return true;
@@ -11,9 +18,9 @@ partial class Desk {
         return !Regex.IsMatch(rest,@"(?i)(?:\b(?:ep?|episode)\s*|第|[-–\[\s])\d{1,3}(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
     }
     internal static bool BatchMatches(AliasIndex index,byte[] rss)=>Collections(rss).Any(row=>{
-        var stem=Regex.Replace(row.Title,@"(?i)\[1080p?\]|\(1080p?\)"," ");
-        stem=BatchMarker.Replace(stem," ").Replace("("," ").Replace(")"," ");
-        return index.MatchesStem(Regex.Replace(stem,@"\[\s*\]|【\s*】"," ").Trim());
+        var stem=MetaGroup.Replace(row.Title," ");
+        stem=BatchMarker.Replace(ChineseSeason(stem)," ");
+        return index.MatchesStem(Regex.Replace(stem,@"\s+"," ").Trim());
     });
 
     internal record CollectionFile(string Label,bool Missing);
@@ -34,7 +41,7 @@ partial class Desk {
             int number=int.Parse(bare.Groups["ep"].Value);
             return number==0?null:new(root.Name,season==0?1:season,number);
         }
-        var parsed=SubtitleCatalog.Key(Regex.Replace(clean,@"第\s*[一二三四五六七八九十兩两\d]+\s*[季期]"," "));
+        var parsed=SubtitleCatalog.Key(NameSeason.Replace(clean," "));
         if(parsed is not {} ep||season>0&&ep.Season>1&&season!=ep.Season)return null;
         return new(ep.Name,season==0?ep.Season:season,ep.Number);
     }
@@ -47,7 +54,7 @@ partial class Desk {
         var rows=new List<(string Text,string Tag,bool Existing,BatchEpisode? Key)>();
         foreach(string path in paths){
             string text=path[(path.IndexOf('/')+1)..];
-            if(Regex.IsMatch(path,@"(?i)(?<![a-z])(?:OVA|OAD|SP|specials?|extras?|PV|NCOP|NCED|OP|ED|bonus|trailer)(?![a-z])|特典|番外|剧场版|劇場版")){
+            if(Regex.IsMatch(path,@"(?i)(?<![a-z])(?:OVA|OAD|SP|specials?|extras?|PV|NCOP|NCED|OP|ED|bonus|trailer)(?![a-z])|特典|番外|剧场版|劇場版|特别篇|特別篇|特别编|特別編|特别版|特別版|总集篇|總集篇|总集编|總集編")){
                 rows.Add((text,"特典",false,null));continue;
             }
             if(FileEpisode(path) is not {} key){
