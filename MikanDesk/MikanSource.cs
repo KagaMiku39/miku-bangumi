@@ -4,8 +4,9 @@ using System.Xml;
 using System.Xml.Linq;
 
 partial class Desk {
+    internal static string PublicMikanSearch(string query)=>"https://mikanani.me/RSS/Search?searchstr="+Uri.EscapeDataString(query);
     static async Task<List<DirectRelease>> MikanReleases(AliasIndex index,string query,CancellationToken token){
-        string url="https://mikanani.me/RSS/Search?searchstr="+Uri.EscapeDataString(query);
+        string url=PublicMikanSearch(query);
         byte[] data=await DirectHttp.GetByteArrayAsync(url,token).ConfigureAwait(false);
         return ParseMikan(index,data);
     }

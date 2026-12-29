@@ -135,16 +135,19 @@ partial class Desk {
             return new([],"检索超过16秒，已跳过该来源等待");
         }
     }
+    internal static async Task<SearchResult> QuerySource(string name,Func<Task<List<DirectRelease>>> fetch){
+        try{return new(await fetch().ConfigureAwait(false),"");}
+        catch(Exception ex)when(ex is HttpRequestException or XmlException or IOException or InvalidDataException or
+            OperationCanceledException or JsonException or ArgumentException or TimeoutException){
+            return new([],name+" 暂时不可用");
+        }
+    }
     static async Task<SearchResult> SearchSources(AliasIndex index,string query){
         await DirectGate.WaitAsync().ConfigureAwait(false);
         try{
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(7));
-            async Task<SearchResult> Query(string name,Func<AliasIndex,string,CancellationToken,Task<List<DirectRelease>>> fetch){
-                try{return new(await fetch(index,query,timeout.Token).ConfigureAwait(false),"");}
-                catch(Exception ex)when(ex is HttpRequestException or XmlException or InvalidDataException or OperationCanceledException or JsonException or ArgumentException){
-                    return new([],name+" 暂时不可用");
-                }
-            }
+            Task<SearchResult> Query(string name,Func<AliasIndex,string,CancellationToken,Task<List<DirectRelease>>> fetch)=>
+                QuerySource(name,()=>fetch(index,query,timeout.Token));
             bool batch=false;
             async Task<List<DirectRelease>> Singles(AliasIndex series,string name,CancellationToken ct){
                 var data=await PublicFeeds.Get(NyaaUrl(name),ct).ConfigureAwait(false);

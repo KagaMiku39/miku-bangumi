@@ -35,6 +35,18 @@ static partial class DesktopTests {
             $"<enclosure type='{type}' length='409600000' url='https://mikanani.me/Download/20261222/{downloadHash}.torrent'/></item>";
         string MikanXml(string body)=>$"<rss version='2.0'><channel>{body}</channel></rss>";
         var mikan=Desk.ParseMikan(index,Encoding.UTF8.GetBytes(MikanXml(MikanItem(mikanHash,mikanHash))));
+        using(var transport=Desk.DirectTransport())
+            Check(!transport.AllowAutoRedirect&&!transport.UseCookies,"public search cannot follow a redirect or send cookies");
+        Check(Desk.PublicMikanSearch("Show &x=2#A")=="https://mikanani.me/RSS/Search?searchstr=Show%20%26x%3D2%23A",
+            "public Mikan search uses a single encoded keyword without a personal feed");
+        var sources=await Task.WhenAll(
+            Desk.QuerySource("NYAA",()=>throw new IOException("private details")),
+            Desk.QuerySource("动漫花园",()=>Task.FromException<List<DirectRelease>>(new TimeoutException())),
+            Desk.QuerySource("AnimeGarden",()=>Task.FromException<List<DirectRelease>>(new HttpRequestException("redirect"))),
+            Desk.QuerySource("蜜柑计划",()=>Task.FromResult(mikan)));
+        Check(Desk.MergeReleases(sources.SelectMany(s=>s.Rows)).Single().Hash==mikanHash&&
+            sources.Take(3).All(s=>s.Error.EndsWith("暂时不可用")&&!s.Error.Contains("private"))&&sources[3].Error=="",
+            "one working source survives transport, timeout and redirect failures");
         Check(mikan.Single() is {Source:"蜜柑计划",Episode:2,Size:409600000}&&mikan[0].Magnet==mikanMagnet,
             "mikan RSS validates linked hash, size and builds bare magnet");
         string mikanTracked=Desk.CatalogMagnet(mikan[0]);
