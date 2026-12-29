@@ -52,7 +52,8 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
         $errors = $process.StandardError.ReadToEndAsync()
         if (!$process.StandardInput.WriteAsync($InputText).Wait(10000)) { throw 'DSH 输入超时' }
         $process.StandardInput.Close()
-        if (!$process.WaitForExit(90000)) { throw 'DSH 审查超时' }
+        $seconds = if ($Options -eq '--dump-config' -or $PSCmdlet.ParameterSetName -eq 'Probe') { 90 } else { 300 }
+        if (!$process.WaitForExit($seconds * 1000)) { throw "DSH 审查超时（$seconds 秒）" }
         if ($process.ExitCode -ne 0) {
             if ($errors.Result -match 'MISSING_CREDENTIAL') { throw 'DSH 缺少本机认证' }
             throw "DSH 调用失败，退出码 $($process.ExitCode)"
