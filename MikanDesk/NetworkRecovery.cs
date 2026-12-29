@@ -59,39 +59,16 @@ partial class Desk {
                 MessageBoxDefaultButton.Button2)==DialogResult.Yes?!held:held;
         }catch{return held;}
     }
-    bool pausePending,checkingPause,proxyConflict;
-    long pauseRetry;
-    async Task EnforcePause(){
-        if(checkingPause||working||busy||directWorking||directPlanning||switchRunning||updating||
-            Environment.TickCount64<pauseRetry)return;
-        checkingPause=true;
-        try{
-            if(!Downloader.Running()){
-                if(pausePending)status.Text="严格暂停 · 内置下载器未运行";
-                pausePending=false;return;
-            }
-            // qB can load resume data after the first empty list. Recheck while
-            // held, but only stop currently active jobs with verified ownership.
-            tasks=(await client.List()).ToDictionary(t=>t.hash);
-            if(!prefs.StrictPause||quit)return;
-            if(HasRunningDownloads()||!Paused){
-                await ToggleDownloads(requestStop:true);
-                tasks=(await client.List()).ToDictionary(t=>t.hash);
-            }
-            pausePending=!Paused||HasRunningDownloads();
-        }catch{pausePending=true;}
-        finally{checkingPause=false;pauseRetry=Environment.TickCount64+15000;}
-        if(pausePending)status.Text="未确认全部暂停，请检查内置下载器";
-    }
+    bool proxyConflict;
     void SetStrictPause(bool enable){
         try{
-            if(checkingPause||working||busy||directPlanning||directWorking||switchRunning||updating){
+            if(changingPause||working||busy||directPlanning||directWorking||switchRunning||updating){
                 MessageBox.Show(this,"操作进行中，网络策略未更改，请稍后重试。");return;
             }
             prefs.StrictPause=enable;
             try{prefs.Save();}catch{prefs.StrictPause=!enable;throw;}
             if(!enable)proxyConflict=false;
-            pausePending=enable;pauseRetry=0;
+            if(enable){state.DownloadsPaused=true;pausePending=true;pauseRetry=0;state.Save();}
             InterruptNetwork();checkAgain=DateTime.MinValue;UpdateHead();
             modeHint.Text=enable?"严格暂停 · 见设置":"";
             status.Text=enable?"正在核实暂停状态":"已解除严格暂停";

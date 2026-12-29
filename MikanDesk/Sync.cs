@@ -63,7 +63,9 @@ class Sync(State state,Downloader client) {
 
     // Metadata/history pages are independent read-only GETs. Use up to eight at
     // once to cut first-sync latency without flooding Mikan.
-    static async Task<int> Gather<T,R>(IEnumerable<T> sources,Func<T,Task<R>> fetch,
+    internal Func<bool>? Interrupted {get;init;}
+    bool Halted=>state.DownloadsPaused||Interrupted?.Invoke()==true;
+    async Task<int> Gather<T,R>(IEnumerable<T> sources,Func<T,Task<R>> fetch,
         Action<T,R> accept,Action<T,Exception> failed,Action<int> progress,int maxActive=8){
         int errors=0,done=0;
         var work=new Queue<T>(sources);
@@ -73,6 +75,7 @@ class Sync(State state,Downloader client) {
         }
         var active=new List<Task<(T Item,R? Result,Exception? Error)>>();
         while(work.Count>0||active.Count>0){
+            if(Halted)break;
             while(work.Count>0&&active.Count<maxActive)active.Add(TryOne(work.Dequeue()));
             var completed=await Task.WhenAny(active);
             active.Remove(completed);
@@ -89,8 +92,10 @@ class Sync(State state,Downloader client) {
     public async Task<string> Run(string feed,Action<string> status,Action? valid=null,Action<Series>? preview=null,
         Func<Job,byte[],Task<string?>>? dispatch=null,Func<Job,bool>? queueOnly=null){
         if(!Feed.Personal(feed))throw new ArgumentException();
+        if(Halted)return "已全部暂停";
         status("正在读取蜜柑个人订阅…");
         var latest=Feed.Parse(await ReadUrl(feed));
+        if(Halted)return "已全部暂停";
         valid?.Invoke();
         var host=new Uri(feed).Host;
         var groups=latest.GroupBy(e=>e.SeriesKey).ToArray();
@@ -108,6 +113,7 @@ class Sync(State state,Downloader client) {
             if(current.TryAdd(Group(s),s))preview?.Invoke(s);
             all.AddRange(g.Select(e=>(s,e)));
         },(_,e)=>Note("识别字幕组 · "+Explain(e)),n=>status($"核对订阅 {n}/{groups.Length}"));
+        if(Halted)return "已全部暂停";
         var history=current.Values.Where(s=>!state.Covered.Contains(Group(s))&&!LatestOnly.Contains(s.Id)).ToArray();
         var covered=new HashSet<string>();
         if(history.Length>0){
@@ -121,6 +127,7 @@ class Sync(State state,Downloader client) {
                 all.AddRange(older.Select(e=>(s,e)));
             },(s,e)=>Note($"查询往期 · {s.Name} · {Explain(e)}"),n=>status($"查询往期 {n}/{history.Length}"));
         }
+        if(Halted)return "已全部暂停";
         // Complete history and pending choices are committed together. A later download
         // failure or a subtitle wait must never make every group fetch history again.
         foreach(var id in state.Blocked)state.ClearPending(id);
@@ -176,15 +183,15 @@ class Sync(State state,Downloader client) {
         state.Covered.UnionWith(covered);
         state.Save();
         Note($"已识别 {last.Count} 部，待选 {state.Choices.Count} 集，待下载 {ready.Count} 集。");
-        if(ready.Count>0&&!state.DownloadsPaused){
+        if(ready.Count>0&&!Halted){
             status("连接内置下载器…");await client.Connect();
             var existing=await client.List();
             long budget=FreeBytes(Library)-(20L<<30)-existing.Sum(t=>t.amount_left);
             int index=0;
             var known=existing.ToDictionary(t=>t.hash,StringComparer.OrdinalIgnoreCase);
             foreach(var ((job,e),read) in SeedBatch.Ordered(ready,
-                pair=>known.ContainsKey(pair.Entry.Hash)||budget<=0?null:pair.Entry,ReadUrl,()=>state.DownloadsPaused)){
-                if(state.DownloadsPaused)break;
+                pair=>known.ContainsKey(pair.Entry.Hash)||budget<=0?null:pair.Entry,ReadUrl,()=>Halted)){
+                if(Halted)break;
                 index++;
                 if(!state.Pending.TryGetValue(job.Key,out var p)||state.Blocked.Contains(p.Series.Id)||state.Jobs.ContainsKey(job.Key))continue;
                 var queued=known.GetValueOrDefault(e.Hash);
@@ -196,7 +203,7 @@ class Sync(State state,Downloader client) {
                         if(budget<=0)return "剩余空间不足，已暂停添加任务。下载盘预留 20 GB。";
                         status($"处理 {index}/{ready.Count}   ·   {job.Name} 第 {e.Number} 集   ·   已新增 {added} 集");
                         var seed=(await read).Require();
-                        if(state.DownloadsPaused)break;
+                        if(Halted)break;
                         if(state.Blocked.Contains(p.Series.Id)||!state.Pending.ContainsKey(job.Key)||state.Jobs.ContainsKey(job.Key))continue;
                         if(queueOnly?.Invoke(job)==true){state.Choices[job.Key]=p;state.Pending.Remove(job.Key);state.Save();continue;}
                         if(!state.FolderFor(p.Series,Library).Equals(job.Folder,StringComparison.OrdinalIgnoreCase))

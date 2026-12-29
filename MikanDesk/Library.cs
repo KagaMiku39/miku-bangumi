@@ -266,7 +266,10 @@ partial class Desk{
         // The two settings share a bottom anchor. Only the timer reads AutoSync.
         syncButton=Put(this,new SwitchBox{Text="自动同步",Checked=prefs.AutoSync,BackColor=paper,ForeColor=ink,
             AccessibleDescription="定时检查追番更新，关闭后仍可立即同步"},17,DesignHeight-SwitchGroupBottomOffset,159,32);
-        syncButton.Click+=(_,_)=>{prefs.AutoSync=syncButton.Checked;prefs.Save();};
+        syncButton.Click+=(_,_)=>{
+            if(BlockedByPause()){syncButton.Checked=prefs.AutoSync;return;}
+            prefs.AutoSync=syncButton.Checked;prefs.Save();UpdateHead();
+        };
         floatButton=Put(this,new SwitchBox{Text="悬浮窗",Checked=prefs.Floating,BackColor=paper,ForeColor=ink},
             17,DesignHeight-SwitchGroupBottomOffset+38,159,32);
         floatButton.Click+=(_,_)=>ShowBall(floatButton.Checked);
@@ -303,6 +306,12 @@ partial class Desk{
             if(action=="copy")menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(title,null,(_,_)=>_=Act(action));
         }
+        menu.Opening+=(_,_)=>{
+            foreach(int i in new[]{2,3,4,5}){
+                menu.Items[i].Enabled=!PausedQueue&&!changingPause;
+                menu.Items[i].ToolTipText=prefs.StrictPause?StrictHint:Paused?PausedHint:"";
+            }
+        };
         BindPriority();
         jobs.ContextMenuStrip=menu;
         foreach(var b in jobActions)b.Visible=false;foreach(var b in manageActions)b.Visible=false;jobs.Visible=false;
@@ -605,7 +614,7 @@ partial class Desk{
             jobActions[0].Text=count>0?"删除所选":"清空列表";
             var pickedTasks=Selected().Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToArray();
             jobActions[1].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(t=>t.progress<1&&Stopped(t));
-            jobActions[2].Enabled=!busy&&!working&&pickedTasks.Any(Active);
+            jobActions[2].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(Active);
         }
         bool any=picked.Count>0;
         hints.Text=managing?$"批量管理 · 已选 {picked.Count} 部":(any?"已选 "+picked.Count+" 部":"");

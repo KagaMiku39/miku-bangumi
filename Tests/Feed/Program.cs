@@ -168,10 +168,12 @@ class Tests {
         await Run();Check(client.Jobs.Count==2,"no duplicates");
         s.DownloadsPaused=true;
         personal=Rss(Stub(3,3,"繁体"));int connects=client.Connected;await Run(true);
-        Check(s.Choices.Count==1&&s.Wait.Count==0&&client.Connected==connects,"manual episodes visible while paused");
+        Check(s.Choices.Count==0&&s.Wait.Count==0&&client.Connected==connects,"global pause stops RSS before lookup");
+        s.DownloadsPaused=false;await Run(true);
+        Check(s.Choices.Count==1,"manual episodes visible after resume");
         personal=Rss(Stub(3,4));await Run(true);
         Check(s.Choices["42-3"].Entry.Hash==Hash(4),"better release wins before manual selection");
-        await Run();Check(s.Pending.Count==1&&s.Choices.Count==0&&client.Jobs.Count==2,"auto when paused queues without submitting");
+        s.DownloadsPaused=true;await Run();Check(s.Pending.Count==0&&s.Choices.Count==1&&client.Jobs.Count==2,"pause preserves pending choice");
         s.DownloadsPaused=false;
         available=(20L<<30)+client.Jobs.Sum(t=>t.amount_left)+3072;string low=await Run();
         Check(low.Contains("空间不足")&&client.Jobs.Count==2&&s.Pending.Count==1,"actual metadata size overrides lower RSS size");
@@ -187,7 +189,7 @@ class Tests {
         Task<string> Latest()=>new Sync(s,client){ReadUrl=Read,Library=Library,FreeBytes=_=>available,LatestOnly=new HashSet<string>{"42"}}.Run(FeedUri,_=>{});
         personal=Rss(Stub(6,7)+Stub(7,8));
         s.DownloadsPaused=true;await Latest();
-        Check(s.Pending.ContainsKey("42-7")&&s.Choices.ContainsKey("42-6")&&s.Choices.ContainsKey("42-5"),"latest only keeps older releases selectable during pause");
+        Check(!s.Pending.ContainsKey("42-7")&&!s.Choices.ContainsKey("42-6")&&s.Choices.ContainsKey("42-5"),"pause retains previous choice without ingesting new episodes");
         s.DownloadsPaused=false;await Latest();
         Check(s.Jobs.ContainsKey("42-7")&&s.Jobs.Count==5,"only the newest of several missed episodes is submitted");
         personal=Rss(Stub(6,7));await Latest();
@@ -196,7 +198,7 @@ class Tests {
         Check(s.Choices.Count==0&&s.Pending.Count==0&&s.Covered.Count==0&&s.Jobs.Count==5,"local block prevents readding");
     }
     static async Task PartialHistory(){
-        var s=new State{DownloadsPaused=true};
+        var s=new State();
         int good=0,bad=0;
         string main=Stub(2,20,name:"A")+Stub(3,30,name:"B");
         async Task<byte[]> Read(string url){
@@ -213,13 +215,13 @@ class Tests {
             if(++bad==1)throw new IOException();
             return Rss(Stub(1,11,name:"B"));
         }
-        var d=new Downloader();
+        var d=new Downloader{Fail=true};
         Task<string> Run()=>new Sync(s,d){ReadUrl=Read,Library=Library,FreeBytes=_=>100L<<30}.Run(FeedUri,_=>{});
         await Run();
         Check(s.Covered.SetEquals(["101#9"])&&s.Pending.Count==3,"only successful histories covered");
         await Run();
         Check(good==1&&bad==2&&s.Covered.Count==2&&s.Pending.Count==4,"only unsuccessful history fetched again");
-        s.DownloadsPaused=false;main=Stub(2,20,name:"A");await Run();
+        d.Fail=false;main=Stub(2,20,name:"A");await Run();
         Check(s.Jobs.Count==2&&s.Pending.Count==2&&!s.Jobs.ContainsKey("102-3"),"do not replay absent subscriptions");
         s.ClearPending("102");Check(s.Pending.Count==0&&s.Covered.SetEquals(["101#9"]),"clear state scoped to selected series");
     }

@@ -414,8 +414,10 @@ partial class Desk {
         speed.Text=rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";
         int done=list.Count(t=>t.progress>=1)+state.Jobs.Values.Count(j=>j.Local),active=list.Count(t=>t.state is "downloading" or "forcedDL" or "stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
         UpdateDownloadControls();
-        activityLabel.Text=active>0?"下载中":PausedQueue&&!HasRunningDownloads()?"已暂停":queued>0?"排队中":"空闲";
-        counts.Text=$"下载 {active}  ·  排队 {queued}";
+        if(!PausedQueue&&!proxyConflict){
+            activityLabel.Text=active>0?"下载中":queued>0?"排队中":"空闲";
+            counts.Text=$"下载 {active}  ·  排队 {queued}";
+        }
         if(ball?.Visible==true){
             var details=state.Jobs.Values.Where(j=>!j.Local&&
                 tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&t.progress<1&&t.state is "downloading" or "forcedDL" or "stalledDL")
@@ -425,6 +427,7 @@ partial class Desk {
             var activity=FloatStatus(list,busy||checkingSubscriptions||manualSync,
                 Linked&&rssFailed||directFailed||DirectStore.All.Values.Any(s=>s.LastError.Length>0),
                 PausedQueue||prefs.StrictPause,DirectPlanStore.Data.Active);
+            if(Paused)activity=pausePending?"暂停未确认":"已暂停";
             ball.UpdateStats(levels.Overall.Done,levels.Overall.Total,levels.Overall.Fraction,rate,details,levels.Pack,levels.Series,activity);
         }
         if(home)summary.Text=prefs.MikanEnabled&&prefs.CalendarSource=="mikan"?"蜜柑":"yuc.wiki";

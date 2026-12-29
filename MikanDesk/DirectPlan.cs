@@ -174,10 +174,11 @@ partial class Desk {
     }
 
     async Task StartDirectPlan(string[] ids,string strategy,bool newestFirst,List<string> order,Dictionary<string,string> directions){
-        if(prefs.StrictPause){status.Text="严格暂停中，请先在设置中核实网络与代理";return;}
+        if(BlockedByPause())return;
         if(switchRunning||directWorking||directPlanning||busy||working||PausedQueue){status.Text="当前有操作进行中或下载已暂停，请稍后重试。";return;}
         ResetSwitchWatch();
-        directWorking=true;
+        int revision=pauseRevision;
+        directWorking=true;UpdateHead();
         try{
             var cfg=DirectPlanStore.Data;
             DirectPlanStore.EnsureOrder();
@@ -189,9 +190,9 @@ partial class Desk {
             // out of order, but BuildQueue always takes the user's original order.
             int completed=0;
             async Task Search(string id){
-                if(!DirectStore.All.TryGetValue(id,out var sub))return;
+                if(revision!=pauseRevision||PausedQueue||!DirectStore.All.TryGetValue(id,out var sub))return;
                 if(sub.Baseline<0)await EstablishDirectBaseline(sub);
-                if(sub.Baseline<0||PausedQueue)return;
+                if(sub.Baseline<0||PausedQueue||revision!=pauseRevision)return;
                 var (rows,error)=await FetchDirect(sub,CancellationToken.None,backfill:true);
                 if(DirectStore.All.GetValueOrDefault(id)!=sub)return;
                 sub.LastError=error;
@@ -202,7 +203,7 @@ partial class Desk {
             status.Text=$"正在检索 {ordered.Length} 部番剧…";
             foreach(var pair in ordered.Chunk(2)){
                 await Task.WhenAll(pair.Select(Search));
-                if(PausedQueue){status.Text="下载已暂停，未更改计划。";return;}
+                if(PausedQueue||revision!=pauseRevision){status.Text="检索中断，未更改计划。";return;}
             }
             DirectStore.Save();
             if(available.Count==0){status.Text="来源暂时没有可计划的集数，请稍后重试。";return;}
@@ -214,13 +215,12 @@ partial class Desk {
             }
             var queue=BuildQueue(ordered,available,strategy=="waves",newestFirst,directions,Skip);
             if(PausedQueue||queue.Count==0){status.Text=PausedQueue?"下载已暂停，未更改计划。":"没有待下载的集数，已保留单独暂停的任务。";return;}
-            if(Paused){state.DownloadsPaused=false;state.Save();prefs.Resume.Clear();prefs.Save();}
             cfg.Strategy=strategy;cfg.NewestFirst=newestFirst;cfg.ShowOrder=order;cfg.Directions=directions;
             cfg.Skipped=0;cfg.Queue=queue;cfg.Active=queue.Count>0;cfg.WaveStartedUtc=DateTime.UtcNow;cfg.LastBackfillUtc=DateTime.MinValue;DirectPlanStore.Save();
             status.Text=$"下载计划已开始 · {available.Count} 部 · {queue.Count} 集";
             Render();
         }catch(Exception ex){status.Text="下载计划创建失败："+Sync.Explain(ex);Sync.Note("直接下载计划 · "+Sync.Explain(ex));}
-        finally{directWorking=false;nextView=DateTime.MinValue;}
+        finally{directWorking=false;UpdateHead();nextView=DateTime.MinValue;}
         await AdvanceDirectPlan();
     }
     static PlanEpisode FromRelease(string id,DirectRelease r,int wave)=>new(){SubscriptionId=id,Episode=r.Episode,Wave=wave,Title=r.Title,Hash=r.Hash,
@@ -255,7 +255,7 @@ partial class Desk {
                     InterruptNetwork();return;
                 }
             }catch{nextPlanProbe=Environment.TickCount64+15000;InterruptNetwork();throw;}
-            if(!StableLink)return;
+            if(!StableLink||Paused)return;
             // This pass owns the poll while directPlanning blocks UpdateJobs.
             if(!working&&DateTime.Now>=nextView){
                 speedSample=testing?await CheckFullSpeed():applied?.Down==0&&readiness==true;
@@ -283,6 +283,7 @@ partial class Desk {
                 catch(Exception ex)when(ex is TimeoutException or System.Net.Http.HttpRequestException){
                     Sync.Note($"计划提交中断 · {sub.Title} 第 {item.Episode} 集 · {Sync.Explain(ex)}");
                 }
+                if(Paused)return;
                 if(unavailable){
                     // No qB mutation was attempted. Don't consume a source attempt.
                     item.RetryUtc=DateTime.UtcNow.AddMinutes(2);
@@ -303,7 +304,7 @@ partial class Desk {
                     DirectPlanStore.Save();DirectStore.Save();
                 }
             }
-            if(!StableLink)return;
+            if(!StableLink||Paused)return;
             current.RemoveAll(x=>!x.Failed&&!state.Jobs.ContainsKey(Key(x))&&x.RetryUtc>passUtc);
             if(current.Count==0)return;
             var now=DateTime.UtcNow;

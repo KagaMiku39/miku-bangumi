@@ -92,7 +92,7 @@ partial class Desk {
             qb.States=Fixtures.States(32,0,1,2,3);
             int toggles=qb.ToggleSeq+qb.ToggleFirst;
             var paused=desk.Play(hash);StreamPump(paused);
-            DesktopTests.Check(!paused.GetAwaiter().GetResult()&&desk.status.Text.Contains("全局暂停")&&toggles==qb.ToggleSeq+qb.ToggleFirst&&!desk.Streams.Has(hash),
+            DesktopTests.Check(!paused.GetAwaiter().GetResult()&&desk.status.Text.Contains("继续全部")&&toggles==qb.ToggleSeq+qb.ToggleFirst&&!desk.Streams.Has(hash),
                 "REQ-042 global pause refuses streaming without changing any flag");
             desk.state.DownloadsPaused=false;
             // External tasks keep normal download/completed playback.

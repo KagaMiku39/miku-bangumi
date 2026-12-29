@@ -36,10 +36,11 @@ partial class Desk {
     Task PauseSelectedDownloads()=>SetSelectedPaused(true);
     Task StartSelectedDownloads()=>SetSelectedPaused(false);
     async Task SetSelectedPaused(bool stop){
+        if(BlockedByPause())return;
         var selected=MarkedJobs();
         if(selected.Length==0){status.Text="请先选择下载任务。";return;}
         if(!await WaitForClearSlot())return;
-        if(!stop&&Paused){status.Text="请先点顶部「继续下载」。";return;}
+        if(BlockedByPause())return;
         working=true;UpdateHead();
         try{
             await client.Connect();
@@ -49,7 +50,7 @@ partial class Desk {
                 .Select(j=>j.Hash).Distinct().ToArray();
             if(hashes.Length==0){status.Text="所选项没有内置下载任务。";return;}
             await client.PauseSet(hashes,stop);
-            prefs.Resume.ExceptWith(hashes);prefs.Save();
+            if(!Paused){prefs.Resume.ExceptWith(hashes);prefs.Save();}
             await RefreshControlsAfterChange(hashes,stop);
             status.Text=$"已{(stop?"暂停":"开始")} {hashes.Length} 项下载";
         }catch(Exception ex)when(CleanupError(ex)){status.Text="任务操作失败 · "+Sync.Explain(ex);}

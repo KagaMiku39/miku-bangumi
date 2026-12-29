@@ -30,6 +30,7 @@ partial class Desk {
     }
     async IAsyncEnumerable<(DirectSubscription Sub,SearchResult Result)> SearchManual(
         string[] ids,DirectSubscription? single,bool backfill,bool sync,SearchResult? prepared){
+        int revision=pauseRevision;
         var requested=ids.Distinct().Select(id=>single??DirectStore.All.GetValueOrDefault(id))
             .OfType<DirectSubscription>().Where(s=>!sync||!state.Blocked.Contains(s.Id)).ToArray();
         async Task<SearchResult> Read(DirectSubscription s){
@@ -39,7 +40,7 @@ partial class Desk {
         }
         int done=0;
         foreach(var batch in requested.Chunk(3)){
-            if(IsDisposed||quit)yield break;
+            if(IsDisposed||quit||PausedQueue||revision!=pauseRevision)yield break;
             var reads=batch.Select(Read).ToArray();
             for(int i=0;i<batch.Length;i++){
                 var sub=batch[i];
@@ -83,6 +84,8 @@ partial class Desk {
     }
     bool waitingForCheck;
     async Task DownloadDirectAvailable(string[] ids,bool all,bool choose=false,bool skipRemoved=false,DirectSubscription? single=null,SearchResult? prepared=null){
+        if(BlockedByPause())return;
+        int revision=pauseRevision;
         if(ids.Length==0){status.Text="请先选择已追番剧";return;}
         if(checkingSubscriptions){
             if(waitingForCheck){status.Text="已有下载请求在等待同步";return;}
@@ -90,7 +93,7 @@ partial class Desk {
             waitingForCheck=true;
             try{while(checkingSubscriptions&&!IsDisposed&&!quit)await Task.Delay(100);}
             finally{waitingForCheck=false;}
-            if(IsDisposed||quit)return;
+            if(IsDisposed||quit||PausedQueue||revision!=pauseRevision)return;
         }
         if(switchRunning||directWorking||directPlanning||busy||working){
             status.Text="正在处理其他任务，请稍后重试";return;
@@ -106,7 +109,7 @@ partial class Desk {
             await foreach(var (sub,result) in SearchManual(ids,single,all||choose,skipRemoved,prepared)){
                 var id=sub.Id;
                 var (rows,error)=result;
-                if(IsDisposed||quit)return;
+                if(IsDisposed||quit||PausedQueue||revision!=pauseRevision)return;
                 if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){note="追番已取消";continue;}
                 // Only a subscription sync check owns the timer's retry state;
                 // a one-off or manual selection must not move LastAttemptUtc or
@@ -152,6 +155,7 @@ partial class Desk {
                 status.Text="正在添加 · "+sub.Title;
                 try{await ConnectForQueue();}
                 catch(Exception ex){if(syncCheck)DirectStore.Save();status.Text="下载器连接失败 · "+Sync.Explain(ex);return;}
+                if(PausedQueue||revision!=pauseRevision)return;
                 int before=state.Jobs.Count;
                 sub.LastError="";
                 await AddDirectReleases(sub,skipRemoved?choices.OrderByDescending(r=>r.Episode):choices,

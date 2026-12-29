@@ -18,6 +18,7 @@ partial class Desk {
                     try{oldFiles=await client.Files(pair.Value.Hash);}catch{oldFiles=[];}
                     string[] newFiles;
                     try{newFiles=await client.Files(current.Hash);}catch{continue;}
+                    if(Paused)return;
                     if(newFiles.Length==0)continue;
                     await client.RemoveLinks([pair.Value.Hash]);
                     string root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(pair.Value.Folder))+Path.DirectorySeparatorChar;
@@ -34,11 +35,13 @@ partial class Desk {
             }
             if(state.Upgrades.Count==0||!AllDone())return;
             foreach(var pair in state.Upgrades.ToArray()){
+                if(Paused)return;
                 string key=pair.Key;
                 if(!state.Jobs.TryGetValue(key,out var old)||old.Local){state.Upgrades.Remove(key);continue;}
                 try{
                     status.Text=$"正在获取更优版本 · {old.Name} 第 {old.Episode} 集";
                     var seed=await Feed.Fetch(pair.Value.Entry.Url);
+                    if(Paused)return;
                     TorrentGuard.Inspect(seed,pair.Value.Entry.Hash);
                     Directory.CreateDirectory(old.Folder);
                     Downloader.StoreSeed(pair.Value.Entry.Hash,seed);
@@ -49,6 +52,7 @@ partial class Desk {
                     state.Save();
                     Sync.Note($"发现更优版本，已在全部当前下载完成后开始下载：{old.Name} 第 {old.Episode} 集 · {pair.Value.Entry.Title}");
                 }catch(Exception error){
+                    if(Paused)return;
                     state.Upgrades.Remove(key);state.Save();
                     Sync.Note($"更优版本添加失败 · {old.Name} 第 {old.Episode} 集 · "+Sync.Explain(error));
                 }

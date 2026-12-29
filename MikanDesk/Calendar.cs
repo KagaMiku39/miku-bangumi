@@ -155,6 +155,7 @@ partial class Desk {
                 status.Text="已取消追番";summary=info.Text=a.Name;
                 UpdateDownloadControls();if(library)UpdateShelf();return;
             }
+            if(BlockedByPause())return;
             var sub=MakeSubscription(a);string id=sub.Id;
             if(state.Blocked.Remove(id))state.Save();
             sub.FollowedUtc=DateTime.UtcNow;sub.IncludeCurrent=!choose;
@@ -177,6 +178,7 @@ partial class Desk {
         Airing[] rows=[];
         grid.ToggleFollow=row=>_=ToggleDirect(row);
         async Task DownloadFromCalendar(Airing a,bool alsoFollow,bool choose=false,bool all=false){
+            if(BlockedByPause())return;
             var key=TitleMatch.Key(a.Name);
             DirectSubscription? Existing()=>DirectStore.All.Values.FirstOrDefault(s=>TitleMatch.Key(s.Title)==key);
             var sub=Existing();

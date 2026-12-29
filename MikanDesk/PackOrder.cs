@@ -134,6 +134,7 @@ partial class Desk {
             var intended=PackHoldStore.Copy();intended.UnionWith(plan.Pause);intended.UnionWith(plan.Resume);
             PackHoldStore.Save(intended);
             if(plan.Pause.Length>0)await client.PauseSet(plan.Pause,true);
+            if(Paused)return;
             if(plan.Resume.Length>0)await client.PauseSet(plan.Resume,false);
             PackHoldStore.Save(plan.Held);
             foreach(string hash in plan.Pause)
