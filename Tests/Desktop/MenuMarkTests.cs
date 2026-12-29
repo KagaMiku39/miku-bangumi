@@ -15,8 +15,43 @@ partial class Desk {
         foreach(var (name,items) in menus){
             var keys=items.Where(t=>!radio.Contains(t))
                 .Select(t=>{var m=TrayRenderer.Mark(t);return (m.Glyph,m.Ink,m.Solid,m.Bars);}).ToArray();
+            DesktopTests.Check(keys.All(k=>k.Ink!=TrayRenderer.Tone.Quiet||k.Glyph!="\uE8A7"),
+                $"the {name} menu has no generic fallback");
             DesktopTests.Check(keys.Length>0&&keys.Distinct().Count()==keys.Length,
                 $"the {name} menu tells its entries apart");
+        }
+        var open=TrayRenderer.Mark("打开目录");
+        DesktopTests.Check(open==TrayRenderer.Mark("下载目录")&&open==TrayRenderer.Mark("打开下载目录")&&
+            open.Glyph!=TrayRenderer.Mark("浏览文件夹").Glyph&&open.Ink==TrayRenderer.Tone.Accent,
+            "system folder actions share a mark distinct from in-app browsing");
+        DesktopTests.Check(TrayRenderer.Mark("取消追番").Glyph=="\uE8D9"&&
+            TrayRenderer.Mark("暂停所选").Ink!=TrayRenderer.Tone.Rose&&
+            TrayRenderer.Mark("退出边看").Glyph!=TrayRenderer.Mark("退出").Glyph,
+            "unfavorite, pause, leave streaming and application exit have different meanings");
+        DesktopTests.Check(TrayRenderer.Mark("Bangumi 搜索").Ink==TrayRenderer.Tone.Violet&&
+            TrayRenderer.Mark("换下载器…").Ink==TrayRenderer.Tone.Sky,
+            "search and download controls have distinct colors");
+        var rows=jobs.ContextMenuStrip!.Items.Cast<ToolStripItem>().ToArray();
+        DesktopTests.Check(rows[^3] is ToolStripSeparator&&rows[^2].Text=="复制原目录"&&rows[^1].Text=="打开目录",
+            "downloads group folder commands at the end");
+        using(var menu=new TrayStrip()){
+            var check=new ToolStripMenuItem("只追最新集"){Tag=1,Checked=true};
+            menu.Items.Add(check);
+            menu.PrepareLayout();
+            if(menu.Renderer is TrayRenderer renderer){
+                using var surface=new Bitmap(check.Width,check.Height);
+                using var canvas=Graphics.FromImage(surface);
+                Color Dot(bool enabled){
+                    check.Enabled=enabled;
+                    canvas.Clear(menu.BackColor);
+                    renderer.DrawMenuItemBackground(new ToolStripItemRenderEventArgs(canvas,check));
+                    return surface.GetPixel(menu.LogicalToDeviceUnits(23),check.Height/2);
+                }
+                var normal=Dot(true);var disabled=Dot(false);
+                DesktopTests.Check(disabled.ToArgb()!=normal.ToArgb()&&disabled.ToArgb()!=menu.BackColor.ToArgb()&&
+                    Math.Abs(disabled.R-disabled.G)<24&&check.Checked,
+                    "disabled latest-only selection stays checked with a muted dot");
+            }
         }
         string[] downloads=["仅下载最新集","选集下载…","仅此番下载计划…","下载全集…","外部下载…"];
         DesktopTests.Check(downloads.All(t=>TrayRenderer.Mark(t).Glyph=="~"),
@@ -39,7 +74,7 @@ partial class Desk {
             "the follow entries share one star and differ only in fill");
         DesktopTests.Check(TrayRenderer.Mark("取消追番").Ink==TrayRenderer.Tone.Rose&&
             TrayRenderer.Mark("退出").Ink==TrayRenderer.Tone.Rose,
-            "the destructive entries carry the rose ink");
+            "the destructive entries carry the red ink");
         DesktopTests.Check(TrayRenderer.Mark("播放   Enter").Glyph==TrayRenderer.Mark("播放 Enter").Glyph&&
             TrayRenderer.Mark("播放   Enter").Glyph!="\uE8A7",
             "menu text is matched on its collapsed form");

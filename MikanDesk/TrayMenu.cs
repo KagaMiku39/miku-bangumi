@@ -99,14 +99,15 @@ partial class Desk {
     sealed class TrayRenderer(bool night):ToolStripRenderer {
         readonly Color accent=night?Color.FromArgb(72,224,204):Color.FromArgb(8,112,102);
         readonly Color amber=night?Color.FromArgb(250,194,102):Color.FromArgb(170,98,10);
-        readonly Color rose=Desk.pink;
+        readonly Color rose=night?Color.FromArgb(255,139,145):Color.FromArgb(177,35,50);
+        readonly Color disabled=night?Color.FromArgb(133,141,145):Color.FromArgb(104,116,119);
         // A mid grey rather than the palette's muted ink: on a dark panel the
         // lighter grey reads as white next to the coloured marks.
-        readonly Color quiet=night?Color.FromArgb(128,133,136):Desk.muted;
+        readonly Color quiet=night?Color.FromArgb(186,197,202):Color.FromArgb(75,95,100);
         readonly Color violet=night?Color.FromArgb(190,150,255):Color.FromArgb(120,70,200);
         readonly Color green=night?Color.FromArgb(110,220,130):Color.FromArgb(20,140,70);
-        // 下载族用蓝色，搜索族用紫色，目录族用青绿，危险动作用玫瑰色，
-        // 恢复动作用绿色。同一个菜单里不同族的颜色必须不同。
+        // 下载族用蓝色，搜索族用紫色，目录族用青绿，危险动作用红色，
+        // 恢复动作用绿色。同类命令在不同入口使用相同标记。
         readonly Color sky=night?Color.FromArgb(110,170,255):Color.FromArgb(0,110,200);
         internal enum Tone { Accent, Amber, Rose, Quiet, Sky, Violet, Green }
         // 同一族共用一个形状，也共用一个颜色。族内只靠实心或描边、以及
@@ -128,7 +129,7 @@ partial class Desk {
                 "仅此番下载计划…"=>new("~",Tone.Sky,true,2),
                 "外部下载…"=>new("~",Tone.Sky,false,1),
                 // 打开目录类动作归入目录族：它打开的是文件夹，不是下载任务。
-                "下载目录" or "打开下载目录"=>new("\uED25",Tone.Accent),
+                "下载目录" or "打开下载目录" or "打开目录"=>new("folder-open",Tone.Accent),
                 // 其余按动作本身取图形。
                 "打开米库追番" or "打开窗口"=>new("\uE80F",Tone.Accent),
                 "显示悬浮窗"=>new("\uE7B3",Tone.Violet),
@@ -137,27 +138,35 @@ partial class Desk {
                 "展开悬浮窗"=>new("\uE740",Tone.Sky),
                 "展开详情"=>new("\uE70D",Tone.Amber),
                 "收起详情"=>new("\uE70E",Tone.Amber),
-                "打开目录"=>new("\uED25",Tone.Accent),
-                "浏览文件夹"=>new("\uE8B7",Tone.Accent),
-                "修改下载路径…"=>new("\uE8B7",Tone.Accent),
+                "浏览文件夹"=>new("\uED25",Tone.Accent),
+                "修改下载路径…"=>new("\uE70F",Tone.Accent),
                 "扫描已有番剧"=>new("\uE8FE",Tone.Accent),
                 "添加磁链…"=>new("\uE710",Tone.Sky),
                 "动漫花园"=>new("\uE774",Tone.Violet),
                 "设置"=>new("\uE713",Tone.Accent),
                 "退出米库追番" or "退出"=>new("\uE7E8",Tone.Rose),
                 "播放 Enter"=>new("\uE768",Tone.Accent),
-                "退出边看"=>new("\uE7E8",Tone.Accent),
+                "退出边看"=>new("\uE71A",Tone.Quiet),
                 "继续所选"=>new("\uE761",Tone.Green),
-                "暂停所选"=>new("\uE769",Tone.Rose),
-                "换下载器…"=>new("\uE8AB",Tone.Violet),
-                "复制原目录"=>new("\uE8C8",Tone.Amber),
-                "取消追番"=>new("\uE8F8",Tone.Rose),
+                "暂停所选"=>new("\uE769",Tone.Quiet),
+                "换下载器…"=>new("\uE8AB",Tone.Sky),
+                "复制原目录"=>new("\uE8C8",Tone.Accent),
+                "取消追番"=>new("\uE8D9",Tone.Rose),
                 "Bangumi 搜索"=>new("\uE721",Tone.Violet),
                 _=>new("\uE8A7",Tone.Quiet)};
         }
         Color Ink(Tone tone)=>tone switch{
             Tone.Amber=>amber,Tone.Rose=>rose,Tone.Quiet=>quiet,Tone.Sky=>sky,
             Tone.Violet=>violet,Tone.Green=>green,_=>accent};
+        // 系统打开目录：文件夹右上方留出外开箭头的位置，区别于应用内浏览。
+        static void DrawOpenFolder(Graphics g,float x,float y,float em,Color ink){
+            float s=em/16;
+            PointF P(float a,float b)=>new(x+(a-8)*s,y+(b-8)*s);
+            using var pen=new Pen(ink,Math.Max(1.25f,1.45f*s)){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round};
+            g.DrawLines(pen,new[]{P(15,9),P(15,14),P(1,14),P(1,3),P(5,3),P(7,5),P(8,5)});
+            g.DrawLine(pen,P(8,9),P(15,2));
+            g.DrawLines(pen,new[]{P(11,2),P(15,2),P(15,6)});
+        }
         // 统一下载箭头。族内所有条目画的是同一个形状、同一个颜色，只有
         // 实心或描边、以及下面那几道短线不同。
         static void DrawDownload(Graphics g,float cx,float cy,float em,Color ink,bool solid,int bars){
@@ -232,7 +241,11 @@ partial class Desk {
             }
             if(item.Tag is not (Choice or int)){
                 var mark=Mark(item.Text??"");
-                var tint=item.Enabled?Ink(mark.Ink):Glass.DisabledInk;
+                var tint=item.Enabled?Ink(mark.Ink):disabled;
+                if(mark.Glyph=="folder-open"){
+                    DrawOpenFolder(g,U(22),item.Height/2,U(16),tint);
+                    return;
+                }
                 if(mark.Glyph=="~"){
                     DrawDownload(g,U(22),item.Height/2,U(15),tint,mark.Solid,mark.Bars);
                     return;
@@ -243,10 +256,11 @@ partial class Desk {
             float x=U(23),y=item.Height/2f,scale=strip.DeviceDpi/96f;
             float radius=6.8f*scale;
             var muted=night?Color.FromArgb(110,116,120):Color.FromArgb(116,140,148);
-            using var edge=new Pen(item.Checked?accent:muted,1.75f*scale);
+            var dotInk=!item.Enabled?disabled:item.Checked?accent:muted;
+            using var edge=new Pen(dotInk,1.75f*scale);
             g.DrawEllipse(edge,x-radius,y-radius,2*radius,2*radius);
             if(!item.Checked)return;
-            using var center=new SolidBrush(accent);
+            using var center=new SolidBrush(dotInk);
             float dot=3.8f*scale;
             g.FillEllipse(center,x-dot,y-dot,2*dot,2*dot);
         }
@@ -254,9 +268,22 @@ partial class Desk {
             if(e.ToolStrip is not { } strip)return;
             int left=strip.LogicalToDeviceUnits(42);
             var r=new Rectangle(left,0,e.Item.Width-left-strip.LogicalToDeviceUnits(10),e.Item.Height);
-            TextRenderer.DrawText(e.Graphics,e.Text,e.Item.Font,r,e.Item.Enabled?strip.ForeColor:Glass.DisabledInk,
-                TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|
-                TextFormatFlags.VerticalCenter|TextFormatFlags.PreserveGraphicsClipping);
+            bool danger=e.Item.Tag is not (Choice or int)&&Mark(e.Item.Text??"").Ink==Tone.Rose;
+            var fg=!e.Item.Enabled?disabled:danger?rose:strip.ForeColor;
+            const TextFormatFlags flags=TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|
+                TextFormatFlags.VerticalCenter|TextFormatFlags.PreserveGraphicsClipping;
+            var label=e.Text;
+            if(label?.EndsWith(" Enter",StringComparison.Ordinal)==true){
+                var action=label[..^6].TrimEnd();
+                int keyWidth=TextRenderer.MeasureText(e.Graphics,"Enter",e.Item.Font,Size.Empty,flags).Width;
+                int gap=strip.LogicalToDeviceUnits(8);
+                if(TextRenderer.MeasureText(e.Graphics,action,e.Item.Font,Size.Empty,flags).Width+gap+keyWidth<=r.Width){
+                    TextRenderer.DrawText(e.Graphics,"Enter",e.Item.Font,r,e.Item.Enabled?quiet:disabled,flags|TextFormatFlags.Right);
+                    r.Width-=keyWidth+gap;
+                    label=action;
+                }
+            }
+            TextRenderer.DrawText(e.Graphics,label,e.Item.Font,r,fg,flags);
         }
     }
 }
