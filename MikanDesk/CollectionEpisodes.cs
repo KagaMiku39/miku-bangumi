@@ -23,17 +23,18 @@ partial class Desk {
     static BatchEpisode? FileEpisode(string path){
         string stem=Path.GetFileNameWithoutExtension(path);
         int season=AliasIndex.CollectionSeason(path);
-        // A fractional episode (02.5) is opt-in; a dotted separator before the resolution (E01.1080p) is not.
-        if(season<0||Regex.IsMatch(stem,@"(?<!\d)\d{1,3}[.．]\d{1,2}(?!\d|[pP])|\d\s*[~～–至]\s*\d"))return null;
+        string clean=ReleaseTail.Replace(stem,"");
+        // A half episode (02.5) is opt-in; release metadata after the episode number (E01.1080p, E01.10bit) is not.
+        if(season<0||Regex.IsMatch(clean,@"[.．]5(?!\d)|\d\s*[~～–至]\s*\d"))return null;
         // For bare episode files only a named root folder can supply the series.
-        var bare=Regex.Match(stem,@"(?i)^(?:S\d{1,2})?(?:EP?|第)?(?<ep>[0-9]{1,3})(?:集|話|话)?$");
+        var bare=Regex.Match(clean,@"(?i)^(?:S\d{1,2})?(?:EP?|第)?(?<ep>[0-9]{1,3})(?:集|話|话)?$");
         if(bare.Success&&path.Contains('/')){
             var root=AliasIndex.CollectionSeries(path.Split('/')[0]);
             if(root.Name.Length<3||root.Name is "合集下载" or "下载合集" or "BATCH" or "COMPLETE")return null;
             int number=int.Parse(bare.Groups["ep"].Value);
             return number==0?null:new(root.Name,season==0?1:season,number);
         }
-        var parsed=SubtitleCatalog.Key(Regex.Replace(ReleaseTail.Replace(stem,""),@"第\s*[一二三四五六七八九十兩两\d]+\s*[季期]"," "));
+        var parsed=SubtitleCatalog.Key(Regex.Replace(clean,@"第\s*[一二三四五六七八九十兩两\d]+\s*[季期]"," "));
         if(parsed is not {} ep||season>0&&ep.Season>1&&season!=ep.Season)return null;
         return new(ep.Name,season==0?ep.Season:season,ep.Number);
     }

@@ -44,6 +44,11 @@ static partial class DesktopTests {
         Check(dotted[0].Label.Contains("第2季")&&dotted[0].Missing,"dot separated resolution keeps season and episode");
         Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY.S02E02.720p.mkv"],[])[0].Missing,"720p separator is not a fractional episode");
         Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY.S02E03.1080p.WEB-DL.x265.mkv"],[])[0].Label.Contains("第2季"),"release metadata chain after episode is ignored");
+        Check(Desk.CollectionFiles(["Show/Show E01.10bit.mkv"],[])[0] is {Missing:true} ten&&ten.Label.Contains("第1季"),"bit depth after a dot is not a half episode");
+        Check(Desk.CollectionFiles(["Show/Show E01.4K.mkv"],[])[0] is {Missing:true} uhd&&uhd.Label.Contains("第1季"),"4K after a dot is not a half episode");
+        Check(Desk.CollectionFiles(["Show/01.1080p.mkv"],[])[0] is {Missing:true} bare&&bare.Label.Contains("第1季"),"bare episode with resolution uses the root folder");
+        Check(Desk.CollectionFiles(["Show/E01.720p.mkv"],[])[0] is {Missing:true} bareEp&&bareEp.Label.Contains("第1季"),"bare E episode with resolution uses the root folder");
+        Check(!Desk.CollectionFiles(["Show/Show 12.5.mkv"],[])[0].Missing,"half episode stays manual");
         Job plain=new("5-1","SPY×FAMILY",1,"旧集","hash","folder");
         Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY - 01.mkv"],[plain])[0].Label.Contains("已有"),"seasonless job matches default season one");
     }
