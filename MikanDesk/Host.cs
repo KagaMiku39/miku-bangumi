@@ -3,6 +3,7 @@ using System.Text;
 using System.Net;
 using System.Net.Sockets;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 static class Host {
     internal static string Root {get;private set;}=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Videos","Anime");
@@ -41,38 +42,71 @@ static class Host {
         if(Directory.CreateDirectory(p).Attributes.HasFlag(FileAttributes.ReparsePoint))throw new IOException("下载目录不能是链接。");
         File.WriteAllText("library.path",p);Root=p;
     }
-    public static bool FirstRun(){
+    // Check parents first so a redirected profile cannot lead into another installation.
+    static string PortableIni(){
+        const string path=@"qb\profile\qBittorrent\config\qBittorrent.ini";
+        string part="";
+        foreach(string name in path.Split('\\')){
+            part=Path.Combine(part,name);
+            try{
+                if(File.GetAttributes(part).HasFlag(FileAttributes.ReparsePoint))throw new IOException();
+            }catch(FileNotFoundException){break;}
+            catch(DirectoryNotFoundException){break;}
+        }
+        return path;
+    }
+    public static bool FirstRun(Func<bool> running){
         Configure();
-        string path=@"qb\profile\qBittorrent\config\qBittorrent.ini";
-        if(File.Exists(path)&&File.Exists("qb.key"))return true;
+        string path=PortableIni();
+        if(File.Exists(path)&&File.Exists("qb.key")){BackgroundEngine(running);return true;}
         if(File.Exists(path)||File.Exists("qb.key")||!File.Exists(@"qb\qbittorrent.exe"))throw new FileNotFoundException();
         if(MessageBox.Show("米库追番将保存视频到\n"+Root+"\n\n下载时也会向其他节点上传数据，完成后停止做种。请只订阅有权下载与分享的内容。是否启用本机下载服务？","欢迎使用米库追番",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return false;
+        if(running())throw new IOException();
         InitializeEngine();
         return true;
     }
+    // qB's GUI update prompt is independent of its desktop notification setting.
+    static string DisableUpdateCheck(string text){
+        const string off=@"Advanced\updateCheck=false";
+        string eol=text.Contains("\r\n")?"\r\n":"\n";
+        const string section=@"(?ms)^[ \t]*\[Preferences\][ \t]*(?:\r?\n|\z)(?<body>.*?)(?=^[ \t]*\[|\z)";
+        const string key=@"(?m)^[ \t]*Advanced\\updateCheck[ \t]*=[^\r\n]*";
+        if(!Regex.IsMatch(text,section))
+            return text+(text.Length==0||text.EndsWith('\n')?"":eol)+"[Preferences]"+eol+off+eol;
+        return Regex.Replace(text,section,m=>{
+            string body=m.Groups["body"].Value;
+            if(Regex.IsMatch(body,key))return Regex.Replace(m.Value,key,off);
+            string header=m.Value[..(m.Length-body.Length)];
+            return header+(header.EndsWith('\n')?"":eol)+off+eol+body;
+        });
+    }
     // Only the embedded portable profile. qB must be closed before editing its INI.
-    internal static void BackgroundEngine(){
-        const string path=@"qb\profile\qBittorrent\config\qBittorrent.ini";
-        if(!File.Exists(path)||!File.Exists("qb.key"))return;
+    internal static bool BackgroundEngine(Func<bool> running){
+        if(running())return false;
+        string path=PortableIni();
+        if(!File.Exists(path)||!File.Exists("qb.key"))return false;
         string text=File.ReadAllText(path,new UTF8Encoding(false,true));
-        string updated=System.Text.RegularExpressions.Regex.Replace(text,
+        string updated=Regex.Replace(text,
             @"(?m)^StartUpWindowState=(Minimized|Normal)(?=\r?$)","StartUpWindowState=Hidden");
         // The legacy flag makes qB migrate the new enum back to Minimized.
-        updated=System.Text.RegularExpressions.Regex.Replace(updated,@"(?m)^General\\StartMinimized=(?:true|false)\r?\n","");
+        updated=Regex.Replace(updated,@"(?m)^General\\StartMinimized=(?:true|false)\r?\n","");
         // qB 5.3.1 shares one switch for all desktop alerts. Supply a quiet
         // default only inside our portable GUI section. Keep explicit choices.
-        var gui=System.Text.RegularExpressions.Regex.Match(updated,@"(?ms)^\[GUI\](\r?\n)(.*?)(?=^\[|\z)");
-        if(gui.Success&&!System.Text.RegularExpressions.Regex.IsMatch(gui.Groups[2].Value,@"(?m)^[ \t]*Notifications\\Enabled[ \t]*="))
+        var gui=Regex.Match(updated,@"(?ms)^\[GUI\](\r?\n)(.*?)(?=^\[|\z)");
+        if(gui.Success&&!Regex.IsMatch(gui.Groups[2].Value,@"(?m)^[ \t]*Notifications\\Enabled[ \t]*="))
             updated=updated.Insert(gui.Groups[2].Index,@"Notifications\Enabled=false"+gui.Groups[1].Value);
-        if(updated==text||!text.Contains("[GUI]"))return;
+        updated=DisableUpdateCheck(text.Contains("[GUI]")?updated:text);
+        if(updated==text)return !running();
         string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             File.WriteAllText(temp,updated,new UTF8Encoding(false));
+            if(running())return false;
             File.Replace(temp,path,null);
+            return true;
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
     internal static void InitializeEngine(){
-        string path=@"qb\profile\qBittorrent\config\qBittorrent.ini";
+        string path=PortableIni();
         if(File.Exists(path)||File.Exists("qb.key"))throw new IOException();
         using(var listener=new TcpListener(IPAddress.Loopback,0)){
             listener.Start();Port=((IPEndPoint)listener.LocalEndpoint).Port;
@@ -90,6 +124,7 @@ static class Host {
         StartUpWindowState=Hidden
         Notifications\Enabled=false
         [Preferences]
+        Advanced\updateCheck=false
         General\Locale=zh_CN
         [Network]
         PortForwardingEnabled=false
@@ -120,9 +155,12 @@ static class Host {
         HostHeaderValidation=true
         CSRFProtection=true
         """;
-        File.WriteAllText(path+".new",ini+Environment.NewLine,new UTF8Encoding(false));
-        File.WriteAllBytes("qb.key",Feed.Lock(key));
-        try{File.Move(path+".new",path);}catch{File.Delete("qb.key");throw;}
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".new";
+        try{
+            File.WriteAllText(temp,ini+Environment.NewLine,new UTF8Encoding(false));
+            File.WriteAllBytes("qb.key",Feed.Lock(key));
+            try{File.Move(temp,path);}catch{File.Delete("qb.key");throw;}
+        }finally{if(File.Exists(temp))File.Delete(temp);}
     }
     internal static string? FindVlc(){
         foreach(string folder in new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),

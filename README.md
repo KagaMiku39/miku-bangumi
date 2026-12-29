@@ -68,6 +68,8 @@ dotnet run --project Tests/Desktop/DesktopTests.csproj -c Release --no-build
 
 主程序启动时会检查程序目录下的内置 qBittorrent 引擎（`qb\qbittorrent.exe`），并初始化 `qb\profile\...\qBittorrent.ini` 和 `qb.key`。缺少引擎时不会进入主界面，所以直接 `dotnet run` 不能完成首次启动。
 
+内置 qBittorrent 不自动更新，随米库版本升级。米库仅在内置引擎关闭时为它禁用自动检查，不影响独立安装的 qBittorrent。手动检查仍可能显示提示，打开下载页不会升级内置引擎。
+
 推荐的本地运行方式：
 
 ```powershell

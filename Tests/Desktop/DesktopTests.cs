@@ -118,15 +118,51 @@ static partial class DesktopTests {
                 Directory.CreateDirectory(Path.GetDirectoryName(fixtureIni)!);
                 File.WriteAllText("qb.key","fixture");
                 File.WriteAllText(fixtureIni,"[GUI]\r\nStartUpWindowState=Normal\r\n[Other]\r\nValue=1");
-                Host.BackgroundEngine();
+                Host.BackgroundEngine(()=>false);
                 var quiet=File.ReadAllText(fixtureIni);
-                Check(quiet=="[GUI]\r\nNotifications\\Enabled=false\r\nStartUpWindowState=Hidden\r\n[Other]\r\nValue=1","portable notifications quiet by default");
-                Host.BackgroundEngine();
+                Check(quiet=="[GUI]\r\nNotifications\\Enabled=false\r\nStartUpWindowState=Hidden\r\n[Other]\r\nValue=1\r\n[Preferences]\r\nAdvanced\\updateCheck=false\r\n","portable notifications quiet by default");
+                Host.BackgroundEngine(()=>false);
                 Check(File.ReadAllText(fixtureIni)==quiet,"portable migration is idempotent");
-                var explicitOn="[GUI]\nNotifications\\Enabled=true\n";
+                var explicitOn="[GUI]\nNotifications\\Enabled=true\n[Preferences]\nAdvanced\\updateCheck=false\n";
                 File.WriteAllText(fixtureIni,explicitOn);
-                Host.BackgroundEngine();
+                Host.BackgroundEngine(()=>false);
                 Check(File.ReadAllText(fixtureIni)==explicitOn,"preserve explicit desktop alerts");
+                const string disabled="Advanced\\updateCheck=false";
+                foreach(var old in new[]{"","Advanced\\updateCheck=true\n",disabled+"\n"}){
+                    const string head="[GUI]\nNotifications\\Enabled=true\nAdvanced\\updateCheck=true\n[Preferences]\n";
+                    const string tail="General\\Locale=zh_CN\n[Other]\nAdvanced\\updateCheck=true";
+                    File.WriteAllText(fixtureIni,head+old+tail);
+                    Host.BackgroundEngine(()=>false);
+                    Check(File.ReadAllText(fixtureIni)==head+disabled+"\n"+tail,"disable only the portable preferences update check");
+                }
+                File.WriteAllText(fixtureIni,"[Preferences]\r\nOther=测试\r\nAdvanced\\updateCheck = true");
+                Host.BackgroundEngine(()=>false);
+                Check(File.ReadAllText(fixtureIni)=="[Preferences]\r\nOther=测试\r\n"+disabled,"portable preferences without GUI or final newline");
+                const string enabled="[Preferences]\nAdvanced\\updateCheck=true";
+                File.WriteAllText(fixtureIni,enabled);
+                Check(!Host.BackgroundEngine(()=>true)&&File.ReadAllText(fixtureIni)==enabled,"leave a running portable engine alone");
+                int probes=0;
+                Check(!Host.BackgroundEngine(()=>++probes>1)&&File.ReadAllText(fixtureIni)==enabled&&
+                    !Directory.EnumerateFiles(Path.GetDirectoryName(fixtureIni)!,"*.tmp").Any(),"abort replacement if engine starts during preparation");
+                bool prompt=true;
+                if(Host.BackgroundEngine(()=>false)){
+                    // Controlled startup probe mirrors qB's default-on Preferences read.
+                    var prefs=File.ReadLines(fixtureIni).SkipWhile(l=>l!="[Preferences]").Skip(1).TakeWhile(l=>!l.StartsWith('['));
+                    prompt=!prefs.Contains(disabled);
+                }
+                Check(!prompt&&File.ReadAllText("qb.key")=="fixture","portable restart sees update checks disabled without changing the key");
+                Directory.SetCurrentDirectory(Directory.CreateDirectory("redirected").FullName);
+                var target=Directory.CreateDirectory("outside").FullName;
+                var link=Directory.CreateDirectory(Path.GetDirectoryName(fixtureIni)!).FullName;
+                var outsideIni=Path.Combine(target,"qBittorrent.ini");
+                File.WriteAllText("qb.key","fixture");
+                File.WriteAllText(outsideIni,enabled);
+                Check(PlaybackPath.CreateJunction(link,target),"test redirects embedded config outside the profile");
+                try{
+                    bool rejected=false;
+                    try{Host.BackgroundEngine(()=>false);}catch(IOException){rejected=true;}
+                    Check(rejected&&File.ReadAllText(outsideIni)==enabled,"refuse to edit a redirected profile");
+                }finally{Directory.Delete(link);}
             }finally{Directory.SetCurrentDirectory(prev);}
         }
         var fixture=Directory.CreateDirectory("eviction");
@@ -215,6 +251,7 @@ static partial class DesktopTests {
         var port=Host.Port;Host.Configure();
         Check(Host.Root.StartsWith(root)&&Directory.Exists(Host.Root)&&port==Host.Port&&port>=1024,"isolated library and port");
         var ini=File.ReadAllText(@"qb\profile\qBittorrent\config\qBittorrent.ini");
+        Check(ini.ReplaceLineEndings("\n").Contains("[Preferences]\nAdvanced\\updateCheck=false\n")&&ini.Contains(@"Notifications\Enabled=false"),"fresh portable profile disables update checks and notifications");
         var key=Feed.Secret("qb.key");
         Check(key.Length==64&&!ini.Contains(key)&&!Encoding.UTF8.GetString(File.ReadAllBytes("qb.key")).Contains(key),"DPAPI key");
         Check(ini.Contains("Address=127.0.0.1")&&ini.Contains("LocalHostAuth=true")&&ini.Contains("CSRFProtection=true"),"loopback auth");
