@@ -18,17 +18,39 @@ static partial class Timing {
             return TimeSpan.FromMilliseconds(ms).ToString(@"hh\:mm\:ss\,fff",CultureInfo.InvariantCulture);
         }
         int Adjust(Group t)=>checked((int)Math.Round(Time(t.Value)*scale)+shiftMs);
+        // A timing line belongs at the start of a cue, after an optional
+        // sequence number. Dialogue itself can contain clocks and arrows.
+        var lines=text.Split('\n');
+        bool header=true,numbered=false;
         int count=0;
-        string edited=Srt.Replace(text,m=>{
+        for(int i=0;i<lines.Length;i++){
+            string line=lines[i];
+            int prefix=i==0&&line.StartsWith('\uFEFF')?1:0;
+            string content=line[prefix..];
+            if(string.IsNullOrWhiteSpace(content)){
+                if(numbered)throw new InvalidDataException("字幕序号后缺少时间行。");
+                header=true;continue;
+            }
+            var m=Srt.Match(content);
+            if(!header){
+                if(m.Success)throw new InvalidDataException("字幕块之间缺少空行。");
+                continue;
+            }
+            if(!numbered&&content.Trim().All(char.IsAsciiDigit)){
+                numbered=true;continue;
+            }
+            if(!m.Success||m.Length<content.Length&&!char.IsWhiteSpace(content[m.Length]))
+                throw new InvalidDataException("检测到未识别的时间行。");
             var start=m.Groups["s"];var end=m.Groups["e"];
             int a=Adjust(start),b=Adjust(end);
             if(b<=a)throw new InvalidDataException("时间区间无效。");
+            lines[i]=line[..prefix]+Stamp(a)+" --> "+Stamp(b)+content[m.Length..];
+            header=numbered=false;
             count++;
-            return Stamp(a)+" --> "+Stamp(b);
-        });
-        if(count==0||count!=Regex.Matches(text,@"(?m)^[ \t]*\d+:[^\r\n]*-->").Count)
+        }
+        if(count==0||numbered)
             throw new InvalidDataException("检测到未识别的时间行。");
-        return Encoding.UTF8.GetBytes(edited);
+        return Encoding.UTF8.GetBytes(string.Join('\n',lines));
     }
     static void Export(string output,byte[] data){
         string dest=Path.GetFullPath(output);

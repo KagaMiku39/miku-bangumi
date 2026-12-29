@@ -145,9 +145,16 @@ D7:6，D2:3，G1:58–64,94，B01–02、B21。用《我的青春恋爱物语果
 - Release 构建 0 警告 0 错误，Feed 82、公开 RSS 缓存 8、SiteGate、别名与来源专项 204、Desktop 1669 通过。全量前两次复测分别遇海报与星期弹层断言，未改断言，同一二进制独立桌面复跑通过（.dsh/desktop020-final3.log）。DSH 独立只读复核以本项 PR 冻结 head 回包为准。
 
 ## REQ-021 字幕匹配、人声对轴与播放信息
-部分能力已有，稳定性待验。G1:58–64,81,87,95–99，D7:6。外语或无字幕片源自动匹配中文字幕，选集播放显示来源、字幕组、语言、画质。检验人声对齐、固定偏移、渐漂、不同片头和错版；低置信时可手调、撤销且不覆盖原字幕。简繁转换、本地模型翻译和转写先做可行性评估。查 SubtitleTiming.cs、SpeechAlignment.cs。
+已完成隔离验证，真实片源待验。G1:58–64,81,87,95–99，D7:6。外语或无字幕片源自动匹配中文字幕，选集播放显示来源、字幕组、语言、画质。检验人声对齐、固定偏移、渐漂、不同片头和错版；低置信时可手调、撤销且不覆盖原字幕。简繁转换、本地模型翻译和转写先做可行性评估。查 SubtitleTiming.cs、SpeechAlignment.cs。
 
-**手调工具已合入，桌面体验待验。** [PR #20](https://github.com/KagaMiku39/miku-bangumi/pull/20)（95f2783 → a125387）只改 Tools/SubtitleTiming。低置信自动匹配仍拒绝导出。人工确认固定偏移后用 --shift 另存副本，--undo 仅停用内容与原件加指定偏移完全匹配的副本，保留 .disabled 文件。不能修复漂移、错版或片头变化。
+[PR #87](https://github.com/KagaMiku39/miku-bangumi/pull/87) · 基线 de9d59f，桌面隔离验收通过，合并以 PR 为准。沿用外语候选校验和手动磁链、合集的完成后匹配。验证同版优先、跨版参考冲突、不同片头、错版、渐漂和选集来源、字幕组、语言、画质。人声比对原先只看各段离全片峰值的距离，渐漂样例误通过。改取六段可信偏移与全片峰值的最大跨度，样例从 160 ms 变为 288 ms，超出 256 ms 时不自动写入，一帧抖动仍通过。
+- 「选集播放」和「本地视频」提供字幕调时。低置信候选不落盘，手调须选择本地 UTF-8 ASS/SRT，复用 #20 调时与另存逻辑，重新选择原件和相同偏移即可撤销，已编辑副本不动，重复撤销保留独立备份。播放器中手动加载副本。参照 [ffsubsync 对轴](https://github.com/smacke/ffsubsync/blob/master/ffsubsync/aligners.py)与[测试](https://github.com/smacke/ffsubsync/blob/master/tests/test_alignment.py)、[Subtitle Edit 时间调整](https://github.com/SubtitleEdit/subtitleedit/blob/main/src/ui/Features/Sync/AdjustAllTimes/AdjustAllTimesViewModel.cs)，未复制外部代码。
+- 可行性评估：[OpenCC](https://github.com/BYVoid/OpenCC) 可用于简繁文本转换，需保护 ASS 样式、控制码和专名。[whisper.cpp](https://github.com/ggml-org/whisper.cpp) 可离线转写，[Whisper 翻译](https://github.com/openai/whisper#command-line-usage)目标为英文，中文另需评估 [Argos Translate](https://github.com/argosopentech/argos-translate) 等离线翻译包、语对、转译损失与分发许可。未集成，未测硬件负载或译文质量。
+- MiniMax-M4 high，https://api.minimax.cn/anthropic/v1/messages 。设计 0 图 222/8000 截断，缩短问题并提高上限后 0 图 78/3384。两个入口空间有限，采用低频独立弹窗和就地反馈。168 DPI 明暗 2 图 1626/5943，采纳输入框边界和待保存文案，备份可恢复故保留撤销语义。复审 2 图 1633/320 未见裁剪或方向错误。日志 .dsh/021-design.log、021-design2.log、021-m4.log、021-m4final.log。
+- Release 主程序、DesktopTests、SubtitleTiming 零警告错误，字幕专项 61、交互 24、完整独立桌面 1683 通过。首次隔离目录过短使长路径断言失败，恢复上轮长度后通过。CLI Verify.ps1 的 ASS/SRT 各 190 行及手调撤销通过。约 313 秒本机合成普通话，预设字幕延后 2 秒，Media Foundation 与 Silero 实跑原始峰值 -1952 ms、跨度 32 ms。见 .dsh/021-desktop4.log、021-b-ui.log、021-b-cli.log、021-speech.log。未测真实番剧对白、站点、外部播放器或部署。REQ-043 同包与真实重连证据仍缺，暂不建议外测。
+- DSH 隔离只读复核 08c21a2，.dsh/021-dsh1.log，未报告用量。首包缺少界面调用点，已在 Dialogs.cs、FolderPlayback.cs 核实，两入口实际打开和返回均通过。已复现并修正 SRT 正文中的时间和箭头被误判，按字幕块解析，保留坐标、BOM 和换行，拒绝无效时间行。修正后截图与 M4 复审版哈希一致。最终 head 独立复核与合并回执见 PR。日志归档在规范根 .dsh/req021-87/。
+
+**历史工具验收。** [PR #20](https://github.com/KagaMiku39/miku-bangumi/pull/20)（95f2783 → a125387）只改 Tools/SubtitleTiming。低置信自动匹配仍拒绝导出。人工确认固定偏移后用 --shift 另存副本，--undo 仅停用内容与原件加指定偏移完全匹配的副本，保留 .disabled 文件。不能修复漂移、错版或片头变化。
 
 pc-b 冻结提交 Release 构建零警告零错误。Verify.ps1 的 ASS、SRT 各 190 行自动 +3.2 秒匹配均为 100%，正负手调、撤销、已编辑副本和备份冲突保护通过。另测 SRT 跨日、零偏移、正负一天和非法输入均拒绝，提前 1 ms、撤销和原件哈希不变通过。采用源码复核和隔离测试，未调用 DSH。未新增桌面入口，未部署，真实语音、手调交互、播放信息及其余能力仍待验证。
 

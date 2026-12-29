@@ -3,6 +3,20 @@ using System.Text.Json;
 
 static partial class DesktopTests {
     static async Task SubtitleCases(){
+        const string header="\uFEFF1\r\n00:00:01,000 --> 00:00:02,000 X1:20\r\n";
+        const string body="12:30 --> 13:00\r\n下一站\r\n\r\n";
+        string original=Path.GetFullPath("cue.srt"),copy=Path.GetFullPath("cue-copy.srt");
+        File.WriteAllText(original,header+body+"2\n00:00:03,000 --> 00:00:04,000\n结尾");
+        Timing.ManualCopy(original,copy,100,false);
+        Check(Encoding.UTF8.GetString(File.ReadAllBytes(copy))==header.Replace(",000",",100")+body+"2\n00:00:03,100 --> 00:00:04,100\n结尾",
+            "SRT shifts only cue headers, retaining clocks in dialogue, BOM, coordinates and line endings");
+        File.Delete(copy);
+        foreach(string invalid in new[]{"2\n","2\n00:00:00,00 --> 00:00:01,000","00:00:03,000 --> 00:00:04,0001"}){
+            File.WriteAllText(original,header+body+invalid);
+            try{Timing.ManualCopy(original,copy,100,false);Check(false,"invalid cue accepted");}
+            catch(InvalidDataException){Check(!File.Exists(copy),"invalid cue leaves no partial copy");}
+        }
+        File.Delete(original);
         const string stem="[SweetSub&VCB-Studio] Test [01][1080p]";
         var data=Encoding.UTF8.GetBytes("[Script Info]\nTitle: Test\n[Events]\nDialogue: 0,0:00:00.01,0:00:00.50,Default,,0,0,0,,字幕");
         var node=new{path="S/"+stem+".chs.ass",mode="100644",type="blob",size=data.Length};
