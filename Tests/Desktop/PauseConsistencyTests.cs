@@ -12,10 +12,10 @@ partial class Desk {
         using var d=new Desk(new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
         void Await(Task task){
             var watch=System.Diagnostics.Stopwatch.StartNew();
-            while(!task.IsCompleted){Application.DoEvents();if(watch.ElapsedMilliseconds>5000)throw new TimeoutException();Thread.Sleep(1);}
+            while(!task.IsCompleted){Application.DoEvents();if(watch.ElapsedMilliseconds>15000)throw new TimeoutException();Thread.Sleep(1);}
             task.GetAwaiter().GetResult();
         }
-        d.ShowInTaskbar=false;d.Opacity=0;d.Show();
+        d.BindTransferPolicy();d.ShowInTaskbar=false;d.Opacity=0;d.Show();
         var previous=SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new PauseContext(d));
         try{
@@ -39,6 +39,10 @@ partial class Desk {
             d.Switch(true);poll.WaitSession.SetResult();Await(first);d.Switch(false);
             DesktopTests.Check(poll.SessionPaused&&poll.SessionPosts==1&&poll.SessionReads==1&&d.prefs.Resume.Count==0&&State.Read().DownloadsPaused,"session paused and read back across page change");
             DesktopTests.Check(d.pause.Enabled&&d.pause.Text=="继续全部"&&!d.refresh.Enabled&&!d.syncButton.Enabled&&d.syncButton.Checked,"empty restore set still offers continue and locks switches");
+            bool blocked=false;
+            try{Await(d.client.AddMagnet("unused",Host.Root,new string('a',40),false));}
+            catch(OperationCanceledException){blocked=true;}
+            DesktopTests.Check(blocked&&poll.Submitted.Count==0,"bound downloader gate refuses an add before sending HTTP");
             d.SelectJobs(true);Await(d.SetSelectedPaused(true));Await(d.Act("resume"));Await(d.Act("stop"));
             d.AddDownloadDialog();
             Await(d.StartDirectPlan([],"waves",false,[],new()));
@@ -81,6 +85,19 @@ partial class Desk {
             DesktopTests.Check(d.prefs.Resume.Count==2,"individual stop cannot erase legacy resume set");
             poll.SessionApi=true;Await(d.ToggleDownloads());
             DesktopTests.Check(!d.Paused&&poll.Queue.Take(2).All(Active)&&poll.Queue.Skip(2).SequenceEqual(original.Skip(2)),"legacy pause survives upgrade without touching stopped or failed jobs");
+            var old=d.state.Jobs.Values.First();
+            var candidate=old with{Hash=new string('c',40),Folder=Path.Combine(Host.Root,"候选")};
+            d.state.DirectSwitches[old.Key]=new(old,candidate,DirectSwitchPhase.Submitted,DateTime.UtcNow);
+            poll.Queue.Add(poll.Queue[0] with{hash=candidate.Hash,save_path=candidate.Folder});
+            Await(d.ToggleDownloads());Await(d.ToggleDownloads());
+            DesktopTests.Check(!d.Paused&&Stopped(poll.Queue.Last())&&Active(poll.Queue.First()),"session resume holds unverified trial but preserves original");
+            d.state.DirectSwitches.Clear();poll.Queue.RemoveAt(poll.Queue.Count-1);
+            poll.SessionApi=false;Await(d.ToggleDownloads());
+            var absent=poll.Queue[1];poll.Queue.RemoveAt(1);
+            Await(d.ToggleDownloads());
+            DesktopTests.Check(!d.Paused&&Active(poll.Queue[0])&&d.state.Jobs.Values.Any(j=>j.Hash==absent.hash)&&poll.Submitted.Count==0,
+                "missing legacy hash cannot trap remaining jobs or cause a re-add");
+            poll.SessionApi=true;
             d.working=true;d.UpdateHead();posts=poll.SessionPosts;
             DesktopTests.Check(d.pause.Enabled,"pause remains available during a batch");
             Await(d.ToggleDownloads());

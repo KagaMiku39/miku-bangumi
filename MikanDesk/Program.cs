@@ -184,8 +184,7 @@ partial class Desk:Form{
         pausePending=Paused;
         Covers.MikanEnabled=testing||prefs.MikanEnabled;Feed.PreferMirror=prefs.MikanEnabled&&prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
         if(test)return;
-        client.BlockSubmissions=()=>Paused;
-        client.HoldTransfers=()=>prefs.StrictPause||proxyConflict;
+        BindTransferPolicy();
         client.InvalidProxy+=()=>{if(!quit)proxyConflict=true;};
         retryLookup=Environment.TickCount64+60000;
         NetworkChangeSetup();

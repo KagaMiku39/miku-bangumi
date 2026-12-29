@@ -4,6 +4,10 @@ partial class Desk {
     bool changingPause,pausePending,resuming,sessionConfirmed,checkingSession;
     long pauseRetry;
     int pauseRevision;
+    void BindTransferPolicy(){
+        client.BlockSubmissions=()=>Paused;
+        client.HoldTransfers=()=>prefs.StrictPause||proxyConflict;
+    }
     bool BlockedByPause(){
         if(!Paused&&!prefs.StrictPause&&!proxyConflict&&!changingPause)return false;
         status.Text=prefs.StrictPause||proxyConflict?StrictHint:pausePending?"暂停未确认，请重试或点「继续全部」。":PausedHint;
@@ -57,6 +61,9 @@ partial class Desk {
             try{
                 if(client.EngineRunning||!stop&&state.Jobs.Values.Any(j=>!j.Local&&!state.ExternalJobs.ContainsKey(j.Hash))){
                     await client.Connect();
+                    // A session resume would also restart an unverified trial.
+                    // Stop only its distinct, owned candidate before unfreezing.
+                    if(!stop)await HoldUnverifiedTrials();
                     bool session=await client.SetSessionPaused(stop);
                     sessionConfirmed=stop&&session;
                     // Legacy stops survive an upgrade to a session-capable engine.
@@ -87,6 +94,17 @@ partial class Desk {
             if(!IsDisposed&&!quit){UpdateHead();Render();}
         }
     }
+    async Task HoldUnverifiedTrials(){
+        var trials=state.DirectSwitches.Values.Where(s=>s.Phase!=DirectSwitchPhase.Switched)
+            .Select(s=>s.NewJob).Where(j=>!j.Local&&!state.Jobs.Values.Any(x=>x.Hash==j.Hash)).ToArray();
+        if(trials.Length==0)return;
+        tasks=(await client.List()).ToDictionary(t=>t.hash);
+        var active=trials.Where(j=>tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&Active(t)).Select(j=>j.Hash).Distinct().ToArray();
+        if(active.Length==0)return;
+        await client.PauseSet(active,true);
+        await RefreshControlsAfterChange(active,true);
+        if(active.Any(h=>!tasks.TryGetValue(h,out var t)||Active(t)))throw new InvalidDataException("换源候选未确认停止");
+    }
     async Task ApplyLegacyPause(bool stop){
         tasks=(await client.List()).ToDictionary(t=>t.hash);
         bool Loading()=>state.Jobs.Values.Any(j=>prefs.Resume.Contains(j.Hash)&&!tasks.ContainsKey(j.Hash));
@@ -95,7 +113,9 @@ partial class Desk {
                 await Task.Delay(500);
                 tasks=(await client.List()).ToDictionary(t=>t.hash);
             }
-            if(Loading())throw new InvalidOperationException("下载器尚未加载完毕");
+            // A removed torrent must not permanently trap every remaining job.
+            // Keep its library record; never re-add or start an absent hash.
+            if(Loading())Sync.Note("恢复时跳过下载器中未找到的任务，保留原记录。");
         }
         // Trial candidates are stop-only on legacy qB. Their receipt and
         // ownership are not verified until DirectSwitchEngine.Reconcile.
