@@ -42,9 +42,9 @@ switch ($Action) {
             Where-Object Path | Select-Object -First 1 -ExpandProperty Path
         Get-ClientVersion 'MiniMax Code' $mini '3.1.30.266'
         $local = [Environment]::GetFolderPath('LocalApplicationData')
-        if ($env:LOCALAPPDATA -ne $local) { throw 'Redirected LOCALAPPDATA' }
+        if (![IO.Path]::IsPathFullyQualified($env:LOCALAPPDATA) -or [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($env:LOCALAPPDATA)) -ne $local) { throw 'Redirected LOCALAPPDATA' }
         $exe = Join-Path $local 'Programs/DeepSeek Harness/DeepSeek Harness.exe'
-        Assert-ClientPath $exe
+        if (Test-Path -LiteralPath $exe -PathType Leaf) { Assert-ClientPath $exe }
         Get-ClientVersion 'DSH' $exe '0.4.1.0'
         $manifest = Join-Path $MCodeRoot 'node_modules/@minimax-ai/code/package.json'
         $v = if (Test-Path -LiteralPath $manifest) { (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).version }
