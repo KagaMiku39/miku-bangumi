@@ -4,7 +4,7 @@ using System.Xml;
 
 record SearchResult(List<DirectRelease> Rows,string Error){
     internal bool HasBatch {get;init;}
-    internal string EmptyHint=>Error.Length>0?"检索失败，请稍后重试":HasBatch?"仅找到合集，请在「添加磁链」按番名选集":"未找到匹配的单集";
+    internal string EmptyHint=>Error.Length>0?"检索失败，请稍后重试":HasBatch?"仅找到合集，请在「添加磁链」按番名选集":"暂无可下载的剧集，未找到匹配的单集";
 }
 
 sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func<long> clock){
