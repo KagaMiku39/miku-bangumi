@@ -99,7 +99,7 @@ partial class Desk:Form{
         UpdateDownloadControls();
         rss.PlaceholderText=Linked?"已绑定，保留空白就不会更换链接":"粘贴蜜柑个人 RSS 链接";
     }
-    void FitColumns()=>FitList(jobs,210,60,161);
+    void FitColumns()=>FitList(jobs,210,106,161);
     static void FitList(ListView list,int first,int episode,int status){
         if(list.Columns.Count!=4||list.ClientSize.Width<=0)return;
         int available=list.ClientSize.Width;
@@ -335,7 +335,7 @@ partial class Desk:Form{
             t.progress>=1 ? 1 : t.state is "downloading" or "forcedDL" ? 0 : t.state=="queuedDL" ? 3 : 2 : 4;
         var movable=Movable(tasks);
         bool offline=tasks.Count==0&&viewChecked&&state.Jobs.Count>0&&!Downloader.Running();
-        foreach(var j in state.Jobs.Values.Where(Match).OrderBy(j=>movable.Contains(j.Hash)?-1:Rank(j))
+        foreach(var j in state.Jobs.Values.Where(Match).OrderBy(j=>ExtraOrder(j.ExtraLabel)).ThenBy(j=>movable.Contains(j.Hash)?-1:Rank(j))
             .ThenBy(j=>movable.Contains(j.Hash)?DisplayPriority(j.Hash):0).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
             string shownName=YucFeed.Name(IdOf(j.Key),j.Name);
             if(j.Origin==JobOrigin.Bilingual)shownName+=" · 双语升级";

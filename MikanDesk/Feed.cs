@@ -238,12 +238,17 @@ static class Feed {
         }
     }
     static bool Has(string t,string pattern)=>Regex.IsMatch(t,pattern,RegexOptions.IgnoreCase);
+    // Even a second integer tag must not turn a bonus into a regular episode.
+    internal static bool BonusTitle(string t)=>Has(t,
+        @"(?<![a-z0-9])(?:NCOP(?:_?ED)?|NCED|OVA|OAD|SP|OP|ED(?![a-f0-9]{6}\b))(?![a-z])|(?:[\[【(]|\s-\s)\s*Specials?(?=[ _.-]*\d|[\]】)]|$)|特典|特别篇|特別篇|" +
+        // A decimal in a series name (2.5 Dimensional Seduction) is not an episode.
+        @"(?:^|[\[【(第]|\s[-–—]|(?<![a-z])(?:S\d{1,2}E|EP?))\s*\d{1,4}\.5(?:v\d)?(?=话|話|集|回|\s*(?:[\]】)/\[]|$))");
     public static (int episode,int score,string key) Analyze(string text)=>Analyze(text,out _);
     internal static (int episode,int score,string key) Analyze(string text,out string stem) {
         stem="";
         string t=text.Normalize(NormalizationForm.FormKC);
         // Default ceiling is 1080p: heavier 1440p/4K releases are not auto-selected.
-        if(Has(t,@"合集|全集|合[集輯]|无字幕|無字幕|\b(?:NCOP|NCED|OVA|OAD|SP|PV|OP|ED|batch)\b|第?\d{1,4}\s*[~～\-–至]\s*\d{1,4}(?!\d|[pP])") || !Has(t,@"(?<!\d)1080(?:[pi]|(?!\d))") || Has(t,@"(?<!\d)(?:1440|2160|4320)(?:[pi]|(?!\d))|\b[48]K\b")) return default;
+        if(BonusTitle(t)||Has(t,@"合集|全集|合[集輯]|无字幕|無字幕|\b(?:PV|batch)\b|第?\d{1,4}\s*[~～\-–至]\s*\d{1,4}(?!\d|[pP])") || !Has(t,@"(?<!\d)1080(?:[pi]|(?!\d))") || Has(t,@"(?<!\d)(?:1440|2160|4320)(?:[pi]|(?!\d))|\b[48]K\b")) return default;
         var matches=Regex.Matches(t,@"(?i)(?:(?<season>S\d{1,2})E|(?:^|\s)E(?:P)?\s*|第\s*|[\[【(]\s*|(?:\s[-–—]\s*))(?<n>[0-9]{1,4})(?:v[2-9])?(?=\s*(?:[话話集回\]】)]|END|\[|【|\(|$|\s))");
         var m=matches.FirstOrDefault(x=>int.TryParse(x.Groups["n"].Value,out var n)&&n is >0 and <1900 and not (720 or 1080 or 1440));
         if(m==null)return default;

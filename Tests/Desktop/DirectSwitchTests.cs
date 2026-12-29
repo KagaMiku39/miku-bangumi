@@ -85,8 +85,39 @@ static partial class DesktopTests {
                 var bonusTitle=$"[G][月光旅人][1080p][{tag}][CHS]";
                 Check(Desk.ExtraTag(bonusIndex,bonusTitle)!=null&&Desk.ExtraTag(bonusIndex,bonusTitle.Replace("月光旅人","月光旅人 第二季"))==null,"same season bonus "+tag);
             }
+            foreach(string tag in new[]{"12.5","第12.5话","EP012.5","１２．５"})
+                Check(Desk.ExtraTag(bonusIndex,$"月光旅人 [{tag}][1080p][CHS]")?.Label=="12.5","canonical half "+tag);
+            foreach(string tag in new[]{"OP","ED","NCOP01","NCED2"})
+                Check(Desk.ExtraTag(bonusIndex,$"月光旅人 [{tag}][1080p][10bit][無字幕]")!=null,"raw music "+tag);
+            foreach(string tag in new[]{"SP","OAD","OVA","12.5","特典"})
+                Check(Desk.ExtraTag(bonusIndex,$"月光旅人 [{tag}][1080p][无字幕]")==null,"spoken bonus needs subtitles "+tag);
+            Check(Desk.ExtraTag(bonusIndex,"月光旅人 [SP01][OVA][1080p][CHS]")==null,"ambiguous extras");
+            foreach(string tag in new[]{"OVA","OAD","SP02","12.5","NCOP","NCED"}){
+                string lang=tag.StartsWith("NC")?"无字幕":"CHS";
+                var rss=System.Text.Encoding.UTF8.GetBytes($"<rss><item><title>月光旅人 [{tag}][1080p][{lang}]</title><link>https://nyaa.si/download/1.torrent</link><infoHash>{new string('a',40)}</infoHash></item></rss>");
+                Check(Desk.ParseNyaa(bonusIndex,rss).Count==0&&Desk.ParseNyaa(bonusIndex,rss,extrasOnly:true).Single() is
+                    {Episode:0,ExtraLabel:not null},"extras only via supplement feed "+tag);
+            }
+            foreach(string kind in new[]{"OVA","OAD","SP","特典"}){
+                string separate=$"[G] 月光旅人 [{kind}][01][1080p]";
+                Check(Desk.ExtraTag(bonusIndex,separate+"[CHS]")?.Label==kind+"1"&&
+                    Desk.ExtraTag(bonusIndex,separate)==null,"separate bonus number requires subtitles "+kind);
+            }
+            Check(Desk.ExtraTag(bonusIndex,"[G] 月光旅人 [OVA][1080p][01][CHS]")?.Label=="OVA1"&&
+                Desk.ExtraTag(bonusIndex,"[G] 月光旅人 [OVA][2160p][01][CHS]")==null&&
+                Desk.ExtraTag(bonusIndex,"[G] 月光旅人 [OVA][1080p][01][02][CHS]")==null,"keep metadata when extracting one bonus track");
+            foreach(string half in new[]{"第2.5回","2.5v2"})
+                Check(Desk.ExtraTag(bonusIndex,$"[G] 月光旅人 - {half} [1080p][CHS]")?.Label=="2.5","half variant "+half);
             Check(Desk.ExtraOrder(null)<Desk.ExtraOrder("OVA")&&Desk.ExtraOrder("特典")<Desk.ExtraOrder("NCOP")&&Desk.ExtraOrder("OP")<Desk.ExtraOrder("ED"),"bonus playback order");
+            Check(Desk.ExtraTag(bonusIndex,"月光旅人 [OP][01][1080p][CHS]")?.Label=="OP1"&&
+                bonusIndex.Analyze("月光旅人 [OP][01][1080p][CHS]").episode==0,"separate track is not an episode");
+            Check(Desk.ExtraTag(bonusIndex,"月光旅人 [OP] S01E02 [1080p]")==null,"raw music cannot claim numbered release");
             var schedule=new State();
+            schedule.Jobs["1-extra-012.5"]=new("1-extra-012.5","月光旅人",0,"","bonus",slow.save_path);
+            Check(Desk.HasExtra(schedule,"1","12.5",bonusIndex)&&!Desk.HasExtra(schedule,"2","12.5",bonusIndex),"legacy padded half remains reserved per show");
+            schedule.Jobs["1-extra-OVA"]=new("1-extra-OVA","月光旅人",0,"[G] 月光旅人 [OVA][01][1080p][CHS]","old-ova",slow.save_path);
+            Check(Desk.HasExtra(schedule,"1","OVA1",bonusIndex)&&!Desk.HasExtra(schedule,"1","OVA2",bonusIndex)&&
+                !Desk.HasExtra(schedule,"2","OVA1",bonusIndex),"legacy bare bonus key covers only its numbered track");
             schedule.Jobs["1-46"]=new("1-46","月光旅人",46,"","old",slow.save_path);
             var latest=new Dictionary<string,Transfer>{{"old",slow with{progress=1,state="stoppedUP"}}};
             Check(Desk.LatestComplete("1",46,schedule,latest)&&!Desk.LatestComplete("1",47,schedule,latest),"latest first without episodes 1-45");

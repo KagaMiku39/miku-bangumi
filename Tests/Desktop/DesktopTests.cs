@@ -749,6 +749,20 @@ partial class Desk{
             while(working&&Environment.TickCount64<limit){Application.DoEvents();Thread.Sleep(1);}
             if(working)throw new TimeoutException();
         }
+        var bonuses=new[]{"ED","NCOP12","特典","12.5"}.Select((label,i)=>Make(910+i,JobOrigin.Supplement) with{
+            Key="9910-extra-"+label,Episode=0,ExtraLabel=label,Name="月光旅人",Title="月光旅人 ["+label+"] [1080p]"}).ToArray();
+        foreach(var j in bonuses){state.Jobs[j.Key]=j;tasks[j.Hash]=Live(j,0) with{state="downloading"};}
+        Render();
+        DesktopTests.Check(jobs.Items.Cast<ListViewItem>().TakeLast(4).Select(row=>row.SubItems[1].Text)
+            .SequenceEqual(["特典","12.5","NCOP12","ED"]),"extras last even while downloading");
+        jobs.EnsureVisible(jobs.Items.Count-1);jobs.Update();
+        using(var image=new Bitmap(jobs.Width,jobs.Height)){
+            jobs.DrawToBitmap(image,jobs.ClientRectangle);
+            image.Save("extras-list.png",System.Drawing.Imaging.ImageFormat.Png);
+        }
+        jobs.EnsureVisible(0);
+        foreach(var j in bonuses){state.Jobs.Remove(j.Key);tasks.Remove(j.Hash);}
+        Render();
         var bounds=jobs.Items[a.Hash]!.Bounds;
         var pt=jobs.PointToScreen(new Point(bounds.Left+20,bounds.Top+8));
         dragging=b.Hash;
