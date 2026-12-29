@@ -218,16 +218,17 @@ partial class Desk{
     readonly HashSet<string> jobPicked=new();
     readonly Dictionary<string,Image?> covers=new();
     readonly Dictionary<string,long> retryCover=new();
-    readonly List<SoftButton> shelfActions=new(),jobActions=new();
+    readonly List<SoftButton> shelfActions=new(),jobActions=new(),manageActions=new();
     readonly Label hints=new();
     enum Page { Calendar, Library, Downloads }
     Page currentPage;
     bool home=>currentPage==Page.Calendar;
     bool library=>currentPage==Page.Library;
+    bool managing;
     bool working,testing;
     string? anchor;
     readonly List<SoftButton> navigation=new();
-    SoftButton planButton=null!,selectJobs=null!;
+    SoftButton planButton=null!,selectJobs=null!,manageButton=null!,selectAllShelf=null!,invertShelf=null!,cancelSelected=null!;
     string site=>Feed.PreferMirror?"https://mikanime.tv":"https://mikanani.me";
     static string IdOf(string key){
         var id=key.Split('-')[0];
@@ -273,11 +274,16 @@ partial class Desk{
         navigation.Add(Btn("我的番剧",14,120,165,()=>Switch(true),icon:"\uE7F4"));
         navigation.Add(Btn("下载列表",14,167,165,()=>Switch(false),icon:"\uE896"));
         foreach(var tab in navigation){tab.Navigation=true;tab.Height=41;tab.Font=strong;}
-        Caption(hints,"",536,75,120,35,muted,9);
+        Caption(hints,"",536,75,250,35,muted,9);
         planButton=Btn("下载计划",213,602,114,PlanDownloads,true,"\uE896");
-        shelfActions.AddRange([planButton,Btn("取消追番",337,602,112,Unsubscribe,icon:"\uE8F8"),
+        manageButton=Btn("批量管理",337,602,112,ToggleManage,icon:"\uE762");
+        shelfActions.AddRange([planButton,manageButton,
             Btn("打开目录",890,602,106,OpenFolderMenu,icon:"\uED25")]);
-        shelfActions[1].ForeColor=pink;shelfActions[1].BackColor=rose;
+        selectAllShelf=Btn("全选",470,602,83,()=>SelectAllShelf(selectAllShelf.Text=="全选"));
+        invertShelf=Btn("反选",559,602,83,InvertShelfSelection);
+        cancelSelected=Btn("取消追番",648,602,112,UnsubscribeSelected,icon:"\uE8F8");
+        cancelSelected.ForeColor=pink;cancelSelected.BackColor=rose;
+        manageActions.AddRange([selectAllShelf,invertShelf,cancelSelected]);
         BuildSchedule();
         var deleteSelected=Btn("删除",454,602,94,()=>_=ClearCompletedDownloads());
         deleteSelected.ForeColor=pink;deleteSelected.BackColor=rose;
@@ -296,7 +302,7 @@ partial class Desk{
             menu.Items.Add(title,null,(_,_)=>_=Act(action));
         BindPriority();
         jobs.ContextMenuStrip=menu;
-        foreach(var b in jobActions)b.Visible=false;jobs.Visible=false;
+        foreach(var b in jobActions)b.Visible=false;foreach(var b in manageActions)b.Visible=false;jobs.Visible=false;
         shelf.Resize+=(_,_)=>ResizePosters();
         shelf.MouseClick+=(_,e)=>{
             if(e.Button!=MouseButtons.Left||!shelf.ClientRectangle.Contains(e.Location)||
@@ -313,10 +319,41 @@ partial class Desk{
     }
     void CalendarView()=>SelectPage(Page.Calendar);
     void Switch(bool show)=>SelectPage(show?Page.Library:Page.Downloads);
+    IEnumerable<Poster> ShelfPosters()=>shelf.Controls.OfType<Poster>();
+    void ToggleManage(){if(managing)ExitManage();else EnterManage();}
+    void EnterManage(){
+        managing=true;anchor=null;picked.Clear();
+        manageButton.Text="退出管理";
+        SyncPageVisibility();UpdateShelf();
+        status.Text="批量管理：单击封面选择，再点「取消追番」；Esc 退出。";
+    }
+    void ExitManage(bool quiet=false){
+        if(!managing)return;
+        managing=false;anchor=null;picked.Clear();
+        manageButton.Text="批量管理";
+        SyncPageVisibility();UpdateShelf();
+        if(!quiet)status.Text="已退出批量管理。";
+    }
+    void SelectAllShelf(bool all){
+        var posters=ShelfPosters().ToArray();
+        if(posters.Length==0){status.Text="当前没有可选择的番剧。";return;}
+        picked.Clear();
+        if(all)picked.UnionWith(posters.Select(p=>p.Id));
+        anchor=null;
+        UpdateShelf();
+    }
+    void InvertShelfSelection(){
+        var posters=ShelfPosters().ToArray();
+        if(posters.Length==0){status.Text="当前没有可选择的番剧。";return;}
+        foreach(var p in posters){if(!picked.Remove(p.Id))picked.Add(p.Id);}
+        anchor=null;
+        UpdateShelf();
+    }
     bool switchingPage;
     bool pageReady;
     void SelectPage(Page page){
         if(switchingPage||pageReady&&page==currentPage)return;
+        if(managing&&page!=Page.Library)ExitManage(true);
         switchingPage=true;
         ThemeFade? cover=null;
         try{
@@ -342,6 +379,7 @@ partial class Desk{
         }else if(library){
             shelf.Visible=hints.Visible=seasonBox.Visible=false;
             foreach(var b in shelfActions)b.Visible=false;
+            foreach(var b in manageActions)b.Visible=false;
         }else{
             jobs.Visible=priorityHint.Visible=false;
             foreach(var b in filters)b.Visible=false;
@@ -426,7 +464,7 @@ partial class Desk{
                 }
                 p.MouseClick+=(_,e)=>{
                     if(e.Button!=MouseButtons.Left)return;
-                    if((ModifierKeys&(Keys.Shift|Keys.Control))!=0)PickPoster(p);
+                    if(managing||(ModifierKeys&(Keys.Shift|Keys.Control))!=0)PickPoster(p);
                     else OpenPoster();
                 };
                 var menu=new TrayStrip();
@@ -439,18 +477,29 @@ partial class Desk{
                     menu.Items.Add(planItem);
                     var separator=new ToolStripSeparator();menu.Items.Add(separator);
                     var cancel=menu.Items.Add("取消追番",null,(_,_)=>{
-                        if(!DirectStore.All.ContainsKey(id))return;
+                        if(managing){Unsubscribe(id);return;}
                         picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
                         if(picked.SetEquals([id]))Unsubscribe();
                     });
                     menu.Opening+=(_,_)=>{
                         bool followed=DirectStore.All.ContainsKey(id);
+                        bool unfollow=followed||prefs.MikanEnabled&&Shows().ContainsKey(id);
                         latest.Checked=prefs.LatestOnly.Contains(id);latest.Enabled=!busy&&!working;
-                        separator.Visible=cancel.Visible=select.Visible=followed;
-                        select.Enabled=planItem.Enabled=cancel.Enabled=followed&&!busy&&!working&&!directPlanning;
+                        separator.Visible=select.Visible=followed;
+                        cancel.Visible=unfollow;
+                        select.Enabled=planItem.Enabled=followed&&!busy&&!working&&!directPlanning;
+                        cancel.Enabled=unfollow&&!busy&&!working&&!directPlanning;
                     };
                     latest.Click+=(_,_)=>SetLatest(id,!prefs.LatestOnly.Contains(id));
-                    planItem.Click+=(_,_)=>{picked.Clear();picked.Add(id);UpdateShelf();PlanDownloads();};
+                    planItem.Click+=(_,_)=>{
+                        if(!managing){picked.Clear();picked.Add(id);UpdateShelf();PlanDownloads();return;}
+                        // "仅此番" must keep targeting the clicked card, but a
+                        // cancelled plan dialog must not discard the batch selection.
+                        var prior=picked.ToHashSet();var priorAnchor=anchor;
+                        picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
+                        try{PlanDownloads();}
+                        finally{picked.Clear();picked.UnionWith(prior);anchor=priorAnchor;UpdateShelf();}
+                    };
                 }else{
                     menu.Items.Add("浏览文件夹",null,(_,_)=>OpenPoster());
                     menu.Items.Add("打开目录",null,(_,_)=>{
@@ -460,7 +509,7 @@ partial class Desk{
                 }
                 p.ContextMenuStrip=menu;
                 p.Disposed+=(_,_)=>menu.Dispose();
-                p.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Space){e.SuppressKeyPress=true;OpenPoster();}};
+                p.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Space){e.SuppressKeyPress=true;if(managing)PickPoster(p);else OpenPoster();}};
                 if(p.Cover==null&&!IsFolderCard(id))
                 {
                     p.OnFirstPaint=()=>_=LoadCover(id);
@@ -555,8 +604,11 @@ partial class Desk{
             jobActions[1].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(t=>t.progress<1&&Stopped(t));
             jobActions[2].Enabled=!busy&&!working&&pickedTasks.Any(Active);
         }
-        shelfActions[1].Enabled=picked.Count>0&&picked.Any(id=>!LocalOnlyShow(id));
-        hints.Text=picked.Count==0?"":"已选 "+picked.Count+" 部";
+        bool any=picked.Count>0;
+        hints.Text=managing?$"批量管理 · 已选 {picked.Count} 部":(any?"已选 "+picked.Count+" 部":"");
+        var posters=ShelfPosters().ToArray();
+        bool all=posters.Length>0&&posters.All(p=>picked.Contains(p.Id));
+        if(selectAllShelf!=null)selectAllShelf.Text=all?"取消全选":"全选";
         planButton.BackColor=aqua;planButton.ForeColor=Color.White;
     }
     Job[] Selected()=>jobs.SelectedItems.Cast<ListViewItem>().Select(i=>i.Tag).OfType<Job>().ToArray();
@@ -569,7 +621,12 @@ partial class Desk{
             return base.ProcessCmdKey(ref m,key);
         }
         if(key==(Keys.Control|Keys.F)){search.Focus();search.SelectAll();return true;}
-        if(key==Keys.Escape){if(search.Text.Length>0)search.Clear();else{anchor=null;picked.Clear();jobPicked.Clear();ApplyJobSelection();if(library)UpdateShelf();}return true;}
+        if(key==Keys.Escape){
+            if(search.Text.Length>0)search.Clear();
+            else if(library&&managing)ExitManage();
+            else{anchor=null;picked.Clear();jobPicked.Clear();ApplyJobSelection();if(library)UpdateShelf();}
+            return true;
+        }
         if(search.Focused)return base.ProcessCmdKey(ref m,key);
         if(key==(Keys.Control|Keys.A)){
             if(library){picked.UnionWith(shelf.Controls.OfType<Poster>().Select(p=>p.Id));UpdateShelf();}

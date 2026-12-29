@@ -514,6 +514,7 @@ static partial class DesktopTests {
         empty.ExerciseClients();
         empty.ExerciseLocalFolders();
         empty.ExerciseLocalLibraryBoundary();
+        empty.ExerciseLibraryBatchManage();
         empty.ExerciseRecycleAccounting();
         empty.ExerciseSourceBrowser();
         var addPoll=new DirectAddQb();

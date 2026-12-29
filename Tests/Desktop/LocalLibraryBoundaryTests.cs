@@ -95,10 +95,12 @@ partial class Desk {
                 "manifest verification counts a record only when its own file moved");
 
             // A scanned folder is a library record, not a subscription: it must not enter
-            // the Mikan unsubscribe dialog, and the button is disabled for that selection.
+            // the Mikan unsubscribe dialog; the normal toolbar now exposes batch management
+            // instead of a single unsubscribe action.
             picked.Clear();picked.Add(idBoundary);UpdateShelf();
             DesktopTests.Check(!Shows().ContainsKey(idBoundary),"local folder card is not offered as a subscription");
-            DesktopTests.Check(!shelfActions[1].Enabled,"unsubscribe is disabled for a local folder selection");
+            DesktopTests.Check(shelfActions[1].Text=="批量管理"&&!shelfActions.Any(b=>b.Text=="取消追番"),
+                "normal library toolbar opens batch management instead of a single unsubscribe action");
             prefs.MikanEnabled=true;
             bool offered=false;
             BeginInvoke((Action)(()=>{
@@ -116,7 +118,7 @@ partial class Desk {
             string normalKey="9301-1";
             state.Jobs[normalKey]=new(normalKey,"测试边界番",1,"剧集 1",new string('e',40),Path.Combine(root,"测试边界番"));
             picked.Clear();picked.Add(idBoundary);picked.Add("9301");UpdateShelf();
-            DesktopTests.Check(shelfActions[1].Enabled&&Shows().ContainsKey("9301"),"a real subscription remains cancellable next to a local folder");
+            DesktopTests.Check(Shows().ContainsKey("9301"),"a real subscription remains cancellable next to a local folder");
             string shown="";bool opened=false;
             BeginInvoke((Action)(()=>{
                 var d=OwnedForms.Single(x=>x.Visible&&x.Text=="退订");
@@ -137,7 +139,6 @@ partial class Desk {
             state.Jobs[legacyKey]=new(legacyKey,"旧式本地",1,"旧式剧集",new string('f',40),legacyDir,Local:true,FileName:"01.mkv");
             picked.Clear();picked.Add("4599");UpdateShelf();
             DesktopTests.Check(!Shows().ContainsKey("4599"),"an older local record with a Mikan id is not offered as a subscription");
-            DesktopTests.Check(!shelfActions[1].Enabled,"unsubscribe is disabled for an older local record selection");
             bool legacyOffered=false;
             BeginInvoke((Action)(()=>{
                 var d=OwnedForms.FirstOrDefault(x=>x.Visible&&(x.Text=="退订"||x.Text=="取消追番"));

@@ -188,10 +188,10 @@ partial class Desk{
         void ShelfClick(MouseButtons button,Point at)=>typeof(Control).GetMethod("OnMouseClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
             .Invoke(shelf,[new MouseEventArgs(button,1,at.X,at.Y,0)]);
         ShelfClick(MouseButtons.Right,new Point(1,10));
-        DesktopTests.Check(picked.Count>1&&poster.Picked&&shelfActions[1].Enabled,"shelf right click does not clear selection");
+        DesktopTests.Check(picked.Count>1&&poster.Picked&&shelfActions[1].Text=="批量管理","shelf right click does not clear selection");
         ShelfClick(MouseButtons.Left,new Point(1,10));
-        DesktopTests.Check(picked.Count==0&&anchor==null&&!poster.Picked&&!shelfActions[1].Enabled&&hints.Text==""&&shelf.AutoScrollPosition==scrolled,
-            "shelf blank click clears multi-selection without scroll, unsubscribe or stale shift anchor");
+        DesktopTests.Check(picked.Count==0&&anchor==null&&!poster.Picked&&hints.Text==""&&shelf.AutoScrollPosition==scrolled,
+            "shelf blank click clears multi-selection without scroll or stale shift anchor");
         foreach(var item in inserted)DirectStore.All.Remove(item.Id);
         UpdateShelf();
         BeginInvoke((Action)(()=>{

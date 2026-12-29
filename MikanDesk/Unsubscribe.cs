@@ -17,17 +17,71 @@ partial class Desk{
         }
         if(changed)prefs.Save();
     }
-    async void Unsubscribe(){
+    string UnsubscribeSkipSummary(int local,int other){
+        var parts=new List<string>();
+        if(local>0)parts.Add($"{local} 部本地视频不是追番订阅");
+        if(other>0)parts.Add(prefs.MikanEnabled?$"{other} 部非直连追番需在卡片右键菜单逐一取消":$"{other} 部不是直连追番，未处理");
+        return string.Join("；",parts);
+    }
+    // The library's batch mode cancels only the selected direct subscriptions.
+    // Existing tasks, files, local videos and Mikan follows stay untouched.
+    async void UnsubscribeSelected(){
         if(working||busy){status.Text="同步结束后可退订。";return;}
-        if(picked.Count==0){status.Text="请先选择番剧";return;}
+        if(picked.Count==0){status.Text="请先选择要取消追番的番剧。";return;}
         var scope=picked.ToHashSet();
+        var direct=DirectStore.All.Values.Where(x=>scope.Contains(x.Id)).ToArray();
+        var directIds=direct.Select(x=>x.Id).ToHashSet();
+        int local=scope.Count(id=>!directIds.Contains(id)&&LocalOnlyShow(id));
+        int other=scope.Count-directIds.Count-local;
+        string skip=UnsubscribeSkipSummary(local,other);
+        if(direct.Length==0){
+            status.Text=skip.Length>0?"未取消追番 · "+skip+"。":"所选番剧没有可取消的追番。";
+            return;
+        }
+        if(!await WaitForClearSlot())return;
+        working=true;UpdateHead();
+        bool saved=false;
+        try{
+            if(!picked.SetEquals(scope)||direct.Any(x=>DirectStore.All.GetValueOrDefault(x.Id)!=x)){status.Text="追番列表已变化，请重新选择。";return;}
+            using var confirm=Dialog("取消追番",544,239);
+            Say(confirm,$"取消所选 {direct.Length} 部追番？",22,16,500,33,true);
+            Say(confirm,string.Join("、",direct.Take(4).Select(x=>x.Title))+(direct.Length>4?" 等":""),22,54,500,33);
+            Say(confirm,"只取消追番，已有任务和文件会保留。",22,94,500,32);
+            if(local+other>0)Say(confirm,$"另有 {local+other} 项未处理，将保留。",22,127,500,32);
+            var back=Command(confirm,"返回",266,181,112,()=>confirm.DialogResult=DialogResult.Cancel);
+            var yes=Command(confirm,"取消追番",390,181,132,()=>confirm.DialogResult=DialogResult.OK);
+            yes.ForeColor=pink;yes.BackColor=rose;
+            confirm.CancelButton=back;confirm.AcceptButton=back;confirm.ActiveControl=back;
+            ScaleDialog(confirm);if(testing)confirm.Opacity=0;
+            if(confirm.ShowDialog(this)!=DialogResult.OK)return;
+            ResetSwitchWatch();
+            foreach(string sid in directIds)DirectStore.All.Remove(sid);
+            try{DirectStore.Save();saved=true;}
+            catch{foreach(var sub in direct)DirectStore.All[sub.Id]=sub;throw;}
+            DropDirectAddIntents(directIds);
+            DropDirectSubscriptionPrefs(directIds);
+            picked.ExceptWith(directIds);if(picked.Count==0)anchor=null;
+            calendarGrid.RefreshTiles();
+            status.Text=$"已取消 {directIds.Count} 部追番 · 已有任务和文件保留"+(skip.Length>0?$" · 未处理：{skip}":"")+"。";
+        }catch(Exception ex)when(CleanupError(ex)){
+            if(saved){
+                picked.ExceptWith(direct.Select(x=>x.Id));if(picked.Count==0)anchor=null;
+                calendarGrid.RefreshTiles();
+                status.Text=$"已取消 {direct.Length} 部追番，清理未完成"+(skip.Length>0?$" · 未处理：{skip}":"")+" · "+Sync.Explain(ex);
+            }else status.Text="取消追番失败 · "+Sync.Explain(ex);
+        }finally{working=false;UpdateHead();nextView=DateTime.MinValue;Render();}
+    }
+    async void Unsubscribe(string? singleId=null){
+        if(working||busy){status.Text="同步结束后可退订。";return;}
+        var scope=singleId==null?picked.ToHashSet():new HashSet<string>{singleId};
+        if(scope.Count==0){status.Text="请先选择番剧";return;}
         var direct=DirectStore.All.Values.Where(x=>scope.Contains(x.Id)).ToArray();
         if(direct.Length>0){
             if(!await WaitForClearSlot())return;
             working=true;UpdateHead();
             bool saved=false;
             try{
-                if(!picked.SetEquals(scope)||
+                if(singleId==null&&!picked.SetEquals(scope)||
                     direct.Any(x=>DirectStore.All.GetValueOrDefault(x.Id)!=x)){status.Text="追番列表已变化，请重新选择。";return;}
                 var directIds=direct.Select(x=>x.Id).ToHashSet();
                 var mine=state.Jobs.Values.Where(j=>directIds.Contains(IdOf(j.Key))).ToArray();
@@ -49,7 +103,8 @@ partial class Desk{
                 catch{foreach(var sub in direct)DirectStore.All[sub.Id]=sub;throw;}
                 DropDirectAddIntents(directIds);
                 DropDirectSubscriptionPrefs(directIds);
-                picked.Clear();calendarGrid.RefreshTiles();
+                if(singleId==null)picked.Clear();else picked.Remove(singleId);
+                calendarGrid.RefreshTiles();
                 var result=clear.Checked?(await RemoveDownloads(mine,true)).Summary():"已有任务和文件保留。";
                 status.Text=$"已取消 {directIds.Count} 部追番 · {result}";
             }catch(Exception ex)when(CleanupError(ex)){
@@ -60,7 +115,7 @@ partial class Desk{
         // Local-only records (scanned folder cards and older scanned records that
         // kept a Mikan id) are library videos, not subscriptions: ignore them when
         // a tracked show is selected too, and never open the Mikan dialog for them.
-        var targets=picked.Where(id=>!LocalOnlyShow(id)).ToHashSet();
+        var targets=scope.Where(id=>!LocalOnlyShow(id)).ToHashSet();
         if(targets.Count==0){status.Text="本地视频不是追番订阅，可在下载列表删除记录。";return;}
         if(!prefs.MikanEnabled){status.Text="请选择正在追的番剧。";return;}
         var map=Shows();
@@ -94,9 +149,9 @@ partial class Desk{
         Say(f,"关闭窗口可保留本地文件",24,258,505,26);
         ScaleDialog(f);working=true;
         try{if(f.ShowDialog(this)!=DialogResult.OK||!remove.Enabled)return;}finally{working=false;}
-        var id=ids[sel.SelectedIndex];_=Work(()=>RemoveSeries(id,map[id]));
+        var id=ids[sel.SelectedIndex];_=Work(()=>RemoveSeries(id,map[id],singleId!=null));
     }
-    async Task RemoveSeries(string id,string name){
+    async Task RemoveSeries(string id,string name,bool single=false){
         var mine=state.Jobs.Values.Where(j=>IdOf(j.Key)==id).ToArray();
         string[] hashes=mine.Select(j=>j.Hash).ToArray();
         string? path=null;
@@ -132,7 +187,7 @@ partial class Desk{
         prefs.LatestOnly.Remove(id);prefs.Requested.RemoveWhere(k=>k.StartsWith(id+"-",StringComparison.Ordinal));prefs.Save();
         if(hashes.Length>0)await client.RemoveLinks(hashes);
         foreach(var j in mine)state.Jobs.Remove(j.Key);
-        state.Save();picked.Clear();
+        state.Save();if(single)picked.Remove(id);else picked.Clear();
         status.Text="已停止本地追踪。"+(path==null?"已清除待选记录。":"视频目录已移至回收站。");
     }
 }
