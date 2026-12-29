@@ -298,8 +298,10 @@ partial class Desk{
         jobActions.Add(Btn("添加磁链",890,75,106,AddDownloadDialog,icon:"\uE710"));
         BindJobPicking();
         var menu=new TrayStrip();
-        foreach(var (title,action) in new[]{("播放   Enter","play"),("退出边看","leave"),("暂停所选","stop"),("继续所选","resume"),("外部下载…","external"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")})
+        foreach(var (title,action) in new[]{("播放   Enter","play"),("退出边看","leave"),("暂停所选","stop"),("继续所选","resume"),("外部下载…","external"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")}){
+            if(action=="copy")menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(title,null,(_,_)=>_=Act(action));
+        }
         BindPriority();
         jobs.ContextMenuStrip=menu;
         foreach(var b in jobActions)b.Visible=false;foreach(var b in manageActions)b.Visible=false;jobs.Visible=false;
