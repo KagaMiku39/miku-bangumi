@@ -18,10 +18,13 @@ partial class Desk {
 
     internal record CollectionFile(string Label,bool Missing);
     readonly record struct BatchEpisode(string Name,int Season,int Episode);
+    // Release metadata after the episode number (".1080p", " 720p x265") is not part of the title.
+    static readonly Regex ReleaseTail=new(@"(?i)(?:[.\s]+(?:480p|720p|1080p|1440p|2160p|4k|8k|web[-. ]?dl|webrip|bluray|bdrip|hdtv|dvdrip|x264|x265|h\.?264|h\.?265|hevc|avc|av1|10bit|8bit|aac|flac|ac3|dts|dual[- ]?audio|multi[- ]?sub|chs|cht|gb|big5))+\s*$");
     static BatchEpisode? FileEpisode(string path){
         string stem=Path.GetFileNameWithoutExtension(path);
         int season=AliasIndex.CollectionSeason(path);
-        if(season<0||Regex.IsMatch(stem,@"\d[.．]\d|\d\s*[~～–至]\s*\d"))return null;
+        // A fractional episode (02.5) is opt-in; a dotted separator before the resolution (E01.1080p) is not.
+        if(season<0||Regex.IsMatch(stem,@"(?<!\d)\d{1,3}[.．]\d{1,2}(?!\d|[pP])|\d\s*[~～–至]\s*\d"))return null;
         // For bare episode files only a named root folder can supply the series.
         var bare=Regex.Match(stem,@"(?i)^(?:S\d{1,2})?(?:EP?|第)?(?<ep>[0-9]{1,3})(?:集|話|话)?$");
         if(bare.Success&&path.Contains('/')){
@@ -30,7 +33,7 @@ partial class Desk {
             int number=int.Parse(bare.Groups["ep"].Value);
             return number==0?null:new(root.Name,season==0?1:season,number);
         }
-        var parsed=SubtitleCatalog.Key(Regex.Replace(stem,@"第\s*[一二三四五六七八九十兩两\d]+\s*[季期]"," "));
+        var parsed=SubtitleCatalog.Key(Regex.Replace(ReleaseTail.Replace(stem,""),@"第\s*[一二三四五六七八九十兩两\d]+\s*[季期]"," "));
         if(parsed is not {} ep||season>0&&ep.Season>1&&season!=ep.Season)return null;
         return new(ep.Name,season==0?ep.Season:season,ep.Number);
     }

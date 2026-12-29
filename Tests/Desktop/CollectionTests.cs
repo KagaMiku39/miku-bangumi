@@ -40,6 +40,12 @@ static partial class DesktopTests {
         Check(!Desk.CollectionFiles(["合集/01.mkv"],[old])[0].Missing,"unnamed root is ambiguous");
         Check(Desk.CollectionFiles(["约会大作战 第二季 - 01.mkv"],[old])[0].Label.Contains("已有"),"Chinese season in filename");
         Check(Desk.CollectionFiles([paths[1],paths[1].Replace(".mkv",".mp4")],[]).All(f=>!f.Missing),"duplicate encodes need manual choice");
+        var dotted=Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY.S02E01.1080p.mkv"],[]);
+        Check(dotted[0].Label.Contains("第2季")&&dotted[0].Missing,"dot separated resolution keeps season and episode");
+        Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY.S02E02.720p.mkv"],[])[0].Missing,"720p separator is not a fractional episode");
+        Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY.S02E03.1080p.WEB-DL.x265.mkv"],[])[0].Label.Contains("第2季"),"release metadata chain after episode is ignored");
+        Job plain=new("5-1","SPY×FAMILY",1,"旧集","hash","folder");
+        Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY - 01.mkv"],[plain])[0].Label.Contains("已有"),"seasonless job matches default season one");
     }
 }
 
