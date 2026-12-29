@@ -129,12 +129,35 @@ foreach ($target in 'DeepSeek Harness.exe','resources\app.asar','resources\runti
     & {
         function Get-FileHash($LiteralPath) {
             if ($LiteralPath.EndsWith($target)) { return @{Hash='changed'} }
-            # Other files match, regardless of enumeration order.
+            if ($LiteralPath.EndsWith('DeepSeek Harness.exe')) { return @{Hash='F651678719F4EDAE0818F335A720086628FFC20BBDE6104ADED83E040BAF5F3C'} }
             @{Hash=$expected[$file]}
         }
         try { Assert-ReviewRuntime $PSScriptRoot }
-        catch { if ($_.Exception.Message.EndsWith("备用调用：$target")) { return }; throw }
+        catch { if ($_.Exception.Message.EndsWith("核验：$target")) { return }; throw }
         throw "未拒绝变动的 $target"
     }
 }
 'PASS launcher, executable and packed CLI drift rejected'
+
+foreach ($new in $false,$true) {
+    & {
+        function Get-FileHash($LiteralPath) {
+            if ($LiteralPath.EndsWith('DeepSeek Harness.exe')) {
+                if ($new) { return @{Hash='745E641F74CAA44E1D5FFA4C4514B512FD8470C4942E48C7F165D6E942D414D5'} }
+                return @{Hash='F651678719F4EDAE0818F335A720086628FFC20BBDE6104ADED83E040BAF5F3C'}
+            }
+            if ($LiteralPath.EndsWith('app.asar') -and $mixed) { return @{Hash=$other} }
+            @{Hash=$expected[$file]}
+        }
+        $mixed=$false
+        $stamp=Assert-ReviewRuntime $PSScriptRoot
+        if ($new -ne ($stamp -ceq '94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE')) { throw 'wrong profile' }
+        $mixed=$true
+        $other=if ($new) {'B641E38981F3DD26B1BC872D364DF14F9958C06F31CDE0DD9C8165CDB5108B29'}
+            else {'8BD391308EEA31D55C4D23011861421BAE1144265F793EE38B7B1974B03CCCB4'}
+        try { Assert-ReviewRuntime $PSScriptRoot }
+        catch { if ($_.Exception.Message.EndsWith('app.asar')) { return }; throw }
+        throw 'mixed package accepted'
+    }
+}
+'PASS known profiles and mismatched packages'

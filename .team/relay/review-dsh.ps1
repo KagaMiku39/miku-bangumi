@@ -1,6 +1,7 @@
 #requires -Version 7.3
 [CmdletBinding(DefaultParameterSetName='Review')]
 param(
+    [Parameter(Mandatory,ParameterSetName='Inventory')][switch]$CheckConfig,
     [Parameter(Mandatory,ParameterSetName='Probe')][switch]$Probe,
     [Parameter(ParameterSetName='Probe')][switch]$RecoveryProbe,
     [Parameter(Mandatory,ParameterSetName='Review')][hashtable]$Scope,
@@ -37,20 +38,31 @@ if ($PSCmdlet.ParameterSetName -eq 'Review') {
 }
 
 function Assert-ReviewRuntime([string]$directory) {
-    # Desktop 0.4.0. The host CLI is packed inside app.asar.
+    # Match the package and configuration as a unit on both routes.
+    $exe = (Get-FileHash -LiteralPath (Join-Path $directory 'DeepSeek Harness.exe')).Hash
+    $packages = @{
+        'F651678719F4EDAE0818F335A720086628FFC20BBDE6104ADED83E040BAF5F3C' = @(
+            'B641E38981F3DD26B1BC872D364DF14F9958C06F31CDE0DD9C8165CDB5108B29'
+            '579A557AF6ACCA23EDBD26D83805CF0FC1A4FEB370C817384630BA3D9468E91A')
+        '745E641F74CAA44E1D5FFA4C4514B512FD8470C4942E48C7F165D6E942D414D5' = @(
+            '8BD391308EEA31D55C4D23011861421BAE1144265F793EE38B7B1974B03CCCB4'
+            '94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE')
+    }
+    if (!$packages.ContainsKey($exe)) { throw 'DSH 入口已变化，须重新核验：DeepSeek Harness.exe' }
     $expected = @{
         'resources\runtime\cli\bin\dsh.cmd' = 'C6C38BE7F9F66A7BFB96D5AC9490618F9713DF5FFB552CB7E66B831AFFB20AB9'
-        'DeepSeek Harness.exe' = 'F651678719F4EDAE0818F335A720086628FFC20BBDE6104ADED83E040BAF5F3C'
-        'resources\app.asar' = 'B641E38981F3DD26B1BC872D364DF14F9958C06F31CDE0DD9C8165CDB5108B29'
+        'resources\app.asar' = $packages[$exe][0]
     }
     foreach ($file in $expected.Keys) {
         if ((Get-FileHash -LiteralPath (Join-Path $directory $file)).Hash -cne $expected[$file]) {
-            throw "DSH 入口已变化，须重新核验备用调用：$file"
+            throw "DSH 入口已变化，须重新核验：$file"
         }
     }
+    return $packages[$exe][1]
 }
 
 function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
+    if ((Assert-ReviewRuntime $desktop) -cne $approvedStamp) { throw "DSH 运行版本中途改变" }
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = "$env:SystemRoot\System32\cmd.exe"
     $start.WorkingDirectory = $scratch.FullName
@@ -60,9 +72,13 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
     $start.StandardInputEncoding = $start.StandardOutputEncoding = $start.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
     $start.Environment['MIKU_CLI'] = $cli
     $start.Environment['MIKU_PATCH'] = $templates
+    $dump = $Options -eq '--dump-config'
+    if ($approvedStamp -ceq '94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE') {
+        $patchRoot = if ($direct) { $templates } else { '%MIKU_PATCH%' }
+        $Options = '--patch "' + $patchRoot + '\review-registry-041.yml" ' + $Options
+    }
     $start.Arguments = '/d /v:off /s /c ""%MIKU_CLI%" headless --patch "%MIKU_PATCH%\flash-review.yml" --patch "%MIKU_PATCH%\review-isolation.yml" ' + $Options + '"'
     if ($direct) {
-        Assert-ReviewRuntime $desktop
         # Mirror the installed dsh.cmd without a command interpreter.
         $start.FileName = Join-Path $desktop 'DeepSeek Harness.exe'
         $start.Environment['ELECTRON_RUN_AS_NODE'] = '1'
@@ -75,16 +91,23 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
         $errors = $process.StandardError.ReadToEndAsync()
         if (!$process.StandardInput.WriteAsync($InputText).Wait(10000)) { throw 'DSH 输入超时' }
         $process.StandardInput.Close()
-        $limit = if ($Options -eq '--dump-config') { 90000 }
+        $limit = if ($dump) { 90000 }
             elseif ($RecoveryProbe -and !$direct) { 1 }
             elseif ($Probe) { 90000 } else { 600000 }
         if (!$process.WaitForExit($limit)) {
-            if ($Options -eq '--dump-config' -or ($Probe -and !$RecoveryProbe)) { throw 'DSH 配置或探针超时' }
+            if ($dump -or ($Probe -and !$RecoveryProbe)) { throw 'DSH 配置或探针超时' }
             throw [TimeoutException]::new("DSH 审查超时（$limit ms）")
         }
         if ($process.ExitCode -ne 0) {
             if ($errors.Result -match 'MISSING_CREDENTIAL') { throw 'DSH 缺少本机认证' }
-            throw "DSH 调用失败，退出码 $($process.ExitCode)"
+            $category = switch -Regex ($errors.Result) {
+                'ptcRuntime|startup failed|required plugin' { 'startup'; break }
+                'ECONN|ETIMEDOUT|ENOTFOUND' { 'network'; break }
+                '401|403|UNAUTHORIZED' { 'authorization'; break }
+                '429|RATE_LIMIT' { 'rate-limit'; break }
+                default { 'unknown' }
+            }
+            throw "DSH 调用失败，退出码 $($process.ExitCode) ($category)"
         }
         $output.Result.TrimEnd()
     } finally {
@@ -104,12 +127,14 @@ function Invoke-IsolatedReview([bool]$direct, [string]$packet) {
 $scratch = [IO.Directory]::CreateTempSubdirectory('MikuReview-')
 try {
     # 仅略过标明补丁绝对路径的 CLI 注释。版本或插件变动后须重新审核隔离设置。
+    $approvedStamp = Assert-ReviewRuntime $desktop
     $config = Invoke-ReviewProcess '--dump-config' ''
     $normalized = (($config -split '\r?\n') | Where-Object { $_ -notmatch '^# ==' }) -join [char]10
     $stamp = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($normalized)))
-    if ($stamp -cne '579A557AF6ACCA23EDBD26D83805CF0FC1A4FEB370C817384630BA3D9468E91A') {
+    if ($stamp -cne $approvedStamp) {
         throw 'DSH 隔离配置未核准，停止发送'
     }
+    if ($CheckConfig) { return 'PASS DSH configuration' }
     if (!$Probe) { Assert-ReviewRevision }
     $reply = Invoke-ReviewProcess '--permission-mode read-only --approval-policy never -' $packet
     if ($Probe) {

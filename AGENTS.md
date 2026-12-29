@@ -15,8 +15,10 @@ Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/rel
 
 ## 跨 Agent 调用与交接
 
+- 每批任务按 [miku-clients](.agents/skills/miku-clients/SKILL.md) 区分客户端、模型和桌面会话。产品预检自动盘点本机版本与已核验的 DSH 配置。规则维护手动执行同一盘点，便于在未知版本时修复。独立复测可使用当前客户端已授权的隔离执行器，记录真实执行方，不把只读复核当作测试派单。
+
 - 不猜 CLI、可执行路径、模型或 provider；`.team/work.ps1 -Agent` 只是身份与分支标签，不是启动器。跨 App 调用只用本文件、[自动交接](.team/relay/auto-handoff.md)、[分工与辅助入口](.team/relay/pilot.md)和[接力手册](.team/relay/README.md)中已核实的入口；不另建调度器、MCP 或第三方路由插件。
-- 入口以本机只读探测为准。MiniMax Code 桌面会话当前无已验证自动入口，保持人工 GUI；官方独立 CLI（`@minimax-ai/code` 的 `mcode exec`/ACP）在本机尚未安装验证，不得直接写入或使用自动入口；其官方 API 只按[分工](.team/relay/pilot.md)用于 M4 视觉审查，不等于 Agent 交接。DSH 自动续跑与只读审查分别按[自动交接](.team/relay/auto-handoff.md)和 [review.md](.team/relay/review.md)执行，不改隔离模板指纹。
+- 入口以本机只读探测为准。MiniMax Code 桌面会话当前无已验证自动入口，保持人工 GUI；官方独立 CLI（@minimax-ai/code 0.9.3）已在 pc-b 按 miku-clients 验证固定互调探针，仅开放已核验范围，不派发写入任务，不反向调用 Codex；其官方 API 只按[分工](.team/relay/pilot.md)用于 M4 视觉审查，不等于 Agent 交接。DSH 自动续跑与只读审查分别按[自动交接](.team/relay/auto-handoff.md)和 [review.md](.team/relay/review.md)执行，不改隔离模板指纹。
 - 仅 DSH 正式只读审查的进程等待超时允许按 [review.md](.team/relay/review.md) 自动缩包并切换独立隔离会话一次。备用回包校验后由 owner 自动复验并接续原 PR，无需用户触发。其他入口失败一次即停：保留原始错误并写入交接文档或 PR；缺凭据、未登录、找不到入口、权限不足、配置指纹不符或协议不兼容时，不换命令、模型、provider 或 App 重试。
 - pc-a 的本机入口表、只读探测命令与故障记录见 `D:\agent\dsh\AGENT-HANDOFF.md`；其他设备按本机实测，不照抄绝对路径。探测只用于确认入口，不替代仓库的预检、自动交接或审查流程。
 

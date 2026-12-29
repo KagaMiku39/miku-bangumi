@@ -93,3 +93,11 @@
 
 # 插件测试依赖只装在本机，不入 Git。
 **/node_modules/
+
+!/.team/relay/clients.ps1
+!/.agents/skills/miku-clients/
+/.agents/skills/miku-clients/*
+!/.agents/skills/miku-clients/SKILL.md
+!/.agents/skills/miku-clients/agents/
+/.agents/skills/miku-clients/agents/*
+!/.agents/skills/miku-clients/agents/openai.yaml
