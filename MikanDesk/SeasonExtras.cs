@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 partial class Desk {
     static readonly Regex BonusMarker=new(
-        @"(?ix)(?:\[|【|\s-\s)(?:(?<kind>OVA|OAD|SP|特典|特别篇|特別篇|(?:NC)?OP(?:[_ ]?ED)?|(?:NC)?ED)[ _.-]*(?<num>\d{0,2})|(?:第\s*|EP?\s*)?(?<half>[0-9]{1,3}\.5)(?:话|話|集)?(?:/NCOPED_[0-9]{1,2})?)(?:\]|】|(?=\s|$))",
+        @"(?ix)(?:\[|【|\s-\s)(?:(?<kind>OVA|OAD|SP|特典|特别篇|特別篇|(?:NC)?OP(?:[_ ]?ED)?|(?:NC)?ED)[ _.-]*(?<num>\d{0,2})|(?:第\s*|EP?\s*)?(?<half>[0-9]{1,3}\.5)(?:话|話|集|回)?(?:v[0-9])?(?:/NCOPED_[0-9]{1,2})?)(?:\]|】|(?=\s|$))",
         RegexOptions.CultureInvariant);
     internal static (string Label,int Score)? ExtraTag(AliasIndex index,string title){
         if(title.Length>512)return null;
@@ -15,9 +15,9 @@ partial class Desk {
         // Reuse the episode classifier for season, language and resolution only.
         // A music-only extra does not require subtitles. Never publish the dummy episode.
         string suffix=title[(m.Index+m.Length)..];
-        // A separate two-digit track tag is also used for OP/ED releases.
+        // A separate number identifies the bonus, e.g. [OVA][01].
         var track=Regex.Match(suffix,@"^\s*\[([0-9]{1,2})\]");
-        if(music&&track.Success&&m.Groups["num"].Length==0){
+        if(kind.Length>0&&track.Success&&m.Groups["num"].Length==0){
             tag+=track.Groups[1].Value.TrimStart('0');
             suffix=suffix[track.Length..];
         }

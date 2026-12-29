@@ -98,6 +98,13 @@ static partial class DesktopTests {
                 Check(Desk.ParseNyaa(bonusIndex,rss).Count==0&&Desk.ParseNyaa(bonusIndex,rss,extrasOnly:true).Single() is
                     {Episode:0,ExtraLabel:not null},"extras only via supplement feed "+tag);
             }
+            foreach(string kind in new[]{"OVA","OAD","SP","特典"}){
+                string separate=$"[G] 月光旅人 [{kind}][01][1080p]";
+                Check(Desk.ExtraTag(bonusIndex,separate+"[CHS]")?.Label==kind+"1"&&
+                    Desk.ExtraTag(bonusIndex,separate)==null,"separate bonus number requires subtitles "+kind);
+            }
+            foreach(string half in new[]{"第2.5回","2.5v2"})
+                Check(Desk.ExtraTag(bonusIndex,$"[G] 月光旅人 - {half} [1080p][CHS]")?.Label=="2.5","half variant "+half);
             Check(Desk.ExtraOrder(null)<Desk.ExtraOrder("OVA")&&Desk.ExtraOrder("特典")<Desk.ExtraOrder("NCOP")&&Desk.ExtraOrder("OP")<Desk.ExtraOrder("ED"),"bonus playback order");
             Check(Desk.ExtraTag(bonusIndex,"月光旅人 [OP][01][1080p][CHS]")?.Label=="OP1"&&
                 bonusIndex.Analyze("月光旅人 [OP][01][1080p][CHS]").episode==0,"separate track is not an episode");
