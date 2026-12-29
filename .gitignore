@@ -101,3 +101,18 @@
 !/.agents/skills/miku-clients/agents/
 /.agents/skills/miku-clients/agents/*
 !/.agents/skills/miku-clients/agents/openai.yaml
+
+# REQ-048 shared client only. No local endpoint configuration, prompts or results.
+!/.team/relay/local-llm.ps1
+!/.agents/skills/local-llm-api/
+/.agents/skills/local-llm-api/*
+!/.agents/skills/local-llm-api/SKILL.md
+!/.agents/skills/local-llm-api/agents/
+!/.agents/skills/local-llm-api/scripts/
+!/.agents/skills/local-llm-api/references/
+/.agents/skills/local-llm-api/*/*
+!/.agents/skills/local-llm-api/agents/openai.yaml
+!/.agents/skills/local-llm-api/scripts/invoke.ps1
+!/.agents/skills/local-llm-api/references/usage.md
+!/.agents/skills/local-llm-api/references/decision.md
+!/Tests/LocalLlm/test_local_llm.py
