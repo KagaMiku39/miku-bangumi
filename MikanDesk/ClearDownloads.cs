@@ -50,7 +50,7 @@ partial class Desk {
                 .Select(j=>j.Hash).Distinct().ToArray();
             if(hashes.Length==0){status.Text="所选项没有内置下载任务。";return;}
             await client.PauseSet(hashes,stop);
-            prefs.Resume.ExceptWith(hashes);prefs.Save();
+            if(!Paused){prefs.Resume.ExceptWith(hashes);prefs.Save();}
             await RefreshControlsAfterChange(hashes,stop);
             status.Text=$"已{(stop?"暂停":"开始")} {hashes.Length} 项下载";
         }catch(Exception ex)when(CleanupError(ex)){status.Text="任务操作失败 · "+Sync.Explain(ex);}

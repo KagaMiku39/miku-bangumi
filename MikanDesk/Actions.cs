@@ -118,6 +118,7 @@ partial class Desk{
             if(yes.Contains(e.Key)&&Stopped(t))startItems.Add(e.Hash);
         }
         if(pauseItems.Count>0)await client.PauseSet(pauseItems,true);
+        if(Paused)return;
         if(startItems.Count>0)await client.PauseSet(startItems,false);
         SavePlan(eps,yes,rules);
         int fail=0,added=0;long space=new DriveInfo(Path.GetPathRoot(Host.Root)!).AvailableFreeSpace-(20L<<30)-tasks.Values.Sum(x=>x.amount_left);
@@ -204,6 +205,7 @@ partial class Desk{
         _=Work(async()=>{
             int sent=0,failed=0;
             foreach(var j in selected){
+                if(BlockedByPause())return;
                 try{
                     if(tasks.TryGetValue(j.Hash,out var t)&&t.progress==1)continue;
                     if(target==null){if(!state.ExternalJobs.ContainsKey(j.Hash))continue;await ReturnJob(j,t);}

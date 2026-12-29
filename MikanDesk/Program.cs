@@ -89,9 +89,9 @@ partial class Desk:Form{
         pause.Text=changingPause?(resuming?"继续中":"暂停中"):Paused?"继续全部":"全部暂停";
         pause.Symbol=Paused?"\uE768":"\uE769";
         pause.Danger=!Paused;
-        pause.Enabled=!strict&&!changingPause&&!working&&(Paused||canPause);
+        pause.Enabled=!strict&&!changingPause&&(Paused?!working:canPause);
         pause.AccessibleName=pause.Text;
-        pause.AccessibleDescription=strict?StrictHint:changingPause||working?"正在处理任务，请稍候。":
+        pause.AccessibleDescription=strict?StrictHint:changingPause||Paused&&working?"正在处理任务，请稍候。":
             Paused?"恢复内置下载和计划，按原开关恢复自动同步。":!canPause?"没有正在进行的下载或自动同步。":
             "暂停内置传输、下载计划和同步。外部任务请在对应客户端暂停。";
         refresh.Enabled=!strict&&!Paused&&!changingPause&&!working&&!busy&&!directWorking&&!directPlanning;
@@ -102,7 +102,7 @@ partial class Desk:Form{
         syncButton.AccessibleDescription=strict?StrictHint:Paused?"已随全部暂停锁定，继续全部后恢复原设置。":"定时检查追番更新，关闭后仍可立即同步";
         if(strict||Paused){
             activityLabel.Text=strict?"严格暂停 · 见设置":pausePending?"暂停未确认 · 将重试":changingPause?pause.Text:"已全部暂停";
-            counts.Text=prefs.AutoSync?"自动同步已停":"自动同步已关闭";
+            counts.Text=prefs.AutoSync?"自动同步已挂起":"自动同步已关闭";
         }
     }
     void UpdateHead(){

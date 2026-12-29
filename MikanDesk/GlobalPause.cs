@@ -31,7 +31,7 @@ partial class Desk {
     }
     async Task ToggleDownloads(bool resumeOnly=false,bool? requestStop=null){
         bool stop=!resumeOnly&&(requestStop??!Paused);
-        if(changingPause||working||!stop&&!Paused)return;
+        if(changingPause||!stop&&(!Paused||working))return;
         if(!stop&&(prefs.StrictPause||proxyConflict)){status.Text=StrictHint;return;}
         changingPause=true;resuming=!stop;
         try{
@@ -44,6 +44,13 @@ partial class Desk {
                 prefs.Save();
             }
             if(entering||stop&&pausePending)state.Save();
+            // An already accepted batch owns its mutation. Leave the gate closed
+            // and let the clock enforce it as soon as that operation releases it.
+            if(stop&&working){
+                pausePending=true;
+                status.Text="已停止派单，正在等待当前操作完成。";
+                return;
+            }
             sessionConfirmed=false;
             UpdateHead();
             await directSubmission.WaitAsync();
@@ -58,7 +65,12 @@ partial class Desk {
                 if(!stop){
                     state.DownloadsPaused=false;
                     try{state.Save();}catch{state.DownloadsPaused=true;throw;}
-                    prefs.Resume.Clear();prefs.Save();
+                    if(prefs.Resume.Count>0){
+                        prefs.Resume.Clear();
+                        // The persisted gate is already open. A stale legacy set
+                        // is inert and cleared before the next pause.
+                        try{prefs.Save();}catch(Exception ex){Sync.Note("清理恢复记录失败 · "+Sync.Explain(ex));}
+                    }
                     if(prefs.AutoSync){next=DateTime.MinValue;initialFollowCheck=true;}
                     status.Text=prefs.AutoSync?"已继续 · 将补查更新":"已继续 · 自动同步已关闭";
                 }else if(pausePending||requestStop==null)status.Text="已全部暂停 · 外部任务请在对应客户端暂停";
@@ -70,7 +82,7 @@ partial class Desk {
             Sync.Note(status.Text+" · "+Sync.Explain(ex));
         }finally{
             changingPause=false;
-            pauseRetry=Environment.TickCount64+15000;
+            pauseRetry=working||!stop&&pausePending?0:Environment.TickCount64+15000;
             nextView=DateTime.MinValue;
             if(!IsDisposed&&!quit){UpdateHead();Render();}
         }
@@ -85,6 +97,8 @@ partial class Desk {
             }
             if(Loading())throw new InvalidOperationException("下载器尚未加载完毕");
         }
+        // Trial candidates are stop-only on legacy qB. Their receipt and
+        // ownership are not verified until DirectSwitchEngine.Reconcile.
         var candidates=state.DirectSwitches.Values.Where(s=>s.Phase!=DirectSwitchPhase.Switched).Select(s=>s.NewJob);
         var select=state.Jobs.Values.Concat(stop?candidates:[]).Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&
             (stop?Active(t):Stopped(t)&&ShouldResume(t,prefs.Resume))).Select(j=>j.Hash).Distinct().ToArray();

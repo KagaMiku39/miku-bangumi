@@ -48,7 +48,7 @@ partial class Desk {
                 d.SetTheme(night);
                 d.ClientSize=new(d.LogicalToDeviceUnits(MinWidth),d.LogicalToDeviceUnits(MinHeight));
                 d.ArrangeWindow();d.Render();Application.DoEvents();
-                DesktopTests.Check(d.counts.Text=="自动同步已停"&&d.activityLabel.Text=="已全部暂停"&&d.pause.AccessibleName=="继续全部"&&
+                DesktopTests.Check(d.counts.Text=="自动同步已挂起"&&d.activityLabel.Text=="已全部暂停"&&d.pause.AccessibleName=="继续全部"&&
                     d.refresh.Right<d.pause.Left&&d.activityLabel.Bottom<=d.speed.Top&&d.counts.Bottom<=d.modes[0].Top&&
                     new Control[]{d.pause,d.refresh,d.activityLabel,d.counts}.All(c=>TextRenderer.MeasureText(c.Text,c.Font).Width<c.Width),
                     $"pause controls fit {d.DeviceDpi} DPI dark={night}");
@@ -81,6 +81,13 @@ partial class Desk {
             DesktopTests.Check(d.prefs.Resume.Count==2,"individual stop cannot erase legacy resume set");
             poll.SessionApi=true;Await(d.ToggleDownloads());
             DesktopTests.Check(!d.Paused&&poll.Queue.Take(2).All(Active)&&poll.Queue.Skip(2).SequenceEqual(original.Skip(2)),"legacy pause survives upgrade without touching stopped or failed jobs");
+            d.working=true;d.UpdateHead();posts=poll.SessionPosts;
+            DesktopTests.Check(d.pause.Enabled,"pause remains available during a batch");
+            Await(d.ToggleDownloads());
+            DesktopTests.Check(d.Paused&&d.pausePending&&State.Read().DownloadsPaused&&poll.SessionPosts==posts,"accept pause before batch finishes without concurrent mutations");
+            d.working=false;Await(d.EnforcePause());
+            DesktopTests.Check(poll.SessionPaused&&!d.pausePending&&poll.SessionPosts==posts+1,"enforce deferred pause after batch");
+            Await(d.ToggleDownloads());
             d.state.Jobs.Clear();d.tasks.Clear();poll.Queue.Clear();
             DirectPlanStore.Data.Active=true;d.UpdateHead();
             DesktopTests.Check(d.pause.Enabled,"running plan alone permits pause");DirectPlanStore.Data.Active=false;
