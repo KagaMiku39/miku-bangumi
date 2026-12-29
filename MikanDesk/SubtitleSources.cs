@@ -11,7 +11,7 @@ partial class Desk {
     // Only compare an explicit first-season alias from the verified animation.
     // Exclude extras, packs and conflicting resolutions, even with an exact subtitle.
     internal static int ForeignEpisode(string title,string[] names){
-        if(title.Length>420||title.Any(char.IsControl)||!Regex.IsMatch(title,@"(?i)(?<!\d)1080p(?!\d)")||
+        if(title.Length>420||Feed.BonusTitle(title.Normalize(NormalizationForm.FormKC))||title.Any(char.IsControl)||!Regex.IsMatch(title,@"(?i)(?<!\d)1080p(?!\d)")||
             Regex.IsMatch(title,@"(?i)2160|1440|4320|\b[48]k\b|合集|全集|简|繁|(?<![a-z])(?:chs|cht|jpsc|jptc|zh|ncop|nced|movie|batch|ova|special|dubbed|trailer|recap)(?![a-z])"))return 0;
         string stem=VideoStem(title);
         if(SubtitleCatalog.Key(stem) is not {Season:1} key)return 0;

@@ -2,20 +2,31 @@ using System.Text.RegularExpressions;
 
 partial class Desk {
     static readonly Regex BonusMarker=new(
-        @"(?ix)(?:\[|【|\s-\s)(?:(?<kind>OVA|OAD|SP|特典|特别篇|特別篇|(?:NC)?OP(?:[_ ]?ED)?|(?:NC)?ED)[ _.-]*(?<num>\d{0,2})|(?<half>\d{1,3}\.5)(?:/[^]]{1,70})?)(?:\]|】|(?=\s|$))",
+        @"(?ix)(?:\[|【|\s-\s)(?:(?<kind>OVA|OAD|SP|特典|特别篇|特別篇|(?:NC)?OP(?:[_ ]?ED)?|(?:NC)?ED)[ _.-]*(?<num>\d{0,2})|(?:第\s*|EP?\s*)?(?<half>[0-9]{1,3}\.5)(?:话|話|集)?(?:/NCOPED_[0-9]{1,2})?)(?:\]|】|(?=\s|$))",
         RegexOptions.CultureInvariant);
     internal static (string Label,int Score)? ExtraTag(AliasIndex index,string title){
         if(title.Length>512)return null;
+        title=title.Normalize(System.Text.NormalizationForm.FormKC);
         var m=BonusMarker.Match(title);
         if(!m.Success||m.NextMatch().Success||!index.MatchesStem(title[..m.Index]))return null;
         string half=m.Groups["half"].Value,kind=m.Groups["kind"].Value.ToUpperInvariant().Replace("_","").Replace(" ","");
         bool music=kind.Contains("OP")||kind.EndsWith("ED",StringComparison.Ordinal);
-        string tag=half!=""?half:kind+m.Groups["num"].Value.TrimStart('0');
+        string tag=half!=""?int.Parse(half[..^2])+".5":kind+m.Groups["num"].Value.TrimStart('0');
         // Reuse the episode classifier for season, language and resolution only.
         // A music-only extra does not require subtitles. Never publish the dummy episode.
-        string normalized=title[..m.Index]+"[01]"+title[(m.Index+m.Length)..];
-        var a=index.Analyze(normalized+(music?" [CHS]":""));
+        string suffix=title[(m.Index+m.Length)..];
+        if(Regex.IsMatch(suffix,@"(?i)(?:[\[【(]|第|\bEP?|S\d{1,2}E|\s-\s)\s*\d{1,3}(?=v\d|[\s\]】)话話集]|$)"))return null;
+        string normalized=title[..m.Index]+"[01]"+suffix;
+        if(music)normalized=normalized.Replace("无字幕","").Replace("無字幕","")+" [CHS]";
+        var a=index.Analyze(normalized);
         return a.episode==1?(tag,a.score):null;
+    }
+    internal static bool HasExtra(State s,string id,string label){
+        string prefix=id+"-extra-";
+        if(s.Jobs.ContainsKey(prefix+label))return true;
+        // Older jobs retained leading zeros on fractional episode labels.
+        return label.EndsWith(".5",StringComparison.Ordinal)&&
+            s.Jobs.Keys.Any(k=>k.StartsWith(prefix,StringComparison.Ordinal)&&k[prefix.Length..].TrimStart('0')==label.TrimStart('0'));
     }
     bool ConfirmExtras(DirectSubscription sub){
         using var f=Dialog("补充下载",464,178);
@@ -97,7 +108,7 @@ partial class Desk {
             foreach(var group in rows.Where(x=>x.Seeders>0&&x.Size is >0 and <=2147483648).GroupBy(x=>x.ExtraLabel)){
                 var r=group.OrderByDescending(InitialUtility).First();
                 string key=id+"-extra-"+r.ExtraLabel;
-                if(state.Jobs.ContainsKey(key)||DirectSwitchPolicy.Used(state,tasks.Values,r.Hash))continue;
+                if(HasExtra(state,id,r.ExtraLabel!)||DirectSwitchPolicy.Used(state,tasks.Values,r.Hash))continue;
                 if(!Allowed())return;
                 byte[] seed=await DirectHttp.GetByteArrayAsync(r.TorrentUrl,timeout.Token);
                 var meta=TorrentGuard.Inspect(seed,r.Hash);
