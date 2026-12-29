@@ -156,6 +156,8 @@ pc-b 冻结提交 Release 构建零警告零错误。Verify.ps1 的 ASS、SRT �
 
 **离线复核、口径固定与一处暂停状态修复；实网对比待用户另行确认范围。** 2026-12-29 在 main `d7cbfe3` 复核并修复：`UpdateDownloadControls` 的恢复按钮原在 `Paused&&!running&&HasDownloadWork()` 时显示；全局暂停后逐个“暂停所选”会把对应 hash 移出 `prefs.Resume`，但 `HasDownloadWork()` 仍为真，按钮继续显示可点击的“继续下载”而点击只清全局暂停、不恢复任何任务。现仅 `Paused&&!running&&prefs.Resume.Count>0&&HasDownloadWork()` 时显示恢复按钮（完成/无法恢复的任务不会留下可点击的“继续下载”）；`PauseConsistencyTests` 2 项断言覆盖（全局暂停记录两个运行任务；恢复集合清空后按钮禁用且不再称“继续下载”）。Desktop 全量 1391 项通过（原 1389 + 2 项断言，`req022-green.log`）；`MikanDesk` 与 Desktop 测试工程 Release 构建均为 0 警告 0 错误（`req022-build.log`）。`--opening-check background/first` 均 exit 0：静默启动保持隐藏、首次/重开无白块（`req022-opening.log` 本机忽略；该探针早于 9565c5b 的暂停条件修改与之后一行补充，仅覆盖启动/重开，暂停条件由全量测试覆盖）。已离线核对：内置下载器暂停/继续只处理 hash 与目录匹配且非 `ExternalJobs` 的任务；全局暂停保留单独暂停任务、qB 重启后按真实运行态显示并可再次暂停、手动同步只恢复全局暂停任务；无可暂停项时按钮置灰、空暂停不生效；自动同步开关只停自动同步/自动追更，手动/F5 不受限；严格暂停会暂停内置活跃任务并拦截添加/启动/源查询，不影响外部程序；迅雷/比特彗星三条路径——自动/批量（只用已校验种子，登记 `ExternalJobs` 后不轮询/暂停/重试/校验外部任务；仅内置 qB/已记录去重，不查询外部客户端既有任务）、手动“外部下载…”（`ClientHandoff` 只复制磁链/目录/导出 TXT 且不改内置队列）、受管“换下载器…”（停止→备份/Relocate→外部发送→`ExternalJobs`→失败回滚，可由 `ReturnJob` 换回内置；qB 备份任务仍显示“备份 X% · 外部”但不参与内置控制）。测量口径（同资源/同网络/同限速并发、至少 3 轮交替、元数据等待/首字节/稳定区间吞吐/完成时间/上传/失败分开、脱敏原始样本、不以单次峰值验收）与外部控制边界见 [速度对比与外部下载器边界](workbench/docs/speed-and-external.md)。**未做**真实四客户端速度/并发/上传/失败对比，未启动真实 qB 全链路/迅雷/比特彗星，未部署安装版、未改网络或账号；真实资源、时段、流量额度与调用已安装外部客户端需用户另行确认范围。取得样本前保留“真实表现待验”，不宣称更快。
 
+2026-12-30 用户反馈暂停/同步/自动同步语义混乱，另列 REQ-050 统一控制；本条中「无可暂停项应置灰」及全局暂停按钮的现行细则由 REQ-050 修订，其余内置 qB 边界与测试记录保留。
+
 ## REQ-023 断网、代理和隐私
 2026-12-28 pc-b，基线 eae283a，代码与隔离验收 371cda5，[PR #45](https://github.com/KagaMiku39/miku-bangumi/pull/45)（合并状态以 GitHub 为准），未部署。[路径、实验及回退](workbench/docs/network-recovery.md)。已复现回环可用时把 qB 未监听计入不限速样本，已修复并加入 Windows 切网重采样、计划计时保护、临时检索故障退避和严格暂停。默认分流与显式代理故障、重启保留暂停通过隔离验证。实际断网原因、热点负载、DHT 与 VPN 出口待实机核实，保留原限额。Release 构建通过，Desktop 1338、Downloader 41、SwitchRecovery 54、Feed 49、SiteGate、TorrentGuard 171 通过。回收站符号链接仍缺权限。
 
@@ -385,4 +387,89 @@ REQ-040 [DSH 只读辅助审查](relay/review.md) 已接通。pc-b 复用原生 
 
 隔离运行 Desktop 测试并更新固化旧普通模式选中行为的用例（如 `LibraryManageTests`、`CalendarDownloadTests`、`LocalLibraryBoundaryTests`、`DesktopTests`）；新增断言覆盖普通模式无残留选中、批量模式仍可选、「下载计划」作用域与右键单部目标不写回 `picked`。仅 worktree、临时目录与合成数据，不访问真实用户数据、真实网络或安装版。
 
+### 交互调研（2026-12-30，只读核对固定版本源码/文档）
+
+- **Radarr v7.2.0**（[MovieIndexPoster.tsx](https://github.com/Radarr/Radarr/blob/214e453efb4a88e269bf61332b511b98c760efba/frontend/src/Movie/Index/Posters/MovieIndexPoster.tsx#L147-L219)、[选择模式按钮](https://github.com/Radarr/Radarr/blob/214e453efb4a88e269bf61332b511b98c760efba/frontend/src/Movie/Index/Select/MovieIndexSelectModeButton.tsx#L16-L24)、[PR #11187](https://github.com/Radarr/Radarr/pull/11187)）：普通模式海报是链接，单击进电影页；只有「Edit Movies」选择模式下单击才切换选中、Shift 连选，退出模式先 `reset` 清空选择。普通浏览不保留选中。
+- **AutoBangumi 4.0.2**（[bangumi.vue](https://github.com/EstrellaXD/Auto_Bangumi/blob/84f93f64598d630c09f6fd705c79584fb9deb96d/webui/src/pages/index/bangumi.vue#L103-L110)、[种子列表](https://github.com/EstrellaXD/Auto_Bangumi/blob/84f93f64598d630c09f6fd705c79584fb9deb96d/webui/src/components/ab-torrent-list-page.vue#L107-L126)）：番剧卡片点击打开信息/规则弹窗，无选中态；批量选择只在独立的种子列表页（该页本来就是管理工作台，行点击=选中），每次载入清空。
+- **ani-rss v4.1.7**（[卡片](https://github.com/wushuo894/ani-rss/blob/74ef25d441efc21052f0f368268f597538f195d0/ani-rss-ui/src/view/home/AniCoverView.vue#L198-L203)、[订阅管理](https://github.com/wushuo894/ani-rss/blob/74ef25d441efc21052f0f368268f597538f195d0/ani-rss-ui/src/view/home/ManageView.vue#L116-L124)）：卡片点击直接进播放/详情；批量操作在独立「订阅管理」弹窗，表格复选框常驻并显示已选数，筛选变化、重新拉取、打开时清空选择。与米库「批量管理」同构。
+- **Jellyfin Web 12.4**（[cardBuilder.js](https://github.com/jellyfin/jellyfin-web/blob/c873becac502a58e588b21a5e221faae63d52b03/src/components/cardbuilder/cardBuilder.js#L873)、[multiSelect.js](https://github.com/jellyfin/jellyfin-web/blob/c873becac502a58e588b21a5e221faae63d52b03/src/components/multiSelect/multiSelect.js#L401-L417)）：卡片本身是链接进详情；右键「Select」或约 550ms 长按进入多选，进入后点击改为切换选中，关闭或离开页面清空。
+- **Immich v4.0.1**（[Thumbnail.svelte](https://github.com/immich-app/immich/blob/9fb8ce76f51f86d7d84e876dc7628e8fc3f00278/web/src/lib/components/assets/thumbnail/Thumbnail.svelte#L395-L417)）：缩略图点击进查看器，复选框只在悬停/已选/候选时出现，离开页面清空；说明常驻复选框并非主流。
+- **qBittorrent WebUI v5.3.2**（[dynamicTable.js](https://github.com/qbittorrent/qBittorrent/blob/5bb766141be56ac2597f5457b99c6129b32514ee/src/webui/www/private/scripts/dynamicTable.js#L136-L184)）：纯管理表，单击行=选中；该页没有「单击打开详情」的语义，不作为番剧卡片页的直接先例。
+- **交互设计资料**：[Material Design 1 · Selection](https://m1.material.io/patterns/selection.html) 建议避免常驻复选框、选择后进入选择模式并在退出/执行操作后清空；[NN/g Bulk Actions](https://www.nngroup.com/videos/bulk-actions-design-guidelines/) 建议显式批量入口、上下文操作栏与清晰计数。
+
+结论：普通模式只做导航、`picked` 仅在「批量管理」期间有效，与 Radarr、Jellyfin、AutoBangumi、ani-rss 的做法一致；不需要常驻复选框或改造现有选中样式。ani-rss 在筛选变化时清空选择，而 REQ-046 现有「筛选隐藏项裁剪并保留选中」是已验收行为；本项不改变批量模式的筛选语义，只要求普通模式不产生/保留选中。若后续想降低批量入口成本，可另评「悬停/键盘焦点复选框」或右键「选择」入口，不阻塞本项。
 UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 high，记录模型/effort/截图/tokens/发现采纳与日志），并做 DSH 独立只读复核与 check/CI 后按流程合并；本需求只整理需求，未实现产品代码、未部署。
+
+## REQ-050 暂停全部、立即同步与自动同步开关的统一控制
+
+2026-12-30 用户报告，P2 待做（有隐式绕行「立即同步/重启」，但不丢数据；关联 REQ-010、REQ-022、REQ-023、REQ-040）。用户观察：顶部按钮有时能暂停、有时灰色不可用；不清楚「暂停下载」到底暂停了什么、为何暂停后找不到恢复入口（按钮变灰、任务仍暂停）。用户认为暂停应是全局的，并同时停止同步；要求理清「暂停下载」「立即同步」「自动同步」三个控件的关系，参考开源下载器与追番工具后给出明确方案。
+
+当前行为（main `c094823` 源码核对）：
+
+- 顶部按钮只在 `HasRunningDownloads()` 或下载计划运行时可点，否则灰色「暂停下载」。点击后暂停内置活跃任务、把 hash 记入 `prefs.Resume`、置 `state.DownloadsPaused=true`；仅当 `Paused && !running && prefs.Resume.Count>0 && HasDownloadWork()` 时显示「继续下载」，其余显示「暂停下载」且可能禁用。
+- 自动同步定时器（个人 RSS `AutoSyncDue` 与直连追番 `DirectSyncDue`）都不检查 `Paused`；暂停时仍会检索，只是不新增任务（`DownloadsPaused` 守卫）。「立即同步」/F5 在全局暂停时会调用 `ToggleDownloads(resumeOnly:true)` 悄悄解除暂停并继续下载。侧栏「自动同步」开关（`prefs.AutoSync`）只停定时器，不暂停正在下载的任务，也不禁用「立即同步」。
+- 可复现死路：全局暂停后，在下载列表右键「暂停所选」或按空格执行 stop，会 `prefs.Resume.ExceptWith(所选 hash)`（即使任务已停）；恢复集合清空后顶部变回禁用的「暂停下载」，单个「继续」提示「请先点顶部『继续下载』」，顶部却无「继续下载」可点，只剩「立即同步」会隐式解除暂停或重启/登录恢复可绕行。
+- 「严格暂停」是另一套网络安全状态（阻止添加、启动、检索和登录恢复，见 REQ-023），与本次的日常「全部暂停」不同。
+
+调研（2026-12-30，只读核对固定版本源码与官方文档）：
+
+- **qBittorrent 5.3.1/5.3.2 把「会话暂停」与「单任务/全部启停」分开**：WebAPI 2.16.2 新增 `POST transfer/pauseSession`、`transfer/resumeSession` 与 `server_state.session_state`（[PR #24269](https://github.com/qbittorrent/qBittorrent/pull/24269)、[transfercontroller.cpp L194–202](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/webui/api/transfercontroller.cpp#L194-L202)、[go-qbittorrent #193](https://github.com/autobrr/go-qbittorrent/pull/193)）；[PR #20757](https://github.com/qbittorrent/qBittorrent/pull/20757) 说明会话暂停保留每个任务各自的 started/stopped 状态，避免「全部开始」把用户单独暂停的任务也启动。这是本次最直接的机制参考：全局暂停应是独立会话状态，不再从 `prefs.Resume` 或任务列表反推。
+- **SABnzbd** 明确区分 Pause（只停下载）与 Pause All（下载、Watched Folder 与 RSS 读取一并停止），`PAUSED_ALL` 会阻止 RSS 执行（[Scheduling](https://sabnzbd.org/wiki/configuration/5.2/scheduling)、[api.py](https://github.com/sabnzbd/sabnzbd/blob/develop/sabnzbd/api.py#L710-L719)）。说明「全局暂停同时停同步」有成熟先例，但必须把范围写清。
+- **AutoBangumi** 顶栏的启动/暂停/重启/关闭控制程序后台任务（RSS 轮询、重命名、日历等），与下载器里逐任务暂停/恢复分开；暂停程序不停止 qB 里已在下载的种子，状态栏显示 running/stopped（[REST API](https://github.com/EstrellaXD/Auto_Bangumi/blob/main/docs/api/index.md)、[context.py L332–367](https://github.com/EstrellaXD/Auto_Bangumi/blob/main/backend/src/module/core/context.py#L332-L367)）。米库选择更进一步的「全部暂停 = 内置传输 + 自动同步一起停」，因此更需要持续状态标识与唯一恢复入口。
+- **ani-rss** 的 RSS 开关只停定时轮询，关闭后手动「刷新」仍直接执行同步（[RSS 设置](https://docs.wushuo.top/config/basic/rss)、[RssTask.java L113–132](https://github.com/wushuo894/ani-rss/blob/main/ani-rss-application/src/main/java/ani/rss/task/RssTask.java#L113-L132)）。这支持保留「自动同步关时立即同步仍可用」，问题只在立即同步不应偷偷解除全局暂停。
+- **Sonarr / Radarr 当前没有全局 Pause all**；在下载客户端暂停不会停 Sonarr 的监控/定时任务，维护者建议用客户端暂停或禁用/重启用下载客户端（[Sonarr #3417](https://github.com/Sonarr/Sonarr/issues/3417)、[#1194](https://github.com/Sonarr/Sonarr/issues/1194)、[Radarr #6457](https://github.com/Radarr/Radarr/issues/6457)）。这是反例：把同步/下载的暂停留给下载器会让用户不知道哪些还在跑，米库应在应用内给出明确总控。
+- **JDownloader** 的 Pause 是「不再启动新下载，等当前任务跑完后停止」，与用户期望的立即停不同（[Pause mode](https://support.jdownloader.org/tr/knowledgebase/article/speed-limit-pause-mode)）；本项采用立即停止内置传输（qB 会话暂停）并立即停自动同步。
+
+参考结论：采用 **SABnzbd 式「全局暂停同时停下载与 RSS/同步」+ qBittorrent 式会话级暂停 + ani-rss 式自动开关与手动操作分离**；不采用 Sonarr/Radarr 式的分散控制。上述仅作行为依据，未复制第三方代码或素材；后续若复用代码/素材须按 REQ-001 另行核对许可。
+
+需求：把「全部暂停」定义成唯一、可见、可恢复的全局状态，三个控件各司其职。
+
+1. **全部暂停（顶部主控件）**
+   - 文案改为「全部暂停」/「继续全部」（或等价明确表述，不再只写「暂停下载」）。「全部暂停」在存在可暂停对象时可用：活动/排队/待续传的内置任务、运行中的下载计划，或已开启自动同步且已绑定追番（含直连订阅）。空闲且自动同步关闭时置灰，但按钮/无障碍说明或相邻提示必须写明原因（例如「没有正在进行的下载或自动同步」），不再无解释灰掉。严格的网络暂停另按第 6 条处理。
+   - 同步或检索进行中也可点「全部暂停」：立即进入全局暂停、停止后续派单与新检索，不等整轮检索结束；正在写入的原子步骤允许收尾，不能丢任务或状态。
+   - 点击后：暂停米库管理的内置传输与所有活跃下载计划；阻止新的自动/手动派单；停止自动同步定时器（个人 RSS 与直连追番）及后续自动换源、自动升级等后台自动下载流程；保留任务、进度、种子、订阅、待处理意图与已完成文件。不控制外部下载器（沿用现有边界），说明中注明外部任务需在对应客户端暂停。
+   - 暂停时页面有持续可见状态（不只一闪而过的状态栏）：如顶部持久标签「已全部暂停 · 下载已停 · 自动同步已停」（自动同步开关为关时写「自动同步已关闭」），按钮无障碍说明与实际范围一致；刷新、切页、重启后仍能看见。
+2. **继续全部（恢复入口）**
+   - 暂停状态下「继续全部」始终可用（仅严格暂停要求先到设置核实、或正在执行全局切换的极短瞬间除外），不得再依赖 `prefs.Resume`、活跃任务或 `HasDownloadWork()`；即使任务全部完成、被逐个暂停或恢复集合为空，也必须能点并清除全局暂停。
+   - 恢复只还原此前逻辑上仍处于运行/排队的内置任务；全局暂停前已单独暂停的任务保持暂停，不因恢复而启动（见第 5 条的 qB 会话暂停说明）。恢复后清除全局暂停状态；若自动同步开关为开，则恢复定时同步并尽快补一次检查（沿用去重/不补旧集规则），无需再点；若开关为关，只恢复下载，不自动开启定时同步。
+   - 保留既有「开机自启并继续下载」：开启时登录可恢复全局暂停前运行的任务；手动启动保持暂停并显示「继续全部」；重启保留暂停状态。
+3. **立即同步（手动）**
+   - 未全局暂停时随时可点（自动同步开/关均可），只执行一次同步；不改变自动同步开关，也不改变下载暂停状态。
+   - 全局暂停中置灰禁用，并在按钮提示/无障碍说明及 F5 反馈中写明「已全部暂停，请先点『继续全部』」；不执行同步、不得暗自解除暂停。唯一恢复入口是「继续全部」。移除 `RefreshAll` 中借手动同步恢复全局暂停的副作用。
+4. **自动同步（侧栏开关）**
+   - 仍是持久偏好，只控制后台定时检查（个人 RSS + 直连追番）；关闭不会暂停当前下载，手动「立即同步」在未全局暂停时仍可用。
+   - 全局暂停中开关保留保存值并显示「已随全部暂停暂停」，不可切换（禁用并有原因说明）；「继续全部」后恢复原值；若原为开则安排补查，若原为关则保持关闭。开关切换不得改动全局暂停状态或任务恢复集合。
+5. **会话级暂停、逐任务操作与旧状态兼容**
+   - 内置 qB 5.3.1 已提供 WebAPI 2.16.2 的 `transfer/pauseSession` / `transfer/resumeSession` 与 `server_state.session_state`；优先用它们实现全局暂停，并以 `sync/maindata` 的 `server_state.session_state` 读回确认。会话暂停保留每个任务自己的 started/stopped 状态，不再用逐任务 `torrents/stop` 模拟全局暂停，也不再用 `prefs.Resume` 决定按钮是否出现；qB 重启/崩溃后若米库仍处于全局暂停，应在引擎就绪后重新 `pauseSession` 并核对。失败或无法确认时显示「暂停未确认」并保留重试，不把界面伪装成已暂停。
+   - 兼容降级：若引擎版本不提供该接口或调用返回不支持，则回退到现有逐任务暂停并记录原活动任务集合；无论哪种路径，「继续全部」入口都不得依赖该集合。旧版本留下的 `DownloadsPaused=true` + `prefs.Resume` 现场在升级后仍可恢复（用旧集合恢复任务并清除暂停），不丢任务；`state.DownloadsPaused`、`prefs.Resume`、`prefs.AutoSync` 等持久化字段保持向后兼容，不迁移/清空用户数据。
+   - 全局暂停中，下载列表/托盘/快捷键的「开始」「暂停所选」及全局暂停前已存在任务的逐任务恢复不得解除全局暂停，也不得改写全局暂停依据；统一禁用并提示「已全部暂停，请先点『继续全部』」（或在保持暂停的前提下给出明确说明）。手动添加磁链/合集/选集下载、追番并下载、启动下载计划等会派单的操作同样不执行、不解除暂停并提示先「继续全部」；只查看/编辑计划、取消追番、打开目录、播放已下载文件等不派单操作不受影响。自动同步在暂停期间不新增任务；恢复后的补查按既有去重规则，不重复下载。
+6. **严格暂停（网络与代理）**
+   - 与「全部暂停」保持两个不同概念：严格暂停继续走设置/网络核实，阻止联网与下载；界面明确显示「严格暂停 · 见设置」并解释为何暂不能继续；解除严格暂停不自动恢复下载，之后通过「继续全部」恢复。不得把严格暂停混称为「暂停下载」。
+
+验收：隔离桌面测试覆盖：
+
+- 全局暂停时 `AutoSyncDue`/`DirectSyncDue` 不触发，同步检索、自动新增、计划推进均不发生；恢复后按开关恢复并补查；自动同步关时手动同步仍可用且不改变下载暂停状态。
+- 「全部暂停」在活动任务、运行中计划、自动同步开启已绑定、正常/同步检索进行中均可触发；空闲且自动同步关时禁用并给出可读原因；暂停后「继续全部」始终可用（含任务全部完成、恢复集合为空、逐任务暂停/开始、托盘/空格、qB 重启等场景）。
+- 全局暂停下「立即同步」/F5 不执行、不解除暂停并说明先「继续全部」；自动同步开关在暂停中不可切换但保留原值，恢复后按原值生效。
+- 使用 `pauseSession`/`resumeSession` 与 `session_state` 读回；单任务先暂停 → 全部暂停 → 继续全部后仍暂停；接口失败显示未确认且可重试；不支持的引擎走兼容回退，旧 `DownloadsPaused + Resume` 现场升级可恢复。
+- 暂停期间手动添加/选集/追番并下载/启动计划被阻止且不解除暂停；播放、打开目录、查看计划等只读操作可用。
+- 重启保留暂停；手动启动保持暂停；开启「开机自启并继续下载」时保持既有登录恢复行为；严格暂停与全部暂停组合互不混淆。
+- 现有 `PauseConsistencyTests`/`SyncSwitchTests`/`CalendarDownloadTests` 中固化旧行为（暂停时禁用、立即同步恢复暂停、逐任务暂停清恢复集合）的断言按新语义更新；`使用说明`、REQ-022 口径同步更新。
+- 175% DPI 明暗、最小支持窗宽下检查按钮文案/状态/提示不截断、不重叠；按钮无障碍名称/说明与新作用域一致；不访问真实网络/真实用户数据/安装版。
+- UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 high，记录模型/effort/截图/tokens/发现采纳与日志）与 DSH 独立只读复核；本需求只整理需求，未实现产品代码、未部署。
+
+## REQ-051 内置 qBittorrent 更新弹窗与引擎更新边界
+
+2026-12-30 用户报告，P2 待做（可点「否」绕过，但启动/运行中反复出现且默认按钮会打开外链下载页；关联 REQ-022、REQ-024、REQ-041，查重无同类条目）。内置 qBittorrent 频繁弹出「qBittorrent 有可用更新 / 新版本可用。您想要下载版本 5.3.2 吗？」对话框，遮住米库主界面（用户截图；本机内置 qBittorrent 为 5.3.1，独立安装版为 5.3.2）。用户询问为何不自动更新，要求处理掉这个无必要的弹窗。
+
+事实（用户本机 + qBittorrent `release-5.3.1` 源码核对）：`isUpdateCheckEnabled()` 读取 `Preferences/Advanced/updateCheck`（默认 `true`，[preferences.cpp L1522–1535](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/base/preferences.cpp#L1522-L1535)）；桌面 GUI 的 `Tools → Options → Behavior → Check for program updates` 读写该键（[optionsdialog.cpp L364–368](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/optionsdialog.cpp#L364-L368)、[L551–553](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/optionsdialog.cpp#L551-L553)）。Windows 启动且开关开启时立即检查、之后每 24 小时检查（[mainwindow.cpp L346–351](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/mainwindow.cpp#L346-L351)、[L1479–1495](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/mainwindow.cpp#L1479-L1495)），发现新版本后显示默认按钮为「是」的非模态 `QMessageBox`；「是」只调用 `QDesktopServices::openUrl` 打开 `https://www.qbittorrent.org/download` 或镜像下载页（[mainwindow.cpp L1718–1738](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/mainwindow.cpp#L1718-L1738)、[programupdater.cpp L134–144](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/gui/programupdater.cpp#L134-L144)），不会自动下载、校验或替换内置 qB。该弹窗是 `QMessageBox`，与现有 `[GUI] Notifications\Enabled=false` 无关。本机内置 profile 的 `qBittorrent.ini` 目前没有 `Advanced\updateCheck` 项；`Host.InitializeEngine` 与 `Host.BackgroundEngine` 只配置隐藏启动和通知静音，未关闭更新检查。REQ-041 已明确内置引擎随应用发布并锚定版本/摘要，升级引擎须单独评估；qB 自身不存在可依赖的静默自动更新；WebUI 也没有更新检查开关，只能在 qB 关闭时改 portable INI。
+
+需求：
+
+- 在米库管理的内置 qB portable profile 中关闭 qBittorrent 自身的更新检查（以 qB 5.3.1/5.3.2 源码与实际读写为准：`[Preferences]` 下 `Advanced\updateCheck=false`；不要沿用可能过时的旧键），新装 profile 初始化与已有 profile 启动前都要写入并保留其他设置；仅在 qB 未运行时改写 INI，沿用现有原子替换与失败处理。用户独立安装的 qB 和系统配置不受影响。
+- 米库内不再出现 qB 的「更新可用」弹窗；「是」误触打开外部下载页的路径随之消失。若旧 profile 缺失该键或已有 `Advanced\updateCheck=true`，内置 profile 统一规范为关闭，避免每次启动重新弹窗。
+- 不引入 qB 自更新：内置引擎版本继续随米库安装包/受控更新流程（REQ-024、REQ-041）管理；不在本项实现下载器热升级、不替换二进制、不改 qB profile/任务/进度、不读取外部 qB 配置。若以后需要向用户提供引擎更新，另列需求做版本/哈希校验、优雅停止 qB、保留数据与回滚。
+- 关闭的是 qB 的自动检查；若用户手动从 qB 桌面菜单执行 `Check for Updates`，仍可能出现提示，属 qB 自身行为（米库不应引导或代替用户点击外链）。以后如需展示内置 qB 版本，放在米库「关于/设置」统一版本信息中。
+- 使用说明与文档同步注明「内置 qB 不自动更新，随米库版本升级」；不要把外链下载页当成更新；实机验证须确认 qB 重启后不再弹窗。
+
+验收：隔离临时 profile 覆盖全新初始化、已有 profile 缺键/显式 true/显式 false、其他 `[GUI]`/`[Preferences]` 项保留；更新 `Host.BackgroundEngine`/`InitializeEngine` 相关测试并保留现有通知静音断言；启动内置 qB 后无更新检查/弹窗（实机观察 qB 5.3.1 或可控桩验证）。仅隔离目录与合成数据，不提交用户实际 profile、qb.key 或日志；未部署。
