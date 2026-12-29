@@ -119,7 +119,9 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
     }
 }
 
-$desktop = "$env:LOCALAPPDATA\Programs\DeepSeek Harness"
+$local = [Environment]::GetFolderPath('LocalApplicationData')
+if ($env:LOCALAPPDATA -ne $local) { throw 'Redirected LOCALAPPDATA' }
+$desktop = Join-Path $local 'Programs/DeepSeek Harness'
 $cli = Join-Path $desktop 'resources\runtime\cli\bin\dsh.cmd'
 if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { throw '未找到 DSH Desktop CLI' }
 $templates = (Resolve-Path "$PSScriptRoot/../workbench/templates").Path

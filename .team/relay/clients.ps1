@@ -4,6 +4,14 @@ param([ValidateSet('Inventory','DSH','Recovery','M4','CodexVersion','MCode')][st
 $MCodeRoot=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'MikuBangumi-Tools/mcode-0.9.3'
 $ErrorActionPreference='Stop'
 # No caller-supplied commands, task text, environment changes or credentials.
+function Assert-ClientPath([string]$Path) {
+    while ($Path) {
+        if ((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Client path contains a link'
+        }
+        $Path = [IO.Path]::GetDirectoryName($Path)
+    }
+}
 function Get-MCodeDigest([string]$Root) {
     if ((Get-Item -LiteralPath $Root -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'MCode linked directory' }
     $entries = [Collections.Generic.List[string]]::new()
@@ -33,7 +41,11 @@ switch ($Action) {
         $mini = Get-Process -Name 'MiniMax Code' -ErrorAction SilentlyContinue |
             Where-Object Path | Select-Object -First 1 -ExpandProperty Path
         Get-ClientVersion 'MiniMax Code' $mini '3.1.30.266'
-        Get-ClientVersion 'DSH' "$env:LOCALAPPDATA/Programs/DeepSeek Harness/DeepSeek Harness.exe" '0.4.1.0'
+        $local = [Environment]::GetFolderPath('LocalApplicationData')
+        if ($env:LOCALAPPDATA -ne $local) { throw 'Redirected LOCALAPPDATA' }
+        $exe = Join-Path $local 'Programs/DeepSeek Harness/DeepSeek Harness.exe'
+        Assert-ClientPath $exe
+        Get-ClientVersion 'DSH' $exe '0.4.1.0'
         $manifest = Join-Path $MCodeRoot 'node_modules/@minimax-ai/code/package.json'
         $v = if (Test-Path -LiteralPath $manifest) { (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).version }
         [pscustomobject]@{Client='MCode CLI';Version=$v;Status=if (!$v) {'unavailable'} elseif ($v -ceq '0.9.3') {'known'} else {'changed'}}
@@ -53,6 +65,8 @@ switch ($Action) {
         # Trusted local CLI only. Never forward prompts, project files or account data.
         if ($env:NODE_OPTIONS -or $env:NODE_PATH) { throw 'MCode needs a clean Node environment' }
         $node = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'nodejs/node.exe'
+        Assert-ClientPath $node
+        Assert-ClientPath $MCodeRoot
         if ((Get-FileHash -LiteralPath $node).Hash -cne '9A4EB5F1C29C6A2E93852EAD46B999E284A6A5CA8BAB4D4E241D587D025A52DE') {
             throw 'MCode Node runtime changed'
         }
