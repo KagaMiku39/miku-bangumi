@@ -402,7 +402,7 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 
 ## REQ-050 暂停全部、立即同步与自动同步开关的统一控制
 
-2026-12-30 用户报告，P2 待做（有隐式绕行「立即同步/重启」，但不丢数据；关联 REQ-010、REQ-022、REQ-023、REQ-040）。用户观察：顶部按钮有时能暂停、有时灰色不可用；不清楚「暂停下载」到底暂停了什么、为何暂停后找不到恢复入口（按钮变灰、任务仍暂停）。用户认为暂停应是全局的，并同时停止同步；要求理清「暂停下载」「立即同步」「自动同步」三个控件的关系，参考开源下载器与追番工具后给出明确方案。
+2026-12-30 用户报告，P2 待做（有隐式绕行「立即同步/重启」，但不丢数据；关联 REQ-010、REQ-022、REQ-023、REQ-040）。用户观察：顶部按钮有时能暂停、有时灰色不可用；不清楚「暂停下载」到底暂停了什么、为何暂停后找不到恢复入口（按钮变灰、任务仍暂停）。用户认为暂停应是全局的，并同时停止同步；要求理清「暂停下载」「立即同步」「自动同步」三个控件的关系，参考开源下载器与追番工具后给出明确方案。用户随后要求补充调研开源动画客户端、影视媒体库与视频下载器，见下方第二轮调研。
 
 当前行为（main `c094823` 源码核对）：
 
@@ -411,7 +411,7 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - 可复现死路：全局暂停后，在下载列表右键「暂停所选」或按空格执行 stop，会 `prefs.Resume.ExceptWith(所选 hash)`（即使任务已停）；恢复集合清空后顶部变回禁用的「暂停下载」，单个「继续」提示「请先点顶部『继续下载』」，顶部却无「继续下载」可点，只剩「立即同步」会隐式解除暂停或重启/登录恢复可绕行。
 - 「严格暂停」是另一套网络安全状态（阻止添加、启动、检索和登录恢复，见 REQ-023），与本次的日常「全部暂停」不同。
 
-调研（2026-12-30，只读核对固定版本源码与官方文档）：
+第一轮调研：下载器、自动追番与媒体自动化（2026-12-30，只读核对固定版本源码与官方文档）：
 
 - **qBittorrent 5.3.1/5.3.2 把「会话暂停」与「单任务/全部启停」分开**：WebAPI 2.16.2 新增 `POST transfer/pauseSession`、`transfer/resumeSession` 与 `server_state.session_state`（[PR #24269](https://github.com/qbittorrent/qBittorrent/pull/24269)、[transfercontroller.cpp L194–202](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/webui/api/transfercontroller.cpp#L194-L202)、[go-qbittorrent #193](https://github.com/autobrr/go-qbittorrent/pull/193)）；[PR #20757](https://github.com/qbittorrent/qBittorrent/pull/20757) 说明会话暂停保留每个任务各自的 started/stopped 状态，避免「全部开始」把用户单独暂停的任务也启动。这是本次最直接的机制参考：全局暂停应是独立会话状态，不再从 `prefs.Resume` 或任务列表反推。
 - **SABnzbd** 明确区分 Pause（只停下载）与 Pause All（下载、Watched Folder 与 RSS 读取一并停止），`PAUSED_ALL` 会阻止 RSS 执行（[Scheduling](https://sabnzbd.org/wiki/configuration/5.2/scheduling)、[api.py](https://github.com/sabnzbd/sabnzbd/blob/develop/sabnzbd/api.py#L710-L719)）。说明「全局暂停同时停同步」有成熟先例，但必须把范围写清。
@@ -420,18 +420,32 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - **Sonarr / Radarr 当前没有全局 Pause all**；在下载客户端暂停不会停 Sonarr 的监控/定时任务，维护者建议用客户端暂停或禁用/重启用下载客户端（[Sonarr #3417](https://github.com/Sonarr/Sonarr/issues/3417)、[#1194](https://github.com/Sonarr/Sonarr/issues/1194)、[Radarr #6457](https://github.com/Radarr/Radarr/issues/6457)）。这是反例：把同步/下载的暂停留给下载器会让用户不知道哪些还在跑，米库应在应用内给出明确总控。
 - **JDownloader** 的 Pause 是「不再启动新下载，等当前任务跑完后停止」，与用户期望的立即停不同（[Pause mode](https://support.jdownloader.org/tr/knowledgebase/article/speed-limit-pause-mode)）；本项采用立即停止内置传输（qB 会话暂停）并立即停自动同步。
 
+
+第二轮调研：开源动画客户端、影视媒体库与视频下载器（2026-12-30，只读核对固定版本源码/文档）：
+
+- **Animeko**（`b855afa0`，[DownloadManagementScreen.kt](https://github.com/open-ani/animeko/blob/b855afa04432bbaab2d1f92361fe4f9c26ba0666/app/shared/ui-download/src/commonMain/kotlin/ui/download/DownloadManagementScreen.kt#L321-L362)、[下载管理文档](https://github.com/open-ani/animeko/blob/b855afa04432bbaab2d1f92361fe4f9c26ba0666/docs/contributing/code/media/media-downloads.md#L85-L97)、[MediaDownload.kt](https://github.com/open-ani/animeko/blob/b855afa04432bbaab2d1f92361fe4f9c26ba0666/app/shared/app-data/src/commonMain/kotlin/domain/media/download/MediaDownload.kt#L160-L170)）：没有应用级「全部暂停」，有单条目「全部暂停/全部继续」与跨条目多选批量暂停/继续；按实际可操作状态启用、任一下载忙碌时禁用；批量操作经队列串行执行，关闭页面不取消已接受命令；`pause()` 只暂停进行中、`resume()` 只继续已暂停，属幂等定向操作，失败项不会因继续而自动重试。未核实其订阅自动刷新是否受下载暂停影响。
+- **Kazumi**（`6e894bed`，[download_page.dart](https://github.com/Predidit/Kazumi/blob/6e894bedd02c73e99e92dfcc17101af613dbc485/lib/pages/download/download_page.dart#L91-L101)、[download_controller.dart](https://github.com/Predidit/Kazumi/blob/6e894bedd02c73e99e92dfcc17101af613dbc485/lib/pages/download/download_controller.dart#L783-L808)）：下载管理页有全局「全部暂停/全部继续」悬浮按钮，但仅在未完成记录数 >1 时显示；「全部暂停」会取消解析请求、暂停全部活动任务、逐集持久化 paused 并停止后台下载服务；单集、整条记录、全局三档分开；「全部继续」会恢复 paused/failed/pending（与 Animeko 口径不同）；重启后把 active/pending 一律转 paused 等待用户显式继续；未证实订阅自动刷新与全局暂停联动。
+- **Aniyomi**（`aniyomiorg/aniyomi`，`97414446`，[AnimeDownloadQueueScreenModel.kt](https://github.com/aniyomiorg/aniyomi/blob/97414446b8a95994c72dd33c41c971a89d4d25b8/app/src/main/java/eu/kanade/tachiyomi/ui/download/anime/AnimeDownloadQueueScreenModel.kt#L136-L160)）：队列模型已有无参数的 `startDownloads()`、`pauseDownloads()`、`clearQueue()` 全局命令；当前 UI 的按钮文案/禁用条件及与自动更新的联动未补齐核实，不据此推断界面行为。
+- **Transmission 4.1.5**（[action-manager.js](https://github.com/transmission/transmission/blob/4.1.5/web/src/action-manager.js#L183-L185)、[rpcimpl.cc](https://github.com/transmission/transmission/blob/4.1.5/libtransmission/rpcimpl.cc#L346-L363)、[resume.cc](https://github.com/transmission/transmission/blob/4.1.5/libtransmission/resume.cc#L837-L841)）：Pause all / Start all 是按当前任务状态启用的批量动作，不是独立全局模式；Start all 重新枚举当前全部任务，会连先前单独暂停的也启动；watch dir 自动加入任务不受 Pause all 门控；暂停状态写入 resume 数据并跨重启保留。
+- **aria2 1.37.0**（[manual](https://github.com/aria2/aria2/blob/release-1.37.0/doc/manual-src/en/aria2c.rst#L2582-L2608)、[RpcMethodImpl.cc](https://github.com/aria2/aria2/blob/release-1.37.0/src/RpcMethodImpl.cc#L480-L531)）：RPC 有 `pauseAll`/`forcePauseAll`/`unpauseAll`，无独立全局标志；`unpauseAll` 会恢复所有 paused（含之前单独暂停的）；核心没有内建 RSS/定时同步调度；重启是否原样保留 paused 未实测。
+- **Jellyfin Server/Web v12.4**（[ScheduledTasksController.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Api/Controllers/ScheduledTasksController.cs#L122-L134)、[task.tsx](https://github.com/jellyfin/jellyfin-web/blob/v12.4/src/apps/dashboard/routes/tasks/task.tsx#L39-L95)、[RefreshMediaLibraryTask.cs](https://github.com/jellyfin/jellyfin/blob/v12.4/Emby.Server.Implementations/ScheduledTasks/Tasks/RefreshMediaLibraryTask.cs#L49-L64)）：Server/Web 没有离线下载队列，因此没有下载暂停；计划任务/媒体库扫描只有「运行/停止当前运行」（取消令牌、不保存断点、无继续），停止当前不关闭自动触发器（默认每 12h 的 Refresh Library 触发器仍保留）；手动运行与自动触发器独立。移动端下载器本轮未查。
+- **Kodi 22.0rc2**（[VideoLibraryQueue.cpp](https://github.com/xbmc/xbmc/blob/22.0rc2-Piers/xbmc/video/VideoLibraryQueue.cpp#L231-L282)、[settings.xml](https://github.com/xbmc/xbmc/blob/22.0rc2-Piers/system/settings/settings.xml#L1039-L1048)）：没有视频下载队列/下载暂停；媒体库扫描队列只有取消（CancelJob/CancelAllJobs），不是暂停；启动更新、后台更新各有独立设置开关，未发现「暂停全部扫描」。
+- **Parabolic 2026.5.0**（[DownloadRow.cs](https://github.com/NickvisionApps/Parabolic/blob/2026.5.0/Nickvision.Parabolic.GNOME/Controls/DownloadRow.cs#L152-L160)、[MainWindow.cs](https://github.com/NickvisionApps/Parabolic/blob/2026.5.0/Nickvision.Parabolic.GNOME/Views/MainWindow.cs#L161-L170)）：逐任务有 Pause/Resume（状态、图标与 tooltip 切换）；全局动作只有 Stop All Remaining 与 Retry All Failed，没有 Pause All；未核实自动下载调度与重启保留。
+
 参考结论：采用 **SABnzbd 式「全局暂停同时停下载与 RSS/同步」+ qBittorrent 式会话级暂停 + ani-rss 式自动开关与手动操作分离**；不采用 Sonarr/Radarr 式的分散控制。上述仅作行为依据，未复制第三方代码或素材；后续若复用代码/素材须按 REQ-001 另行核对许可。
+
+补充结论（第二轮）：动画/影视类项目普遍只做**下载域**的全局暂停（Kazumi 有全局按钮并会停止后台下载服务；Animeko 是分组与多选批量；Transmission/aria2 是批量动作且会一并恢复单独暂停项；Jellyfin/Kodi 的自动任务与手动执行分开，停止当前运行不关闭触发器；Parabolic 只有单任务暂停）。没有任何动画客户端把订阅自动同步纳入同一个全局暂停，因此米库「全部暂停同时停自动同步、恢复后按开关补查」是结合 SABnzbd Pause All 的定制规则，不宣称有完整先例；「继续全部」作为暂停态唯一恢复入口、不依赖恢复集合数量，也是针对米库已复现死路的保守设计，比 Animeko（无已暂停项即禁用）/Kazumi（≤1 条未完成即隐藏）更强调可发现性。同理「立即同步在暂停中不执行」「自动同步开关保留值并在暂停中锁定」为米库自定规则，写入第 3、4 条与验收逐项验证。
 
 需求：把「全部暂停」定义成唯一、可见、可恢复的全局状态，三个控件各司其职。
 
 1. **全部暂停（顶部主控件）**
-   - 文案改为「全部暂停」/「继续全部」（或等价明确表述，不再只写「暂停下载」）。「全部暂停」在存在可暂停对象时可用：活动/排队/待续传的内置任务、运行中的下载计划，或已开启自动同步且已绑定追番（含直连订阅）。空闲且自动同步关闭时置灰，但按钮/无障碍说明或相邻提示必须写明原因（例如「没有正在进行的下载或自动同步」），不再无解释灰掉。严格的网络暂停另按第 6 条处理。
+   - 文案改为「全部暂停」/「继续全部」（或等价明确表述，不再只写「暂停下载」）。「全部暂停」在存在可暂停对象时可用：活动/排队/待续传的内置任务、运行中的下载计划，或已开启自动同步且已绑定追番（含直连订阅）。空闲且自动同步关闭时置灰，但按钮/无障碍说明或相邻提示必须写明原因（例如「没有正在进行的下载或自动同步」），不再无解释灰掉（Animeko 在无可操作项时禁用、Kazumi 仅在未完成 >1 时显示全局按钮；米库不隐藏主控件，以置灰 + 原因说明代替，且暂停态的「继续全部」不受数量条件影响）。严格的网络暂停另按第 6 条处理。
    - 同步或检索进行中也可点「全部暂停」：立即进入全局暂停、停止后续派单与新检索，不等整轮检索结束；正在写入的原子步骤允许收尾，不能丢任务或状态。
    - 点击后：暂停米库管理的内置传输与所有活跃下载计划；阻止新的自动/手动派单；停止自动同步定时器（个人 RSS 与直连追番）及后续自动换源、自动升级等后台自动下载流程；保留任务、进度、种子、订阅、待处理意图与已完成文件。不控制外部下载器（沿用现有边界），说明中注明外部任务需在对应客户端暂停。
    - 暂停时页面有持续可见状态（不只一闪而过的状态栏）：如顶部持久标签「已全部暂停 · 下载已停 · 自动同步已停」（自动同步开关为关时写「自动同步已关闭」），按钮无障碍说明与实际范围一致；刷新、切页、重启后仍能看见。
 2. **继续全部（恢复入口）**
    - 暂停状态下「继续全部」始终可用（仅严格暂停要求先到设置核实、或正在执行全局切换的极短瞬间除外），不得再依赖 `prefs.Resume`、活跃任务或 `HasDownloadWork()`；即使任务全部完成、被逐个暂停或恢复集合为空，也必须能点并清除全局暂停。
-   - 恢复只还原此前逻辑上仍处于运行/排队的内置任务；全局暂停前已单独暂停的任务保持暂停，不因恢复而启动（见第 5 条的 qB 会话暂停说明）。恢复后清除全局暂停状态；若自动同步开关为开，则恢复定时同步并尽快补一次检查（沿用去重/不补旧集规则），无需再点；若开关为关，只恢复下载，不自动开启定时同步。
+   - 恢复只还原此前逻辑上仍处于运行/排队的内置任务；全局暂停前已单独暂停的任务保持暂停，不因恢复而启动（见第 5 条的 qB 会话暂停说明）。失败/错误状态的任务不因「继续全部」自动重试（Transmission Start all / aria2 unpauseAll 会恢复全部 stopped/paused，含单独暂停；Animeko 只恢复 PAUSED，Kazumi 连 failed/pending 一起恢复；米库取 Animeko/qB 口径：只恢复暂停前运行/排队且未出错的任务，不重试失败、不恢复单独暂停）。恢复后清除全局暂停状态；若自动同步开关为开，则恢复定时同步并尽快补一次检查（沿用去重/不补旧集规则），无需再点；若开关为关，只恢复下载，不自动开启定时同步。
    - 保留既有「开机自启并继续下载」：开启时登录可恢复全局暂停前运行的任务；手动启动保持暂停并显示「继续全部」；重启保留暂停状态。
 3. **立即同步（手动）**
    - 未全局暂停时随时可点（自动同步开/关均可），只执行一次同步；不改变自动同步开关，也不改变下载暂停状态。
@@ -440,8 +454,8 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
    - 仍是持久偏好，只控制后台定时检查（个人 RSS + 直连追番）；关闭不会暂停当前下载，手动「立即同步」在未全局暂停时仍可用。
    - 全局暂停中开关保留保存值并显示「已随全部暂停暂停」，不可切换（禁用并有原因说明）；「继续全部」后恢复原值；若原为开则安排补查，若原为关则保持关闭。开关切换不得改动全局暂停状态或任务恢复集合。
 5. **会话级暂停、逐任务操作与旧状态兼容**
-   - 内置 qB 5.3.1 已提供 WebAPI 2.16.2 的 `transfer/pauseSession` / `transfer/resumeSession` 与 `server_state.session_state`；优先用它们实现全局暂停，并以 `sync/maindata` 的 `server_state.session_state` 读回确认。会话暂停保留每个任务自己的 started/stopped 状态，不再用逐任务 `torrents/stop` 模拟全局暂停，也不再用 `prefs.Resume` 决定按钮是否出现；qB 重启/崩溃后若米库仍处于全局暂停，应在引擎就绪后重新 `pauseSession` 并核对。失败或无法确认时显示「暂停未确认」并保留重试，不把界面伪装成已暂停。
-   - 兼容降级：若引擎版本不提供该接口或调用返回不支持，则回退到现有逐任务暂停并记录原活动任务集合；无论哪种路径，「继续全部」入口都不得依赖该集合。旧版本留下的 `DownloadsPaused=true` + `prefs.Resume` 现场在升级后仍可恢复（用旧集合恢复任务并清除暂停），不丢任务；`state.DownloadsPaused`、`prefs.Resume`、`prefs.AutoSync` 等持久化字段保持向后兼容，不迁移/清空用户数据。
+   - 内置 qB 5.3.1 已提供 WebAPI 2.16.2 的 `transfer/pauseSession` / `transfer/resumeSession` 与 `server_state.session_state`；优先用它们实现全局暂停，并以 `sync/maindata` 的 `server_state.session_state` 读回确认。会话暂停保留每个任务自己的 started/stopped 状态，不再用逐任务 `torrents/stop` 模拟全局暂停，也不再用 `prefs.Resume` 决定按钮是否出现；qB 重启/崩溃后若米库仍处于全局暂停，应在引擎就绪后重新 `pauseSession` 并核对。失败或无法确认时显示「暂停未确认」并保留重试，不把界面伪装成已暂停。暂停/继续/批量操作串行执行并在执行时按实时状态核对；命令在途时对应按钮显示忙碌并防重复提交，关闭或切换页面不取消已接受命令（参考 Animeko）；失败或未确认不乐观翻转界面。
+   - 兼容降级：若引擎版本不提供该接口或调用返回不支持，则回退到现有逐任务暂停并记录原活动任务集合；无论哪种路径，「继续全部」入口都不得依赖该集合。旧版本留下的 `DownloadsPaused=true` + `prefs.Resume` 现场在升级后仍可恢复（用旧集合恢复任务并清除暂停），不丢任务；Kazumi 重启后把 active/pending 一律转 paused 是针对内存队列丢失的保守策略，米库沿用 qB 与 state 持久化：未全局暂停时重启按现有规则继续，已全局暂停时在引擎就绪后重新 `pauseSession`，不照搬全部转暂停；`state.DownloadsPaused`、`prefs.Resume`、`prefs.AutoSync` 等持久化字段保持向后兼容，不迁移/清空用户数据。
    - 全局暂停中，下载列表/托盘/快捷键的「开始」「暂停所选」及全局暂停前已存在任务的逐任务恢复不得解除全局暂停，也不得改写全局暂停依据；统一禁用并提示「已全部暂停，请先点『继续全部』」（或在保持暂停的前提下给出明确说明）。手动添加磁链/合集/选集下载、追番并下载、启动下载计划等会派单的操作同样不执行、不解除暂停并提示先「继续全部」；只查看/编辑计划、取消追番、打开目录、播放已下载文件等不派单操作不受影响。自动同步在暂停期间不新增任务；恢复后的补查按既有去重规则，不重复下载。
 6. **严格暂停（网络与代理）**
    - 与「全部暂停」保持两个不同概念：严格暂停继续走设置/网络核实，阻止联网与下载；界面明确显示「严格暂停 · 见设置」并解释为何暂不能继续；解除严格暂停不自动恢复下载，之后通过「继续全部」恢复。不得把严格暂停混称为「暂停下载」。
@@ -451,7 +465,7 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - 全局暂停时 `AutoSyncDue`/`DirectSyncDue` 不触发，同步检索、自动新增、计划推进均不发生；恢复后按开关恢复并补查；自动同步关时手动同步仍可用且不改变下载暂停状态。
 - 「全部暂停」在活动任务、运行中计划、自动同步开启已绑定、正常/同步检索进行中均可触发；空闲且自动同步关时禁用并给出可读原因；暂停后「继续全部」始终可用（含任务全部完成、恢复集合为空、逐任务暂停/开始、托盘/空格、qB 重启等场景）。
 - 全局暂停下「立即同步」/F5 不执行、不解除暂停并说明先「继续全部」；自动同步开关在暂停中不可切换但保留原值，恢复后按原值生效。
-- 使用 `pauseSession`/`resumeSession` 与 `session_state` 读回；单任务先暂停 → 全部暂停 → 继续全部后仍暂停；接口失败显示未确认且可重试；不支持的引擎走兼容回退，旧 `DownloadsPaused + Resume` 现场升级可恢复。
+- 使用 `pauseSession`/`resumeSession` 与 `session_state` 读回；单任务先暂停 → 全部暂停 → 继续全部后仍暂停；失败/错误任务不因「继续全部」自动重试；暂停/继续命令在途时防重复提交、接口失败显示未确认且可重试；不支持的引擎走兼容回退，旧 `DownloadsPaused + Resume` 现场升级可恢复。
 - 暂停期间手动添加/选集/追番并下载/启动计划被阻止且不解除暂停；播放、打开目录、查看计划等只读操作可用。
 - 重启保留暂停；手动启动保持暂停；开启「开机自启并继续下载」时保持既有登录恢复行为；严格暂停与全部暂停组合互不混淆。
 - 现有 `PauseConsistencyTests`/`SyncSwitchTests`/`CalendarDownloadTests` 中固化旧行为（暂停时禁用、立即同步恢复暂停、逐任务暂停清恢复集合）的断言按新语义更新；`使用说明`、REQ-022 口径同步更新。
