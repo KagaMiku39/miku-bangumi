@@ -33,6 +33,7 @@ partial class Desk {
     }
     void AddDownloadDialog()=>AddDownloadDialog(null);
     void AddDownloadDialog(string? initialFile){
+        if(BlockedByPause())return;
         using var stop=new CancellationTokenSource();
         var token=stop.Token;
         using var f=Dialog("添加磁链",736,486);
@@ -179,7 +180,7 @@ partial class Desk {
         f.FormClosing+=(_,_)=>stop.Cancel();
         ScaleDialog(f);
         if(initialFile!=null)f.Shown+=(_,_)=>_=Search(null,initialFile);
-        if(f.ShowDialog(this)!=DialogResult.OK||seed==null)return;
+        if(f.ShowDialog(this)!=DialogResult.OK||seed==null||BlockedByPause())return;
         var selected=files.CheckedIndices.Cast<int>().Select(i=>paths[i]).ToArray();
         bool chinese=auto.Checked;
         string name=folderName.Text.Trim();

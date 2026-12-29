@@ -34,10 +34,13 @@ partial class Desk{
         }
         void Pump(){
             var watch=System.Diagnostics.Stopwatch.StartNew();
-            do{Application.DoEvents();if(watch.ElapsedMilliseconds>3000)throw new TimeoutException();}while(directWorking||working);
+            do{Application.DoEvents();if(watch.ElapsedMilliseconds>3000)throw new TimeoutException();}while(directWorking||working||changingPause);
         }
         Render();
-        DesktopTests.Check(!pause.Enabled&&Paused,"empty saved pause is inert and retained on opening");
+        DesktopTests.Check(pause.Enabled&&Paused&&!refresh.Enabled,"empty saved pause can be resumed");
+        Click(0);
+        DesktopTests.Check(Paused&&searches==0&&DirectStore.All.Count==0,"paused calendar follow does not subscribe or search");
+        pause.PerformClick();Pump();
         Click(0);
         DesktopTests.Check(DirectStore.All.Values.Single().Baseline==3&&refresh.Enabled&&poll.Submitted.Count==1&&state.Jobs.Values.Single().Episode==3&&!Paused,"calendar follow immediately starts only current episode on empty queue");
         DesktopTests.Check(searches==1,"immediate download reuses the first search result");
@@ -92,7 +95,9 @@ partial class Desk{
         state.DownloadsPaused=true;
         Click(0);
         DesktopTests.Check(DirectStore.All.Count==0,"calendar unfollow");
-        Click(1);
+        Click(1);Click(2);Click(3);
+        DesktopTests.Check(Paused&&poll.Submitted.Count==0&&DirectStore.All.Count==0,"global stop blocks one-off, selection and full download");
+        pause.PerformClick();Pump();Click(1);
         DesktopTests.Check(state.Jobs.Values.Single().Episode==3&&DirectStore.All.Count==0&&poll.Submitted.Count==1&&!Paused&&pause.Enabled,"one-off latest starts without subscription after empty pause");
         last=4;Click(0);
         DesktopTests.Check(DirectStore.All.Count==1&&state.Jobs.Values.Any(j=>j.Episode==4)&&poll.Submitted.Count==2,"follow and latest downloads exactly once");
@@ -128,25 +133,28 @@ partial class Desk{
         // Restart one job in qB while Miku retains the global pause.
         poll.Queue[1]=poll.Queue[1] with{state="forcedDL",dlspeed=900000};
         tasks=poll.Queue.ToDictionary(t=>t.hash);Render();
-        DesktopTests.Check(pause.Enabled&&pause.Text=="暂停下载"&&activityLabel.Text=="下载中","qB restart overrides stale global pause UI");
-        pause.PerformClick();Pump();
-        DesktopTests.Check(Paused&&poll.Queue.All(Stopped)&&prefs.Resume.Count==3&&!prefs.Resume.Contains(manualStop)&&pause.Text=="继续下载",
+        DesktopTests.Check(pause.Enabled&&pause.Text=="继续全部"&&activityLabel.Text=="已全部暂停","qB restart cannot remove global exit");
+        pauseRetry=0;var enforce=EnforcePause();Pump();enforce.GetAwaiter().GetResult();
+        DesktopTests.Check(Paused&&poll.Queue.All(Stopped)&&prefs.Resume.Count==3&&!prefs.Resume.Contains(manualStop)&&pause.Text=="继续全部",
             "global pause handles a qB restart and preserves previously queued resumes");
         last=5;
         DirectStore.All.Values.Single().Dismissed.Add(5);
         refresh.PerformClick();Pump();
         DesktopTests.Check(poll.Submitted.Count==4,"removed latest skipped");
-        DesktopTests.Check(!Paused&&poll.Queue.Count(t=>Stopped(t))==1&&Stopped(poll.Queue[0]),"sync resumes global pause even without new episodes");
+        DesktopTests.Check(Paused&&poll.Queue.All(Stopped),"manual sync cannot release global pause");
+        pause.PerformClick();Pump();
+        DesktopTests.Check(!Paused&&poll.Queue.Count(t=>Stopped(t))==1&&Stopped(poll.Queue[0]),"explicit continue restores recorded episodes only");
         globalStop=ToggleDownloads();Pump();globalStop.GetAwaiter().GetResult();
         DirectStore.All.Values.Single().LastAttemptUtc=DateTime.MinValue;
         last=6;
         var timer=SyncDirect();Pump();timer.GetAwaiter().GetResult();
         DesktopTests.Check(Paused&&poll.Submitted.Count==4&&poll.Queue.All(Stopped),"timer respects global pause");
-        refresh.PerformClick();Pump();
+        pause.PerformClick();Pump();refresh.PerformClick();Pump();
         DesktopTests.Check(!Paused&&prefs.Resume.Count==0&&poll.Queue.Last().state=="downloading"&&Stopped(poll.Queue[0])&&
             poll.Queue.Count(t=>Active(t))==4,"sync starts new episodes and restores only globally paused tasks");
         foreach(var t in tasks.Values.ToList())tasks[t.hash]=t with{progress=1,state="stoppedUP"};
-        Render();DesktopTests.Check(!pause.Enabled,"completed queue disables global pause");
+        prefs.AutoSync=true;Render();DesktopTests.Check(pause.Enabled,"auto sync with a subscription can be paused without downloads");
+        prefs.AutoSync=false;Render();DesktopTests.Check(!pause.Enabled&&pause.AccessibleDescription!.Contains("没有"),"idle with auto sync off explains disabled pause");
         state.Jobs.Clear();tasks.Clear();prefs.Resume.Clear();poll.Queue!.Clear();poll.Submitted.Clear();
         DirectStore.All.Clear();state.DownloadsPaused=true;
         foreach(var i in Enumerable.Range(1,4)){
@@ -158,6 +166,7 @@ partial class Desk{
             return new DirectRelease("测试",sub.Title,hash,"","magnet:?xt=urn:btih:"+hash,i,355,400000000);
         }).ToList(),""));
         Switch(true);picked.Clear();picked.Add("810000001");
+        pause.PerformClick();Pump();
         refresh.PerformClick();Pump();
         DesktopTests.Check(state.Jobs.Count==4&&poll.Submitted.Count==4&&!Paused&&
             DirectStore.All.Values.All(s=>state.Jobs.ContainsKey(s.Id+"-"+s.Baseline)),"sync starts all four latest ignoring shelf selection");

@@ -170,10 +170,15 @@ partial class Desk {
     }
     internal Func<DirectSubscription,int,bool,Task<SearchResult>> LookupEpisodes=
         (sub,after,backfill)=>FetchDirect(sub,CancellationToken.None,after,backfill);
+    int baselineReads;
     async Task EstablishDirectBaseline(DirectSubscription sub,Action<SearchResult>? onFound=null){
+        if(PausedQueue)return;
+        int revision=pauseRevision;
+        baselineReads++;UpdateHead();
         sub.LastAttemptUtc=DateTime.UtcNow;
         try{
             var result=await LookupEpisodes(sub,0,false);
+            if(PausedQueue||revision!=pauseRevision)return;
             var (rows,error)=result;
             if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return;
             // A non-empty error means at least one source, alias or the time
@@ -207,6 +212,7 @@ partial class Desk {
             Sync.Note($"直接订阅 · {sub.Title} · 最新第 {sub.Baseline} 集");
             if(sub.Baseline>0)onFound?.Invoke(result);
         }catch(Exception ex){sub.LastError=Sync.Explain(ex);}
+        finally{baselineReads--;if(!IsDisposed)UpdateHead();}
         DirectStore.Save();
         if(!IsDisposed){Render();if(library)UpdateShelf();}
     }
@@ -217,8 +223,10 @@ partial class Desk {
     bool checkingSubscriptions;
     bool initialFollowCheck=true;
     async Task SyncDirect(){
-        if(switchRunning||directWorking||directPlanning||busy||working)return;
+        if(PausedQueue||switchRunning||directWorking||directPlanning||busy||working)return;
         if(DirectStore.All.Count==0)return;
+        int revision=pauseRevision;
+        bool Interrupted()=>IsDisposed||quit||PausedQueue||revision!=pauseRevision;
         directWorking=true;
         try{
             var now=DateTime.UtcNow;
@@ -248,22 +256,23 @@ partial class Desk {
                 catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
             }
             foreach(var batch in due.Chunk(3)){
+                if(Interrupted())return;
                 var lookups=batch.Where(x=>x.Baseline>=0).ToDictionary(x=>x,ReadDue);
                 foreach(var sub in batch){
-                    if(IsDisposed||quit)return;
+                    if(Interrupted())return;
                     if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
                     SearchResult? prepared=null;
-                    if(sub.Baseline<0){await EstablishDirectBaseline(sub,r=>prepared=r);if(sub.Baseline<=0||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;}
+                    if(sub.Baseline<0){await EstablishDirectBaseline(sub,r=>prepared=r);if(Interrupted())return;if(sub.Baseline<=0||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;}
                     sub.LastAttemptUtc=DateTime.UtcNow;
                     try{
                         var (rows,error)=prepared??await (lookups.GetValueOrDefault(sub)??ReadDue(sub));
-                        if(IsDisposed||quit)return;
+                        if(Interrupted())return;
                         if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
                         if(state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id)){
                             await ConnectForQueue();
                             var beforeRecovery=state.Jobs.Keys.ToHashSet();
-                            await ReconcileDirectAdds(sub,()=>IsDisposed||quit||DirectStore.All.GetValueOrDefault(sub.Id)!=sub);
-                            if(IsDisposed||quit)return;
+                            await ReconcileDirectAdds(sub,()=>Interrupted()||DirectStore.All.GetValueOrDefault(sub.Id)!=sub);
+                            if(Interrupted())return;
                             var recovered=state.Jobs.Keys.Where(k=>!beforeRecovery.Contains(k)).ToArray();
                             if(recovered.Length>0){
                                 foreach(var key in recovered)addedHeads.Add(key);
@@ -297,6 +306,7 @@ partial class Desk {
                         bool added=false;
                         if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
                             await ConnectForQueue();
+                            if(Interrupted())return;
                             int before=state.Jobs.Count;
                             await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow,alternatives:rows,reconciled:true);
                             // A successful add must not erase a partial-source error:
@@ -318,6 +328,7 @@ partial class Desk {
                 }
             }
             DirectStore.Save();
+            if(Interrupted())return;
             await PrioritizeSync(addedHeads);
             await StageBilingual(upgrades);
             NotifyUpdates(CountUpdates(beforeSync));
@@ -328,17 +339,13 @@ partial class Desk {
         }
     }
     async Task RefreshAll(){
-        if(prefs.StrictPause){status.Text="严格暂停中，请先在设置中核实网络与代理";return;}
+        if(BlockedByPause())return;
         if(working||busy||directPlanning||switchRunning||directWorking&&!checkingSubscriptions){
             status.Text="正在处理其他任务，请稍后重试";return;
         }
-        // Only an explicit sync may release a global pause. Reuse the saved resume set
-        // so individually stopped episodes stay stopped, including on a repeat sync.
-        if(Paused&&(DirectStore.All.Count>0||Linked||HasDownloadWork())){
-            await ToggleDownloads(resumeOnly:true);
-            if(Paused||IsDisposed||quit)return;
-        }
+        int revision=pauseRevision;
         if(Linked)await Run(false);
+        if(PausedQueue||revision!=pauseRevision)return;
         if(DirectStore.All.Count==0){
             if(!Linked&&!HasDownloadWork())status.Text="先在新番表点击封面追番";
             return;
@@ -350,11 +357,6 @@ partial class Desk {
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)),StringComparison.OrdinalIgnoreCase);
     void FinishDirectAdd(DirectSubscription sub,DirectAddIntent intent){
         var r=intent.Release;
-        if(intent.Manual&&Paused){
-            if(intent.QueuePaused)prefs.Resume.Add(r.Hash);
-            else{state.DownloadsPaused=false;prefs.Resume.Clear();}
-            prefs.Save();
-        }
         state.Groups[intent.SubscriptionId+"#direct"]=new Series(intent.SubscriptionId,"direct",intent.Title);
         state.Jobs[intent.Key]=new Job(intent.Key,intent.Title,r.Episode,r.Title,r.Hash,intent.Folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size,intent.Origin,MatchChinese:r.Sidecar);
         state.DirectAddIntents.Remove(intent.Key);
@@ -403,7 +405,7 @@ partial class Desk {
                 if(intent.StartAfterAdd&&!PausedQueue)await client.Start(intent.Release.Hash);
                 FinishDirectAdd(sub,intent);return true;
             }
-            if(Paused&&(!intent.Manual||!intent.PausedAtRequest)||state.Blocked.Contains(sub.Id))return false;
+            if(PausedQueue||state.Blocked.Contains(sub.Id))return false;
             bool queuePaused=PausedQueue;
             byte[]? seed=null;
             if(intent.SeedBacked){
@@ -432,8 +434,8 @@ partial class Desk {
     async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false,bool userInitiated=false,List<DirectRelease>? alternatives=null,bool reconciled=false,Action? lookupUnavailable=null){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
         bool manual=userInitiated||origin==JobOrigin.DirectSelection;
-        bool pausedAtRequest=Paused;
-        bool Interrupted()=>prefs.StrictPause||working||Paused&&(!manual||!pausedAtRequest)||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
+        int revision=pauseRevision;
+        bool Interrupted()=>PausedQueue||working||revision!=pauseRevision||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
         async Task<SeedBatch.Result> ReadSeed(DirectRelease release){
             if(release.Source!="NYAA")return new(null,null);
             try{
@@ -444,6 +446,7 @@ partial class Desk {
                 return new(metadata,null);
             }catch(Exception error){return new(null,error);}
         }
+        if(Interrupted())return;
         if(!reconciled&&state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id))
             await ReconcileDirectAdds(sub,Interrupted);
         if(Interrupted())return;
@@ -485,7 +488,7 @@ partial class Desk {
                     if(state.DirectAddIntents.ContainsKey(key))continue;
                     bool queuePaused=PausedQueue;
                     var selected=seed==null?null:EpisodeFiles(r,TorrentGuard.Inspect(seed,r.Hash,selective:true).Files);
-                    var intent=new DirectAddIntent(key,sub.Id,sub.Title,r,folder,origin,manual,pausedAtRequest,
+                    var intent=new DirectAddIntent(key,sub.Id,sub.Title,r,folder,origin,manual,false,
                         queuePaused,seed!=null,selected!=null&&!queuePaused);
                     state.DirectAddIntents[key]=intent;
                     state.Save();

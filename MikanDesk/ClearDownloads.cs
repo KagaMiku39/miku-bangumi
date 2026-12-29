@@ -36,10 +36,11 @@ partial class Desk {
     Task PauseSelectedDownloads()=>SetSelectedPaused(true);
     Task StartSelectedDownloads()=>SetSelectedPaused(false);
     async Task SetSelectedPaused(bool stop){
+        if(BlockedByPause())return;
         var selected=MarkedJobs();
         if(selected.Length==0){status.Text="请先选择下载任务。";return;}
         if(!await WaitForClearSlot())return;
-        if(!stop&&Paused){status.Text="请先点顶部「继续下载」。";return;}
+        if(BlockedByPause())return;
         working=true;UpdateHead();
         try{
             await client.Connect();

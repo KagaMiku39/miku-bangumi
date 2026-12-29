@@ -1,6 +1,6 @@
 partial class Desk{
     async Task Work(Func<Task> action){
-        if(working||busy){status.Text="正在同步或处理其他任务，请稍后再试。";return;}
+        if(working||busy||changingPause){status.Text="正在同步或处理其他任务，请稍后再试。";return;}
         ResetSwitchWatch();
         working=true;UpdateHead();
         try{
@@ -34,47 +34,10 @@ partial class Desk{
                 }
                 return;
             }
-            if(!LoginResume(login,login&&LoginShortcut.Enabled(),Paused))return;
-            if(state.Jobs.Count==0){
-                state.DownloadsPaused=false;state.Save();UpdateHead();return;
-            }
-            await ToggleDownloads(true);
+            if(LoginResume(login,login&&LoginShortcut.Enabled(),Paused))await ToggleDownloads(true);
+            else await EnforcePause();
         }catch(Exception ex){Sync.Note("登录恢复失败 · "+Sync.Explain(ex));}
     }
-    Task ToggleDownloads(bool resumeOnly=false,bool? requestStop=null)=>Work(async()=>{
-        bool stop=!resumeOnly&&(requestStop??(!Paused||HasRunningDownloads()));
-        if(!stop&&prefs.StrictPause){status.Text="严格暂停中，请先在设置中核实网络与代理";return;}
-        if(resumeOnly&&!Paused)return;
-        // Work holds the working flag, so no new submission can start during pause.
-        await directSubmission.WaitAsync();
-        try{tasks=(await client.List()).ToDictionary(t=>t.hash);}
-        finally{directSubmission.Release();}
-        if(!stop){
-            // qB may accept connections before loading its saved torrents.
-            for(int n=0;n<20&&state.Jobs.Values.Any(j=>prefs.Resume.Contains(j.Hash)&&!tasks.ContainsKey(j.Hash));n++){
-                await Task.Delay(500);
-                tasks=(await client.List()).ToDictionary(t=>t.hash);
-            }
-            if(state.Jobs.Values.Any(j=>prefs.Resume.Contains(j.Hash)&&!tasks.ContainsKey(j.Hash)))
-                throw new InvalidOperationException("提示：下载器尚未加载完毕，已保留暂停状态。");
-        }
-        // A global pause also covers a submitted candidate. Only tracked jobs
-        // may be resumed automatically, never an uncertain or archived task.
-        var pauseOnly=state.DirectSwitches.Values.Where(s=>s.Phase!=DirectSwitchPhase.Switched).Select(s=>s.NewJob);
-        var select=state.Jobs.Values.Concat(stop?pauseOnly:[]).Where(j=>tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&
-            (stop?Active(t):ShouldResume(t,prefs.Resume))).Select(j=>j.Hash).ToArray();
-        if(stop){
-            // A restart in qB during a global pause must not discard the previous resume set.
-            if(!Paused)prefs.Resume.Clear();
-            prefs.Resume.UnionWith(state.Jobs.Values.Select(j=>j.Hash).Intersect(select));
-            prefs.Save();
-        }
-        if(select.Length>0)await client.PauseSet(select,stop);
-        state.DownloadsPaused=stop;state.Save();
-        if(!stop){prefs.Resume.Clear();prefs.Save();next=DateTime.Now;}
-        await RefreshControlsAfterChange(select,stop);
-        status.Text=stop?$"已暂停 {select.Length} 集":"下载已恢复";
-    });
     async Task RefreshControlsAfterChange(string[] hashes,bool stop){
         if(hashes.Length==0)return;
         for(int n=0;n<4;n++){
@@ -119,7 +82,7 @@ partial class Desk{
                     state.DirectSwitches.GetValueOrDefault(job.Key)?.Pending()==true){
                     status.Text="该任务不支持边下边看，将继续普通下载，完成后可播放。";return false;
                 }
-                if(Paused&&!Streams.Has(hash)){status.Text="当前为全局暂停，请先继续下载后再边下边看。";return false;}
+                if(Paused&&!Streams.Has(hash)){status.Text="已全部暂停，请先点「继续全部」再边下边看。";return false;}
                 if(prefs.Player=="System"||(!testing&&!Host.CanStream(prefs.Player))){
                     status.Text="当前播放器不能可靠播放边下边看的本机地址，将继续普通下载，完成后可播放。";return false;
                 }
@@ -147,7 +110,7 @@ partial class Desk{
         prefs.Save();
     }
     Task ApplySelection(List<Episode> eps,HashSet<string> yes,Dictionary<string,EpisodeRule> rules)=>Work(async()=>{
-        if(Paused){status.Text="请先继续下载。";return;}
+        if(BlockedByPause())return;
         var pauseItems=new List<string>();var startItems=new List<string>();
         foreach(var e in eps){
             if(rules[e.Id].Latest||e.Job is not {} j||!tasks.TryGetValue(e.Hash,out var t)||!Own(j,t))continue;
@@ -208,21 +171,21 @@ partial class Desk{
                 else Open(Directory.Exists(path)?path:Host.Root);
             }catch{status.Text="无法打开或复制该路径。";}return;
         }
+        if(BlockedByPause())return;
         if(action=="external"){SendSelectedToClient(selected);return;}
         if(action=="change"){ChooseClient(selected);return;}
         await Work(async()=>{
             bool stop=action=="stop";
             var hashes=selected.Where(j=>tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&
                 (stop?Active(t):Stopped(t))).Select(j=>j.Hash).ToArray();
-            if(Paused&&!stop){status.Text="当前为全局暂停，请先点「继续下载」。";return;}
-            if(stop){prefs.Resume.ExceptWith(selected.Select(x=>x.Hash));prefs.Save();}
+            if(BlockedByPause())return;
             if(hashes.Length>0)await client.PauseSet(hashes,stop);
             await RefreshControlsAfterChange(hashes,stop);
             status.Text=$"已{(stop?"暂停":"恢复")} {hashes.Length} 集。已完成、扩展任务或状态不匹配的集数会跳过。";
         });
     }
     void ChooseClient(Job[] selected){
-        if(Paused){status.Text="请先继续下载。";return;}
+        if(BlockedByPause())return;
         using var f=Dialog("更换所选任务的下载方式",594,340);
         Say(f,$"已选 {selected.Length} 集 · 跳过已完成的集数",25,16,540,36,true);
         var info=Say(f,"",25,112,540,127);

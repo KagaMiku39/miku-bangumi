@@ -51,6 +51,15 @@ partial class Desk {
             DesktopTests.Check(off&&on,"the manual 立即同步 button is not disabled by the switch");
             prefs.AutoSync=was;
             bool before=syncButton.Checked;
+            var oldResume=prefs.Resume.ToArray();
+            state.DownloadsPaused=true;
+            try{
+                UpdateDownloadControls();
+                typeof(CheckBox).GetMethod("OnClick",flags)!.Invoke(syncButton,[EventArgs.Empty]);
+                DesktopTests.Check(!syncButton.Enabled&&!refresh.Enabled&&pause.Enabled&&syncButton.Checked==before&&
+                    prefs.AutoSync==was&&prefs.Resume.SetEquals(oldResume)&&!AutoSyncDue&&!DirectSyncDue,
+                    "global pause locks automatic preference, timers and manual sync without editing resume set");
+            }finally{state.DownloadsPaused=false;UpdateDownloadControls();}
             typeof(CheckBox).GetMethod("OnClick",flags)!.Invoke(syncButton,[EventArgs.Empty]);
             Application.DoEvents();
             DesktopTests.Check(syncButton.Checked!=before&&prefs.AutoSync==syncButton.Checked,

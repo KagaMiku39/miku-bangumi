@@ -191,6 +191,11 @@ static partial class DesktopTests {
             deskProbe.CheckNetworkDialog();
             return;
         }
+        if(args is ["--pause-check"]){
+            Desk.ExercisePauseConsistency();
+            Console.WriteLine($"Pause tests passed {passed}");
+            return;
+        }
         if(args is ["--sidebar-check"]){
             using var deskProbe=new Desk(false,true);
             deskProbe.CheckSidebar();
@@ -632,10 +637,27 @@ sealed class PlanPoll:HttpMessageHandler{
     Transfer[]? previous;
     internal int Lists;
     internal bool FailList,TestRemoval;
+    internal bool SessionApi,SessionPaused,IgnoreSession,FailSession;
+    internal int SessionPosts,SessionReads;
+    internal TaskCompletionSource? WaitSession;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token){
         string path=request.RequestUri!.AbsolutePath;
         if(path is "/app/version" or "/auth/login")return new(){Content=new StringContent("Ok.")};
         if(path=="/transfer/info")return new(){Content=new StringContent("""{"dl_rate_limit":0,"connection_status":"connected"}""",Encoding.UTF8,"application/json")};
+        if(path is "/transfer/pauseSession" or "/transfer/resumeSession"){
+            if(!SessionApi)return new(System.Net.HttpStatusCode.NotFound);
+            if(request.Method!=HttpMethod.Post)throw new InvalidDataException("expected POST");
+            SessionPosts++;
+            if(WaitSession!=null)await WaitSession.Task;
+            if(FailSession)return new(System.Net.HttpStatusCode.ServiceUnavailable);
+            if(!IgnoreSession)SessionPaused=path=="/transfer/pauseSession";
+            return new();
+        }
+        if(path=="/sync/maindata"){
+            SessionReads++;
+            return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(
+                new {server_state=new {session_state=SessionPaused}}),Encoding.UTF8,"application/json")};
+        }
         if(FailList&&path=="/torrents/info")throw new HttpRequestException("模拟下载器离线");
         if(TestRemoval&&Queue!=null){
             if(path=="/torrents/files")return new(){Content=new StringContent("not-json",Encoding.UTF8,"application/json")};

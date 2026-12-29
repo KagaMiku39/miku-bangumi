@@ -68,11 +68,10 @@ partial class Desk:Form{
         !j.Local&&!state.ExternalJobs.ContainsKey(j.Hash)&&
         (tasks.TryGetValue(j.Hash,out var t)?Own(j,t)&&t.progress<1&&t.state is not ("error" or "missingFiles"):
         prefs.Resume.Contains(j.Hash)||!viewChecked));
-    bool PausedQueue=>Paused&&HasDownloadWork();
+    bool PausedQueue=>Paused||prefs.StrictPause;
     bool HasRunningDownloads()=>state.Jobs.Values.Concat(state.DirectSwitches.Values
         .Where(change=>change.Phase!=DirectSwitchPhase.Switched).Select(change=>change.NewJob))
         .Any(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&Active(t));
-    bool showResume;
     void ShutdownStreamsForExit(){
         // ShutdownAsync captures the WinForms sync context; waiting for it
         // directly on the UI thread would deadlock until the timeout and skip
@@ -81,19 +80,30 @@ partial class Desk:Form{
     }
     // The clock's automatic paths. The sidebar switch turns them off; the top
     // 同步 button still runs one sync by hand.
-    bool AutoSyncDue=>prefs.AutoSync&&!switchRunning&&!busy&&!working&&DateTime.Now>=next;
-    bool DirectSyncDue=>prefs.AutoSync&&!switchRunning&&!busy&&!working&&!directWorking;
+    bool AutoSyncDue=>prefs.AutoSync&&!PausedQueue&&!changingPause&&!switchRunning&&!busy&&!working&&DateTime.Now>=next;
+    bool DirectSyncDue=>prefs.AutoSync&&!PausedQueue&&!changingPause&&!switchRunning&&!busy&&!working&&!directWorking;
     void UpdateDownloadControls(){
-        bool running=HasRunningDownloads();
-        // Only tasks recorded by the global pause are resumed by this control.
-        // Individually paused tasks must not keep a misleading "继续下载" enabled.
-        bool resume=showResume=Paused&&!running&&prefs.Resume.Count>0&&HasDownloadWork();
-        pause.Text=resume?"继续下载":"暂停下载";
-        pause.Symbol=resume?"\uE768":"\uE769";
-        pause.Danger=!resume;
-        bool canPause=running||DirectPlanStore.Data.Active;
-        pause.Enabled=(resume||canPause)&&!working&&!busy&&(!prefs.StrictPause||!resume);
-        refresh.Enabled=!working&&!busy&&!directWorking&&!directPlanning;
+        bool strict=prefs.StrictPause||proxyConflict;
+        bool canPause=HasRunningDownloads()||DirectPlanStore.Data.Active||busy||directWorking||directPlanning||baselineReads>0||
+            prefs.AutoSync&&(Linked||DirectStore.All.Count>0);
+        pause.Text=changingPause?(resuming?"继续中":"暂停中"):Paused?"继续全部":"全部暂停";
+        pause.Symbol=Paused?"\uE768":"\uE769";
+        pause.Danger=!Paused;
+        pause.Enabled=!strict&&!changingPause&&!working&&(Paused||canPause);
+        pause.AccessibleName=pause.Text;
+        pause.AccessibleDescription=strict?StrictHint:changingPause||working?"正在处理任务，请稍候。":
+            Paused?"恢复内置下载和计划，按原开关恢复自动同步。":!canPause?"没有正在进行的下载或自动同步。":
+            "暂停内置传输、下载计划和同步。外部任务请在对应客户端暂停。";
+        refresh.Enabled=!strict&&!Paused&&!changingPause&&!working&&!busy&&!directWorking&&!directPlanning;
+        refresh.AccessibleName=refresh.Text;
+        refresh.AccessibleDescription=strict?StrictHint:Paused?PausedHint:"手动同步追番更新（F5），不受自动同步开关限制";
+        syncButton.Enabled=!Paused&&!strict&&!changingPause;
+        syncButton.AccessibleName="自动同步";
+        syncButton.AccessibleDescription=strict?StrictHint:Paused?"已随全部暂停锁定，继续全部后恢复原设置。":"定时检查追番更新，关闭后仍可立即同步";
+        if(strict||Paused){
+            activityLabel.Text=strict?"严格暂停 · 见设置":pausePending?"暂停未确认 · 将重试":changingPause?pause.Text:"已全部暂停";
+            counts.Text=prefs.AutoSync?"自动同步已停":"自动同步已关闭";
+        }
     }
     void UpdateHead(){
         UpdateDownloadControls();
@@ -138,8 +148,7 @@ partial class Desk:Form{
         Side();
         Caption(summary,"",801,570,195,27,muted,9);summary.TextAlign=ContentAlignment.MiddleRight;
         refresh=Btn("立即同步",595,18,106,()=>_=RefreshAll(),false,"\uE72C");
-        refresh.AccessibleDescription="手动同步追番更新（F5），不受自动同步开关限制";
-        pause=Btn("暂停下载",713,18,109,()=>_=ToggleDownloads(requestStop:!showResume),false,"\uE769");
+        pause=Btn("全部暂停",713,18,109,()=>_=ToggleDownloads(),false,"\uE769");
         var garden=Btn("资源站",830,18,87,()=>SourceBrowser(this),icon:"\uE774");
         var settings=Btn("设置",924,18,72,Settings,false,"\uE713");
         garden.AccessibleName="资源站";settings.AccessibleName="设置";
@@ -172,8 +181,10 @@ partial class Desk:Form{
         Shown+=(_,_)=>{if(silent)Hide();else PrepareLayout();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}
         VisibleChanged+=(_,_)=>{if(Visible && WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;EnsureCalendar();}};
         Resize+=(_,_)=>{if(WindowState!=FormWindowState.Minimized){ShowInTaskbar=true;ArrangeWindow();}};
+        pausePending=Paused;
         Covers.MikanEnabled=testing||prefs.MikanEnabled;Feed.PreferMirror=prefs.MikanEnabled&&prefs.Mirror; SetTheme(prefs.Dark);UpdateHead();Render();
         if(test)return;
+        client.BlockSubmissions=()=>Paused;
         client.HoldTransfers=()=>prefs.StrictPause||proxyConflict;
         client.InvalidProxy+=()=>{if(!quit)proxyConflict=true;};
         retryLookup=Environment.TickCount64+60000;
@@ -184,7 +195,7 @@ partial class Desk:Form{
             if(!silent)EnsureCalendar();
             if(!prefs.StrictPause)await ResumeAtLogin(login);
             if(prefs.StrictPause){pausePending=true;await EnforcePause();}
-            if(!quit&&!IsDisposed&&StableLink)await SyncDirect();
+            if(!quit&&!IsDisposed&&StableLink&&DirectSyncDue)await SyncDirect();
         };
         FormClosed+=(_,_)=>ball?.Dispose();
         clock.Tick+=(_,_)=>{
@@ -205,6 +216,7 @@ partial class Desk:Form{
                 modeHint.Text=pausePending?"待确认暂停":"严格暂停 · 见设置";
                 _=EnforcePause();return;
             }
+            if(Paused)_=EnforcePause();
             if(CanCheckSources){
                 if(!StableLink)retryLookup=Environment.TickCount64+60000;
                 if(AutoSyncDue&&Linked)_=Run(false);
@@ -216,9 +228,10 @@ partial class Desk:Form{
         };clock.Start();
     }
     async Task Run(bool change){
-        if(!prefs.MikanEnabled)return;
+        if(!prefs.MikanEnabled||BlockedByPause())return;
         if(busy||working||switchRunning)return;
         ResetSwitchWatch();
+        int revision=pauseRevision;
         busy=true;started=DateTime.Now;elapsed.Text="00:00";rss.Enabled=false;UpdateHead();Render();
         bool retry=false;
         int fresh=0;
@@ -228,7 +241,7 @@ partial class Desk:Form{
             string url=change?rss.Text.Trim():Feed.Secret(SecretFile);
             if(!Feed.Personal(url)){status.Text="请粘贴蜜柑个人 RSS 地址，格式为 https://mikanani.me/RSS/MyBangumi?token=…";return;}
             if(state.Jobs.Count>0 && !Downloader.Running())await client.Connect();
-            var result=await new Sync(state,client){LatestOnly=prefs.LatestOnly,Added=j=>{
+            var result=await new Sync(state,client){Interrupted=()=>revision!=pauseRevision||Paused,LatestOnly=prefs.LatestOnly,Added=j=>{
                 if(!change&&j.ReleaseDay is {} day&&DateOnly.FromDateTime(DateTime.Today).DayNumber-day.DayNumber is >=0 and <7)fresh++;
             }}.Run(url,t=>{
                 stage=status.Text=t;
@@ -243,7 +256,7 @@ partial class Desk:Form{
             Sync.Note(result);
             status.Text=result.Contains("新增")&&!result.Contains("失败")?$"{DateTime.Now:HH:mm} 已同步"+(state.Choices.Count>0?$"  ·  {state.Choices.Count} 集待选":"")+(state.Pending.Values.Any(x=>!state.Wait.ContainsKey(x.Series.Id+"-"+x.Entry.Number))?"  ·  有待处理剧集":""):result;
         }catch(Exception ex){rssFailed=true;retry=ex is not System.Net.Http.HttpRequestException{StatusCode:System.Net.HttpStatusCode.TooManyRequests};status.Text=stage+" · "+Sync.Explain(ex);Sync.Note(status.Text);}
-        finally{busy=false;pending.Clear();elapsed.Text="";rss.Enabled=true;UpdateHead();next=DateTime.Now.AddMinutes(retry||status.Text.Contains("失败")?5:20);nextView=DateTime.MinValue;Render();}
+        finally{busy=false;pending.Clear();elapsed.Text="";rss.Enabled=true;UpdateHead();next=revision!=pauseRevision?DateTime.MinValue:DateTime.Now.AddMinutes(retry||status.Text.Contains("失败")?5:20);nextView=DateTime.MinValue;Render();}
         NotifyUpdates(fresh);
     }
     // A failed read is not a user-imposed speed limit. Skip reconciliation
@@ -347,6 +360,8 @@ partial class Desk:Form{
             // The streaming phase is part of the paint stamp: without it a label
             // change (正在缓冲/可播放/等待数据) would keep the cached row text.
             var streamLabel=!j.Local&&snapshot!=null&&snapshot.progress<1&&streams?.Has(j.Hash)==true?streams.Label(j.Hash):null;
+            if(Paused&&!pausePending&&!changingPause&&!j.Local&&snapshot!=null&&Own(j,snapshot)&&Active(snapshot))
+                streamLabel="全部暂停 · "+snapshot.progress.ToString("P1");
             var stamp=new PaintedJob(j,shownName,mismatch?"different-folder":streamLabel??snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
                 snapshot?.dlspeed??0,snapshot?.progress??0,movable.Contains(j.Hash)?DisplayPriority(j.Hash):0,snapshot?.num_seeds??0,snapshot?.num_leechs??0,
                 movable.Contains(j.Hash),state.ExternalJobs.ContainsKey(j.Hash),Night,meanRate,ForeColor);

@@ -1,0 +1,101 @@
+partial class Desk {
+    const string PausedHint="已全部暂停，请先点「继续全部」。";
+    const string StrictHint="严格暂停中，请先在设置中核实网络与代理。";
+    bool changingPause,pausePending,resuming,sessionConfirmed,checkingSession;
+    long pauseRetry;
+    int pauseRevision;
+    bool BlockedByPause(){
+        if(!Paused&&!prefs.StrictPause&&!proxyConflict&&!changingPause)return false;
+        status.Text=prefs.StrictPause||proxyConflict?StrictHint:pausePending?"暂停未确认，请重试或点「继续全部」。":PausedHint;
+        return true;
+    }
+    // Never launch a stopped engine just to hold it. Reapply after a restart,
+    // including for hidden windows and an empty foreground task list.
+    async Task EnforcePause(){
+        if(!Paused&&!prefs.StrictPause||changingPause||working||Environment.TickCount64<pauseRetry)return;
+        if(checkingSession)return;
+        if(sessionConfirmed&&!pausePending&&Paused){
+            if(!client.EngineRunning){sessionConfirmed=false;return;}
+            checkingSession=true;
+            int revision=pauseRevision;
+            try{
+                if(await client.IsSessionPaused()&&Paused&&revision==pauseRevision&&!changingPause){
+                    pauseRetry=Environment.TickCount64+15000;
+                    return;
+                }
+            }catch(Exception){ /* Reconnect and confirm below. */ }
+            finally{checkingSession=false;}
+            if(!Paused||changingPause||revision!=pauseRevision)return;
+        }
+        await ToggleDownloads(requestStop:true);
+    }
+    async Task ToggleDownloads(bool resumeOnly=false,bool? requestStop=null){
+        bool stop=!resumeOnly&&(requestStop??!Paused);
+        if(changingPause||working||!stop&&!Paused)return;
+        if(!stop&&(prefs.StrictPause||proxyConflict)){status.Text=StrictHint;return;}
+        changingPause=true;resuming=!stop;
+        try{
+            bool entering=stop&&!Paused;
+            if(entering){
+                // Publish the gate before waiting for an in-flight atomic submission.
+                pauseRevision++;ResetSwitchWatch();
+                state.DownloadsPaused=true;
+                prefs.Resume.Clear();
+                prefs.Save();
+            }
+            if(entering||stop&&pausePending)state.Save();
+            sessionConfirmed=false;
+            UpdateHead();
+            await directSubmission.WaitAsync();
+            try{
+                if(client.EngineRunning||!stop&&state.Jobs.Values.Any(j=>!j.Local&&!state.ExternalJobs.ContainsKey(j.Hash))){
+                    await client.Connect();
+                    bool session=await client.SetSessionPaused(stop);
+                    sessionConfirmed=stop&&session;
+                    // Legacy stops survive an upgrade to a session-capable engine.
+                    if(!session||!stop&&prefs.Resume.Count!=0)await ApplyLegacyPause(stop);
+                }
+                if(!stop){
+                    state.DownloadsPaused=false;
+                    try{state.Save();}catch{state.DownloadsPaused=true;throw;}
+                    prefs.Resume.Clear();prefs.Save();
+                    if(prefs.AutoSync){next=DateTime.MinValue;initialFollowCheck=true;}
+                    status.Text=prefs.AutoSync?"已继续 · 将补查更新":"已继续 · 自动同步已关闭";
+                }else if(pausePending||requestStop==null)status.Text="已全部暂停 · 外部任务请在对应客户端暂停";
+                pausePending=false;
+            }finally{directSubmission.Release();}
+        }catch(Exception ex){
+            pausePending=Paused;
+            status.Text=stop?"暂停未确认 · 将重试":"继续未确认 · 请重试";
+            Sync.Note(status.Text+" · "+Sync.Explain(ex));
+        }finally{
+            changingPause=false;
+            pauseRetry=Environment.TickCount64+15000;
+            nextView=DateTime.MinValue;
+            if(!IsDisposed&&!quit){UpdateHead();Render();}
+        }
+    }
+    async Task ApplyLegacyPause(bool stop){
+        tasks=(await client.List()).ToDictionary(t=>t.hash);
+        bool Loading()=>state.Jobs.Values.Any(j=>prefs.Resume.Contains(j.Hash)&&!tasks.ContainsKey(j.Hash));
+        if(!stop){
+            for(int n=0;n<20&&Loading();n++){
+                await Task.Delay(500);
+                tasks=(await client.List()).ToDictionary(t=>t.hash);
+            }
+            if(Loading())throw new InvalidOperationException("下载器尚未加载完毕");
+        }
+        var candidates=state.DirectSwitches.Values.Where(s=>s.Phase!=DirectSwitchPhase.Switched).Select(s=>s.NewJob);
+        var select=state.Jobs.Values.Concat(stop?candidates:[]).Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&
+            (stop?Active(t):Stopped(t)&&ShouldResume(t,prefs.Resume))).Select(j=>j.Hash).Distinct().ToArray();
+        if(select.Length==0)return;
+        if(stop){
+            prefs.Resume.UnionWith(state.Jobs.Values.Select(j=>j.Hash).Intersect(select));
+            prefs.Save();
+        }
+        await client.PauseSet(select,stop);
+        await RefreshControlsAfterChange(select,stop);
+        if(select.Any(h=>!tasks.TryGetValue(h,out var t)||t.progress<1&&Stopped(t)!=stop))
+            throw new InvalidDataException("任务状态未确认");
+    }
+}

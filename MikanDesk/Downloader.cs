@@ -37,6 +37,8 @@ class Downloader {
         foreach(var arg in args)p.ArgumentList.Add(arg);
         Process.Start(p);
     }
+    internal bool EngineRunning=>runningCheck();
+    internal Func<bool> BlockSubmissions=()=>false;
     internal Func<bool> HoldTransfers=()=>false;
     void RequireTransferPermission(){
         if(HoldTransfers())throw new InvalidOperationException("提示：严格暂停中，请在设置中核实网络。");
@@ -44,7 +46,8 @@ class Downloader {
     async Task<HttpResponseMessage> SendMutation(string path,Func<HttpContent> body){
         int observed=session;
         for(int attempt=1;;attempt++){
-            if(path is "torrents/add" or "torrents/start")RequireTransferPermission();
+            if(path is "torrents/add" or "torrents/start" or "transfer/resumeSession")RequireTransferPermission();
+            if(path=="torrents/add"&&BlockSubmissions())throw new OperationCanceledException("已全部暂停");
             using var content=body();
             var resp=await api.PostAsync(path,content);
             // qB rejects an expired session before applying the mutation. Refresh
@@ -148,6 +151,23 @@ class Downloader {
             try{if(Directory.Exists(folder)&&!File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint))Directory.Delete(folder,false);}
             catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
         }
+    }
+    // qB 5.3.1 exposes a boolean in a full snapshot (no incremental rid).
+    // Only an unsupported command permits the per-torrent compatibility path.
+    internal async Task<bool> IsSessionPaused(){
+        var snapshot=await Read<JsonElement>("sync/maindata");
+        return snapshot.GetProperty("server_state").GetProperty("session_state").GetBoolean();
+    }
+    internal async Task<bool> SetSessionPaused(bool stop){
+        using var response=await SendMutation(stop?"transfer/pauseSession":"transfer/resumeSession",
+            ()=>new FormUrlEncodedContent([]));
+        if(response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented)return false;
+        response.EnsureSuccessStatusCode();
+        for(int i=0;i<4;i++){
+            if(i!=0)await pause(TimeSpan.FromMilliseconds(i*150));
+            if(await IsSessionPaused()==stop)return true;
+        }
+        throw new InvalidDataException("下载器会话状态未确认");
     }
     public Task Stop(string hash)=>PauseSet([hash],true);
     internal Task StepPriority(string hash,bool up)=>Post(up?"torrents/increasePrio":"torrents/decreasePrio",new(){["hashes"]=Hashes([hash])});

@@ -12,7 +12,7 @@ static class Glass {
     }
     // One disabled pair per theme, shared by buttons, switches and menu items.
     internal static Color DisabledFill=>Desk.Night?Color.FromArgb(26,30,29):Color.FromArgb(228,238,235);
-    internal static Color DisabledInk=>Color.FromArgb(136,150,147);
+    internal static Color DisabledInk=>Desk.Night?Color.FromArgb(136,150,147):Color.FromArgb(88,107,103);
     public static void Pane(Graphics g,Rectangle r,int radius,Color top,Color bottom,Color border){
         if(r.Width<2||r.Height<2)return;
         using var shape=Round(r,radius);
