@@ -4,7 +4,15 @@
 
 > 仅用于下载和分享你有权使用的内容。本项目与文中提到的片源站点、字幕组及第三方软件没有隶属或合作关系。
 
-**当前状态**：源码已公开，仓库以源码形式提供；当前没有预构建的安装包或 GitHub Releases。想直接使用可向维护者获取安装包，或按本说明自行构建。
+**当前状态**：源码已公开；[GitHub Releases](https://github.com/KagaMiku39/miku-bangumi/releases) 提供 Windows x64 安装包（当前为测试版）。
+
+## 下载安装（直接使用）
+
+不想开发的话，直接去 [GitHub Releases](https://github.com/KagaMiku39/miku-bangumi/releases) 下载最新的 Windows x64 安装包，运行下载的 `.exe`，按向导选择安装位置、下载目录和要安装的组件。安装包已经包含内置 qBittorrent 引擎，并可选择安装 PotPlayer、VLC、迅雷或比特彗星。
+
+- 当前发布为**测试版**，安装器未做代码签名，Windows SmartScreen 或杀毒软件可能提示“未知发布者”；请核对发布页给出的 SHA-256。
+- 安装包体积较大（约 430 MiB），因为内嵌了 qBittorrent 与四个官方可选组件安装包。
+- 安装器会保留已有数据；详细操作见 [使用说明](MikanDesk/使用说明.txt)。
 
 ## 主要功能
 
@@ -91,7 +99,7 @@ pwsh -NoProfile -File .\Installer\Prepare-Engine.ps1 -PublishDir .\out -SevenZip
 pwsh -NoProfile -File .\Installer\Build-Installer.ps1 -PublishDir .\out -OutputPath .\dist\Setup.exe
 ```
 
-当前仓库没有经过验证的成品安装包；安装器构建涉及第三方组件的版本、哈希和许可，发布前需要维护者单独核对。
+GitHub Releases 中的安装包由上述流程构建。构建涉及第三方组件的版本、哈希和再分发许可，正式发布前仍需维护者在干净 Windows 环境复核，并单独确认组件许可。
 
 ## 项目结构
 
