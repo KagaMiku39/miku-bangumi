@@ -70,7 +70,11 @@ pwsh -NoProfile -File .\Installer\Prepare-Engine.ps1 -PublishDir .\out -SevenZip
 `Prepare-Engine.ps1` 会下载并校验 qBittorrent 5.3.1 官方安装包，再提取 `qb\qbittorrent.exe`、`qt.conf` 和中文翻译。注意：
 
 - 需要 `7z.exe`，请传入实际路径，或确保它在 `PATH` 中。
-- 脚本会校验固定的 SHA-256。**如果上游下载页返回 HTML、文件被移除或版本不符，脚本会报 digest mismatch**。这时请从可信来源手动准备相同版本的文件：把 `qbittorrent.exe`、`qt.conf` 放入 `out\qb\`，把 `qtbase_zh_CN.qm` 放入 `out\qb\translations\`，并保留 qBittorrent 的 `COPYING` 和 `SOURCE.txt`。第三方组件许可见 [Installer/Notices](Installer/Notices/)。
+- 脚本会校验固定的 SHA-256。**如果上游下载页返回 HTML、文件被移除或版本不符，脚本会报 digest mismatch**。这时可以先在浏览器打开 [qBittorrent 5.3.1 下载页](https://sourceforge.net/projects/qbittorrent/files/qbittorrent-win32/qbittorrent-5.3.1/qbittorrent_5.3.1_x64_setup.exe/download) 手动下载安装包，再用脚本的校验入口：
+  ```powershell
+  pwsh -NoProfile -File .\Installer\Prepare-Engine.ps1 -PublishDir .\out -SevenZip 'C:\Program Files\7-Zip\7z.exe' -VerifiedArchive .\qbittorrent_5.3.1_x64_setup.exe
+  ```
+  如果仍然拿不到匹配版本，也可以手动准备相同版本的文件：把 `qbittorrent.exe`、`qt.conf` 放入 `out\qb\`，把 `qtbase_zh_CN.qm` 放入 `out\qb\translations\`，并保留 qBittorrent 的 `COPYING` 和 `SOURCE.txt`。第三方组件许可见 [Installer/Notices](Installer/Notices/)。
 - 首次启动时应用会询问下载目录并初始化 qB 配置；下载目录的末级名称需为 `Anime`。
 
 ## 打包 Windows 安装器（可选）
