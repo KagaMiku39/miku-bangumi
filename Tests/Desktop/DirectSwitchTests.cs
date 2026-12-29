@@ -103,6 +103,9 @@ static partial class DesktopTests {
                 Check(Desk.ExtraTag(bonusIndex,separate+"[CHS]")?.Label==kind+"1"&&
                     Desk.ExtraTag(bonusIndex,separate)==null,"separate bonus number requires subtitles "+kind);
             }
+            Check(Desk.ExtraTag(bonusIndex,"[G] 月光旅人 [OVA][1080p][01][CHS]")?.Label=="OVA1"&&
+                Desk.ExtraTag(bonusIndex,"[G] 月光旅人 [OVA][2160p][01][CHS]")==null&&
+                Desk.ExtraTag(bonusIndex,"[G] 月光旅人 [OVA][1080p][01][02][CHS]")==null,"keep metadata when extracting one bonus track");
             foreach(string half in new[]{"第2.5回","2.5v2"})
                 Check(Desk.ExtraTag(bonusIndex,$"[G] 月光旅人 - {half} [1080p][CHS]")?.Label=="2.5","half variant "+half);
             Check(Desk.ExtraOrder(null)<Desk.ExtraOrder("OVA")&&Desk.ExtraOrder("特典")<Desk.ExtraOrder("NCOP")&&Desk.ExtraOrder("OP")<Desk.ExtraOrder("ED"),"bonus playback order");

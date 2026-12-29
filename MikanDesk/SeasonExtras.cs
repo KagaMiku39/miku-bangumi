@@ -16,10 +16,10 @@ partial class Desk {
         // A music-only extra does not require subtitles. Never publish the dummy episode.
         string suffix=title[(m.Index+m.Length)..];
         // A separate number identifies the bonus, e.g. [OVA][01].
-        var track=Regex.Match(suffix,@"^\s*\[([0-9]{1,2})\]");
+        var track=Regex.Match(suffix,@"\[([0-9]{1,2})\]");
         if(kind.Length>0&&track.Success&&m.Groups["num"].Length==0){
             tag+=track.Groups[1].Value.TrimStart('0');
-            suffix=suffix[track.Length..];
+            suffix=suffix.Remove(track.Index,track.Length);
         }
         if(Regex.IsMatch(suffix,@"(?i)(?:[\[【(]|第|\bEP?|S\d{1,2}E|\s-\s)\s*\d{1,3}(?=v\d|[\s\]】)话話集]|$)"))return null;
         string normalized=title[..m.Index]+"[01]"+suffix;
