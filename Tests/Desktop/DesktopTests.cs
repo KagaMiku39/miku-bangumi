@@ -107,6 +107,7 @@ static partial class DesktopTests {
         if(args is ["--network-preview","96dpi"]){
             Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
             Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
         }else ApplicationConfiguration.Initialize();
         // Keep unattended test failures on stderr instead of a modal dialog.
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);

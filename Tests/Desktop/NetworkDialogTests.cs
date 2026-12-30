@@ -17,6 +17,8 @@ partial class Desk {
             }
             SetTheme(dark);
             prefs.StrictPause=dark;
+            prefs.Save();
+            bool originalNotice=prefs.DesktopNotices;
             if(dark){
                 state.DownloadsPaused=true;
                 prefs.Resume.Add(new string('a',40));
@@ -76,24 +78,37 @@ partial class Desk {
                     DesktopTests.Check(apply.Enabled,"save includes drafts on other pages");
                     notices.Checked=!notices.Checked;
                     DesktopTests.Check(!apply.Enabled,"all drafts reverted");
+                    toggle.Checked=!dark;
+                    notices.Checked=!originalNotice;
+                    dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="取消").PerformClick();
                 }finally{dialog.Close();}
             };
             timer.Start();
             try{ConfigureMode();}finally{originalPalette.CopyTo(night,0);}
-            DesktopTests.Check(prefs.StrictPause==dark,"cancel preserves policy");
+            var stored=LibraryPrefs.Read();
+            DesktopTests.Check(prefs.StrictPause==dark&&stored.StrictPause==dark&&
+                prefs.DesktopNotices==originalNotice&&stored.DesktopNotices==originalNotice,"cancel discards both drafts");
         }
         foreach(bool enable in new[]{false,true}){
+            bool nextNotice=!prefs.DesktopNotices;
             using var save=new System.Windows.Forms.Timer{Interval=250};
             save.Tick+=(_,_)=>{
                 save.Stop();
                 var f=Application.OpenForms.Cast<Form>().Single(f=>f.Modal);
                 var page=f.Controls.OfType<Panel>().Single(c=>c.AccessibleName=="网络");
-                page.Controls.OfType<SwitchBox>().Single().Checked=enable;
+                var toggle=page.Controls.OfType<SwitchBox>().Single();
+                DesktopTests.Check(toggle.Checked==prefs.StrictPause&&toggle.AccessibleDescription!.Contains("更改后"),
+                    "reopened settings reflect persisted state without pending changes");
+                toggle.Checked=enable;
+                f.Controls.OfType<Panel>().Single(c=>c.AccessibleName=="下载").Controls.OfType<SwitchBox>()
+                    .Single(b=>b.Text=="桌面通知").Checked=nextNotice;
                 f.Controls.OfType<SoftButton>().Single(b=>b.Text=="保存").PerformClick();
             };
             save.Start();
             Settings(SettingsPage.Network);
-            DesktopTests.Check(prefs.StrictPause==enable&&LibraryPrefs.Read().StrictPause==enable&&state.DownloadsPaused,
+            var stored=LibraryPrefs.Read();
+            DesktopTests.Check(prefs.DesktopNotices==nextNotice&&stored.DesktopNotices==nextNotice,"same save persists other page");
+            DesktopTests.Check(prefs.StrictPause==enable&&stored.StrictPause==enable&&state.DownloadsPaused,
                 "save applies strict pause once, release never resumes downloads");
         }
     }
