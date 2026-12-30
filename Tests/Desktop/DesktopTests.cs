@@ -1095,6 +1095,9 @@ partial class Desk{
                 var switches=downloads.Controls.OfType<SwitchBox>().Where(x=>x.Visible).ToArray();
                 DesktopTests.Check(switches.Length==6&&switches.All(x=>x.Parent==downloads)&&switches.Any(x=>x.Text=="桌面通知")
                     &&!switches.Any(x=>x.Text=="蜜柑先选集"),"download preferences are grouped");
+                var idleLabel=downloads.Controls.OfType<Label>().Single(l=>l.Text=="空闲判定（分钟）");
+                DesktopTests.Check(switches.Where(x=>x.Text=="桌面通知"||x.Text=="升级简日双语").All(x=>x.Left==idleLabel.Left&&x.Right==idleLabel.Right),
+                    "third column switches share the stepper column");
                 foreach(var toggle in switches){
                     using var surface=new Bitmap(toggle.Width,toggle.Height);
                     using var g=Graphics.FromImage(surface);
@@ -1125,6 +1128,9 @@ partial class Desk{
                 CheckPage(manager);
                 DesktopTests.Check(manager.Controls.OfType<SwitchBox>().Single(c=>c.Text=="蜜柑先选集").Visible==enable,
                     "mikan episode choice lives beside the extension switch");
+                DesktopTests.Check(manager.Controls.OfType<SwitchBox>().Single(c=>c.Text=="蜜柑先选集").Left==
+                    manager.Controls.OfType<SoftButton>().Single(b=>b.Text=="比特彗星路径…").Left,
+                    "mikan episode choice shares the second column");
                 DesktopTests.Check(manager.Controls.OfType<Label>().Single(l=>l.Text=="迅雷").Visible==!enable,"extension rows follow RSS switch");
                 DesktopTests.Check(Exposed()==enable,"manager toggles subscription settings");
                 using(var snap=new Bitmap(settings.Width,settings.Height)){
