@@ -44,7 +44,13 @@ partial class Desk {
                         count++;
                         Sync.Note($"双语升级 · {old.Name} 第 {r.Episode} 集 · 简日双语 · {DirectSpeeds.Group(r.Title)} · {r.Seeders} 种 · 原版继续可用");
                     }finally{directSubmission.Release();}
-                }catch(Exception ex){EditionNotice(old,proposed,"双语暂存失败，保留原版");Sync.Note("双语升级未完成，保留原版 · "+Sync.Explain(ex));}
+                }catch(Exception ex){
+                    // A lost add reply does not prove qB rejected the job. Keep the persisted
+                    // mapping for reconciliation, never submit a duplicate on that basis.
+                    if(state.Jobs.GetValueOrDefault(stage) is {} saved&&saved.Hash==r.Hash)
+                        EditionNotice(old,saved,"双语提交待确认，原版可用");
+                    else EditionNotice(old,proposed,"双语暂存失败，保留原版");
+                    Sync.Note("双语升级未完成，保留原版 · "+Sync.Explain(ex));}
             }
         }catch(Exception ex){Sync.Note("双语升级 · "+Sync.Explain(ex));}
         return count;
@@ -81,6 +87,10 @@ partial class Desk {
                 !DirectSwitchFiles.Isolated(nextJob,tasks[nextJob.Hash]))return;
             int revision=pauseRevision;
             var videos=await client.CompletedVideos(nextJob.Hash);
+            if(revision!=pauseRevision||quit||PausedQueue||working||directWorking||directPlanning||!CurrentEdition(nextJob)||
+                state.Jobs.GetValueOrDefault(key)!=old||state.Jobs.GetValueOrDefault(nextJob.Key)!=nextJob||
+                !tasks.TryGetValue(nextJob.Hash,out var current)||!Own(nextJob,current)||current.progress<1||
+                current.state is not ("stoppedUP" or "pausedUP" or "uploading" or "stalledUP" or "queuedUP"))return;
             if(videos.Length!=1||!IsVideo(videos[0])){EditionNotice(old,nextJob,"双语核验失败，保留原版");return;}
             var file=new FileInfo(Path.GetFullPath(Path.Combine(nextJob.Folder,videos[0])));
             if(!file.FullName.StartsWith(nextJob.Folder+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)||
