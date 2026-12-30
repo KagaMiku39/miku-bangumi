@@ -284,6 +284,10 @@ partial class Desk{
         UpgradeHistory([(sub1,[same])],pauseRevision).GetAwaiter().GetResult();
         DesktopTests.Check(historyReads==2&&UpgradeCandidate([same,other],"group")==other,"occupied dual triggers history lookup and alternative");
         state.ExternalJobs.Remove(same.Hash);
+        var weak=same with{Seeders=1};
+        LookupEpisodes=(_,_,_)=>{historyReads++;return Task.FromResult(new SearchResult([other],""));};
+        UpgradeHistory([(sub1,[weak])],pauseRevision).GetAwaiter().GetResult();
+        DesktopTests.Check(historyReads==3&&UpgradeCandidate([weak,other],"group")==other,"weak recent release triggers broader search before staging");
         tasks.Remove(old11.Hash);LookupEpisodes=priorLookup;
         state.Jobs.Remove(old11.Key+"-dual");state.Jobs.Remove(old11.Key);state.Jobs.Remove(old12.Key);
         sub1.Baseline=baseline;state.Save();

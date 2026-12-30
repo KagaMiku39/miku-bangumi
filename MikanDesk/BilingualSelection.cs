@@ -5,18 +5,20 @@ partial class Desk {
         old.Episode>0&&old.Key==sub.Id+"-"+old.Episode&&!sub.Dismissed.Contains(old.Episode)&&
         !SimplifiedDual(old.Title)&&!state.ExternalJobs.ContainsKey(old.Hash)&&
         !state.DirectAddIntents.ContainsKey(old.Key)&&!state.EditionBackups.ContainsKey(old.Hash)&&
+        // Terminal outcomes of automatic speed trials. Manual jobs are excluded by Origin.
         state.DirectSwitches.GetValueOrDefault(old.Key) is null or {Phase:DirectSwitchPhase.KeptOriginal or DirectSwitchPhase.Switched};
     (string Group,int Episode) DualGroup(DirectSubscription sub)=>state.Jobs.Values
         .Where(j=>j.Key.StartsWith(sub.Id+"-")&&!j.Local&&!state.ExternalJobs.ContainsKey(j.Hash)&&
             j.Origin is JobOrigin.AutoFollow or JobOrigin.Bilingual&&SimplifiedDual(j.Title))
         .OrderByDescending(j=>j.Episode).Select(j=>(Group:DirectSpeeds.Group(j.Title),j.Episode))
         .FirstOrDefault(x=>x.Group.Length>0,(Group:"",Episode:0));
+    bool HealthyDual(DirectRelease r)=>r.Seeders>=5&&!(speeds.Estimate(r)<prefs.SimplifiedFloor);
     DirectRelease? PreferredDual(IEnumerable<DirectRelease> rows,string group){
         var dual=rows.Where(r=>r.Source=="NYAA"&&r.Seeders>0&&!r.Sidecar&&!r.CrossVersion&&
             r.Score is >=200 and <300&&SimplifiedDual(r.Title)&&!HasCredits(r.Title)&&
             Feed.Analyze(r.Title).episode==r.Episode&&r.Episode>0).ToArray();
         if(dual.Length==0)return null;
-        var healthy=dual.Where(r=>r.Seeders>=5&&!(speeds.Estimate(r)<prefs.SimplifiedFloor)).ToArray();
+        var healthy=dual.Where(HealthyDual).ToArray();
         var aligned=healthy.Where(r=>group.Length>0&&DirectSpeeds.Group(r.Title)==group).ToArray();
         return BestDirectRelease(aligned.Length>0?aligned:healthy.Length>0?healthy:dual);
     }
@@ -46,7 +48,7 @@ partial class Desk {
                 tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&t.progress>=1).ToArray();
             if(eligible.Length==0)continue;
             var merged=rows;
-            if(eligible.Any(j=>UpgradeCandidate(rows.Where(r=>r.Episode==j.Episode),"")==null)){
+            if(eligible.Any(j=>UpgradeCandidate(rows.Where(r=>r.Episode==j.Episode),"") is not {} pick||!HealthyDual(pick))){
                 try{merged=MergeReleases(rows.Concat((await LookupEpisodes(sub,0,true)).Rows));}
                 catch(Exception ex){Sync.Note("双语回查 · "+Sync.Explain(ex));}
             }
