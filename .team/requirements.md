@@ -252,7 +252,7 @@ pc-b 冻结提交 Release 构建零警告零错误。Verify.ps1 的 ASS、SRT �
 
 **阶段二 [草稿 #125](https://github.com/KagaMiku39/miku-bangumi/pull/125)** pc-b Windows 回环 TCP + TLS 实连，修复 Schannel 临时密钥 0x8009030E，Tests/Streaming 150 通过。含错误证书、错误码、错集、第三端、端点交换、控制、断线重连与退出。仅同进程独立套接字，未测真实播放器、qB 分片、局域网和公网，未审未合并，保留队首。
 
-**阶段三 #125** Downloader 增加单任务 addPeers 与端口读取，私有或元数据未知、代理、严格暂停保护。Tests/Downloader 48 通过（模拟接口），尚未联动，待核实实际 qB 版本的 private 和 added 返回及分片交换。
+**阶段三 #125** Downloader 增加单任务 addPeers 与端口读取，私有或元数据未知、代理、严格暂停保护。Tests/Downloader 48 通过（模拟接口），尚未联动。8209fd0 桌面构建零警告错误，Desktop 1785、Streaming 150、Downloader 48 项通过。已核对 qB [5.3.1](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/webui/api/torrentscontroller.cpp) 与 [5.3.2](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.2/src/webui/api/torrentscontroller.cpp) 的 private 和 added 字段，实际接口返回和分片交换仍待实测。
 
 原始设想（以本期范围为准）：
 单端边下边看已拆至 REQ-042。先完善单端体验，之后再评估多端同步观看，聊天室更晚。以下为原始设想。D2:1，D5:1，D6:1，A01–03、A05。先把单机检索和下载分层，研究边下边播、可复用的候选与字幕对齐结果、朋友房间和同步播放。先验证双人方案再考虑多人，区分共享元数据、聊天和文件传输。优先现有方案，明确版权、隐私、带宽与撤销授权边界。保持仓库私有。
