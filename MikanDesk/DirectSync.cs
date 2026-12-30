@@ -243,19 +243,23 @@ partial class Desk {
         var recent=await LookupEpisodes(sub,after,false);
         if(quit||IsDisposed||revision!=pauseRevision)return recent;
         var gaps=FollowGaps(sub);
+        if(gaps.Count==0)return recent;
+        bool Usable(DirectRelease r)=>r.ExtraLabel==null&&(r.Source!="NYAA"||r.Seeders>0)&&
+            !DirectSwitchPolicy.Used(state,tasks.Values,r.Hash)&&!state.EditionBackups.ContainsKey(r.Hash);
+        recent=recent with{Rows=recent.Rows.Where(r=>!gaps.Contains(r.Episode)||Usable(r)).ToList()};
+        // A partial response already schedules a short retry. Do not hit failing sources twice.
+        if(recent.Error.Length>0)return recent;
         gaps.ExceptWith(recent.Rows.Select(r=>r.Episode));
         if(gaps.Count==0)return recent;
         try{
             var history=await LookupEpisodes(sub,0,true);
             if(quit||IsDisposed||revision!=pauseRevision)return recent;
             gaps.IntersectWith(FollowGaps(sub));
-            var repairs=history.Rows.Where(r=>gaps.Contains(r.Episode)&&r.ExtraLabel==null&&
-                (r.Source!="NYAA"||r.Seeders>0)&&
-                !DirectSwitchPolicy.Used(state,tasks.Values,r.Hash)&&!state.EditionBackups.ContainsKey(r.Hash));
+            var repairs=history.Rows.Where(r=>gaps.Contains(r.Episode)&&Usable(r));
             return recent with{Rows=[..recent.Rows,..MergeReleases(repairs)],
-                Error=recent.Error.Length>0?recent.Error:history.Error};
+                Error=history.Error};
         }catch(Exception ex)when(ex is not OutOfMemoryException){
-            return recent.Error.Length>0?recent:recent with{Error=Sync.Explain(ex)};
+            return recent with{Error=Sync.Explain(ex)};
         }
     }
     async Task SyncDirect(){

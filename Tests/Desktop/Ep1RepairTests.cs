@@ -69,7 +69,7 @@ partial class Desk{
         bool available=false;
         LookupEpisodes=(_,after,full)=>{
             if(full)history++;
-            return Task.FromResult(new SearchResult(full&&available?[Row(1),Row(3),Row(3),Row(4),Row(6)]:full?[Row(1) with{Source="NYAA",Seeders=0}]:[Row(5)],""));
+            return Task.FromResult(new SearchResult(full&&available?[Row(1),Row(3),Row(3),Row(4),Row(6)]:full?[Row(1) with{Source="NYAA",Seeders=0}]:[Row(5),Row(1) with{Source="NYAA",Seeders=0}],""));
         };
         void Tick(){
             sub.LastAttemptUtc=DateTime.MinValue;
