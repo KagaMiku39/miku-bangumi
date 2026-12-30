@@ -50,7 +50,14 @@ partial class Desk {
         for(int at=title.IndexOf(file,StringComparison.OrdinalIgnoreCase);at>=0;
             at=title.IndexOf(file,at+1,StringComparison.OrdinalIgnoreCase)){
             int end=at+file.Length;
-            if((at==0||!char.IsLetterOrDigit(title[at-1]))&&(end==title.Length||!char.IsLetterOrDigit(title[end])))return true;
+            static bool Boundary(char c)=>!char.IsLetterOrDigit(c)&&c is not ('_' or '.');
+            if(at>0&&!Boundary(title[at-1]))continue;
+            if(end==title.Length||Boundary(title[end]))return true;
+            if(title[end]=='.'){
+                int stop=end+1;
+                while(stop<title.Length&&char.IsLetterOrDigit(title[stop]))stop++;
+                if((stop==title.Length||Boundary(title[stop]))&&IsVideo(title[at..stop]))return true;
+            }
         }
         return false;
     }
@@ -70,10 +77,12 @@ partial class Desk {
         }
         return false;
     }
-    static PlaybackStep? NextPlaybackStep(string[] queue,Dictionary<string,string> shows,string playing){
+    PlaybackStep? NextPlaybackStep(string[] queue,Dictionary<string,string> shows,string playing){
         for(int i=1;i<queue.Length;i++){
-            if(shows.GetValueOrDefault(queue[i])==playing&&shows.TryGetValue(queue[i-1],out var previous)&&previous!=playing)
-                return new(queue[i],queue[i-1]);
+            if(shows.GetValueOrDefault(queue[i])==playing&&shows.TryGetValue(queue[i-1],out var previous)&&previous!=playing){
+                var candidate=new PlaybackStep(queue[i],queue[i-1]);
+                if(!OrphansTracked(candidate,queue,shows,playing))return candidate;
+            }
         }
         return null;
     }
@@ -93,30 +102,32 @@ partial class Desk {
             var order=QueuePriority.Snapshot(tasks.Values);
             var shows=WaitingShows(tasks);
             PlaybackStep? move=null;
-            bool restore=false;
+            int restoreIndex=-1;
             int originalCount=changes.Count;
-            while(changes.Count>0){
-                var step=changes[^1];
-                int raised=Array.IndexOf(order,step.Raised);
-                if(raised>=0&&raised+1<order.Length&&order[raised+1]==step.Before&&
-                    shows.TryGetValue(step.Raised,out var show)&&shows.ContainsKey(step.Before)){
-                    if(show!=playing){move=step;restore=true;}
-                    break;
+            // Only independent swaps commute. A temporary pause, check or active download
+            // must preserve the whole chain involving either participant, even across restart.
+            var reserved=new HashSet<string>();
+            for(int i=changes.Count-1;i>=0;i--){
+                var step=changes[i];
+                if(!reserved.Contains(step.Raised)&&!reserved.Contains(step.Before)){
+                    int raised=Array.IndexOf(order,step.Raised);
+                    if(raised<0||raised+1>=order.Length||order[raised+1]!=step.Before||
+                        tasks[step.Raised].progress>=1||tasks[step.Before].progress>=1){
+                        changes.RemoveAt(i);
+                        continue;
+                    }
+                    if(shows.TryGetValue(step.Raised,out var show)&&show!=playing&&shows.ContainsKey(step.Before)){
+                        move=step;
+                        restoreIndex=i;
+                        break;
+                    }
                 }
-                if(raised>=0&&raised+1<order.Length&&order[raised+1]==step.Before&&
-                    (Stopped(tasks[step.Raised])||Stopped(tasks[step.Before]))){
-                    // A stopped member cannot be moved. Keep the pair tracked and let another eligible
-                    // swap run only when it leaves every pair that still needs restoring adjacent.
-                    break;
-                }
-                // A completed task or a new user order supersedes this pair.
-                changes.RemoveAt(changes.Count-1);
+                reserved.Add(step.Raised);
+                reserved.Add(step.Before);
             }
             if(changes.Count!=originalCount)state.Save();
-            if(!restore&&playing!=null){
-                move=NextPlaybackStep(order,shows,playing);
-                if(move!=null&&OrphansTracked(move,order,shows,playing))move=null;
-            }
+            bool restore=restoreIndex>=0;
+            if(!restore&&playing!=null)move=NextPlaybackStep(order,shows,playing);
             if(move==null)return changes.Count>0||playing!=null&&shows.ContainsValue(playing);
             var live=(await client.List()).ToDictionary(t=>t.hash);
             var allowed=WaitingShows(live);
@@ -132,7 +143,7 @@ partial class Desk {
             (target[a],target[b])=(target[b],target[a]);
             await QueuePriority.Apply(client,order,target,[move.Raised,move.Before],
                 rows=>WaitingShows(rows).Keys.ToHashSet(),verified=>tasks=verified);
-            if(restore){changes.RemoveAt(changes.Count-1);state.Save();}
+            if(restore){changes.RemoveAt(restoreIndex);state.Save();}
         }catch(Exception ex){Sync.Note("播放优先顺序待核对 · "+Sync.Explain(ex));}
         return true;
     }
