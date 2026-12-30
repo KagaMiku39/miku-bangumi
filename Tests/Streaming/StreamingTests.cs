@@ -16,6 +16,7 @@ static class StreamingTests {
         try{
             Pure();
             WatchCases.Run();
+            await WatchCases.Network();
             Targets();
             Labels();
             await HttpCases.Run();

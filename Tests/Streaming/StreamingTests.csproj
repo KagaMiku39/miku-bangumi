@@ -11,5 +11,6 @@
     <Compile Include="../../MikanDesk/Downloader.cs" Link="Downloader.cs" />
     <Compile Include="../../MikanDesk/Streaming.cs" Link="Streaming.cs" />
     <Compile Include="../../MikanDesk/WatchPair.cs" Link="WatchPair.cs" />
+    <Compile Include="../../MikanDesk/WatchTransport.cs" Link="WatchTransport.cs" />
   </ItemGroup>
 </Project>

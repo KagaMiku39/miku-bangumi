@@ -250,6 +250,8 @@ pc-b 冻结提交 Release 构建零警告零错误。Verify.ps1 的 ASS、SRT �
 
 **2026-12-31 pc-b 阶段一（开发中，未验收）** 复用 REQ-042 StreamTarget 与 Streaming 测试。参考 [Syncplay master 协议](https://github.com/Syncplay/syncplay/blob/master/syncplay/protocols.py) 分离播放意图、定位与状态，按 [Jellyfin SyncPlay #16241](https://github.com/jellyfin/jellyfin/issues/16241) 的暂停、跳跃和失步问题覆盖缓冲中暂停与恢复。仅借鉴行为，无源码引入。发起端串行处理，断线冻结，原加入者重新就绪后仍需主动播放。资源以种子散列、文件偏移与大小绑定，不传文件名。dotnet run --project Tests/Streaming 初测 140 通过。计划直连 TLS，避免发现广播及中转服务，需双方可达。对照 [qB 5 Web API](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-(qBittorrent-5.0)) 和 [控制器](https://github.com/qbittorrent/qBittorrent/blob/master/src/webui/api/torrentscontroller.cpp)，仅对匹配任务添加对端，不能用全局封禁代替断开。传输、播放器、peer、实机和独立审查均未完成。
 
+**阶段二 [草稿 #125](https://github.com/KagaMiku39/miku-bangumi/pull/125)** pc-b Windows 回环 TCP + TLS 实连，修复 Schannel 临时密钥 0x8009030E，Tests/Streaming 150 通过。含错误证书、错误码、错集、第三端、端点交换、控制、断线重连与退出。仅同进程独立套接字，未测真实播放器、qB 分片、局域网和公网，未审未合并，保留队首。
+
 原始设想（以本期范围为准）：
 单端边下边看已拆至 REQ-042。先完善单端体验，之后再评估多端同步观看，聊天室更晚。以下为原始设想。D2:1，D5:1，D6:1，A01–03、A05。先把单机检索和下载分层，研究边下边播、可复用的候选与字幕对齐结果、朋友房间和同步播放。先验证双人方案再考虑多人，区分共享元数据、聊天和文件传输。优先现有方案，明确版权、隐私、带宽与撤销授权边界。保持仓库私有。
 
