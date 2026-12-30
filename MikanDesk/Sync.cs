@@ -33,6 +33,7 @@ static class SeedBatch {
 
 class Sync(State state,Downloader client) {
     // Tests supply an in-memory transport and an isolated folder.
+    internal Func<string?> Watching {get;init;}=()=>null;
     internal Action<Job>? Added {get;init;}
     internal Func<string,Task<byte[]>> ReadUrl {get;init;}=Feed.Fetch;
     internal IReadOnlySet<string> LatestOnly {get;init;}=new HashSet<string>();
@@ -189,7 +190,8 @@ class Sync(State state,Downloader client) {
             long budget=FreeBytes(Library)-(20L<<30)-existing.Sum(t=>t.amount_left);
             int index=0;
             var known=existing.ToDictionary(t=>t.hash,StringComparer.OrdinalIgnoreCase);
-            foreach(var ((job,e),read) in SeedBatch.Ordered(ready,
+            string? playing=Watching();
+            foreach(var ((job,e),read) in SeedBatch.Ordered(ready.OrderByDescending(pair=>playing!=null&&pair.Job.Key.StartsWith(playing+"-",StringComparison.Ordinal)),
                 pair=>known.ContainsKey(pair.Entry.Hash)||budget<=0?null:pair.Entry,ReadUrl,()=>Halted)){
                 if(Halted)break;
                 index++;

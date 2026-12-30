@@ -29,7 +29,7 @@ partial class Desk:Form{
     readonly DirectShadow shadow=new();
     readonly Downloader client=new();
     StreamCoordinator? streams;
-    StreamCoordinator Streams=>streams??=new StreamCoordinator(client,()=>Host.Root,LaunchStream,NoteStream);
+    StreamCoordinator Streams=>streams??=new StreamCoordinator(client,()=>Host.Root,LaunchStream,NoteStream){OnLaunch=(hash,p)=>TrackPlayer(hash,p,null)};
     readonly TextBox rss=new(){UseSystemPasswordChar=true,PlaceholderText="粘贴蜜柑的个人 RSS 链接（含 token）"};
     readonly Label status=new(){AutoEllipsis=true,ForeColor=muted,BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label elapsed=new(){TextAlign=ContentAlignment.MiddleRight,ForeColor=muted,BackColor=Color.Transparent};
@@ -233,15 +233,15 @@ partial class Desk:Form{
         int revision=pauseRevision;
         busy=true;started=DateTime.Now;elapsed.Text="00:00";rss.Enabled=false;UpdateHead();Render();
         bool retry=false;
-        int fresh=0;
+        var fresh=new List<Job>();
         rssFailed=false;
         string stage="读取个人订阅";
         try{
             string url=change?rss.Text.Trim():Feed.Secret(SecretFile);
             if(!Feed.Personal(url)){status.Text="请粘贴蜜柑个人 RSS 地址，格式为 https://mikanani.me/RSS/MyBangumi?token=…";return;}
             if(state.Jobs.Count>0 && !Downloader.Running())await client.Connect();
-            var result=await new Sync(state,client){Interrupted=()=>revision!=pauseRevision||Paused,LatestOnly=prefs.LatestOnly,Added=j=>{
-                if(!change&&j.ReleaseDay is {} day&&DateOnly.FromDateTime(DateTime.Today).DayNumber-day.DayNumber is >=0 and <7)fresh++;
+            var result=await new Sync(state,client){Watching=Watching,Interrupted=()=>revision!=pauseRevision||Paused,LatestOnly=prefs.LatestOnly,Added=j=>{
+                if(!change&&j.ReleaseDay is {} day&&DateOnly.FromDateTime(DateTime.Today).DayNumber-day.DayNumber is >=0 and <7)fresh.Add(j);
             }}.Run(url,t=>{
                 stage=status.Text=t;
                 if(state.Jobs.Count!=rendered)Render();
@@ -256,7 +256,7 @@ partial class Desk:Form{
             status.Text=result.Contains("新增")&&!result.Contains("失败")?$"{DateTime.Now:HH:mm} 已同步"+(state.Choices.Count>0?$"  ·  {state.Choices.Count} 集待选":"")+(state.Pending.Values.Any(x=>!state.Wait.ContainsKey(x.Series.Id+"-"+x.Entry.Number))?"  ·  有待处理剧集":""):result;
         }catch(Exception ex){rssFailed=true;retry=ex is not System.Net.Http.HttpRequestException{StatusCode:System.Net.HttpStatusCode.TooManyRequests};status.Text=stage+" · "+Sync.Explain(ex);Sync.Note(status.Text);}
         finally{busy=false;pending.Clear();elapsed.Text="";rss.Enabled=true;UpdateHead();next=revision!=pauseRevision?DateTime.MinValue:DateTime.Now.AddMinutes(retry||status.Text.Contains("失败")?5:20);nextView=DateTime.MinValue;Render();}
-        NotifyUpdates(fresh);
+        foreach(var job in fresh)NewEpisode(job,"蜜柑");
     }
     // A failed read is not a user-imposed speed limit. Skip reconciliation
     // until we have both an authenticated list and a known profile.
@@ -276,8 +276,10 @@ partial class Desk:Form{
             }
             if(!Paused)await AdvancePackSchedule();
             if(!state.DirectSwitches.Values.Any(s=>s.Pending())){
-                await PromoteRecent();
-                await RecoverBlockedQueue();
+                if(!await SchedulePlayback()){
+                    await PromoteRecent();
+                    await RecoverBlockedQueue();
+                }
             }else recovery.Clear();
         }else tasks.Clear();}catch{if(!Downloader.Running())tasks.Clear();}
         updating=false;
@@ -289,6 +291,7 @@ partial class Desk:Form{
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
     void RefreshJobView(bool sampled,bool? unrestricted=false,bool deferSwitch=false){
+        if(sampled&&StableLink)ObserveTransfers();
         // A single failed poll must not erase slow-task history or revoke slots.
         if(sampled&&StableLink&&unrestricted.HasValue){
             Tune();
@@ -372,17 +375,16 @@ partial class Desk:Form{
             string msg=j.Local?"已完成":offline?"下载器未启动":"未连接或已移除";
             if(!j.Local&&tasks.TryGetValue(j.Hash,out var t)){
                 var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MiB/s":$"{t.dlspeed/1024d:0.#} KiB/s";
-                msg=t.progress>=1?"已完成":t.state switch{
+                msg=t.state switch{
                 "metaDL" or "forcedMetaDL"=>"读取磁链 · "+t.num_seeds+" 做种",
-                "stoppedDL"=>"已暂停","queuedDL"=>"排队中","stalledDL"=>"等待节点","error"=>"错误","missingFiles"=>"文件缺失",
-                    "checkingDL" or "checkingResumeData"=>"正在校验",_=>$"{t.progress:P1} · {rate}"};
+                    _=>TransferLabel(t) is "" or "下载中"?$"{t.progress:P1} · {rate}":TransferLabel(t)};
                 if(msg=="已暂停"&&PackHoldStore.Held.Contains(j.Hash))msg="等待前一组";
             }else if(busy || !viewChecked)msg="获取状态中";
             if(mismatch)msg="目录不符 · 未接管";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";
             if(streamLabel!=null&&!state.ExternalJobs.ContainsKey(j.Hash))msg=streamLabel;
             if(movable.Contains(j.Hash))msg=$"↕ {DisplayPriority(j.Hash)} · {msg}";
-            string number=j.ExtraLabel??j.Episode.ToString("00");
+            string number=EpisodeNumber(j);
             if(j.MainVideo!=null&&snapshot?.progress<1)msg="补充 · "+msg;
             var item=sameIndex?current[wanted.Count]:new ListViewItem(new[]{shownName,number,msg,j.Title}){Tag=j,Name=j.Hash};
             if(sameIndex){

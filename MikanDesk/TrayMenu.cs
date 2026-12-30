@@ -12,6 +12,7 @@ partial class Desk {
             return item;
         }
         Add("打开窗口",Display);
+        Add("追番动态",OpenUpdates);
         var floating=Add("显示悬浮窗",()=>ShowBall(!prefs.Floating));
         menu.Items.Add(new ToolStripSeparator());
         Add("自动",()=>Change(config with{Choice=Choice.Auto}),Choice.Auto);
@@ -131,6 +132,7 @@ partial class Desk {
                 // 打开目录类动作归入目录族：它打开的是文件夹，不是下载任务。
                 "下载目录" or "打开下载目录" or "打开目录"=>new("folder-open",Tone.Accent),
                 // 其余按动作本身取图形。
+                "追番动态"=>new("\uE7F4",Tone.Accent),
                 "打开米库追番" or "打开窗口"=>new("\uE80F",Tone.Accent),
                 "显示悬浮窗"=>new("\uE7B3",Tone.Violet),
                 "隐藏悬浮窗"=>new("\uED1A",Tone.Violet),

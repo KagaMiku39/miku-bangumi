@@ -201,6 +201,12 @@ static partial class DesktopTests {
             openingProbe.CheckOpening(args[1],watch);
             return;
         }
+        if(args is ["--notice-check"]){
+            using var probe=new Desk(false,true);
+            probe.ExerciseNotices();
+            Desk.ExercisePlaybackPriority();
+            return;
+        }
         if(args is ["--collection-ui"]){
             using var probe=new Desk(false,true);
             probe.ExerciseCollectionPreview();

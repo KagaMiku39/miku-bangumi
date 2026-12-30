@@ -752,6 +752,7 @@ sealed class StreamCoordinator : IDisposable {
     internal StreamCoordinator(Downloader qb,Func<string> root,Func<string,string[],Process?> launch,Action<string> note){
         this.qb=qb;this.rootOf=root;this.launch=launch;this.note=note;
     }
+    internal Action<string,Process?>? OnLaunch;
     internal bool Any=>!sessions.IsEmpty;
     internal bool Has(string hash)=>sessions.ContainsKey(hash);
     internal string? Label(string hash)=>sessions.TryGetValue(hash,out var s)?s.Label():null;
@@ -907,6 +908,7 @@ sealed class StreamCoordinator : IDisposable {
         try{
             var p=launch(s.Url!,subs);
             s.Launched=true;s.Player=p;s.Touch();
+            OnLaunch?.Invoke(s.Hash,p);
             note("边下边看 · 已开始播放 · "+Path.GetFileName(s.Target.Name)+(subs.Length>0?" · 已附带 "+subs.Length+" 个同目录字幕":""));
         }catch(Exception){
             await EndCoreAsync(s,"播放器启动失败，已退出边看并继续普通下载");

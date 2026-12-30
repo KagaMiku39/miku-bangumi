@@ -1,6 +1,6 @@
 using System.Drawing.Drawing2D;
 
-record FloatEpisode(string Name,int Episode,double Progress,long BytesPerSecond);
+record FloatEpisode(string Name,int Episode,double Progress,long BytesPerSecond,string? Caption=null);
 
 // Every colour the floating card paints, so day and night stay in one place.
 sealed record FloatSkin(Color Ink,Color Muted,Color Teal,Color Pink,
@@ -112,7 +112,7 @@ sealed partial class FloatWindow : Form {
         using(var g=Graphics.FromImage(face))g.DrawIcon(icon,new Rectangle(0,0,240,240));
         return face;
     }
-    public FloatWindow(Action showMain,Action hideBall,Image? avatar=null,Action? exit=null){
+    public FloatWindow(Action showMain,Action hideBall,Image? avatar=null,Action? exit=null,Action? updates=null){
         this.showMain=showMain;
         this.hideBall=hideBall;
         Text="米库追番 · 下载概览";
@@ -124,6 +124,7 @@ sealed partial class FloatWindow : Form {
         SetStyle(ControlStyles.Opaque,true);
         Cursor=Cursors.Hand;
         menu.Items.Add("打开米库追番",null,(_,_)=>showMain());
+        if(updates!=null)menu.Items.Add("追番动态",null,(_,_)=>updates());
         var sizeItem=menu.Items.Add("缩为小球",null,(_,_)=>ToggleSize());
         var detailsItem=menu.Items.Add("展开详情",null,(_,_)=>ToggleDetails());
         menu.Items.Add(new ToolStripSeparator());
@@ -538,7 +539,7 @@ sealed partial class FloatWindow : Form {
             int y=ListTop+(i-start)*Row;
             if((i-start)%2==0)Pill(g,9,y,W-18,Row-1,Skin.Row);
             Label(g,ep.Name,caption,ink,17,y+13,W-224);
-            Label(g,$"第 {ep.Episode} 集",caption,teal,W-206,y+13,61,StringAlignment.Center);
+            Label(g,ep.Caption??$"第 {ep.Episode} 集",caption,teal,W-206,y+13,61,StringAlignment.Center);
             Label(g,Percent(ep.Progress),ratio,teal,W-145,y+13,46,StringAlignment.Far);
             Label(g,Speed(ep.BytesPerSecond),small,muted,W-99,y+13,82,StringAlignment.Far);
             Bar(g,17,y+25,W-34,3,ep.Progress);

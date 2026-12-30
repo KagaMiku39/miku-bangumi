@@ -12,6 +12,10 @@ record Entry(string Title,string Hash,string Url,int Number,int Score,long Size,
 record Series(string Id,string Group,string Name);
 enum JobOrigin { Legacy, AutoFollow, ManualPlan, ManualMagnet, Backfill, DirectSelection, Bilingual, Supplement }
 record Job(string Key,string Name,int Episode,string Title,string Hash,string Folder,DateOnly? ReleaseDay=null,bool Local=false,string FileName="",long Size=0,JobOrigin Origin=JobOrigin.Legacy,bool MatchChinese=false){
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SelectedEpisode {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReleaseSource {get;init;}
     public string? ExtraLabel {get;init;}
     public string? MainVideo {get;init;}
     public string[]? ExtraFiles {get;init;}
@@ -37,6 +41,7 @@ record DirectRelease(string Source,string Title,string Hash,string TorrentUrl,st
 sealed record DirectAddIntent(string Key,string SubscriptionId,string Title,DirectRelease Release,string Folder,
     JobOrigin Origin,bool Manual,bool PausedAtRequest,bool QueuePaused,bool SeedBacked,bool StartAfterAdd);
 class FolderConflictException : IOException;
+record PlaybackStep(string Raised,string Before);
 class State {
     public Dictionary<string,int> ExtrasAfter {get;set;}=new();
     public Dictionary<string,Series> Groups {get;set;}=new();
@@ -56,6 +61,8 @@ class State {
     public Dictionary<string,string> ExternalJobs {get;set;}=new();
     // Original qB order of the manual group. Empty means automatic scheduling.
     public List<string> AutomaticOrder {get;set;}=new();
+    // Each entry is a single adjacent step, recorded before contacting qB.
+    public List<PlaybackStep> PlaybackSteps {get;set;}=new();
     public bool DownloadsPaused {get;set;}
     const string FileName="state.json", Backup=FileName+".bak";
     bool recovered;
@@ -76,6 +83,8 @@ class State {
         var state=data.Deserialize<State>()??throw new InvalidDataException();
         state.ExtrasAfter??=new();state.PastTrials??=new();
         state.DirectAddIntents??=new();
+        state.PlaybackSteps??=new();
+        state.PlaybackSteps.RemoveAll(s=>s==null||string.IsNullOrEmpty(s.Raised)||string.IsNullOrEmpty(s.Before));
         state.AutomaticOrder??=new();state.EditionBackups??=new();
         if(state.PastTrials.Any(t=>t?.OldJob==null||t.NewJob==null||t.Attempt is <1 or >3||t.Pending()||BadSwitch(t))||
             state.DirectAddIntents.Any(p=>p.Value?.Release==null||p.Key!=p.Value.Key||BadIntent(p.Value))||

@@ -200,7 +200,7 @@ partial class Desk{
     void ShowBall(bool value){
         if(value){
             if(ball==null||ball.IsDisposed){
-                ball=new FloatWindow(Display,()=>ShowBall(false),exit:ExitMiku);
+                ball=new FloatWindow(Display,()=>ShowBall(false),exit:ExitMiku,updates:OpenUpdates);
             }
             ball.Show();
             if(!ball.OnScreen)ball.Repair();

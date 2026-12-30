@@ -295,7 +295,8 @@ partial class Desk {
                 try{return first?await LookupEpisodes(entry,0,true):await ReadFollow(entry,known);}
                 catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
             }
-            foreach(var batch in due.Chunk(3)){
+            var playing=Watching();
+            foreach(var batch in due.OrderByDescending(s=>s.Id==playing).Chunk(3)){
                 if(Interrupted())return;
                 var lookups=batch.Where(x=>x.Baseline>=0).ToDictionary(x=>x,ReadDue);
                 foreach(var sub in batch){
@@ -371,7 +372,7 @@ partial class Desk {
             if(Interrupted())return;
             await PrioritizeSync(addedHeads);
             await UpgradeHistory(upgrades,revision);
-            NotifyUpdates(CountUpdates(beforeSync));
+            NotifyFollow(beforeSync);
         }catch(Exception ex){directFailed=true;Sync.Note("直接订阅 · "+Sync.Explain(ex));}
         finally{
             directWorking=false;
@@ -398,7 +399,7 @@ partial class Desk {
     void FinishDirectAdd(DirectSubscription sub,DirectAddIntent intent){
         var r=intent.Release;
         state.Groups[intent.SubscriptionId+"#direct"]=new Series(intent.SubscriptionId,"direct",intent.Title);
-        state.Jobs[intent.Key]=new Job(intent.Key,intent.Title,r.Episode,r.Title,r.Hash,intent.Folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size,intent.Origin,MatchChinese:r.Sidecar);
+        state.Jobs[intent.Key]=new Job(intent.Key,intent.Title,r.Episode,r.Title,r.Hash,intent.Folder,DateOnly.FromDateTime(DateTime.Today),false,"",r.Size,intent.Origin,MatchChinese:r.Sidecar){ReleaseSource=r.Source};
         state.DirectAddIntents.Remove(intent.Key);
         try{state.Save();}
         catch{

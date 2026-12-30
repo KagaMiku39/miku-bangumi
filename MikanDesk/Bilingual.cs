@@ -20,10 +20,12 @@ partial class Desk {
                 if(!state.Jobs.TryGetValue(key,out var old)||!CanUpgrade(sub,old)||state.Jobs.ContainsKey(stage)||
                     !observed.TryGetValue(old.Hash,out var original)||!Own(old,original)||original.progress<1||
                     DirectSwitchPolicy.Used(state,observed.Values,r.Hash))continue;
+                var proposed=old with{Title=r.Title,Hash=r.Hash,ReleaseSource=r.Source};
+                EditionNotice(old,proposed,"发现简日双语候选");
                 try{
                     var bytes=await DirectHttp.GetByteArrayAsync(r.TorrentUrl);
                     var metadata=TorrentGuard.Inspect(bytes,r.Hash);
-                    if(metadata.Files.Count(IsVideo)!=1)continue;
+                    if(metadata.Files.Count(IsVideo)!=1){EditionNotice(old,proposed,"双语文件不符，保留原版");continue;}
                     await directSubmission.WaitAsync();
                     try{
                         if(working||quit||Paused||!prefs.UpgradeBilingual||DirectStore.All.GetValueOrDefault(sub.Id)!=sub||
@@ -34,14 +36,15 @@ partial class Desk {
                         if(revision!=pauseRevision||DirectPlanStore.Data.Active||!CanUpgrade(sub,old)||DirectStore.All.GetValueOrDefault(sub.Id)!=sub||
                             state.Jobs.GetValueOrDefault(key)!=old||state.Jobs.ContainsKey(stage)||!Same(Host.Root,Path.GetDirectoryName(old.Folder)!)||working||Paused||quit)continue;
                         DirectSwitchFiles.CreateExclusive(folder);
-                        var candidate=old with{Key=stage,Hash=r.Hash,Title=r.Title,Folder=folder,Size=metadata.Size,FileName="",MatchChinese=false,SubtitleGroup=null,SubtitleLanguage=null,Origin=JobOrigin.Bilingual};
+                        var candidate=old with{Key=stage,Hash=r.Hash,Title=r.Title,ReleaseSource=r.Source,Folder=folder,Size=metadata.Size,FileName="",MatchChinese=false,SubtitleGroup=null,SubtitleLanguage=null,Origin=JobOrigin.Bilingual};
                         state.Jobs.Add(stage,candidate);
                         try{state.Save();}catch{state.Jobs.Remove(stage);throw;}
                         await client.Add(bytes,folder,r.Hash);
+                        EditionNotice(old,candidate,"双语暂存中，原版可用");
                         count++;
                         Sync.Note($"双语升级 · {old.Name} 第 {r.Episode} 集 · 简日双语 · {DirectSpeeds.Group(r.Title)} · {r.Seeders} 种 · 原版继续可用");
                     }finally{directSubmission.Release();}
-                }catch(Exception ex){Sync.Note("双语升级未完成，保留原版 · "+Sync.Explain(ex));}
+                }catch(Exception ex){EditionNotice(old,proposed,"双语暂存失败，保留原版");Sync.Note("双语升级未完成，保留原版 · "+Sync.Explain(ex));}
             }
         }catch(Exception ex){Sync.Note("双语升级 · "+Sync.Explain(ex));}
         return count;
@@ -78,21 +81,25 @@ partial class Desk {
                 !DirectSwitchFiles.Isolated(nextJob,tasks[nextJob.Hash]))return;
             int revision=pauseRevision;
             var videos=await client.CompletedVideos(nextJob.Hash);
-            if(videos.Length!=1||!IsVideo(videos[0]))return;
+            if(videos.Length!=1||!IsVideo(videos[0])){EditionNotice(old,nextJob,"双语核验失败，保留原版");return;}
             var file=new FileInfo(Path.GetFullPath(Path.Combine(nextJob.Folder,videos[0])));
             if(!file.FullName.StartsWith(nextJob.Folder+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)||
-                !file.Exists||file.Length==0)return;
+                !file.Exists||file.Length==0){EditionNotice(old,nextJob,"双语文件异常，保留原版");return;}
             ClientItem.CheckParents(file.DirectoryName!);
             if(file.Attributes.HasFlag(FileAttributes.ReparsePoint)||revision!=pauseRevision||quit||PausedQueue||working||directWorking||directPlanning||!CurrentEdition(nextJob)||
                 !tasks.TryGetValue(old.Hash,out original)||!Own(old,original)||original.progress<1||
                 !tasks.TryGetValue(nextJob.Hash,out var ready)||!Own(nextJob,ready)||ready.progress<1||!DirectSwitchFiles.Isolated(nextJob,ready)||
                 state.Jobs.GetValueOrDefault(key)!=old||state.Jobs.GetValueOrDefault(nextJob.Key)!=nextJob)return;
             SaveEdition(old,nextJob,state.Save);
+            EditionNotice(old,nextJob,"已升级简日双语");
             retryEdition.Remove(nextJob.Hash);
             status.Text=$"已切换简日双语 · {old.Name} 第 {old.Episode} 集";
             Sync.Note(status.Text+" · 原版保留在 "+old.Folder);
             Render();
-        }catch(Exception ex){Sync.Note("双语版核对失败 · "+Sync.Explain(ex));}
+        }catch(Exception ex){
+            if(state.Jobs.GetValueOrDefault(IdOf(nextJob.Key)+"-"+nextJob.Episode) is {} retained&&retained.Hash!=nextJob.Hash)
+                EditionNotice(retained,nextJob,"双语核验失败，保留原版");
+            Sync.Note("双语版核对失败 · "+Sync.Explain(ex));}
         finally{checkingEdition=false;}
     }
 }
