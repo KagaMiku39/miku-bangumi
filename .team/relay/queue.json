@@ -5,7 +5,8 @@
   "next": [
     "REQ-015",
     "REQ-011",
-    "REQ-052"
+    "REQ-052",
+    "REQ-053"
   ],
   "paused": [
     "REQ-028"
