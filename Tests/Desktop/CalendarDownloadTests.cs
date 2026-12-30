@@ -165,7 +165,7 @@ partial class Desk{
             var hash=(long.Parse(sub.Id)*100+i).ToString("x40");
             return new DirectRelease("测试",sub.Title,hash,"","magnet:?xt=urn:btih:"+hash,i,355,400000000);
         }).ToList(),""));
-        Switch(true);picked.Clear();picked.Add("810000001");
+        Switch(true);EnterManage();picked.Add("810000001");
         pause.PerformClick();Pump();
         refresh.PerformClick();Pump();
         DesktopTests.Check(state.Jobs.Count==4&&poll.Submitted.Count==4&&!Paused&&
@@ -197,10 +197,11 @@ partial class Desk{
         void ShelfClick(MouseButtons button,Point at)=>typeof(Control).GetMethod("OnMouseClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
             .Invoke(shelf,[new MouseEventArgs(button,1,at.X,at.Y,0)]);
         ShelfClick(MouseButtons.Right,new Point(1,10));
-        DesktopTests.Check(picked.Count>1&&poster.Picked&&shelfActions[1].Text=="批量管理","shelf right click does not clear selection");
+        DesktopTests.Check(picked.Count>1&&poster.Picked&&shelfActions[1].Text=="退出管理","shelf right click does not clear selection");
         ShelfClick(MouseButtons.Left,new Point(1,10));
-        DesktopTests.Check(picked.Count==0&&anchor==null&&!poster.Picked&&hints.Text==""&&shelf.AutoScrollPosition==scrolled,
+        DesktopTests.Check(picked.Count==0&&anchor==null&&!poster.Picked&&hints.Text=="批量管理 · 已选 0 部"&&shelf.AutoScrollPosition==scrolled,
             "shelf blank click clears multi-selection without scroll or stale shift anchor");
+        ExitManage();
         foreach(var item in inserted)DirectStore.All.Remove(item.Id);
         UpdateShelf();
         BeginInvoke((Action)(()=>{
@@ -216,8 +217,7 @@ partial class Desk{
         }));
         typeof(Poster).GetMethod("OnMouseClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
             .Invoke(poster,[new MouseEventArgs(MouseButtons.Left,1,20,20,0)]);
-        DesktopTests.Check(opened==1,"single poster click opens the episode grid");
-        picked.Clear();picked.Add("810000001");picked.Add("810000002");
+        DesktopTests.Check(opened==1&&picked.Count==0&&!poster.Picked,"single poster click plays without selecting a card");
         BeginInvoke((Action)(()=>{
             var dialog=OwnedForms.Single(f=>f.Text=="取消追番");
             DesktopTests.Check(!dialog.Controls.OfType<SwitchBox>().Single().Checked,"unfollow defaults to keeping files");
@@ -226,7 +226,7 @@ partial class Desk{
         poster.ContextMenuStrip!.Items.OfType<ToolStripMenuItem>().Single(m=>m.Text=="取消追番").PerformClick();
         Pump();
         DesktopTests.Check(!DirectStore.All.ContainsKey("810000004")&&DirectStore.All.Count==3&&state.Jobs.Count==4&&
-            File.Exists(Path.Combine(local.Folder,"fixture.mkv")),"context action unfollows only the clicked show");
+            File.Exists(Path.Combine(local.Folder,"fixture.mkv"))&&picked.Count==0&&hints.Text=="","context action unfollows only the clicked show without selection");
         var candidate=new DirectRelease("NYAA","[Group] 测试一 - 07 [1080p][简日双语]",new string('d',40),"","",7,204,400000000,3);
         var options=new List<(DirectSubscription,DirectRelease)>();
         var sub1=DirectStore.All["810000001"];

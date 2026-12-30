@@ -56,6 +56,7 @@ partial class Desk {
             modal.Close();
         }));
         poster.ContextMenuStrip.Items[0].PerformClick();
+        DesktopTests.Check(picked.Count==0&&!poster.Picked,"browsing a local folder leaves the poster unselected");
         using var image=new Bitmap(192,92);
         using(var g=Graphics.FromImage(image))g.Clear(Color.Orange);
         poster.Cover=image;poster.Picked=true;

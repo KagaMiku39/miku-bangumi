@@ -124,7 +124,7 @@ partial class Desk{
         string target=targets.First();
         if(!map.ContainsKey(target)){status.Text="所选番剧不在可退订列表中，请重新选择。";return;}
         using var f=Dialog("退订",556,304);
-        var ids=map.Keys.ToArray();
+        string[] ids=singleId==null?map.Keys.ToArray():[target];
         var sel=Put(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,20,508,35);
         foreach(var key in ids)sel.Items.Add(map[key]);
         sel.SelectedIndex=Math.Max(0,Array.IndexOf(ids,target));

@@ -227,6 +227,13 @@ static partial class DesktopTests {
             deskProbe.CheckNetworkDialog();
             return;
         }
+        if(args is ["--library-check"]){
+            using var libraryHttp=new HttpClient(new PlanPoll{Queue=[]}){BaseAddress=new Uri("http://fake.invalid/")};
+            using var libraryDesk=new Desk(new Downloader(libraryHttp,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
+            libraryDesk.ExerciseLibraryBatchManage();
+            Console.WriteLine($"Library tests passed {passed}");
+            return;
+        }
         if(args is ["--pause-check"]){
             Desk.ExercisePauseConsistency();
             Console.WriteLine($"Pause tests passed {passed}");
@@ -754,7 +761,7 @@ partial class Desk{
         DirectStore.All["9003"]=new(){Id="9003",Title="猫与四季",Baseline=1};
         DirectStore.Save();
         ShowInTaskbar=false;Opacity=0;Show();Switch(true);SelectDay(-1);
-        picked.Clear();picked.UnionWith(["9001","9002"]);
+        EnterManage();picked.UnionWith(["9001","9002"]);
         poll.FailList=true;
         void Confirm(bool cancel){
             BeginInvoke((Action)(()=>{
@@ -873,7 +880,7 @@ partial class Desk{
     }
     internal void ExerciseDirectPlan(PlanPoll poll){
         foreach(string id in new[]{"8000","8001"})DirectStore.All[id]=new(){Id=id,Title=id};
-        Switch(true);picked.Clear();picked.UnionWith(["8000","8002"]);
+        Switch(true);EnterManage();picked.UnionWith(["8000","8002"]);
         BeginInvoke((Action)(()=>{
             var dialog=OwnedForms.Single(f=>f.Text=="下载计划");
             var scope=dialog.Controls.OfType<ChoiceBar>().Single(c=>c.AccessibleName=="下载范围");

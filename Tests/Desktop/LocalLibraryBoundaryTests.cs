@@ -60,7 +60,7 @@ partial class Desk {
                 if(box!=IntPtr.Zero){blocked=true;PostMessageW(box,0x0010,IntPtr.Zero,IntPtr.Zero);watchdog.Stop();}
                 else if(ticks>60)watchdog.Stop();
             };
-            picked.Clear();picked.Add(idA);picked.Add(idB);UpdateShelf();
+            EnterManage();picked.Add(idA);picked.Add(idB);UpdateShelf();
             string expected=Path.Combine(aDir,"01.mkv");
             BeginInvoke((Action)(()=>{
                 var dialog=OwnedForms.Single(f=>f.Visible&&f.Text=="播放");
@@ -72,7 +72,7 @@ partial class Desk {
                 Application.DoEvents();
                 if(dialog.Visible&&!dialog.IsDisposed)dialog.Close();
             }));
-            OpenSelection(true);
+            OpenSelection(true);ExitManage();
             watchdog.Stop();watchdog.Dispose();PreviewPlayback=null;
             DesktopTests.Check(!blocked&&played==expected,"multi-show play selector plays a local video marked completed in the list");
 
@@ -97,7 +97,6 @@ partial class Desk {
             // A scanned folder is a library record, not a subscription: it must not enter
             // the Mikan unsubscribe dialog; the normal toolbar now exposes batch management
             // instead of a single unsubscribe action.
-            picked.Clear();picked.Add(idBoundary);UpdateShelf();
             DesktopTests.Check(!Shows().ContainsKey(idBoundary),"local folder card is not offered as a subscription");
             DesktopTests.Check(shelfActions[1].Text=="批量管理"&&!shelfActions.Any(b=>b.Text=="取消追番"),
                 "normal library toolbar opens batch management instead of a single unsubscribe action");
@@ -107,7 +106,7 @@ partial class Desk {
                 var d=OwnedForms.FirstOrDefault(x=>x.Visible&&(x.Text=="退订"||x.Text=="取消追番"));
                 if(d!=null){offered=true;d.Close();}
             }));
-            Unsubscribe();
+            Unsubscribe(idBoundary);
             for(int i=0;i<100&&working;i++){Application.DoEvents();Thread.Sleep(10);}
             Application.DoEvents();
             DesktopTests.Check(!offered&&status.Text.Contains("本地视频不是追番订阅")&&state.Jobs.ContainsKey(boundaryKey)&&File.Exists(Path.Combine(boundaryDir,"01.mkv")),
@@ -117,7 +116,7 @@ partial class Desk {
             // dialog for that show only.
             string normalKey="9301-1";
             state.Jobs[normalKey]=new(normalKey,"测试边界番",1,"剧集 1",new string('e',40),Path.Combine(root,"测试边界番"));
-            picked.Clear();picked.Add(idBoundary);picked.Add("9301");UpdateShelf();
+            EnterManage();picked.Add(idBoundary);picked.Add("9301");UpdateShelf();
             DesktopTests.Check(Shows().ContainsKey("9301"),"a real subscription remains cancellable next to a local folder");
             string shown="";bool opened=false;
             BeginInvoke((Action)(()=>{
