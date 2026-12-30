@@ -92,6 +92,7 @@ sealed class Poster:Control{
     public Image? Cover;
     public Action? OnFirstPaint;
     public bool Picked;
+    protected override bool IsInputKey(Keys key)=>(key&Keys.KeyCode) is Keys.Enter or Keys.Space||base.IsInputKey(key);
     protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
     protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
     public string Info="";
@@ -112,14 +113,15 @@ sealed class Poster:Control{
             load();
         }
         if(Width<=0||Height<=0)return;
-        var key=(Size,DeviceDpi,Desk.Night,Focused,Picked,Info,Cover);
+        bool focus=Focused&&ShowFocusCues;
+        var key=(Size,DeviceDpi,Desk.Night,focus,Picked,Info,Cover);
         if(preview==null||stamp!=key){
             preview?.Dispose();
             preview=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
             preview.SetResolution(DeviceDpi,DeviceDpi);
             using var g=Graphics.FromImage(preview);
             g.Clear(Parent!.BackColor);
-            Draw(g,this,ClientRectangle,Text,Info,Cover,Picked,Focused,grayText:true);
+            Draw(g,this,ClientRectangle,Text,Info,Cover,Picked,focus,grayText:true);
             stamp=key;
         }
         e.Graphics.DrawImageUnscaled(preview,0,0);
@@ -347,6 +349,7 @@ partial class Desk{
         if(!quiet)status.Text="已退出批量管理。";
     }
     void SelectAllShelf(bool all){
+        if(!managing)return;
         var posters=ShelfPosters().ToArray();
         if(posters.Length==0){status.Text="当前没有可选择的番剧。";return;}
         picked.Clear();
@@ -355,6 +358,7 @@ partial class Desk{
         UpdateShelf();
     }
     void InvertShelfSelection(){
+        if(!managing)return;
         var posters=ShelfPosters().ToArray();
         if(posters.Length==0){status.Text="当前没有可选择的番剧。";return;}
         foreach(var p in posters){if(!picked.Remove(p.Id))picked.Add(p.Id);}
@@ -469,14 +473,13 @@ partial class Desk{
                 var p=new Poster(id,name){Font=small,Cover=covers.GetValueOrDefault(id)};
                 shelf.Controls.Add(p);shelf.Controls.SetChildIndex(p,at);
                 void OpenPoster(){
-                    picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
                     if(IsFolderCard(id))BrowseLocal(id,name);
-                    else if(Episodes().Any(ep=>ep.Id==id))OpenSelection(true);
+                    else if(Episodes().Any(ep=>ep.Id==id))OpenSelection(true,singleId:id);
                     else status.Text="等待新集 · 右键可选集下载";
                 }
                 p.MouseClick+=(_,e)=>{
                     if(e.Button!=MouseButtons.Left)return;
-                    if(managing||(ModifierKeys&(Keys.Shift|Keys.Control))!=0)PickPoster(p);
+                    if(managing)PickPoster(p,ModifierKeys);
                     else OpenPoster();
                 };
                 var menu=new TrayStrip();
@@ -488,11 +491,7 @@ partial class Desk{
                     var select=menu.Items.Add("选集下载…",null,(_,_)=>_=DownloadDirectAvailable([id],false,choose:true));
                     menu.Items.Add(planItem);
                     var separator=new ToolStripSeparator();menu.Items.Add(separator);
-                    var cancel=menu.Items.Add("取消追番",null,(_,_)=>{
-                        if(managing){Unsubscribe(id);return;}
-                        picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
-                        if(picked.SetEquals([id]))Unsubscribe();
-                    });
+                    var cancel=menu.Items.Add("取消追番",null,(_,_)=>Unsubscribe(id));
                     menu.Opening+=(_,_)=>{
                         bool followed=DirectStore.All.ContainsKey(id);
                         bool unfollow=followed||prefs.MikanEnabled&&Shows().ContainsKey(id);
@@ -503,15 +502,7 @@ partial class Desk{
                         cancel.Enabled=unfollow&&!busy&&!working&&!directPlanning;
                     };
                     latest.Click+=(_,_)=>SetLatest(id,!prefs.LatestOnly.Contains(id));
-                    planItem.Click+=(_,_)=>{
-                        if(!managing){picked.Clear();picked.Add(id);UpdateShelf();PlanDownloads();return;}
-                        // "仅此番" must keep targeting the clicked card, but a
-                        // cancelled plan dialog must not discard the batch selection.
-                        var prior=picked.ToHashSet();var priorAnchor=anchor;
-                        picked.Clear();picked.Add(id);anchor=id;UpdateShelf();
-                        try{PlanDownloads();}
-                        finally{picked.Clear();picked.UnionWith(prior);anchor=priorAnchor;UpdateShelf();}
-                    };
+                    planItem.Click+=(_,_)=>PlanDownloads(id);
                 }else{
                     menu.Items.Add("浏览文件夹",null,(_,_)=>OpenPoster());
                     menu.Items.Add("打开目录",null,(_,_)=>{
@@ -521,7 +512,7 @@ partial class Desk{
                 }
                 p.ContextMenuStrip=menu;
                 p.Disposed+=(_,_)=>menu.Dispose();
-                p.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Space){e.SuppressKeyPress=true;if(managing)PickPoster(p);else OpenPoster();}};
+                p.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Space){e.SuppressKeyPress=true;if(managing)PickPoster(p,e.Modifiers);else OpenPoster();}};
                 if(p.Cover==null&&!IsFolderCard(id))
                 {
                     p.OnFirstPaint=()=>_=LoadCover(id);
@@ -544,7 +535,8 @@ partial class Desk{
             if(onboarding!=null)onboarding.Visible=ShowOnboarding();
             else if(ShowOnboarding())AddOnboardingButton(shelf);
         }
-        picked.IntersectWith(map.Select(p=>p.Key));
+        if(managing)picked.IntersectWith(map.Select(p=>p.Key));
+        else{picked.Clear();anchor=null;}
         foreach(var p in shelf.Controls.OfType<Poster>()){
             if(retryCover.TryGetValue(p.Id,out var retry)&&retry<=Environment.TickCount64&&p.Bounds.IntersectsWith(shelf.ClientRectangle))_=LoadCover(p.Id);
             var list=groups.TryGetValue(p.Id,out var existing)?existing.ToArray():Array.Empty<Episode>();
@@ -589,14 +581,15 @@ partial class Desk{
         status.Text=enabled?"已开启最新集追更，已有任务不变。":"已关闭仅最新集，往期可手动补选。";
         UpdateShelf();
     }
-    void PickPoster(Poster p){
-        if(ModifierKeys.HasFlag(Keys.Shift)&&anchor!=null){
+    void PickPoster(Poster p,Keys modifiers){
+        if(!managing)return;
+        if(modifiers.HasFlag(Keys.Shift)&&anchor!=null){
             var ids=shelf.Controls.OfType<Poster>().Select(c=>c.Id).ToList();
             int a=ids.IndexOf(anchor),b=ids.IndexOf(p.Id);
             if(a<0)a=b;
-            if(!ModifierKeys.HasFlag(Keys.Control))picked.Clear();
+            if(!modifiers.HasFlag(Keys.Control))picked.Clear();
             foreach(var id in ids.GetRange(Math.Min(a,b),Math.Abs(a-b)+1))picked.Add(id);
-        }else if(ModifierKeys.HasFlag(Keys.Control)){
+        }else if(modifiers.HasFlag(Keys.Control)){
             if(!picked.Add(p.Id))picked.Remove(p.Id);anchor=p.Id;
         }else if(!picked.Add(p.Id))picked.Remove(p.Id);
         else anchor=p.Id;
@@ -616,8 +609,7 @@ partial class Desk{
             jobActions[1].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(t=>t.progress<1&&Stopped(t));
             jobActions[2].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(Active);
         }
-        bool any=picked.Count>0;
-        hints.Text=managing?$"批量管理 · 已选 {picked.Count} 部":(any?"已选 "+picked.Count+" 部":"");
+        hints.Text=managing?$"批量管理 · 已选 {picked.Count} 部":"";
         var posters=ShelfPosters().ToArray();
         bool all=posters.Length>0&&posters.All(p=>picked.Contains(p.Id));
         if(selectAllShelf!=null)selectAllShelf.Text=all?"取消全选":"全选";
@@ -641,7 +633,10 @@ partial class Desk{
         }
         if(search.Focused)return base.ProcessCmdKey(ref m,key);
         if(key==(Keys.Control|Keys.A)){
-            if(library){picked.UnionWith(shelf.Controls.OfType<Poster>().Select(p=>p.Id));UpdateShelf();}
+            if(library){
+                if(!managing)return base.ProcessCmdKey(ref m,key);
+                SelectAllShelf(true);
+            }
             else SelectJobs(true);
             return true;
         }

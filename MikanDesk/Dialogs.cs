@@ -62,8 +62,8 @@ partial class Desk{
         Command(d,"恢复追踪",312,154,140,()=>{var id=ids[c.SelectedIndex];state.Blocked.Remove(id);prefs.Unsubscribed.Remove(id);state.Save();prefs.Save();d.Close();},true);
         ScaleDialog(d);d.ShowDialog();
     }
-    void OpenSelection(bool play,bool whole=false){
-        var ids=library?(whole||picked.Count==0?shelf.Controls.OfType<Poster>().Select(p=>p.Id).ToArray():picked.ToArray())
+    void OpenSelection(bool play,bool whole=false,string? singleId=null){
+        string[] ids=singleId!=null?[singleId]:library?(whole||!managing||picked.Count==0?shelf.Controls.OfType<Poster>().Select(p=>p.Id).ToArray():picked.ToArray())
             :Selected().Select(j=>IdOf(j.Key)).Distinct().ToArray();
         if(!library&&ids.Length==0)ids=Shows().Keys.ToArray();
         if(ids.Length==0){status.Text=!play&&Episodes().Any(e=>e.Job?.Local==true)?"本地已下载的番剧不在选集下载中，点击封面即可播放。":"当前没有可选番剧";return;}

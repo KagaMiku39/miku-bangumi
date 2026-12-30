@@ -36,15 +36,16 @@ partial class Desk {
         });
         restore.Enabled=state.AutomaticOrder.Count>0&&!Paused;
     }
-    void PlanDownloads(){
+    void PlanDownloads()=>PlanDownloads(null);
+    void PlanDownloads(string? singleId){
         if(directWorking||directPlanning||busy||working){status.Text="正在处理任务，请稍后再试。";return;}
         DirectPlanStore.EnsureOrder();
         var cfg=DirectPlanStore.Data;
         var order=cfg.ShowOrder.ToList();
-        var scopeIds=library?picked:MarkedJobs().Select(j=>IdOf(j.Key)).ToHashSet();
+        HashSet<string> scopeIds=singleId!=null?[singleId]:library?(managing?picked:[]):MarkedJobs().Select(j=>IdOf(j.Key)).ToHashSet();
         var selected=DirectPlanScope(order,scopeIds);
-        if(selected.Count==0&&library&&picked.Count>0){
-            var queued=picked.Where(JobBackedOrderable).OrderBy(JobBackedTitle).ToArray();
+        if(selected.Count==0&&library&&scopeIds.Count>0){
+            var queued=scopeIds.Where(JobBackedOrderable).OrderBy(JobBackedTitle).ToArray();
             if(queued.Length>0){PlanJobQueue(queued);return;}
         }
         if(selected.Count==0&&!library){
@@ -55,13 +56,13 @@ partial class Desk {
             ScaleDialog(options);if(testing)options.Opacity=0;options.ShowDialog(this);return;
         }
         if(selected.Count==0){
-            status.Text=picked.Count==0?"请先在新番表右键封面追番。":"所选番剧没有可安排的下载任务。请选择已追番或已有下载的番剧，或按 Esc 清空选择。";
+            status.Text=scopeIds.Count==0?"请先在新番表右键封面追番。":"所选番剧没有可安排的下载任务。请选择已追番或已有下载的番剧，或按 Esc 清空选择。";
             return;
         }
         var overrides=new Dictionary<string,string>(cfg.Directions);
         using var f=Dialog("下载计划",656,498);
         Say(f,"下载范围",24,18,90,30,true);
-        string[] choices=scopeIds.Count==0?[$"全部 {order.Count} 部"]:
+        string[] choices=singleId!=null?["仅此番"]:scopeIds.Count==0?[$"全部 {order.Count} 部"]:
             selected.Count==order.Count?[$"已选 {selected.Count} 部"]:[$"已选 {selected.Count} 部",$"全部 {order.Count} 部"];
         var scope=Put(f,new ChoiceBar("下载范围",0,choices),122,16,292,35);
         Say(f,scopeIds.Count>selected.Count?$"另有 {scopeIds.Count-selected.Count} 部未追番":"",422,18,210,30);

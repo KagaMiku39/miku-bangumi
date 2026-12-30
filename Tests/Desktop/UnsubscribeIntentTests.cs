@@ -18,14 +18,13 @@ partial class Desk {
         prefs.Save();
         state.Save();DirectStore.Save();
         ShowInTaskbar=false;Opacity=0;Show();Switch(true);SelectDay(-1);
-        picked.Clear();picked.Add("9101");
         BeginInvoke((Action)(()=>{
             var dialog=OwnedForms.Single(x=>x.Text=="取消追番");
             var box=dialog.Controls.OfType<CheckBox>().Single();
             DesktopTests.Check(!box.Enabled&&box.Text.Contains("0 项"),"pending-only direct unsubscribe has no tracked job removal choice");
             dialog.Controls.OfType<SoftButton>().Single(x=>x.Text=="取消追番").PerformClick();
         }));
-        Unsubscribe();
+        Unsubscribe("9101");
         for(int i=0;i<200&&working;i++){Application.DoEvents();Thread.Sleep(10);}
         var persisted=State.Read();
         DesktopTests.Check(!DirectStore.All.ContainsKey("9101")&&DirectStore.All.ContainsKey("9102")&&
