@@ -1159,6 +1159,33 @@ partial class Desk{
         ConfigureExtension(false,true);
         DesktopTests.Check(LibraryPrefs.Read().SimplifiedFloor==2,"settings save 2 MiB/s");
         DesktopTests.Check(!LibraryPrefs.Read().MikanEnabled&&!MikanButton(),"disable persists and hides calendar entry");
+        void SaveFailure(){
+            BeginInvoke((Action)(()=>{
+                var settings=OwnedForms.Single(x=>x.Text=="设置");
+                var downloads=settings.Controls.OfType<Panel>().Single(c=>c.AccessibleName=="下载");
+                var notices=downloads.Controls.OfType<SwitchBox>().Single(c=>c.Text=="桌面通知");
+                DesktopTests.Check(File.Exists("library.json"),"preferences file exists before the rejected save");
+                bool original=prefs.DesktopNotices;
+                notices.Checked=!original;
+                bool rejected=false,rolled=false;string unexpected="";
+                File.SetAttributes("library.json",File.GetAttributes("library.json")|FileAttributes.ReadOnly);
+                try{settings.Controls.OfType<SoftButton>().Single(b=>b.Text=="保存").PerformClick();}
+                catch(Exception ex)when(ex is UnauthorizedAccessException or IOException){
+                    rejected=true;rolled=notices.Checked==original&&prefs.DesktopNotices==original;
+                }
+                catch(Exception ex){unexpected=ex.GetType().Name;}
+                finally{
+                    File.SetAttributes("library.json",File.GetAttributes("library.json")&~FileAttributes.ReadOnly);
+                    settings.Close();
+                }
+                DesktopTests.Check(rejected,"read-only preferences reject the save");
+                DesktopTests.Check(unexpected=="","rejected save surfaces an IO error, saw "+unexpected);
+                DesktopTests.Check(rolled,"rejected save rolls the notification switch back to the stored value");
+                DesktopTests.Check(LibraryPrefs.Read().DesktopNotices==original,"rejected save leaves stored preferences untouched");
+            }));
+            Settings();
+        }
+        SaveFailure();
         navigation[1].PerformClick();
         SelectDay(-1);
         var files=cache!=null&&Directory.Exists(cache)?Directory.GetFiles(cache,"*.jpg"):[];

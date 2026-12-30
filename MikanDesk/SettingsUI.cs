@@ -154,7 +154,9 @@ partial class Desk {
             bool priorNotices=prefs.DesktopNotices;
             prefs.DesktopNotices=notices.Checked;
             try{prefs.Save();}catch{
-                prefs.DesktopNotices=priorNotices;prefs.AutoSwitchWeakSource=previous;prefs.SimplifiedFloor=previousFloor;throw;
+                prefs.DesktopNotices=priorNotices;prefs.AutoSwitchWeakSource=previous;prefs.SimplifiedFloor=previousFloor;
+                // A rejected write must leave the page showing what is still stored.
+                notices.Checked=priorNotices;SyncNoticeSwitch();throw;
             }
             SyncNoticeSwitch();
             if(previous!=autoSwitch.Checked)ResetSwitchWatch();
