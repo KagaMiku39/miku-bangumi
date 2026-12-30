@@ -88,6 +88,12 @@ partial class Desk {
         poll.Queue[3]=poll.Queue[3] with{state="queuedDL"};
         Step(null);
         DesktopTests.Check(poll.Queue.Select(t=>t.hash).SequenceEqual(hashes),"both independent pairs restored");
+        Step("4");
+        desk.state.Blocked.Add("4");
+        int previousPosts=poll.Posts;
+        Step(null);
+        DesktopTests.Check(desk.state.PlaybackSteps.Count==0&&previousPosts==poll.Posts,
+            "blocked show releases stale promotion record without moving blocked tasks");
         DesktopTests.Check(!TitleShows("Show_1.mp4","1.mp4")&&!TitleShows("1.5.mp4","1.mp4"),"reject partial title tokens");
         DesktopTests.Check(!TitleShows("1-2.mp4","1.mp4")&&!TitleShows("2-1.mp4","1.mp4")&&!TitleShows("1 [1080p].mp4","1.mp4"),
             "episode ranges and annotated names are not the launched file");

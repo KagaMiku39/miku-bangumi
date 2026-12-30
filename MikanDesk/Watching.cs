@@ -32,15 +32,16 @@ partial class Desk {
         }catch(Exception ex)when(ex is not OutOfMemoryException){/* Unknown player state never grants priority. */}
         return null;
     }
-    Dictionary<string,string> WaitingShows(Dictionary<string,Transfer> live){
+    Dictionary<string,string> WaitingShows(Dictionary<string,Transfer> live,HashSet<string>? tracked=null){
         var shows=new Dictionary<string,string>();
         foreach(var j in state.Jobs.Values){
             if(j.Local||j.ExtraLabel!=null||j.Origin is not (JobOrigin.AutoFollow or JobOrigin.Legacy)||
-                !live.TryGetValue(j.Hash,out var t)||!Own(j,t)||t.priority<=0||t.progress>=1||t.state!="queuedDL"||
-                PackHoldStore.Held.Contains(j.Hash)||state.Replaced.ContainsKey(j.Key))continue;
+                !live.TryGetValue(j.Hash,out var t)||!Own(j,t)||t.priority<=0||t.progress>=1||
+                state.Replaced.ContainsKey(j.Key))continue;
             var id=IdOf(j.Key);
             if(state.Blocked.Contains(id)||DirectStore.All.GetValueOrDefault(id)?.Dismissed.Contains(j.Episode)==true)continue;
-            shows[j.Hash]=id;
+            tracked?.Add(j.Hash);
+            if(t.state=="queuedDL"&&!PackHoldStore.Held.Contains(j.Hash))shows[j.Hash]=id;
         }
         return shows;
     }
@@ -95,7 +96,8 @@ partial class Desk {
         if(changes.Count==0&&playing==null)return false;
         try{
             var order=QueuePriority.Snapshot(tasks.Values);
-            var shows=WaitingShows(tasks);
+            var tracked=new HashSet<string>();
+            var shows=WaitingShows(tasks,tracked);
             PlaybackStep? move=null;
             int restoreIndex=-1;
             int originalCount=changes.Count;
@@ -104,10 +106,14 @@ partial class Desk {
             var reserved=new HashSet<string>();
             for(int i=changes.Count-1;i>=0;i--){
                 var step=changes[i];
+                // User exclusions and changes of ownership end our authority to undo a swap.
+                if(!tracked.Contains(step.Raised)||!tracked.Contains(step.Before)){
+                    changes.RemoveAt(i);
+                    continue;
+                }
                 if(!reserved.Contains(step.Raised)&&!reserved.Contains(step.Before)){
                     int raised=Array.IndexOf(order,step.Raised);
-                    if(raised<0||raised+1>=order.Length||order[raised+1]!=step.Before||
-                        tasks[step.Raised].progress>=1||tasks[step.Before].progress>=1){
+                    if(raised<0||raised+1>=order.Length||order[raised+1]!=step.Before){
                         changes.RemoveAt(i);
                         continue;
                     }
