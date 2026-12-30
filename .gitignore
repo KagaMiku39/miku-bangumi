@@ -84,6 +84,7 @@
 !/.team/relay/chain-test.ps1
 !/.team/relay/chain.md
 !/.team/relay/auto-handoff.md
+!/.team/relay/chain-review-2026-12-30.md
 
 # 自动需求链只保留本机运行状态，不入 Git。
 /.team/chains/

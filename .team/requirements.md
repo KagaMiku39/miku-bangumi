@@ -292,6 +292,18 @@ REQ-040 [DSH 只读辅助审查](relay/review.md) 已接通。pc-b 复用原生 
 
 2026-12-29 规则维护（用户明确要求修复 DSH 调 MiniMax / DSH 审查的调用规则，避免再出现未调用 API Key 或跳过审查；独立规则 PR，合并状态以 GitHub 为准）。调研 LinuxDo 与 GitHub 后采用官方 API 直连的仓库内薄脚本，不整体引入 dsh-gateway-agent / dsh-agent-router / dsh-agentrouter 等外部路由插件（借鉴其“CLI/skill 委托、无 MCP、review 与 task 分离、只读审查”设计；外部插件需另装运行时或 DSH 版本兼容未覆盖当前 0.4.0-rc.1，且不负责官方 Key）。新增 `.team/relay/minimax-review.ps1`：从 `%USERPROFILE%\.minimax\config.yaml` 的官方 custom provider（`baseURL: https://api.minimax.cn/anthropic`，非 `provider.minimax` 的 `agent.minimaxi.com/mavis` M Plan/Go Plan 网关）读取 API Key，固定 `MiniMax-M4`、Anthropic Messages `Authorization: Bearer`、`thinking: adaptive` 与显式 `output_config.effort`；不打印/不落盘/不入 Git Key。强度依据 MiniMax 官方模型对比（M4 effort low/medium/high/xhigh/max，省略默认 max）、模型搭配指南（M4 负责想与审；定方案/提交前审查用 high 或 max；先调推理等级）与 LinuxDo 反馈（M4 当顾问、简单任务不必拉满；high 以上更稳但 max 也会出错）：**正式设计/合并前审查默认 high**（本机两图 56–66 秒、output 3.4k–4.5k），快速初筛/迭代 medium（约 34 秒、output 2.0k–2.6k），max 仅复杂多屏/多约束且 high 不足，low 仅 Probe/极简。新增 `minimax-ui-review.md`（来源/取舍/调用/强度/回退/实测），并更新 AGENTS、NEXT、pilot、review、接力 README：UI 任务必须实际调用 M4 并记录模型、effort、截图数/主题/DPI、input/output tokens、发现/采纳与日志路径；只有脚本实跑失败才可回退 owner 复验并记录命令/错误，不得以“无法核实接口/额度未知”未尝试跳过或用 owner 自查冒充 M4 审查；DSH 只读代码审查同样必须实际执行（`review-dsh.ps1` 或严格只读 DSH 子智能体，固定 head/base/PR/日志）。本 PR 仅规则/脚本/文档，不改产品代码、队列、安装器；REQ-046 合并后补做 M4 审查的记录见 REQ-046 条。
 
+### REQ-040 补充 · 需求链架构与上下文切换再调研（2026-12-30）
+
+用户要求继续调研需求整理链的设计架构、上下文切换与缓存问题，并先调研再更新需求。已核对旧会话：`session-43bbf077…`（2026-12-29）画出 `.dsh/req-chain-overview-2026-12-29.png`，当前链 C-REQ-019 的 `REQ-021 → REQ-048` 边为语义相似 0.116（仅高于阈值 0.115），并记录“缓存收益尚未量化”；`session-49924e4a…`（2026-12-30）调研三端/多角色流程，结论是需求评审、独立复核、单写者与合并队列有开源治理先例，但“三端三模型”、自动分链、Agent 自动验收、自动交接与无人值守自动合并缺少直接先例或对照实验，建议按预注册指标与简单基线 A/B 对照。本轮补充 GitHub/官方文档调研与两个本机样本，详见 [chain-review-2026-12-30.md](relay/chain-review-2026-12-30.md)。
+
+结论：保留 `chain.ps1` + 自动交接 + 单写者/PR/独立复核的薄层，不引入第二套任务库或外部运行器；把需求链定位为工作包编排、会话边界与验收门禁，不作为依赖图或科学排程；弱相似度边降级或人工确认；开工前补全目标、范围、验收、风险、依赖与证据，完成以 GitHub 合并/CI/独立复核/真实验收为准，Agent 验收不能替代用户原话与高风险人工确认；上下文按边界选择继续、压缩、清理、子代理隔离或交接，优先治理工具输出与保持稳定前缀，压缩仅作兜底；交接需先落盘校验再切换，并补幂等/恢复/租约；缓存与上下文分开度量；多 Agent 仅做只读并行与独立验证，禁止并行写码；先用预注册 A/B 验证，再调阈值/插件，不宣称提速或提高命中率。
+
+本机探索性样本：DSH 真实交接调用步 `totalTokens=846,555`（80.7% 窗口），交接后首步 `18,857`（1.8%），cacheRead 占比从 99.87% 降到 0.69%，第 3 步回升到 98.03%；Codex 线程 `01a2c6c8…` 截至 2026-12-30 20:59:04 快照为 `244,217/258,400=94.5%`、0 次压缩、全线程累计 cache 命中 99.25%，工具相关占上下文约 90.6%（工具输出约 67.7%）；快照后 63 秒触发 1 次自动压缩，压缩后约 9–12%，21:18 又回升到 29.1%。两者说明高缓存不等于上下文健康、工具输出是主要占用来源；不同客户端/任务口径不同，不能当因果对照。
+
+候选优化（未实施，不进入产品队列）：C1 需求开工/收尾契约（DoR/DoD，缺字段警告或阻塞）；C2 上下文/缓存/交接度量；C3 A/B 对照；C4 交接清单 v2、先写后切换、恢复/幂等，并评估上游 0.12.6；C5 工具输出预算/落盘/只读子代理隔离；C6 链边证据、弱边预警与人工覆盖；C7 完成证据与 GitHub 合并/CI/独立复核对账；C8 阈值与上下文操作策略；C9 结项知识沉淀/记忆衰减；C10 上游 fork 维护；C11 会话/任务租约评估。建议 C1→C2→C3 先做，再按数据做 C5、C6，随后 C4、C7、C8，C9–C11 视收益推进。详见调研文档。
+
+本轮仅改文档与需求，不改 `chain.ps1`、交接插件、队列、AGENTS/NEXT 规则或产品代码；后续每项单独小 PR、测试与独立只读复核，阈值/自动行为调整须先有度量证据。来源包括 Anthropic/Chroma/LangChain/OpenAI/Claude Code 官方文档、Cognition、MAST、Agentless、Spec Kit、grow-loop、Beads、Archon、dsh-handoff-session、A2A 等，链接与版本见调研文档。
+
 ## REQ-041 远端发布与保留数据更新（架构待选型）
 
 **2026-12-29 完成公开调研、三路线选型与隔离原型；未接入产品、未构建安装包、未发布、未部署；产品化与实机验证待用户确认（见下）。** 原规划边界仍保留：确定文件归属、版本和数据兼容边界，不提前改造下载引擎。先补齐现有追番、同步、补集、下载、断线恢复、播放及速度验收，仅做解决实际问题所需的优化。保留在途 PR。REQ-003、014 后优先处理 REQ-023、010、013、022，随后复核 REQ-025、027、024。其余现有功能按[验收清单](workbench/docs/remote-updates.md)检查。发现关键故障先按 REQ-040 处理，不能凭测试数量认定已达标。
