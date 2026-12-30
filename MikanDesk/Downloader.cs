@@ -273,7 +273,8 @@ class Downloader {
             !port.TryGetInt32(out int value)||value is <1 or >65535;
     }
     internal event Action? InvalidProxy;
-    internal async Task<string> RouteSummary(){
+    internal async Task<string> RouteSummary()=>(await RouteDetails()).Details;
+    internal async Task<(string Proxy,string Details)> RouteDetails(){
         var p=await Read<JsonElement>("app/preferences");
         string Flag(string name)=>!p.TryGetProperty(name,out var v)?"未知":
             v.ValueKind switch{JsonValueKind.True=>"开",JsonValueKind.False=>"关",_=>"未知"};
@@ -282,8 +283,14 @@ class Downloader {
         string Binding(string name)=>p.TryGetProperty(name,out var v)&&v.ValueKind==JsonValueKind.String?
             string.IsNullOrEmpty(v.GetString())?"无":"有":"未知";
         if(ProxyConflict(p))proxy="BT 代理无效，请先修正";
-        return $"qB 代理 {proxy} · BT 开关 {Flag("proxy_bittorrent")} · Peer 开关 {Flag("proxy_peer_connections")}"+
-            $"\n网卡绑定 {Binding("current_network_interface")} · 地址绑定 {Binding("current_interface_address")}";
+        string label=proxy switch{
+            "已配置"=>kind.GetString()!,
+            "未配置"=>"未设置",
+            "未知"=>"未知",
+            _=>"代理无效，请检查"
+        };
+        return (label,$"qB 代理 {proxy} · BT 开关 {Flag("proxy_bittorrent")} · Peer 开关 {Flag("proxy_peer_connections")}"+
+            $"\n网卡绑定 {Binding("current_network_interface")} · 地址绑定 {Binding("current_interface_address")}");
     }
     public async Task SetProfile(Profile target){
         bool fast=target.Down==0;

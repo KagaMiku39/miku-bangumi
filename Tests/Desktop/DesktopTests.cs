@@ -104,7 +104,10 @@ static partial class DesktopTests {
 
     [STAThread]
     static void Main(string[] args){
-        ApplicationConfiguration.Initialize();
+        if(args is ["--network-preview","96dpi"]){
+            Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
+            Application.EnableVisualStyles();
+        }else ApplicationConfiguration.Initialize();
         // Keep unattended test failures on stderr instead of a modal dialog.
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         var root=Directory.CreateTempSubdirectory("Miku-Desktop-").FullName;
@@ -228,7 +231,7 @@ static partial class DesktopTests {
             Console.WriteLine($"Alias tests passed {passed}");
             return;
         }
-        if(args is ["--network-preview"]){
+        if(args is ["--network-preview"] or ["--network-preview","96dpi"]){
             using var deskProbe=new Desk(false,true);
             deskProbe.CheckNetworkDialog();
             return;
@@ -1083,7 +1086,7 @@ partial class Desk{
                 Panel Page(string name)=>settings.Controls.OfType<Panel>().Single(c=>c.AccessibleName==name);
                 void Go(string name){
                     pages.Controls.OfType<SoftButton>().Single(b=>b.Text==name).PerformClick();
-                    DesktopTests.Check(Page(name).Visible&&new[]{"常规","下载","扩展"}.Count(n=>Page(n).Visible)==1,"exclusive settings page "+name);
+                    DesktopTests.Check(Page(name).Visible&&new[]{"常规","下载","网络","扩展"}.Count(n=>Page(n).Visible)==1,"exclusive settings page "+name);
                 }
                 DesktopTests.Check(Page("常规").Visible&&Page("常规").Controls.OfType<SwitchBox>().Single().Text.Contains("开机"),"startup lives in general settings");
                 CheckPage(Page("常规"));
