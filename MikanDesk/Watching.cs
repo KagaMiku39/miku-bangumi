@@ -44,21 +44,16 @@ partial class Desk {
         }
         return shows;
     }
-    // The title must name the launched file itself: "1" may not match "11.mp4" or "01.mp4".
+    // Match the whole launch name. Ignore only known player decorations, never a
+    // punctuation boundary inside another episode name such as "1-2.mp4".
     static bool TitleShows(string title,string file){
-        if(file.Length==0)return false;
-        for(int at=title.IndexOf(file,StringComparison.OrdinalIgnoreCase);at>=0;
-            at=title.IndexOf(file,at+1,StringComparison.OrdinalIgnoreCase)){
-            int end=at+file.Length;
-            static bool Boundary(char c)=>!char.IsLetterOrDigit(c)&&c is not ('_' or '.');
-            if(at>0&&!Boundary(title[at-1]))continue;
-            if(end==title.Length||Boundary(title[end]))return true;
-            if(title[end]=='.'){
-                int stop=end+1;
-                while(stop<title.Length&&char.IsLetterOrDigit(title[stop]))stop++;
-                if((stop==title.Length||Boundary(title[stop]))&&IsVideo(title[at..stop]))return true;
-            }
-        }
+        if(string.IsNullOrWhiteSpace(file))return false;
+        string stem=Path.GetFileNameWithoutExtension(file);
+        bool Matches(string value)=>value.Equals(file,StringComparison.OrdinalIgnoreCase)||
+            (stem.Length>0&&value.Equals(stem,StringComparison.OrdinalIgnoreCase));
+        if(Matches(title))return true;
+        foreach(string suffix in new[]{" - PotPlayer"," - VLC media player"," - VLC 媒体播放器"," - mpv"," - MPC-HC"," - MPC-BE"})
+            if(title.EndsWith(suffix,StringComparison.OrdinalIgnoreCase)&&Matches(title[..^suffix.Length]))return true;
         return false;
     }
     // A new swap may supersede older steps of the same show, but must never leave a pair that still

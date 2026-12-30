@@ -46,6 +46,8 @@ partial class Desk {
         poll.Queue[3]=poll.Queue[3] with{state="queuedDL"};
         Step(null);
         DesktopTests.Check(poll.Queue.Select(t=>t.hash).SequenceEqual(hashes),"restore around a temporarily stopped follower");
+        DesktopTests.Check(!TitleShows("1-2.mp4","1.mp4")&&!TitleShows("2-1.mp4","1.mp4")&&!TitleShows("1 [1080p].mp4","1.mp4"),
+            "episode ranges and annotated names are not the launched file");
         // DSH R3 高：被单独暂停的提优对不得卡住其他可交换对，也不得因新提优而失去跟踪
         poll.Queue[0]=poll.Queue[0] with{state="queuedDL"};
         Step("4");
@@ -86,10 +88,13 @@ partial class Desk {
         poll.Queue[3]=poll.Queue[3] with{state="queuedDL"};
         Step(null);
         DesktopTests.Check(poll.Queue.Select(t=>t.hash).SequenceEqual(hashes),"both independent pairs restored");
-        DesktopTests.Check(!TitleShows("Show_1.mp4","1")&&!TitleShows("1.5.mp4","1"),"reject partial title tokens");
+        DesktopTests.Check(!TitleShows("Show_1.mp4","1.mp4")&&!TitleShows("1.5.mp4","1.mp4"),"reject partial title tokens");
+        DesktopTests.Check(!TitleShows("1-2.mp4","1.mp4")&&!TitleShows("2-1.mp4","1.mp4")&&!TitleShows("1 [1080p].mp4","1.mp4"),
+            "episode ranges and annotated names are not the launched file");
         // DSH R3 低：窗口标题必须命中本次启动的文件本身
-        DesktopTests.Check(TitleShows("1.mp4 - PotPlayer","1")&&!TitleShows("11.mp4 - PotPlayer","1")&&
-            TitleShows("[字幕组] 番剧 - 01.mkv - PotPlayer","番剧 - 01")&&!TitleShows("番剧 - 011","番剧 - 01")&&
-            !TitleShows("PotPlayer",""),"window title must name the launched file exactly");
+        DesktopTests.Check(TitleShows("1.mp4 - PotPlayer","1.mp4")&&!TitleShows("11.mp4 - PotPlayer","1.mp4")&&
+            TitleShows("[字幕组] 番剧 - 01.mkv - PotPlayer","[字幕组] 番剧 - 01.mkv")&&!TitleShows("番剧 - 011","[字幕组] 番剧 - 01.mkv")&&
+            TitleShows("番剧 - 01 - VLC media player","番剧 - 01.mkv")&&
+            !TitleShows("1.mkv - PotPlayer","1.mp4")&&!TitleShows("PotPlayer",""),"window title must name the launched file exactly");
     }
 }

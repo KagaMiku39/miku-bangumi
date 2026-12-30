@@ -61,7 +61,7 @@ partial class Desk{
             if(testing){PreviewPlayback?.Invoke(path);return;}
             Host.Play(path,prefs.Player,PlaybackPath.DefaultRoot,psi=>{
                 using var player=System.Diagnostics.Process.Start(psi);
-                TrackPlayer(hash,player,Path.GetFileNameWithoutExtension(path));
+                TrackPlayer(hash,player,Path.GetFileName(path));
             });
         }
         try{
