@@ -96,6 +96,11 @@ $fixture.next = @('REQ-004')
 Test-Route codex '^REQ-004 owner=codex'
 $fixture.next = @()
 Test-Route $null '^EMPTY'
+$fixture.next = @('REQ-059')
+Test-Route codex '^REQ-059 owner=codex'
+Test-Route codex '^STOP.*在途' @{branch='pc-b-codex-req-058'}
+Test-Route codex '^STOP.*在途' @{branch='pc-b-codex-req-028'}
+$fixture.next = @()
 $r.parallelWriters = $true
 Test-Route codex '^STOP.*策略'
 $r.parallelWriters = $false
