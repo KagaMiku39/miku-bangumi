@@ -39,8 +39,11 @@ class Stub(BaseHTTPRequestHandler):
             return self.reply({}, 404)
         if self.server.case == "redirect":
             return self.reply({}, 307)
-        if self.headers.get("Authorization") != "Bearer " + KEY:
+        expected = "model" if self.server.case == "field" else KEY
+        if self.headers.get("Authorization") != "Bearer " + expected:
             return self.reply(dict(error=KEY), 401)
+        if self.server.case == "id_echo":
+            return self.reply(dict(data=[dict(id=KEY)]))
         self.reply(dict(data=[dict(id="fixture"), dict(id="test:cloud")]))
 
     def do_POST(self):
@@ -54,7 +57,7 @@ class Stub(BaseHTTPRequestHandler):
             return self.reply("x" * 1048577)
         if case == "bad":
             return self.reply(KEY + " malformed")
-        text = {"echo": KEY, "probe": "OK"}.get(case, ANSWER)
+        text = {"echo": KEY, "probe": "OK", "date": "2024-01-01T00:00:00Z"}.get(case, ANSWER)
         if data.get("stream"):
             def event(delta, reason=None):
                 return "data: " + json.dumps(dict(choices=[dict(delta=delta, finish_reason=reason)])) + "\r\n\r\n"
@@ -63,6 +66,15 @@ class Stub(BaseHTTPRequestHandler):
             parts += event({}, "stop")
             if case != "partial":
                 parts += "data: [DONE]\r\n\r\n"
+            if case == "keep":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(parts[:-6].encode())
+                time.sleep(0.05)
+                self.wfile.write(parts[-6:].encode())
+                time.sleep(3)
+                return
             return self.reply(parts, mime="text/event-stream")
         msg = dict(content=text)
         if case == "role":
@@ -95,7 +107,7 @@ class Tests(unittest.TestCase):
         cmd = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(SCRIPT), "-Mode", mode]
         if stream:
             cmd.append("-Stream")
-        if case == "slow":
+        if case in ("slow", "keep"):
             cmd.extend(["-TimeoutSeconds", "1"])
         proc = subprocess.run(cmd, input=prompt.encode(), capture_output=True, env=env, timeout=12)
         self.assertNotIn(KEY.encode(), proc.stdout + proc.stderr)
@@ -134,6 +146,16 @@ class Tests(unittest.TestCase):
     def test_stream(self):
         self.assertEqual(self.run_case(stream=True)["draft"], ANSWER)
         self.assertTrue(self.http.body["stream"])
+
+    def test_stream_end_without_eof(self):
+        self.assertEqual(self.run_case("keep", stream=True)["draft"], ANSWER)
+
+    def test_iso_text(self):
+        self.assertEqual(self.run_case("date")["draft"], "2024-01-01T00:00:00Z")
+
+    def test_secret_fields(self):
+        self.run_case("id_echo", mode="Models", error="secret_in_output")
+        self.assertEqual(self.run_case("field", KEY="model")["draft"], ANSWER)
 
     def test_local_policy(self):
         for url in ["", "https://example.org/v1", self.url + "?bad", "http://127.0.0.1@localhost:80/v1"]:

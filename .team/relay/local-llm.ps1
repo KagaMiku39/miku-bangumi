@@ -14,8 +14,14 @@ $key=$env:MIKU_LOCAL_KEY
 $base=$env:MIKU_LOCAL_URL
 $model=$env:MIKU_LOCAL_MODEL
 $failure='protocol'
-$jsonOptions=@{AsHashtable=$true;Depth=32;NoEnumerate=$true}
-if($PSVersionTable.PSVersion -ge [version]'7.5'){$jsonOptions.DateKind='String'}
+# Use PowerShell's bundled JSON reader without implicit conversion of ISO text on 7.4.
+$jsonOptions=[Newtonsoft.Json.JsonSerializerSettings]::new()
+$jsonOptions.DateParseHandling='None'
+$jsonOptions.MetadataPropertyHandling='Ignore'
+$jsonOptions.MaxDepth=32
+function Read-ObjectJson([string]$Text){
+    return ,[Newtonsoft.Json.JsonConvert]::DeserializeObject($Text,[System.Dynamic.ExpandoObject],$jsonOptions)
+}
 function Stop-Request([string]$Code){
     $script:failure=$Code
     throw 'Stopped'
@@ -39,13 +45,26 @@ function Read-Reply([string]$Path,$Payload){
         $content=$response.Content
         $source=$content.ReadAsStreamAsync($timer.Token).GetAwaiter().GetResult()
         $bytes=[byte[]]::new(1048577)
-        $used=0
-        do{
+        $used=$lineStart=0
+        $utf8=[Text.UTF8Encoding]::new($false,$true)
+        :body do{
             $count=$source.ReadAsync($bytes,$used,$bytes.Length-$used,$timer.Token).GetAwaiter().GetResult()
+            if($status -eq 200 -and $Payload.stream){
+                # A complete [DONE] event terminates SSE even if the socket stays open.
+                $scan=$used
+                while(($lf=[Array]::IndexOf($bytes,[byte]10,$scan,$used+$count-$scan)) -ge 0){
+                    if($utf8.GetString($bytes,$lineStart,$lf-$lineStart) -cmatch '^data:[ \t]*\[DONE\][ \t]*\r?$'){
+                        $used=$lf+1
+                        break body
+                    }
+                    $lineStart=$scan=$lf+1
+                }
+            }
             $used+=$count
             if($used -eq $bytes.Length){Stop-Request 'response_limit'}
         }while($count)
-        $raw=[Text.UTF8Encoding]::new($false,$true).GetString($bytes,0,$used)
+        if($used -eq $bytes.Length){Stop-Request 'response_limit'}
+        $raw=$utf8.GetString($bytes,0,$used)
         if($status -ne 200){
             if($raw -match 'context.{0,40}(length|limit|exceed|window)|too many tokens'){Stop-Request 'context_limit'}
             Stop-Request 'bad_request'
@@ -56,25 +75,25 @@ function Read-Reply([string]$Path,$Payload){
             return $raw
         }
         if($mime -ne 'application/json'){Stop-Request 'protocol'}
-        return ConvertFrom-Json -InputObject $raw @jsonOptions
+        return Read-ObjectJson $raw
     }finally{
         if($response){$response.Dispose()}
         $request.Dispose()
     }
 }
 function Read-Choice($Part,[bool]$Streaming){
-    if($Part -isnot [Collections.IDictionary] -or $Part.error -or ($Part.model -and $Part.model -cne $model)){Stop-Request 'unexpected_reply'}
+    if($Part -isnot [System.Dynamic.ExpandoObject] -or $Part.error -or ($Part.model -and $Part.model -cne $model)){Stop-Request 'unexpected_reply'}
     if($Part.usage.total_tokens -is [long] -and $Part.usage.total_tokens -ge 0){
         $script:result.total_tokens=$Part.usage.total_tokens
     }
-    if($Part.choices -isnot [array]){Stop-Request 'protocol'}
+    if($Part.choices -isnot [Collections.IList]){Stop-Request 'protocol'}
     if(!$Part.choices.Count -and $Streaming -and $Part.usage){return}
     if($Part.choices.Count -ne 1 -or $script:finished){Stop-Request 'protocol'}
     $choice=$Part.choices[0]
-    if($choice -isnot [Collections.IDictionary] -or ($null -ne $choice.index -and $choice.index -ne 0)){Stop-Request 'protocol'}
+    if($choice -isnot [System.Dynamic.ExpandoObject] -or ($null -ne $choice.index -and $choice.index -ne 0)){Stop-Request 'protocol'}
     $msg=$choice.message
     if($Streaming){$msg=$choice.delta}
-    if($msg -isnot [Collections.IDictionary]){Stop-Request 'protocol'}
+    if($msg -isnot [System.Dynamic.ExpandoObject]){Stop-Request 'protocol'}
     if($msg.role -and $msg.role -cne 'assistant'){Stop-Request 'protocol'}
     if($msg.tool_calls -or $msg.function_call){Stop-Request 'tools_forbidden'}
     if($null -ne $msg.content){
@@ -103,13 +122,14 @@ try{
     if($key){$client.DefaultRequestHeaders.Authorization=[Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer',$key)}
     $timer=[Threading.CancellationTokenSource]::new($TimeoutSeconds*1000)
     $list=Read-Reply 'models' $null
-    if($list -isnot [Collections.IDictionary] -or $list.data -isnot [array] -or $list.error){Stop-Request 'protocol'}
+    if($list -isnot [System.Dynamic.ExpandoObject] -or $list.data -isnot [Collections.IList] -or $list.error){Stop-Request 'protocol'}
     $ids=@(foreach($item in $list.data){
         if($item.id -isnot [string] -or $item.id -notmatch '\A[a-z0-9_./:@+-]{1,256}\z'){Stop-Request 'invalid_model_id'}
         $item.id
     })
     $result=[ordered]@{mode=$Mode;elapsed_ms=0}
     if($Mode -eq 'Models'){
+        if($key){foreach($id in $ids){if($id.Contains($key)){Stop-Request 'secret_in_output'}}}
         $result.models=$ids
     }else{
         if(!$model -or $model -cnotin $ids){Stop-Request 'model_missing'}
@@ -145,7 +165,7 @@ try{
                 if($done -or !$line.StartsWith('data:')){Stop-Request 'protocol'}
                 $data=$line.Substring(5).Trim()
                 if($data -ceq '[DONE]'){$done=$true;continue}
-                Read-Choice (ConvertFrom-Json -InputObject $data @jsonOptions) $true
+                Read-Choice (Read-ObjectJson $data) $true
             }
             if(!$done){Stop-Request 'incomplete'}
         }else{Read-Choice $reply $false}
@@ -156,7 +176,6 @@ try{
     if($timer.IsCancellationRequested){Stop-Request 'timeout'}
     if($key -and $result.draft -and $result.draft.Contains($key)){Stop-Request 'secret_in_output'}
     $out=$result|ConvertTo-Json -Depth 4 -Compress -EscapeHandling EscapeHtml
-    if($key -and $out.Contains($key)){Stop-Request 'secret_in_output'}
     $out
 }catch{
     $cause=$_.Exception.GetBaseException()
