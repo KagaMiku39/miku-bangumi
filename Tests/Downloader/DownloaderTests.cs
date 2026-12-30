@@ -54,6 +54,27 @@ static class DownloaderTests
         Check(proxyLabel=="HTTP"&&!summary.Contains("8080"),"network page reports type without proxy endpoint");
         Check(!summary.Contains("sensitive")&&summary.Contains("已配置")&&summary.Contains("Peer 开关 关"),"route summary shows flags only");
         var h=new string('a',40);
+        var peer=new IPEndPoint(IPAddress.IPv6Loopback,43210);
+        string? posted=null;
+        var peerApi=new ScriptedHandler(async (request,n)=>{
+            if(n==1)return ScriptedHandler.Json("""{"private":false}""");
+            if(n==2)return ScriptedHandler.Json("""{"proxy_type":"None","listen_port":5678}""");
+            posted=WebUtility.UrlDecode(await request.Content!.ReadAsStringAsync());
+            return ScriptedHandler.Json("{\""+h+"\":{\"added\":1,\"failed\":0}}");
+        });
+        Check(await Make(peerApi).AddWatchPeer(h,peer)&&posted=="hashes="+h+"&peers=[::1]:43210"&&
+            peerApi.Count("POST /api/v2/torrents/addPeers")==1,"watch peer one torrent IPv6");
+        foreach(string metadata in new[]{"{}","{\"private\":true}","{\"private\":null}"}){
+            var denied=new ScriptedHandler((_,_)=>Task.FromResult(ScriptedHandler.Json(metadata)));
+            Check(!await Make(denied).AddWatchPeer(h,peer)&&denied.Calls.Count==1,"watch peer private or unknown");
+        }
+        var blockedPeer=Make(peerApi);
+        blockedPeer.HoldTransfers=()=>true;
+        Check(await Catch(()=>blockedPeer.AddWatchPeer(h,peer)) is InvalidOperationException&&peerApi.Calls.Count==3,
+            "watch peer respects strict pause");
+        var proxyApi=new ScriptedHandler((_,n)=>Task.FromResult(ScriptedHandler.Json(n==1?
+            """{"private":false}""":"""{"proxy_type":"SOCKS5","listen_port":5678}""")));
+        Check(!await Make(proxyApi).AddWatchPeer(h,peer)&&proxyApi.Count("POST")==0,"watch peer respects proxy");
         Check(await Catch(()=>guarded.Start(h)) is InvalidOperationException&&
             await Catch(()=>guarded.AddMagnet("ignored","ignored",h,false)) is InvalidOperationException&&policy.Calls.Count==1,
             "strict pause prevents transfer writes");
