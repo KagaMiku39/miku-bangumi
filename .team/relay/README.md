@@ -16,7 +16,7 @@ Worktree 隔离文件，无法同步意图或消除语义冲突。外部贡献�
 ## 范围与交接
 
 - 同一功能块可共用计划和会话。自动归组用户提出的相关小需求，列出范围内 REQ、依赖、验收和停止点。每次只激活队首，沿用逐项分支和 PR，按可验证、可回退的变更组织提交。一个 REQ 可有多次提交，多个小项可共享规划与测试准备，各自保留结果。同一需求链共用会话时，标题保留已完成 REQ 并追加后续编号，不覆盖旧编号；换新功能块另起会话时用新标题。
-- UI 设计/视觉审查与 DSH 只读审查均为必做：UI 用 MiniMax M4 官方 API Key（`.team/relay/minimax-review.ps1`，正式审查默认 high；不要用 M Plan/Go Plan 或其他模型替代），DSH 用 review.md 的 headless 或严格只读子智能体；调用记录（模型、effort、用量、发现/采纳、日志）写入 PR 与台账，只有实跑失败才可记录回退（见 [minimax-ui-review.md](../workbench/docs/minimax-ui-review.md)、[review.md](review.md)）。
+- UI 设计/视觉审查与 DSH 只读审查均为必做：UI 用 MiniMax M4（优先 M Plan/Go Plan 订阅额度，通过官方 MiniMax Code 客户端/CLI；只有额度不足或不可用时才用 `.team/relay/minimax-review.ps1` 官方 API Key 兜底；正式审查默认 high；不要用其他模型替代），DSH 用 review.md 的 headless 或严格只读子智能体；调用记录（实际通道、模型、effort、用量/额度、发现/采纳、日志）写入 PR 与台账；M Plan/Go Plan 与官方 API 兜底都实跑失败、DSH 两条入口都实跑失败才可记录回退（见 [minimax-ui-review.md](../workbench/docs/minimax-ui-review.md)、[review.md](review.md)）。
 - 自动链由 `.team/relay/chain.ps1` 依据队列相邻关系生成，不是新的任务队列：预检和在途核对后运行 `next`，当前项合并并同步 main 后运行 `advance`。返回 `continue` 留在同链会话并保留/追加标题；`start` 时自动 goal 会话按返回标题调用 `session_handoff` 交接新会话（不可用/失败则停下）；`blocked` 停下核对，`-Replan` 仅用于已确认的队首或剩余成员变化。未排队前置须人工核对真实完成依据后用 `confirm` 记录本机证据，不能凭台账放行。它只写本机 `.team/chains/`，不改队列、不提交/合并、不启动 Agent；来源、算法和限制见[自动需求链](chain.md)。
 - 自动交接由本地适配的 Session Handoff 插件执行：压力阈值或换链边界写交接/转录，旧 goal 标为 handed-off，新会话获得同目标/同轮次上限的 goal 并自动续跑。**`session_handoff` 必须作为该 step 唯一工具调用**；交接开始后旧会话后续工具被 guard 拒绝，当前 turn 仅收尾并写会话日志。用户已于 2026-12-29 授权不逐项确认；自动合并仍须已审 head、检查与独立只读复核通过、基线/队列未变。安装、阈值、缓存取舍、失败回退与停止条件见[自动交接](auto-handoff.md)。
 - 大需求独立写里程碑、接口与验证，必要时跨会话续原 PR。小改可跳过 Plan Mode。上下文冗余时按[压缩与恢复](context-cache.md)处理。相关上下文仍有效就续用。切换无关任务、换机或无法可靠恢复约束时先保存进度，不能开新会话时提供交接摘要并提示切换。

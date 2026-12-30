@@ -1,7 +1,7 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-  用本机 MiniMax 官方 API Key 调用 MiniMax-M4 做 UI 设计/视觉审查（不经过 M Plan / Go Plan）。
+  用本机 MiniMax 官方 API Key 调用 MiniMax-M4 做 UI 设计/视觉审查（官方 API 兜底入口；正式 UI 审查优先 M Plan/Go Plan 订阅额度，仅其额度不足或不可用时使用本脚本）。
 
 .DESCRIPTION
   从 %USERPROFILE%\.minimax\config.yaml 的 custom provider（baseURL 为
@@ -42,7 +42,7 @@ if ($Probe) {
     if (-not $PSBoundParameters.ContainsKey('Effort')) { $Effort = 'low' }
 }
 if ([string]::IsNullOrWhiteSpace($Prompt)) { Fail '缺少 -Prompt（或使用 -Probe 做连通性检查）。' }
-if (-not (Test-Path -LiteralPath $ConfigPath)) { Fail "找不到 MiniMax 配置：$ConfigPath；先确认本机 MiniMax Code 已登录并存在官方 API Key。不要改用 M Plan/Go Plan 网关。" }
+if (-not (Test-Path -LiteralPath $ConfigPath)) { Fail "找不到 MiniMax 配置：$ConfigPath；本脚本是官方 API 兜底入口，需要本机官方 API Key。请优先通过官方 MiniMax Code 客户端/CLI 使用 M Plan/Go Plan 额度；只有额度不足或不可用时才需本脚本。" }
 if ($ImagePath.Count -gt 4) { Fail '一次最多传 4 张截图（与本地能力配置 max_attachments_count=4 一致）；请分开审查。' }
 
 $raw = Get-Content -LiteralPath $ConfigPath -Raw -Encoding utf8
@@ -50,7 +50,7 @@ $lines = $raw -split "`r?`n"
 $basePattern = '^\s*baseURL:\s*["'']?(?<url>https://api\.minimax\.cn/anthropic)/?["'']?\s*$'
 $baseLine = -1
 for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $basePattern) { $baseLine = $i; break } }
-if ($baseLine -lt 0) { Fail "未在 $ConfigPath 找到官方 API 的 custom provider（baseURL: https://api.minimax.cn/anthropic）。不要改用 agent.minimaxi.com/mavis 的 M Plan/Go Plan 网关；请核对 MiniMax Code 的供应商配置。" }
+if ($baseLine -lt 0) { Fail "未在 $ConfigPath 找到官方 API 的 custom provider（baseURL: https://api.minimax.cn/anthropic）。本脚本仅支持官方 API 兜底，不能直接调用 agent.minimaxi.com/mavis 的 M Plan/Go Plan 网关；请核对 MiniMax Code 的供应商配置。" }
 $base = ([regex]::Match($lines[$baseLine], $basePattern)).Groups['url'].Value
 $baseIndent = ($lines[$baseLine] -replace '^(\s*).*', '$1').Length
 # 只在官方 baseURL 所在的同缩进块（其 options 块）内找 apiKey，避免换行顺序变化时
@@ -68,9 +68,9 @@ while ($blockEnd -lt $lines.Count - 1) {
 }
 $block = ($lines[$blockStart..$blockEnd] -join "`n")
 $keyMatch = [regex]::Match($block, '(?m)^[ \t]*apiKey:\s*["'']?(?<key>[^"''\r\n]+?)["'']?\s*$')
-if (-not $keyMatch.Success) { Fail '官方 MiniMax provider 的 options 块内缺少 apiKey；请让用户在 MiniMax Code 中配置官方 API Key。不要使用 provider.minimax 的订阅网关。' }
+if (-not $keyMatch.Success) { Fail '官方 MiniMax provider 的 options 块内缺少 apiKey；官方 API 兜底需要官方 API Key，请在 MiniMax Code 中配置官方 API Key。不要使用 provider.minimax 的占位 Key 直接调用订阅网关。' }
 $apiKey = $keyMatch.Groups['key'].Value.Trim()
-if ($apiKey.Length -lt 20 -or -not $apiKey.StartsWith('sk-')) { Fail '读到的 apiKey 形似空值或占位符（不是官方 sk- 开头的 Key）；不要回退到 M Plan/Go Plan，也不要打印密钥。' }
+if ($apiKey.Length -lt 20 -or -not $apiKey.StartsWith('sk-')) { Fail '读到的 apiKey 形似空值或占位符（不是官方 sk- 开头的 Key）；本脚本不会改用 M Plan/Go Plan 或读取客户端订阅令牌，请先确保 M Plan/Go Plan 不可用/额度不足后再配置官方 API Key；不要打印密钥。' }
 
 $mediaTypes = @{ '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.webp' = 'image/webp'; '.gif' = 'image/gif' }
 $blocks = [System.Collections.Generic.List[object]]::new()
