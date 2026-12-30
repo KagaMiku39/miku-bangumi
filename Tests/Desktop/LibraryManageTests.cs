@@ -282,6 +282,25 @@ partial class Desk {
 
             Pair("exit");
             prefs.MikanEnabled=true;UpdateShelf();Application.DoEvents();
+            bool scopedDownload=false;
+            using(var watch=new System.Windows.Forms.Timer{Interval=30}){
+                watch.Tick+=(_,_)=>{
+                    if(OwnedForms.FirstOrDefault(f=>f.Visible&&f.Text=="选集下载") is not {} d)return;
+                    watch.Stop();
+                    Shot("req049-mikan",d);
+                    var rows=d.Controls.OfType<ListView>().Single().Items;
+                    scopedDownload=Clean()&&rows.Count==1&&rows[0].Tag is Episode {Id:"9504"}&&
+                        d.Controls.OfType<ComboBox>().Single().Items.Count==1;
+                    d.Close();
+                };
+                BeginInvoke((Action)(()=>{
+                    var player=OwnedForms.Single(f=>f.Visible&&f.Text=="选集播放");
+                    watch.Start();
+                    player.Controls.OfType<SoftButton>().Single(b=>b.Text=="选集下载").PerformClick();
+                }));
+                Click(Card("9504"));Application.DoEvents();
+            }
+            DesktopTests.Check(scopedDownload&&Clean(),"Mikan playback to episode download keeps only the opened show without selecting it");
             var mikanMenu=Card("9504").ContextMenuStrip!;
             mikanMenu.Show(Card("9504"),new Point(0,0));Application.DoEvents();
             var cancelMikan=mikanMenu.Items.OfType<ToolStripMenuItem>().Single(m=>m.Text=="取消追番");

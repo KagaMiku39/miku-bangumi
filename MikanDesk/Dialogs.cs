@@ -243,7 +243,7 @@ partial class Desk{
         var r=f.ShowDialog(this);
         if(r==DialogResult.Retry){
             if(DirectStore.All.ContainsKey(first.Id))_=DownloadDirectAvailable([first.Id],false,choose:true);
-            else OpenSelection(false);
+            else OpenSelection(false,singleId:library?first.Id:null);
         }
     }
 }
