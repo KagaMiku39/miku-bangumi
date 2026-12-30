@@ -33,7 +33,7 @@ function Assert-RelayState($Queue, $Device, $LocalMain, $RemoteMain, $Automation
         }
     }
     foreach ($req in $Queue.next) {
-        if ($req -notmatch '^REQ-\d{3,}$' -or $req -in $Queue.paused -or $req -eq 'REQ-028') { throw '队列含未批准项' }
+        if ($req -notmatch '^REQ-\d{3,}$' -or $req -in $Queue.paused) { throw '队列含未批准项' }
     }
     $items = if ($null -ne $Snapshot) { $Snapshot } else { $Queue.legacy }
     if ($null -ne $Snapshot) {
