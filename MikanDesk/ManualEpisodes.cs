@@ -35,7 +35,7 @@ partial class Desk {
             .OfType<DirectSubscription>().Where(s=>!sync||!state.Blocked.Contains(s.Id)).ToArray();
         async Task<SearchResult> Read(DirectSubscription s){
             if(prepared!=null&&ids.Length==1&&!backfill)return prepared;
-            try{return await LookupEpisodes(s,0,backfill);}
+            try{return sync&&!backfill&&single==null?await ReadFollow(s,0):await LookupEpisodes(s,0,backfill);}
             catch(Exception ex){return new([],Sync.Explain(ex));}
         }
         int done=0;

@@ -222,6 +222,42 @@ partial class Desk {
     }
     bool checkingSubscriptions;
     bool initialFollowCheck=true;
+    // Bound the search by actual automatic follow activity. A selected episode,
+    // a local file or a staged edition cannot authorize a season of downloads.
+    HashSet<int> FollowGaps(DirectSubscription sub){
+        if(sub.Baseline is <0 or >=1899||PausedQueue||state.Blocked.Contains(sub.Id)||
+            prefs.LatestOnly.Contains(sub.Id)||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)return [];
+        var last=state.Jobs.Values.Where(j=>j.Origin==JobOrigin.AutoFollow&&!j.Local&&j.ExtraLabel==null&&
+            j.Episode is >0 and <1900&&j.Key==sub.Id+"-"+j.Episode&&!state.ExternalJobs.ContainsKey(j.Hash))
+            .Select(j=>j.Episode).DefaultIfEmpty(0).Max();
+        var gaps=new HashSet<int>();
+        for(int ep=sub.Baseline+1;ep<last;ep++){
+            string key=sub.Id+"-"+ep;
+            if(!sub.Dismissed.Contains(ep)&&!state.Jobs.ContainsKey(key)&&!state.Jobs.ContainsKey(EditionKey(key))&&
+                !state.DirectAddIntents.ContainsKey(key))gaps.Add(ep);
+        }
+        return gaps;
+    }
+    async Task<SearchResult> ReadFollow(DirectSubscription sub,int after){
+        int revision=pauseRevision;
+        var recent=await LookupEpisodes(sub,after,false);
+        if(quit||IsDisposed||revision!=pauseRevision)return recent;
+        var gaps=FollowGaps(sub);
+        gaps.ExceptWith(recent.Rows.Select(r=>r.Episode));
+        if(gaps.Count==0)return recent;
+        try{
+            var history=await LookupEpisodes(sub,0,true);
+            if(quit||IsDisposed||revision!=pauseRevision)return recent;
+            gaps.IntersectWith(FollowGaps(sub));
+            var repairs=history.Rows.Where(r=>gaps.Contains(r.Episode)&&r.ExtraLabel==null&&
+                (r.Source!="NYAA"||r.Seeders>0)&&
+                !DirectSwitchPolicy.Used(state,tasks.Values,r.Hash)&&!state.EditionBackups.ContainsKey(r.Hash));
+            return recent with{Rows=[..recent.Rows,..MergeReleases(repairs)],
+                Error=recent.Error.Length>0?recent.Error:history.Error};
+        }catch(Exception ex)when(ex is not OutOfMemoryException){
+            return recent.Error.Length>0?recent:recent with{Error=Sync.Explain(ex)};
+        }
+    }
     async Task SyncDirect(){
         if(PausedQueue||switchRunning||directWorking||directPlanning||busy||working)return;
         if(DirectStore.All.Count==0)return;
@@ -252,7 +288,7 @@ partial class Desk {
                 // release can be offered to the automatic sync at all.
                 bool first=entry.Id==FirstEpisodeRepairSubscription&&
                     NeedsFirstEpisode(entry,ep=>state.Jobs.ContainsKey(entry.Id+"-"+ep));
-                try{return await LookupEpisodes(entry,first?0:known,first);}
+                try{return first?await LookupEpisodes(entry,0,true):await ReadFollow(entry,known);}
                 catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
             }
             foreach(var batch in due.Chunk(3)){
