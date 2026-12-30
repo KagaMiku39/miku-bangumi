@@ -20,7 +20,7 @@ partial class Desk {
         try{
             using var player=Process.GetProcessById(target.Pid);
             if(player.HasExited||player.StartTime!=target.Started){playerTarget=null;return null;}
-            if(target.File!=null&&!player.MainWindowTitle.Contains(target.File,StringComparison.OrdinalIgnoreCase))return null;
+            if(target.File!=null&&!TitleShows(player.MainWindowTitle,target.File))return null;
             using var devices=new MMDeviceEnumerator();
             using var endpoint=devices.GetDefaultAudioEndpoint(DataFlow.Render,Role.Multimedia);
             var sessions=endpoint.AudioSessionManager.Sessions;
@@ -43,6 +43,32 @@ partial class Desk {
             shows[j.Hash]=id;
         }
         return shows;
+    }
+    // The title must name the launched file itself: "1" may not match "11.mp4" or "01.mp4".
+    static bool TitleShows(string title,string file){
+        if(file.Length==0)return false;
+        for(int at=title.IndexOf(file,StringComparison.OrdinalIgnoreCase);at>=0;
+            at=title.IndexOf(file,at+1,StringComparison.OrdinalIgnoreCase)){
+            int end=at+file.Length;
+            if((at==0||!char.IsLetterOrDigit(title[at-1]))&&(end==title.Length||!char.IsLetterOrDigit(title[end])))return true;
+        }
+        return false;
+    }
+    // A new swap may supersede older steps of the same show, but must never leave a pair that still
+    // needs restoring without its record.
+    bool OrphansTracked(PlaybackStep move,string[] order,Dictionary<string,string> shows,string? playing){
+        var target=order.ToArray();
+        int a=Array.IndexOf(target,move.Raised),b=Array.IndexOf(target,move.Before);
+        if(a<0||b<0)return true;
+        (target[a],target[b])=(target[b],target[a]);
+        foreach(var step in state.PlaybackSteps){
+            if(shows.GetValueOrDefault(step.Raised)==playing)continue;
+            int now=Array.IndexOf(order,step.Raised);
+            if(now<0||now+1>=order.Length||order[now+1]!=step.Before)continue;
+            int after=Array.IndexOf(target,step.Raised);
+            if(after<0||after+1>=target.Length||target[after+1]!=step.Before)return true;
+        }
+        return false;
     }
     static PlaybackStep? NextPlaybackStep(string[] queue,Dictionary<string,string> shows,string playing){
         for(int i=1;i<queue.Length;i++){
@@ -79,16 +105,18 @@ partial class Desk {
                 }
                 if(raised>=0&&raised+1<order.Length&&order[raised+1]==step.Before&&
                     (Stopped(tasks[step.Raised])||Stopped(tasks[step.Before]))){
-                    // A stopped follower must not prevent another eligible swap ahead.
-                    if(playing!=null&&shows.GetValueOrDefault(step.Raised)==playing)break;
-                    if(changes.Count!=originalCount)state.Save();
-                    return true;
+                    // A stopped member cannot be moved. Keep the pair tracked and let another eligible
+                    // swap run only when it leaves every pair that still needs restoring adjacent.
+                    break;
                 }
                 // A completed task or a new user order supersedes this pair.
                 changes.RemoveAt(changes.Count-1);
             }
             if(changes.Count!=originalCount)state.Save();
-            if(!restore&&playing!=null)move=NextPlaybackStep(order,shows,playing);
+            if(!restore&&playing!=null){
+                move=NextPlaybackStep(order,shows,playing);
+                if(move!=null&&OrphansTracked(move,order,shows,playing))move=null;
+            }
             if(move==null)return changes.Count>0||playing!=null&&shows.ContainsValue(playing);
             var live=(await client.List()).ToDictionary(t=>t.hash);
             var allowed=WaitingShows(live);

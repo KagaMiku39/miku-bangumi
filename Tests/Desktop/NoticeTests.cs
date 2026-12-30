@@ -46,6 +46,31 @@ partial class Desk {
         poll.Queue[3]=poll.Queue[3] with{state="queuedDL"};
         Step(null);
         DesktopTests.Check(poll.Queue.Select(t=>t.hash).SequenceEqual(hashes),"restore around a temporarily stopped follower");
+        // DSH R3 高：被单独暂停的提优对不得卡住其他可交换对，也不得因新提优而失去跟踪
+        poll.Queue[0]=poll.Queue[0] with{state="queuedDL"};
+        Step("4");
+        DesktopTests.Check(poll.Queue.Select(t=>t.hash).SequenceEqual(new[]{hashes[0],hashes[1],hashes[3],hashes[2],hashes[4]}),"single promotion ahead of its follower");
+        poll.Queue[2]=poll.Queue[2] with{state="stoppedDL"};
+        int postsBefore=poll.Posts;
+        Step("2");Step("2");
+        DesktopTests.Check(poll.Posts>postsBefore&&poll.Queue.Select(t=>t.hash).SequenceEqual(new[]{hashes[1],hashes[0],hashes[3],hashes[2],hashes[4]}),
+            "paused pair does not block an unrelated promotion");
+        poll.Queue[2]=poll.Queue[2] with{state="queuedDL"};
+        Step(null);Step(null);
+        DesktopTests.Check(poll.Queue.Select(t=>t.hash).SequenceEqual(hashes),"resumed pair still restores the original order");
+        Step("4");Step("4");
+        DesktopTests.Check(poll.Queue.Select(t=>t.hash).SequenceEqual(new[]{hashes[0],hashes[3],hashes[1],hashes[2],hashes[4]}),"two promotions repeat the same order");
+        poll.Queue[1]=poll.Queue[1] with{state="stoppedDL"};
+        postsBefore=poll.Posts;
+        Step("3");Step("3");
+        DesktopTests.Check(poll.Posts==postsBefore,"a swap that would orphan a paused pair is skipped");
+        poll.Queue[1]=poll.Queue[1] with{state="queuedDL"};
+        Step(null);Step(null);Step(null);
+        DesktopTests.Check(poll.Queue.Select(t=>t.hash).SequenceEqual(hashes),"paused pair still restores after it resumes");
+        // DSH R3 低：窗口标题必须命中本次启动的文件本身
+        DesktopTests.Check(TitleShows("1.mp4 - PotPlayer","1")&&!TitleShows("11.mp4 - PotPlayer","1")&&
+            TitleShows("[字幕组] 番剧 - 01.mkv - PotPlayer","番剧 - 01")&&!TitleShows("番剧 - 011","番剧 - 01")&&
+            !TitleShows("PotPlayer",""),"window title must name the launched file exactly");
     }
     internal void ExerciseNotices(){
         ShowInTaskbar=false;Opacity=0;Show();
