@@ -17,7 +17,7 @@
 
 ### 1.1 画需求链图的会话
 
-本机 DSH 会话 `session-43bbf077-b967-41c0-828b-5424ff111efc`（2026-12-29 21:42–23:13 Asia/Shanghai）按用户要求把需求按优先级排序并画出需求链/功能块总览，生成 `.dsh/req-chain-overview-2026-12-29.png`（本机忽略，不入 Git）。该会话和图记录了：
+本机 DSH 会话 `session-43bbf077-b967-41c0-828b-5424ff111efc`（2026-12-29 21:42–23:09 Asia/Shanghai）按用户要求把需求按优先级排序并画出需求链/功能块总览，生成 `.dsh/req-chain-overview-2026-12-29.png`（本机忽略，不入 Git）。该会话和图记录了：
 
 - 链由 `.team/relay/chain.ps1` 按相邻标签/语义相似度生成，实际执行顺序仍以 `queue.json` 为准。
 - 图中 `REQ-021 → REQ-048` 的边标注为“语义相似 0.116”，仅略高于 `chain-tags.json` 阈值 0.115，是弱边示例。
