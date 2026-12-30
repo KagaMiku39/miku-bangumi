@@ -33,14 +33,14 @@ partial class Desk {
         string title=job.Title.ReplaceLineEndings(" ").Trim();
         return group.Length>0?title:"字幕组未标注 · "+title;
     }
-    void Record(Job job,string status,string detail,bool alert=true,string kind="进度"){
+    void Record(Job job,string status,string detail,bool alert=false){
         if(quit||IsDisposed)return;
         var item=new EpisodeNotice(job.Key,job.Hash,job.Name,EpisodeCaption(job),status,detail,DateTime.Now);
         history.Insert(0,item);
         if(history.Count>200)history.RemoveAt(history.Count-1);
         if(alert&&prefs.DesktopNotices){
             if(pendingNotices.Count==0)remindAfter=Environment.TickCount64+3000;
-            pendingNotices[kind+job.Key]=item;
+            pendingNotices[job.Key]=item;
         }
         if(noticeWindow!=null&&!refreshQueued){refreshQueued=true;BeginInvoke(()=>{refreshQueued=false;RefreshNotices();});}
     }
@@ -52,7 +52,7 @@ partial class Desk {
     void NewEpisode(Job job,string source){
         if(job.Local||state.Blocked.Contains(IdOf(job.Key))||state.Jobs.GetValueOrDefault(job.Key)?.Hash!=job.Hash||
             state.ExternalJobs.ContainsKey(job.Hash)||!announced.Add(job.Key))return;
-        Record(job,"发现新集",source+" · "+VersionOf(job),kind:"新集");
+        Record(job,"发现新集",source+" · "+VersionOf(job),alert:true);
     }
     static string TransferLabel(Transfer t)=>t.state switch{
         "error"=>"下载失败","missingFiles"=>"文件缺失",
@@ -88,9 +88,7 @@ partial class Desk {
             }
             if(lastTransfer.GetValueOrDefault(j.Hash)==label)continue;
             lastTransfer[j.Hash]=label;
-            bool notify=observed&&(label is "已完成" or "下载失败" or "文件缺失"||
-                label is "已暂停" or "下载中"&&!pendingNotices.ContainsKey("新集"+j.Key));
-            Record(j,label,VersionOf(j),notify);
+            Record(j,label,VersionOf(j));
         }
         foreach(var hash in lastTransfer.Keys.Where(h=>!live.Contains(h)).ToArray())lastTransfer.Remove(hash);
         observed=true;
@@ -98,18 +96,25 @@ partial class Desk {
     void EditionNotice(Job old,Job next,string phase){
         if(!editionEvents.Add((next.Hash,phase)))return;
         if(phase=="已升级简日双语")lastTransfer[next.Hash]="已完成";
-        Record(next,phase,VersionOf(old)+" → "+VersionOf(next),kind:"双语");
+        Record(next,phase,VersionOf(old)+" → "+VersionOf(next),alert:phase=="已升级简日双语");
     }
     readonly HashSet<(string,string)> editionEvents=new();
+    QuietUpdate? quietUpdate;
+    long nextQuietUpdate;
     void ShowUpdates(){
-        if(pendingNotices.Count==0||busy||directWorking||Environment.TickCount64<remindAfter)return;
+        long now=Environment.TickCount64;
+        if(pendingNotices.Count==0||now<remindAfter)return;
         var first=pendingNotices.Values.MaxBy(n=>n.Time)!;
         int count=pendingNotices.Count;
         pendingNotices.Clear();
-        if(!prefs.DesktopNotices||!tray.Visible||quit||IsDisposed||testing)return;
-        string title=count==1?"米库追番 · "+first.Status:$"米库追番 · {count} 条动态";
-        string text=first.Summary+"\n"+first.Detail;
-        tray.ShowBalloonTip(5000,title,text.Length>190?text[..189]+"…":text,ToolTipIcon.Info);
+        // Never replay suppressed alerts. The history remains available from either menu.
+        if(!prefs.DesktopNotices||!tray.Visible||quit||IsDisposed||testing||now<nextQuietUpdate||
+            noticeWindow!=null||quietUpdate is {IsDisposed:false}||!Activity.CanShowUpdate())return;
+        string label=first.Status=="发现新集"?"新集更新":first.Status;
+        string more=count>1?$" · 另有 {count-1} 条":"";
+        nextQuietUpdate=now+30000;
+        quietUpdate=new QuietUpdate($"{label} · {first.Episode}{more}",first.Name);
+        quietUpdate.Present(Screen.FromControl(this).WorkingArea);
     }
     internal static string FloatStatus(IEnumerable<Transfer> owned,bool syncing,bool failed,bool paused,bool planned){
         if(owned.Any(t=>t.state is "error" or "missingFiles"))return "下载失败";

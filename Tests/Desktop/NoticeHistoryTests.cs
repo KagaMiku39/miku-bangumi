@@ -30,6 +30,8 @@ partial class Desk {
         EditionNotice(first,dual,"发现简日双语候选");EditionNotice(first,dual,"发现简日双语候选");
         DesktopTests.Check(history.Count(n=>n.Status.Contains("候选"))==1&&!history.Any(n=>n.Status.Contains("已升级")),"candidate not upgrade");
         EditionNotice(first,dual,"双语暂存中，原版可用");
+        DesktopTests.Check(pendingNotices.Count==2&&pendingNotices.Values.All(x=>x.Status=="发现新集"),
+            "downloads, completions, candidates and staging never create desktop alerts");
         foreach(bool dark in new[]{false,true}){
             SetTheme(dark);OpenUpdates();Application.DoEvents();
             using var shot=new Bitmap(noticeWindow!.Width,noticeWindow.Height);
@@ -70,6 +72,8 @@ partial class Desk {
         ObserveTransfers();
         DesktopTests.Check(history[0].Status=="下载失败","failed episode identified");
         EditionNotice(first,dual,"已升级简日双语");
+        DesktopTests.Check(pendingNotices.Count==1&&pendingNotices.Values.Single().Status=="已升级简日双语",
+            "only verified bilingual upgrade surfaces after download failure");
         state.Jobs[first.Key]=dual;
         tasks[dual.Hash]=tasks[first.Hash] with{hash=dual.Hash};
         ObserveTransfers();
@@ -80,6 +84,7 @@ partial class Desk {
             string key="104-"+n;
             state.Jobs[key]=first with{Key=key,Hash=key,Episode=n,ReleaseSource="NYAA"};
         }
+        CheckQuietUpdates();
         int total=history.Count;
         NotifyFollow(before);NotifyFollow(before);
         DesktopTests.Check(history.Count==total+1&&history[0].Key=="104-5"&&history[0].Detail.Contains("NYAA"),"source retained; baseline and dismissed excluded");

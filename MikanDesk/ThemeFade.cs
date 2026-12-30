@@ -124,10 +124,12 @@ sealed class ThemeFade:Form {
             else if(owner.fade!=layer)layer.Dispose();
         }
     }
+    internal static bool AnimationsEnabled=>!SystemInformation.HighContrast&&
+        SystemParametersInfo(0x1042,0,out int enabled,0)&&enabled!=0;
     internal void Reveal(){
         if(IsDisposed)return;
         // SPI_GETCLIENTAREAANIMATION. Still cover partial paints when motion is off.
-        if(SystemInformation.HighContrast||!SystemParametersInfo(0x1042,0,out int enabled,0)||enabled==0){
+        if(!AnimationsEnabled){
             Stop(this,EventArgs.Empty);return;
         }
         elapsed.Restart();timer.Start();

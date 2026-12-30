@@ -168,14 +168,14 @@ partial class Desk:Form{
         jobs.HandleCreated+=(_,_)=>Glass.ScrollColors(this);
         jobs.ClientSizeChanged+=(_,_)=>FitColumns();
         tray.DoubleClick+=(_,_)=>Display();
-        tray.BalloonTipClicked+=(_,_)=>OpenUpdates();
+        Disposed+=(_,_)=>quietUpdate?.Dispose();
         tray.ContextMenuStrip=CreateTrayMenu();
         FormClosing+=(_,e)=>{
             if(!quit && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}
             else{
                 quit=true;
                 ShutdownStreamsForExit();
-                RestoreUploadOnExit();tray.Visible=false;tray.Dispose();
+                quietUpdate?.Dispose();RestoreUploadOnExit();tray.Visible=false;tray.Dispose();
             }
         };
         Shown+=(_,_)=>{if(silent)Hide();else PrepareLayout();};if(silent){ShowInTaskbar=false;WindowState=FormWindowState.Minimized;}

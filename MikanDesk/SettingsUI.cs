@@ -51,7 +51,7 @@ partial class Desk {
         var bilingual=Put(downloads,new SwitchBox{Text="升级简日双语",Checked=prefs.UpgradeBilingual},434,198,192,34);
         var tips=new ToolTip{AutoPopDelay=20000};
         f.Disposed+=(_,_)=>tips.Dispose();
-        tips.SetToolTip(notices,"关闭后不再弹出桌面通知，仍保留本次运行最近 200 条动态");
+        tips.SetToolTip(notices,"仅新集与双语升级成功时静音显示，几秒后自动消失。关闭后仍可查看追番动态");
 
         var stagedPaths=new Dictionary<ExternalKind,string>();
         var clientInfo=new List<Control>();

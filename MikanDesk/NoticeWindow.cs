@@ -3,7 +3,7 @@ partial class Desk {
     ListBox? noticeList;
     bool refreshQueued;
     void SyncNoticeSwitch(){
-        if(!prefs.DesktopNotices)pendingNotices.Clear();
+        if(!prefs.DesktopNotices){pendingNotices.Clear();quietUpdate?.Dispose();}
         if(noticeWindow?.Controls.OfType<SwitchBox>().FirstOrDefault() is {} toggle)
             toggle.Checked=prefs.DesktopNotices;
     }
@@ -53,7 +53,7 @@ partial class Desk {
         }
         var jump=Command(f,"定位到下载",368,406,152,Open,true);
         var popups=Put(f,new SwitchBox{Text="桌面通知",Checked=prefs.DesktopNotices},20,402,172,44);
-        tooltip.SetToolTip(popups,"关闭后不再弹出通知，仍保留本次运行最近 200 条动态");
+        tooltip.SetToolTip(popups,"仅新集与双语升级成功时静音显示，几秒后自动消失。关闭后仍可查看追番动态");
         popups.CheckedChanged+=(_,_)=>{
             if(popups.Checked==prefs.DesktopNotices)return;
             bool previous=prefs.DesktopNotices;

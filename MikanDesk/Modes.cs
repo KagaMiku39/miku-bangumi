@@ -74,6 +74,7 @@ sealed class Activity {
             return GetLastInputInfo(ref info)?unchecked((uint)Environment.TickCount-info.Time)/1000d:0;
         }
     }
+    internal static bool CanShowUpdate()=>SHQueryUserNotificationState(out int mode)==0&&mode==5;
     // Read only the current render endpoint's volume meter. No samples or input events are collected.
     public bool Playback(){
         if(SHQueryUserNotificationState(out int mode)==0 && mode is 3 or 4)return true;
