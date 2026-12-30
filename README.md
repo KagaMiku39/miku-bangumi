@@ -4,15 +4,17 @@
 
 > 仅用于下载和分享你有权使用的内容。本项目与文中提到的片源站点、字幕组及第三方软件没有隶属或合作关系。
 
-**当前状态**：源码已公开；当前推荐安装包为 [v0.4.12-test.1](https://github.com/KagaMiku39/miku-bangumi/releases/tag/v0.4.12-test.1)（Windows x64，测试版）。[历史 Wizard 归档](https://github.com/KagaMiku39/miku-bangumi/releases/tag/v0.4.12-wizard-archive-20261229) 仅供比对，请勿安装。
+**当前状态**：源码已公开；当前推荐安装包为 [v0.4.12-test.2](https://github.com/KagaMiku39/miku-bangumi/releases/tag/v0.4.12-test.2)（Windows x64，2026-12-30 测试版，构建自 `main` `500195a`）。[v0.4.12-test.1](https://github.com/KagaMiku39/miku-bangumi/releases/tag/v0.4.12-test.1) 保留为上一测试版；[历史 Wizard 归档](https://github.com/KagaMiku39/miku-bangumi/releases/tag/v0.4.12-wizard-archive-20261229) 仅供比对，请勿安装。
 
 ## 下载安装（直接使用）
 
-不想开发的话，直接下载 [v0.4.12-test.1 安装包](https://github.com/KagaMiku39/miku-bangumi/releases/download/v0.4.12-test.1/MikuBangumi-Setup-0.4.12-test.1.exe)，运行下载的 `.exe`，按向导选择安装位置、下载目录和要安装的组件。安装包已经包含内置 qBittorrent 引擎，并可选择安装 PotPlayer、VLC、迅雷或比特彗星。
+不想开发的话，直接下载 [v0.4.12-test.2 安装包](https://github.com/KagaMiku39/miku-bangumi/releases/download/v0.4.12-test.2/MikuBangumi-Setup-0.4.12-test.2.exe)，运行下载的 `.exe`，按向导选择安装位置、下载目录和要安装的组件。安装包已经包含内置 qBittorrent 引擎，并可选择安装 PotPlayer、VLC、迅雷或比特彗星。
 
-- 请认准 `v0.4.12-test.1`；`v0.4.12-wizard-archive-20261229` 是 2026-12-22 的更早构建，仅作归档比对，不要下载使用。
-- 当前发布为**测试版**，安装器未做代码签名，Windows SmartScreen 或杀毒软件可能提示“未知发布者”；请核对发布页给出的 SHA-256。
-- 安装包体积较大（约 430 MiB），因为内嵌了 qBittorrent 与四个官方可选组件安装包。
+- 请认准 `v0.4.12-test.2`：大小 **451,275,264 字节**，SHA-256 `7393819A06CACF2393BB32589D1DC3EB8A4421DAD70CA7C54A6BBE2566D91245`；内嵌主程序版本 `0.4.12+500195a…`。`v0.4.12-test.1` 仅保留为上一测试版；`v0.4.12-wizard-archive-20261229` 是 2026-12-22 的更早构建，仅作归档比对，不要下载使用。
+- `v0.4.12-test.2` 未包含其后合并的 REQ-015（双语历史集升级）与 REQ-011；这两项仍在后续测试/开发中。
+- 当前发布为**测试版**，安装器未做代码签名，Windows SmartScreen 或杀毒软件可能提示“未知发布者”；请核对发布页给出的 SHA-256。生产 `Setup.exe` 目前只有向导与 `--verify`，不提供静默安装参数（卸载脚本支持 `-Silent`）。
+- 安装包体积较大（约 430 MiB），因为内嵌了 qBittorrent 与四个官方可选组件安装包；可选第三方组件为官方安装包，其再分发许可尚未完成独立评估。
+- 已在 D 盘独立目录本机验证向导安装→首次启动→保留数据更新→卸载，并做真实公开片源的短时部分下载/暂停/恢复；完整极端样例矩阵、真实播放器和第二设备复核仍在进行（见 [REQ-052 台账](.team/requirements.md)）。
 - 安装器会保留已有数据；详细操作见 [使用说明](MikanDesk/使用说明.txt)。
 
 ## 主要功能
