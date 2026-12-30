@@ -54,5 +54,45 @@ partial class Desk{
         sync=SyncDirect();Pump();sync.GetAwaiter().GetResult();
         DesktopTests.Check(lookups==2&&lastAfter==46&&!lastBackfill&&poll.Submitted.Count==1&&state.Jobs.Count==46,
             "next sync returns to the normal boundary and never re-adds the repaired first episode");
+        DirectStore.All.Clear();state.Jobs.Clear();poll.Submitted.Clear();poll.Queue.Clear();
+        id="810001111";
+        sub=new(){Id=id,Title="缺集测试",Query="缺集测试",Baseline=0,IncludeCurrent=false};
+        DirectStore.All[id]=sub;
+        string Key(int n)=>id+"-"+n;
+        string Hash(int n)=>(7000+n).ToString("x40");
+        DirectRelease Row(int n)=>new("测试",$"缺集测试 [{n:00}][1080p][简中]",Hash(n),"","magnet:?xt=urn:btih:"+Hash(n),n,300,1000);
+        foreach(int n in new[]{2,5})
+            state.Jobs[Key(n)]=new(Key(n),sub.Title,n,Row(n).Title,Hash(n),Path.Combine(Host.Root,sub.Title),Origin:JobOrigin.AutoFollow);
+        var original=state.Jobs[Key(5)];
+        int history=0;
+        sub.Dismissed.Add(4);
+        bool available=false;
+        LookupEpisodes=(_,after,full)=>{
+            if(full)history++;
+            return Task.FromResult(new SearchResult(full&&available?[Row(1),Row(3),Row(3),Row(4),Row(6)]:full?[Row(1) with{Source="NYAA",Seeders=0}]:[Row(5),Row(1) with{Source="NYAA",Seeders=0}],""));
+        };
+        void Tick(){
+            sub.LastAttemptUtc=DateTime.MinValue;
+            var run=SyncDirect();Pump();run.GetAwaiter().GetResult();
+        }
+        state.DownloadsPaused=true;Tick();state.DownloadsPaused=false;
+        prefs.LatestOnly.Add(id);Tick();prefs.LatestOnly.Remove(id);
+        DesktopTests.Check(history==0&&poll.Submitted.Count==0,"paused and latest-only never repair history");
+        Tick();
+        DesktopTests.Check(history==1&&poll.Submitted.Count==0,"unavailable gap keeps tasks for later retry");
+        available=true;Tick();
+        DesktopTests.Check(history==2&&poll.Submitted.SequenceEqual([Hash(3),Hash(1)])&&state.Jobs[Key(5)]==original&&
+            !state.Jobs.ContainsKey(Key(4))&&!state.Jobs.ContainsKey(Key(6)),"only missing first and middle episodes from history, newest first");
+        var disk=State.Read();state.Jobs.Clear();
+        foreach(var pair in disk.Jobs)state.Jobs.Add(pair.Key,pair.Value);
+        Tick();
+        DesktopTests.Check(history==2&&poll.Submitted.Count==2,"persisted jobs prevent repeat lookup and submission");
+        state.Jobs.Remove(Key(1));state.Jobs.Remove(Key(3));sub.Baseline=2;
+        poll.Queue.RemoveAll(t=>t.hash==Hash(3));tasks.Remove(Hash(3));
+        var manual=DownloadDirectAvailable([id],false,skipRemoved:true);Pump();manual.GetAwaiter().GetResult();
+        DesktopTests.Check(history==3&&poll.Submitted.Count==3&&poll.Submitted[^1]==Hash(3)&&!state.Jobs.ContainsKey(Key(1)),
+            "manual sync recovers only the post-baseline hole");
+        state.Jobs.Remove(Key(3));state.Jobs[Key(5)]=original with{Origin=JobOrigin.DirectSelection};Tick();
+        DesktopTests.Check(history==3,"manual selection alone never authorizes backfill");
     }
 }
