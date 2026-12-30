@@ -105,6 +105,7 @@ pc-b 在冻结提交运行 Release 八组隔离测试。SwitchRecovery 54、Feed
 
 **2026-12-30 · PR #95 实现，合并以 GitHub 为准。** 开启升级后，自动追番与立即同步优先通过同集校验的 NYAA 简日 1080p。优先最新双语组，至少 5 种且没有低于速度下限的估计才给同组优先权，弱源允许回退。新增下载先处理，随后只对下载器已确认完成的 AutoFollow 回查，历史结果不用于新增。保留原文件和集键，手选、忽略、本地、外部、暂停及已暂存均保护。关开关可停止后续切换。
 隔离 Desktop 首轮 1745 项通过，含旧实现失败的 12→11 跨基线同组、弱源、迟发、暂停、重读状态、保存回滚及历史不补新集。Release 构建零警告零错误。复用现有 Group、Estimate、独占目录及状态备份，参考 [Sonarr](https://github.com/Sonarr/Sonarr/blob/develop/src/NzbDrone.Core/DecisionEngine/Specifications/UpgradableSpecification.cs) 的升级门槛与 [AutoBangumi](https://github.com/EstrellaXD/Auto_Bangumi) 规则解析，未复制外部代码。DSH V4.1 Flash 只读复核 af9ee2f，采纳已占用候选仍需回查，统一过滤并补回归。5956430 复核再补弱源回查，近期已有健康候选才免额外请求。复核 CanUpgrade 已在提交前检查开关、本地、外部及来源，KeptOriginal 为换源自动回退，非手选。最终提交审查记录见 #95 与本机 .dsh/req015/。无界面变更，未部署或用真实资源测下载，REQ-043 外测证据仍不足。
+合入 #94 基线后在 pc-b Windows、.NET 10.0.14 用 Release DLL 反射实测 [NYAA 公开 RSS](https://nyaa.si/?page=rss&q=%E7%AE%80%E6%97%A5&c=1_0&f=0)（HTTP 200，83628 字节）。空测速历史，ParseNyaa → PreferredDual，《学生会也有洞！》5 条有种双语，12、11 集喵萌奶茶屋（270/182 种），5 集 TSDM（11 种），无关名 0 条。《魂环》短名未命中，不放宽原匹配。参照 [Sonarr 升级测试](https://github.com/Sonarr/Sonarr/blob/develop/src/NzbDrone.Core.Test/DecisionEngineTests/UpgradeSpecificationFixture.cs) 同文件与阈值边界及 [开关问题 #5330](https://github.com/Sonarr/Sonarr/issues/5330)，合成覆盖占用、弱源、零种、暂停、失败保存、跨基线及重启去重。仅检索元数据，未发真实下载。
 
 ## REQ-016 12 集分组、正逆序和三层进度
 已实现待实机验证。D2:4–8，B22–24。834055f、d4f0505 提供起始集与方向、包内允许并发、包间有序。折叠默认全局，展开显示当前番与当前 12 集组。验证 13/24/46 集、缺集、暂停、重启和一次性任务，确认后组等待、三条进度分母清楚。逻辑分组与多文件合集分开处理。
