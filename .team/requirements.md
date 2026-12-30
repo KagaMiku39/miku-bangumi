@@ -632,6 +632,10 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - **实机观察（2026-12-30）**：手动添加文件名含 `- 24` 的单集磁链后，下载列表“集数”列显示为 `01`（标题为第 24 集，且当时仅有一个任务）；这与“哪一集在下载”的诉求直接相关，实现本项时先复现并修复或说明（证据 `.dsh/release-052/evidence/d-app-09-real-download.webp`）。**同日复现与定位**：隔离副本再次添加同一磁链，`state.json` 中任务为 `Episode=1`、`Origin=ManualMagnet`，列表仍显示“集数 01”；`MikanDesk/Collections.cs:198` 对手动选择固定 `Episode=1`，`MikanDesk/Program.cs:385` 以 `j.Episode.ToString("00")` 显示，故所有手动单集/合集任务都会显示 01。新证据 `.dsh/release-052/evidence/t01-manual-magnet-episode-01.png`、`t01-manual-magnet-state.txt`。
 - 参考 GitHub 开源项目（Animeko、Kazumi、Jellyfin、Sonarr/Radarr、qBittorrent 队列优先级等）的通知与调度设计并附来源；UI/悬浮球/托盘改动按 REQ-001 实际调用 MiniMax-M4 high 设计/视觉审查，记录模型/effort/截图/tokens/日志；DSH 只读复核 + 隔离测试 + D 盘隔离安装实机截图；不触碰真实用户数据，第二设备可并行验证。
 
+**实现与验收** PR #105。用户确认仅实际播放期间提优，停止后恢复。托盘、浮窗菜单与桌面气泡共用追番动态，本次运行最多 200 条，3 秒合并，区分新集、下载状态、双语候选/暂存/核验/失败与正式升级。单集磁链 - 24 显示 01 已隔离复现并修正，保留原任务键；无法识别时不猜。自动同步与相邻排队任务临时提优，逐步记账复核回滚，重启恢复。播放判定限本应用启动的播放器进程、输出音频会话和对应标题或边看会话；旧进程接管、无音轨、非默认输出或标题无法核实时可能不提优。未改安装版。
+- MiniMax-M4 官方 high，.dsh/req054/ 同名日志。design 0 图 148/2819 tokens，采纳非模态独立列表和定位，保留自动升级规则；visual 2 图 2246/579，175% 明暗无裁切，实测补齐两个菜单触发、非模态复用、关闭重开、过滤后定位，支持悬停查看长版本。final 2 图 2266/334 无可见阻塞。D:/MikuTest054 隔离 Release 截图，session.log 本机合成静音播放进程实测播放命中、停止及退出无提优，未验证 PotPlayer/VLC 复用进程。
+- --notice-check 隔离覆盖首次快照、基线、忽略、去重、失败、双语、两入口、暂停、手排、外部、重启、丢响应回滚。Feed --public-sample 含真实公开 RSS 与元数据 86 通过，Streaming 131 通过。队列使用模拟下载器，未发起真实下载。Desktop 全量及 DSH 固定版本见 PR。
+
 ## REQ-055 AI 误删事故与操作安全防护
 
 2026-12-30 用户新增，**P0 级安全规则（仅规则维护，不入产品队列）**。关联 REQ-026、REQ-040、REQ-052。

@@ -68,6 +68,7 @@ partial class Desk {
             var shows=WaitingShows(tasks);
             PlaybackStep? move=null;
             bool restore=false;
+            int originalCount=changes.Count;
             while(changes.Count>0){
                 var step=changes[^1];
                 int raised=Array.IndexOf(order,step.Raised);
@@ -77,10 +78,14 @@ partial class Desk {
                     break;
                 }
                 if(raised>=0&&raised+1<order.Length&&order[raised+1]==step.Before&&
-                    (Stopped(tasks[step.Raised])||Stopped(tasks[step.Before])))return true;
+                    (Stopped(tasks[step.Raised])||Stopped(tasks[step.Before]))){
+                    if(changes.Count!=originalCount)state.Save();
+                    return true;
+                }
                 // A completed task or a new user order supersedes this pair.
-                changes.RemoveAt(changes.Count-1);state.Save();
+                changes.RemoveAt(changes.Count-1);
             }
+            if(changes.Count!=originalCount)state.Save();
             if(!restore&&playing!=null)move=NextPlaybackStep(order,shows,playing);
             if(move==null)return changes.Count>0||playing!=null&&shows.ContainsValue(playing);
             var live=(await client.List()).ToDictionary(t=>t.hash);

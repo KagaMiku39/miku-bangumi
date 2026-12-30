@@ -71,6 +71,10 @@ partial class Desk {
             if(!tasks.TryGetValue(j.Hash,out var t)||!Own(j,t))continue;
             string label=TransferLabel(t);
             if(label.Length==0)continue;
+            if(!observed&&label=="已完成"&&j.Origin!=JobOrigin.Bilingual){
+                lastTransfer[j.Hash]=label;
+                continue;
+            }
             if(label=="已暂停"&&PackHoldStore.Held.Contains(j.Hash))label="等待前一组";
             if(j.Origin==JobOrigin.Bilingual){
                 var original=state.Jobs.GetValueOrDefault(IdOf(j.Key)+"-"+j.Episode);
@@ -93,6 +97,7 @@ partial class Desk {
     }
     void EditionNotice(Job old,Job next,string phase){
         if(!editionEvents.Add((next.Hash,phase)))return;
+        if(phase=="已升级简日双语")lastTransfer[next.Hash]="已完成";
         Record(next,phase,VersionOf(old)+" → "+VersionOf(next),kind:"双语");
     }
     readonly HashSet<(string,string)> editionEvents=new();

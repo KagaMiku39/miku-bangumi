@@ -30,6 +30,8 @@ partial class Desk {
         if(noticeWindow is {IsDisposed:false} shown){shown.Activate();return;}
         var f=noticeWindow=Dialog("追番动态",540,458);
         var detail=Say(f,"",20,346,500,52);
+        var tooltip=new ToolTip{AutoPopDelay=20000};
+        f.Disposed+=(_,_)=>tooltip.Dispose();
         var list=noticeList=Put(f,new ListBox{DrawMode=DrawMode.OwnerDrawFixed,IntegralHeight=false,
             BorderStyle=BorderStyle.None,BackColor=paper,ForeColor=ink,AccessibleName="本次运行的追番动态"},16,8,508,328);
         list.DisplayMember=nameof(EpisodeNotice.Summary);
@@ -45,6 +47,7 @@ partial class Desk {
             empty.Visible=list.Items.Count==0;empty.BringToFront();
             jump.Enabled=item!=null;
             detail.Text=item==null?"":item.Summary+"\n"+item.Detail;
+            tooltip.SetToolTip(detail,detail.Text);
         }
         list.SelectedIndexChanged+=(_,_)=>Describe();
         list.DoubleClick+=(_,_)=>Open();

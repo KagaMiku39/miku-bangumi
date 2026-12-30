@@ -52,6 +52,9 @@ partial class Desk {
             state.Jobs[j.Key]=j;
             tasks[j.Hash]=new Transfer(j.Hash,j.Title,"queuedDL",0,0,"",j.Folder,100);
         }
+        var past=first with{Key="103-4",Hash="past"};
+        state.Jobs[past.Key]=past;
+        tasks[past.Hash]=tasks[first.Hash] with{hash=past.Hash,state="stoppedUP",progress=1};
         ObserveTransfers();ObserveTransfers();
         DesktopTests.Check(history.Count==2&&pendingNotices.Count==0,"initial snapshot and repeat stay quiet");
         NewEpisode(first,"蜜柑");NewEpisode(second,"追番");NewEpisode(first,"蜜柑");
@@ -74,7 +77,35 @@ partial class Desk {
             noticeWindow.Close();
         }
         search.Text="空结果";filter=3;
-        Locate(history.First(n=>n.Hash=="b"));
+        void Click(ContextMenuStrip menu)=>menu.Items.OfType<ToolStripMenuItem>().Single(m=>m.Text=="追番动态").PerformClick();
+        Click(tray.ContextMenuStrip!);Application.DoEvents();
+        var opened=noticeWindow!;
+        using var floating=new FloatWindow(Display,()=>{},updates:OpenUpdates);
+        Click(floating.ContextMenuStrip!);Application.DoEvents();
+        DesktopTests.Check(opened==noticeWindow&&opened.Visible&&!opened.Modal&&Enabled,"both menus share non-modal window");
+        opened.Close();
+        Click(floating.ContextMenuStrip!);Application.DoEvents();
+        DesktopTests.Check(noticeWindow!=opened&&noticeWindow!.Visible,"floating menu reopens after close");
+        noticeList!.SelectedItem=history.First(n=>n.Hash=="b");
+        noticeWindow!.Controls.OfType<SoftButton>().Single(b=>b.Text=="定位到下载").PerformClick();
+        Application.DoEvents();
         DesktopTests.Check(jobPicked.SetEquals(["b"]),"locates the selected download");
+        tasks[second.Hash]=tasks[second.Hash] with{state="error"};
+        ObserveTransfers();
+        DesktopTests.Check(history[0].Status=="下载失败","failed episode identified");
+        EditionNotice(first,dual,"已升级简日双语");
+        state.Jobs[first.Key]=dual;
+        tasks[dual.Hash]=tasks[first.Hash] with{hash=dual.Hash};
+        ObserveTransfers();
+        DesktopTests.Check(history[0].Status=="已升级简日双语"&&history[0].Detail.Contains("→"),"final switch outranks duplicate completion");
+        DirectStore.All["104"]=new(){Id="104",Title="长夜",Baseline=3,Dismissed=[4]};
+        var before=state.Jobs.Keys.ToHashSet();
+        foreach(int n in new[]{2,3,4,5}){
+            string key="104-"+n;
+            state.Jobs[key]=first with{Key=key,Hash=key,Episode=n,ReleaseSource="NYAA"};
+        }
+        int total=history.Count;
+        NotifyFollow(before);NotifyFollow(before);
+        DesktopTests.Check(history.Count==total+1&&history[0].Key=="104-5"&&history[0].Detail.Contains("NYAA"),"source retained; baseline and dismissed excluded");
     }
 }
