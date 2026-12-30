@@ -31,7 +31,9 @@ partial class Desk {
         if(!startup.Enabled&&!testing)startup.Text="无法读取启动项";
         var player=Put(general,new ChoiceBar("播放器",prefs.Player=="VLC"?1:prefs.Player=="System"?2:0,"PotPlayer","VLC","系统默认"),324,8,302,36);
         Say(general,"默认下载器",24,59,290,32,true);
-        var engine=EngineButtons(general,98,600,prefs.Engine=="Thunder"?1:prefs.Engine=="BitComet"?2:0);
+        Action? updateSave=null;
+        var engine=EngineButtons(general,98,600,prefs.Engine=="Thunder"?1:prefs.Engine=="BitComet"?2:0,_=>updateSave?.Invoke());
+        int originalEngine=engine();
         Say(general,"下载目录",24,154,290,30,true);
         var downloadFrame=Put(general,new Panel{BackColor=soft},24,191,492,36);
         var download=Put(downloadFrame,new TextBox{Text=Host.Root,ReadOnly=true,BorderStyle=BorderStyle.None,BackColor=soft,ForeColor=ink},10,7,472,22);
@@ -71,6 +73,7 @@ partial class Desk {
                 if(!External.Client(kind,dlg.FileName)){MessageBox.Show(f,"请选择已安装的"+External.Name(kind)+"程序。");return;}
                 path.Text=stagedPaths[kind]=dlg.FileName;
                 pick.Text="✓  "+title;
+                updateSave?.Invoke();
             });
         }
         ClientButton(ExternalKind.Thunder,24,112);
@@ -99,7 +102,7 @@ partial class Desk {
         var mirror=Put(extensions,new SwitchBox{Text="备用站（共享令牌）",Checked=prefs.Mirror},24,198,220,36);
         bool canSave=!busy&&!working;
         var strictToggle=NetworkPage(network);
-        Command(f,"取消",354,314,112,f.Close);
+        Command(f,"取消",354,314,112,f.Close).PrimaryAction=false;
         var apply=Command(f,"保存",478,314,148,()=>{
             bool strict=strictToggle.Checked;
             if(strict!=prefs.StrictPause&&source.Text.Trim()!=""){MessageBox.Show(f,"请分开保存绑定与网络策略。");return;}
@@ -168,7 +171,29 @@ partial class Desk {
             foreach(var label in clientInfo)label.Visible=!on;
             apply.Text=!canSave?"处理中…":on&&source.Text.Trim()!=""?"绑定并保存":"保存";
         }
-        apply.Enabled=canSave;
+        apply.PrimaryAction=true;
+        // Track editable values across all four pages, excluding navigation and live status.
+        var changed=new List<Func<bool>>();
+        updateSave=()=>apply.Enabled=canSave&&(engine()!=originalEngine||stagedPaths.Count!=0||changed.Any(test=>test()));
+        void Track(Control parent){
+            foreach(Control c in parent.Controls){
+                if(c is SwitchBox box){
+                    bool initial=box.Checked;
+                    changed.Add(()=>box.Checked!=initial);
+                    box.CheckedChanged+=(_,_)=>updateSave();
+                }else if(c is ChoiceBar choices){
+                    int initial=choices.SelectedIndex;
+                    changed.Add(()=>choices.SelectedIndex!=initial);
+                    choices.SelectedIndexChanged+=(_,_)=>updateSave();
+                }else if(c is TextBox text){
+                    string initial=text.Text;
+                    changed.Add(()=>text.Text!=initial);
+                    text.TextChanged+=(_,_)=>updateSave();
+                }else if(c is Panel)Track(c);
+            }
+        }
+        foreach(var page in pages)Track(page);
+        updateSave();
         enable.CheckedChanged+=(_,_)=>ExtensionChanged();
         source.TextChanged+=(_,_)=>ExtensionChanged();
         ExtensionChanged();

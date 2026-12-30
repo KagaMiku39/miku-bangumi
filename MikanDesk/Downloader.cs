@@ -273,7 +273,6 @@ class Downloader {
             !port.TryGetInt32(out int value)||value is <1 or >65535;
     }
     internal event Action? InvalidProxy;
-    internal async Task<string> RouteSummary()=>(await RouteDetails()).Details;
     internal async Task<(string Proxy,string Details)> RouteDetails(){
         var p=await Read<JsonElement>("app/preferences");
         string Flag(string name)=>!p.TryGetProperty(name,out var v)?"未知":

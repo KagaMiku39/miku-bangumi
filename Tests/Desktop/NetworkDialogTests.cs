@@ -34,9 +34,15 @@ partial class Desk {
                     var page=dialog.Controls.OfType<Panel>().Single(c=>c.AccessibleName=="网络");
                     var toggle=page.Controls.OfType<SwitchBox>().Single();
                     var expand=page.Controls.OfType<SoftButton>().Single();
+                    var apply=dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="保存");
                     void Shot(string name){
                         foreach(Control c in page.Controls.Cast<Control>().Where(c=>c.Visible))
                             DesktopTests.Check(page.ClientRectangle.Contains(c.Bounds),"inside network page: "+c.GetType().Name);
+                        foreach(var label in page.Controls.OfType<Label>().Where(c=>c.Visible)){
+                            var needed=TextRenderer.MeasureText(label.Text,label.Font,new Size(label.Width,int.MaxValue),
+                                TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
+                            DesktopTests.Check(needed.Height<=label.Height,"network label fits without clipping");
+                        }
                         using var image=new Bitmap(dialog.Width,dialog.Height);
                         dialog.DrawToBitmap(image,dialog.ClientRectangle);
                         image.Save(theme+"-"+name+".png",System.Drawing.Imaging.ImageFormat.Png);
@@ -45,13 +51,31 @@ partial class Desk {
                         !dialog.Controls.OfType<SoftButton>().Any(b=>b.Text.StartsWith("网络")),"network is a tab, no footer popup");
                     Shot("basic");
                     expand.PerformClick();
-                    DesktopTests.Check(page.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.Contains("Tracker")),"inline route details");
+                    DesktopTests.Check(toggle.Visible&&toggle.CanSelect&&page.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.Contains("Tracker")),"details retain keyboard-accessible strict pause");
+                    DesktopTests.Check(!apply.Enabled,"expanding is not a settings edit");
+                    toggle.Checked=!dark;
+                    DesktopTests.Check(apply.Enabled&&prefs.StrictPause==dark,"expanded toggle stages policy");
+                    toggle.Checked=dark;
+                    DesktopTests.Check(!apply.Enabled,"undo disables save");
                     Shot("details");
+                    var detail=page.Controls.OfType<Label>().Single(c=>c.Visible&&c.Text.Contains("Tracker"));
+                    detail.Text=detail.Text.Replace("内置下载器未运行，配置未知",
+                        "qB 代理 BT 代理无效，请先修正 · BT 开关 未知 · Peer 开关 未知 · 网卡绑定 未知 · 地址绑定 未知");
+                    Shot("long");
                     expand.PerformClick();
                     toggle.Checked=!dark;
                     Go("下载");Go("网络");
                     DesktopTests.Check(toggle.Checked!=dark&&prefs.StrictPause==dark,"network draft is not applied by tab switching");
                     Shot("draft");
+                    toggle.Checked=dark;
+                    Go("下载");
+                    var notices=dialog.Controls.OfType<Panel>().Single(p=>p.AccessibleName=="下载")
+                        .Controls.OfType<SwitchBox>().Single(b=>b.Text=="桌面通知");
+                    notices.Checked=!notices.Checked;
+                    Go("网络");
+                    DesktopTests.Check(apply.Enabled,"save includes drafts on other pages");
+                    notices.Checked=!notices.Checked;
+                    DesktopTests.Check(!apply.Enabled,"all drafts reverted");
                 }finally{dialog.Close();}
             };
             timer.Start();
