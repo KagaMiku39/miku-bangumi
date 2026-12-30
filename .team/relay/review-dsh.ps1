@@ -61,6 +61,29 @@ function Assert-ReviewRuntime([string]$directory) {
     return $packages[$exe][1]
 }
 
+# Do not classify numbers in durations, IDs or stack frames as HTTP status codes.
+function Get-ReviewFailureCategory([string]$Diagnostic) {
+    if ($Diagnostic -match 'MISSING_CREDENTIAL') { return 'credential' }
+    if ($Diagnostic -match 'ptcRuntime|startup failed|required plugin') { return 'startup' }
+    $statusPattern = '\b(?:HTTP(?:/\d+(?:\.\d+)?)?|status(?:[ _-]?code)?)\b["'']?[\t ]*[:=]?[\t ]*["'']?([45][0-9]{2})\b'
+    if ($Diagnostic -match $statusPattern) {
+        switch ($Matches[1]) {
+            '401' { return 'authorization' }
+            '403' { return 'authorization' }
+            '402' { return 'balance' }
+            '429' { return 'rate-limit' }
+            default { if ($Matches[1][0] -eq '5') { return 'service' } }
+        }
+    }
+    switch -Regex ($Diagnostic) {
+        '\bINSUFFICIENT[ _-]BALANCE\b|余额不足' { return 'balance' }
+        '\bUNAUTHORIZED\b|\bINVALID[ _-]API[ _-]KEY\b' { return 'authorization' }
+        '\bRATE[ _-]LIMIT(?:ED|_EXCEEDED)?\b|\bTOO MANY REQUESTS\b' { return 'rate-limit' }
+        'ECONN|ETIMEDOUT|ENOTFOUND' { return 'network' }
+        default { return 'unknown' }
+    }
+}
+
 function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
     if ((Assert-ReviewRuntime $desktop) -cne $approvedStamp) { throw "DSH 运行版本中途改变" }
     $start = [Diagnostics.ProcessStartInfo]::new()
@@ -99,14 +122,8 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
             throw [TimeoutException]::new("DSH 审查超时（$limit ms）")
         }
         if ($process.ExitCode -ne 0) {
-            if ($errors.Result -match 'MISSING_CREDENTIAL') { throw 'DSH 缺少本机认证' }
-            $category = switch -Regex ($errors.Result) {
-                'ptcRuntime|startup failed|required plugin' { 'startup'; break }
-                'ECONN|ETIMEDOUT|ENOTFOUND' { 'network'; break }
-                '401|403|UNAUTHORIZED' { 'authorization'; break }
-                '429|RATE_LIMIT' { 'rate-limit'; break }
-                default { 'unknown' }
-            }
+            $category = Get-ReviewFailureCategory $errors.Result
+            if ($category -eq 'credential') { throw 'DSH 缺少本机认证' }
             throw "DSH 调用失败，退出码 $($process.ExitCode) ($category)"
         }
         $output.Result.TrimEnd()
