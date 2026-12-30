@@ -2,6 +2,11 @@ partial class Desk {
     Form? noticeWindow;
     ListBox? noticeList;
     bool refreshQueued;
+    void SyncNoticeSwitch(){
+        if(!prefs.DesktopNotices)pendingNotices.Clear();
+        if(noticeWindow?.Controls.OfType<SwitchBox>().FirstOrDefault() is {} toggle)
+            toggle.Checked=prefs.DesktopNotices;
+    }
     void RefreshNotices(){
         if(noticeList is not {IsDisposed:false} list)return;
         var current=list.SelectedIndex>0?list.SelectedItem:null;
@@ -41,7 +46,19 @@ partial class Desk {
             f.Close();Locate(selected);
         }
         var jump=Command(f,"定位到下载",368,406,152,Open,true);
-        Say(f,"本次运行 · 最多保留 200 条",20,406,290,36);
+        var popups=Put(f,new SwitchBox{Text="桌面通知",Checked=prefs.DesktopNotices},20,402,172,44);
+        tooltip.SetToolTip(popups,"关闭后不再弹出通知，仍保留本次运行最近 200 条动态");
+        popups.CheckedChanged+=(_,_)=>{
+            if(popups.Checked==prefs.DesktopNotices)return;
+            bool previous=prefs.DesktopNotices;
+            prefs.DesktopNotices=popups.Checked;
+            try{prefs.Save();}
+            catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){
+                prefs.DesktopNotices=previous;
+                detail.Text="通知设置保存失败，请检查写入权限。";
+            }
+            SyncNoticeSwitch();
+        };
         void Describe(){
             var item=list.SelectedItem as EpisodeNotice;
             empty.Visible=list.Items.Count==0;empty.BringToFront();

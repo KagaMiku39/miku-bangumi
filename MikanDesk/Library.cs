@@ -9,6 +9,7 @@ class LibraryPrefs {
     public bool Floating {get;set;}=true;
     public bool StrictPause {get;set;}
     public bool AutoSync {get;set;}=true;
+    public bool DesktopNotices {get;set;}=true;
     public bool MikanEnabled {get;set;}
     public bool Mirror {get;set;}
     public bool ManualNew {get;set;}=true;

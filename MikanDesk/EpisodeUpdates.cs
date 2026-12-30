@@ -38,7 +38,7 @@ partial class Desk {
         var item=new EpisodeNotice(job.Key,job.Hash,job.Name,EpisodeCaption(job),status,detail,DateTime.Now);
         history.Insert(0,item);
         if(history.Count>200)history.RemoveAt(history.Count-1);
-        if(alert){
+        if(alert&&prefs.DesktopNotices){
             if(pendingNotices.Count==0)remindAfter=Environment.TickCount64+3000;
             pendingNotices[kind+job.Key]=item;
         }
@@ -106,7 +106,7 @@ partial class Desk {
         var first=pendingNotices.Values.MaxBy(n=>n.Time)!;
         int count=pendingNotices.Count;
         pendingNotices.Clear();
-        if(!tray.Visible||quit||IsDisposed||testing)return;
+        if(!prefs.DesktopNotices||!tray.Visible||quit||IsDisposed||testing)return;
         string title=count==1?"米库追番 · "+first.Status:$"米库追番 · {count} 条动态";
         string text=first.Summary+"\n"+first.Detail;
         tray.ShowBalloonTip(5000,title,text.Length>190?text[..189]+"…":text,ToolTipIcon.Info);

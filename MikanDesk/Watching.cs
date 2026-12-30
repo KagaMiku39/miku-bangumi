@@ -79,6 +79,8 @@ partial class Desk {
                 }
                 if(raised>=0&&raised+1<order.Length&&order[raised+1]==step.Before&&
                     (Stopped(tasks[step.Raised])||Stopped(tasks[step.Before]))){
+                    // A stopped follower must not prevent another eligible swap ahead.
+                    if(playing!=null&&shows.GetValueOrDefault(step.Raised)==playing)break;
                     if(changes.Count!=originalCount)state.Save();
                     return true;
                 }

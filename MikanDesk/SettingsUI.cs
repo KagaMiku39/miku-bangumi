@@ -42,6 +42,7 @@ partial class Desk {
         var idle=Number(downloads,434,"空闲判定（分钟）",1,60,1,config.IdleMinutes);
         var recent=Put(downloads,new SwitchBox{Text="新集优先",Checked=config.RecentFirst},24,92,184,34);
         var boost=Put(downloads,new SwitchBox{Text="空闲提速",Checked=config.IdleBoost},229,92,180,34);
+        var notices=Put(downloads,new SwitchBox{Text="桌面通知",Checked=prefs.DesktopNotices},418,92,208,34);
         int[] floors=[2,3,5];
         var threshold=Say(downloads,"换源阈值",24,143,145,36,true);
         var floor=Put(downloads,new ChoiceBar("换源阈值",Array.IndexOf(floors,prefs.SimplifiedFloor),"2 MiB/s","3 MiB/s","5 MiB/s"),177,143,449,36);
@@ -74,7 +75,7 @@ partial class Desk {
         var originalSource=(prefs.MikanEnabled,prefs.CalendarSource,prefs.Mirror);
         bool bind=false,unbound=false;
         var enable=Put(extensions,new SwitchBox{Text="启用蜜柑扩展",Checked=prefs.MikanEnabled},24,58,272,34);
-        var manual=Put(downloads,new SwitchBox{Text="蜜柑先选集",Checked=prefs.ManualNew},418,92,208,34);
+        var manual=Put(extensions,new SwitchBox{Text="蜜柑先选集",Checked=prefs.ManualNew},324,58,208,34);
         var sourceLabel=Say(extensions,"新番表来源",24,103,150,36,true);
         var calendar=Put(extensions,new ChoiceBar("新番表来源",prefs.CalendarSource=="mikan"?1:0,"yuc.wiki","蜜柑"),177,103,449,36);
         var binding=Say(extensions,"个人 RSS 订阅",24,154,143,36,true);
@@ -146,7 +147,12 @@ partial class Desk {
             prefs.SimplifiedFloor=floors[floor.SelectedIndex];
             prefs.UpgradeBilingual=bilingual.Checked;
             prefs.AutoSwitchWeakSource=autoSwitch.Checked;
-            try{prefs.Save();}catch{prefs.AutoSwitchWeakSource=previous;prefs.SimplifiedFloor=previousFloor;throw;}
+            bool priorNotices=prefs.DesktopNotices;
+            prefs.DesktopNotices=notices.Checked;
+            try{prefs.Save();}catch{
+                prefs.DesktopNotices=priorNotices;prefs.AutoSwitchWeakSource=previous;prefs.SimplifiedFloor=previousFloor;throw;
+            }
+            SyncNoticeSwitch();
             if(previous!=autoSwitch.Checked)ResetSwitchWatch();
             var mode=new ModeConfig(config.Choice,idle(),limit(),slots(),recent.Checked,boost.Checked,adaptive.Checked);
             if(mode!=config)Change(mode);

@@ -1093,8 +1093,8 @@ partial class Desk{
                 var downloads=Page("下载");
                 CheckPage(downloads);
                 var switches=downloads.Controls.OfType<SwitchBox>().Where(x=>x.Visible).ToArray();
-                DesktopTests.Check(switches.Length==(prefs.MikanEnabled?6:5)&&switches.All(x=>x.Parent==downloads)
-                    &&switches.Any(x=>x.Text=="蜜柑先选集")==prefs.MikanEnabled,"download preferences are grouped");
+                DesktopTests.Check(switches.Length==6&&switches.All(x=>x.Parent==downloads)&&switches.Any(x=>x.Text=="桌面通知")
+                    &&!switches.Any(x=>x.Text=="蜜柑先选集"),"download preferences are grouped");
                 foreach(var toggle in switches){
                     using var surface=new Bitmap(toggle.Width,toggle.Height);
                     using var g=Graphics.FromImage(surface);
@@ -1123,6 +1123,8 @@ partial class Desk{
                 DesktopTests.Check(Exposed()==prefs.MikanEnabled,"subscription controls follow saved setting");
                 enabled.Checked=enable;
                 CheckPage(manager);
+                DesktopTests.Check(manager.Controls.OfType<SwitchBox>().Single(c=>c.Text=="蜜柑先选集").Visible==enable,
+                    "mikan episode choice lives beside the extension switch");
                 DesktopTests.Check(manager.Controls.OfType<Label>().Single(l=>l.Text=="迅雷").Visible==!enable,"extension rows follow RSS switch");
                 DesktopTests.Check(Exposed()==enable,"manager toggles subscription settings");
                 using(var snap=new Bitmap(settings.Width,settings.Height)){
@@ -1132,6 +1134,7 @@ partial class Desk{
                 DesktopTests.Check(saveButton.Top>manager.Bottom&&saveButton.Bottom<=settings.ClientSize.Height&&
                     manager.Controls.Cast<Control>().All(c=>!c.Visible||c.Bottom<=manager.Height),"footer remains below visible options after extension change");
                 Go("下载");
+                CheckPage(downloads);
                 DesktopTests.Check(threshold.SelectedIndex==(enable?2:0)&&parallel.Text==(save?config.FastJobs.ToString():"3"),"tabs retain unsaved download settings");
                 if(save)saveButton.PerformClick();
                 else settings.Close();

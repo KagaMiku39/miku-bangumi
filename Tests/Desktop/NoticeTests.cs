@@ -37,6 +37,15 @@ partial class Desk {
         poll.Queue[2]=poll.Queue[2] with{state="queuedDL"};
         Step(null);
         DesktopTests.Check(poll.Queue.Select(t=>t.hash).SequenceEqual(hashes),"resume restores the pair");
+        Step("4");
+        poll.Queue[3]=poll.Queue[3] with{state="stoppedDL"};
+        Step("4");
+        DesktopTests.Check(poll.Queue[1].hash==hashes[3]&&poll.Queue[3].hash==hashes[2]&&poll.Queue[3].state=="stoppedDL",
+            "paused task behind cannot block the next eligible pair");
+        Step(null);Step(null);
+        poll.Queue[3]=poll.Queue[3] with{state="queuedDL"};
+        Step(null);
+        DesktopTests.Check(poll.Queue.Select(t=>t.hash).SequenceEqual(hashes),"restore around a temporarily stopped follower");
     }
     internal void ExerciseNotices(){
         ShowInTaskbar=false;Opacity=0;Show();
@@ -83,9 +92,20 @@ partial class Desk {
         using var floating=new FloatWindow(Display,()=>{},updates:OpenUpdates);
         Click(floating.ContextMenuStrip!);Application.DoEvents();
         DesktopTests.Check(opened==noticeWindow&&opened.Visible&&!opened.Modal&&Enabled,"both menus share non-modal window");
+        var toggle=opened.Controls.OfType<SwitchBox>().Single();
+        DesktopTests.Check(toggle.Checked&&pendingNotices.Count>0,"notifications enabled by default");
+        toggle.Checked=false;
+        int count=history.Count;
+        Record(second,"已暂停","示例");
+        DesktopTests.Check(!LibraryPrefs.Read().DesktopNotices&&pendingNotices.Count==0&&history.Count==count+1,
+            "mute persists and clears queued balloons but keeps history");
         opened.Close();
         Click(floating.ContextMenuStrip!);Application.DoEvents();
         DesktopTests.Check(noticeWindow!=opened&&noticeWindow!.Visible,"floating menu reopens after close");
+        toggle=noticeWindow!.Controls.OfType<SwitchBox>().Single();
+        DesktopTests.Check(!toggle.Checked,"mute survives reopening");
+        toggle.Checked=true;
+        DesktopTests.Check(LibraryPrefs.Read().DesktopNotices&&pendingNotices.Count==0,"unmute never replays old events");
         noticeList!.SelectedItem=history.First(n=>n.Hash=="b");
         noticeWindow!.Controls.OfType<SoftButton>().Single(b=>b.Text=="定位到下载").PerformClick();
         Application.DoEvents();
