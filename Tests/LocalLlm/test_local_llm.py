@@ -39,9 +39,11 @@ class Stub(BaseHTTPRequestHandler):
             return self.reply({}, 404)
         if self.server.case == "redirect":
             return self.reply({}, 307)
-        expected = "model" if self.server.case == "field" else KEY
+        expected = {"field": "model", "numeric": "1234"}.get(self.server.case, KEY)
         if self.headers.get("Authorization") != "Bearer " + expected:
             return self.reply(dict(error=KEY), 401)
+        if self.server.case == "upper":
+            return self.reply(dict(data=[dict(id="Qwen/Qwen2.5-7B-Instruct")]))
         if self.server.case == "id_echo":
             return self.reply(dict(data=[dict(id=KEY)]))
         self.reply(dict(data=[dict(id="fixture"), dict(id="test:cloud")]))
@@ -66,7 +68,9 @@ class Stub(BaseHTTPRequestHandler):
             parts += event({}, "stop")
             if case != "partial":
                 parts += "data: [DONE]\r\n\r\n"
-            if case == "keep":
+            if case == "cr":
+                parts = parts.replace("\r\n", "\n").replace("\n", "\r")
+            if case in ("keep", "cr"):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.end_headers()
@@ -83,7 +87,7 @@ class Stub(BaseHTTPRequestHandler):
             msg["tool_calls"] = [dict(id="fake")]
         finish = "length" if case == "length" else "stop"
         self.reply(dict(model="fixture", choices=[dict(message=msg, finish_reason=finish)],
-                        usage=dict(total_tokens=31)), delay=case == "slow")
+                        usage=dict(total_tokens=1234 if case == "numeric" else 31)), delay=case == "slow")
 
 
 class Tests(unittest.TestCase):
@@ -107,7 +111,7 @@ class Tests(unittest.TestCase):
         cmd = ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(SCRIPT), "-Mode", mode]
         if stream:
             cmd.append("-Stream")
-        if case in ("slow", "keep"):
+        if case in ("slow", "keep", "cr"):
             cmd.extend(["-TimeoutSeconds", "1"])
         proc = subprocess.run(cmd, input=prompt.encode(), capture_output=True, env=env, timeout=12)
         self.assertNotIn(KEY.encode(), proc.stdout + proc.stderr)
@@ -149,6 +153,15 @@ class Tests(unittest.TestCase):
 
     def test_stream_end_without_eof(self):
         self.assertEqual(self.run_case("keep", stream=True)["draft"], ANSWER)
+
+    def test_cr_stream(self):
+        self.assertEqual(self.run_case("cr", stream=True)["draft"], ANSWER)
+
+    def test_numeric_echo(self):
+        self.run_case("numeric", KEY="1234", error="secret_in_output")
+
+    def test_uppercase(self):
+        self.assertEqual(self.run_case("upper", mode="Models")["models"], ["Qwen/Qwen2.5-7B-Instruct"])
 
     def test_iso_text(self):
         self.assertEqual(self.run_case("date")["draft"], "2024-01-01T00:00:00Z")

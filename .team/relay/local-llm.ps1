@@ -51,13 +51,17 @@ function Read-Reply([string]$Path,$Payload){
             $count=$source.ReadAsync($bytes,$used,$bytes.Length-$used,$timer.Token).GetAwaiter().GetResult()
             if($status -eq 200 -and $Payload.stream){
                 # A complete [DONE] event terminates SSE even if the socket stays open.
-                $scan=$used
-                while(($lf=[Array]::IndexOf($bytes,[byte]10,$scan,$used+$count-$scan)) -ge 0){
+                # Latin1 preserves byte offsets, including across split UTF-8 sequences.
+                $chunk=[Text.Encoding]::Latin1.GetString($bytes,$used,$count)
+                $scan=0
+                while(($end=$chunk.IndexOfAny([char[]]"`r`n",$scan)) -ge 0){
+                    $lf=$used+$end
                     if($utf8.GetString($bytes,$lineStart,$lf-$lineStart) -cmatch '^data:[ \t]*\[DONE\][ \t]*\r?$'){
                         $used=$lf+1
                         break body
                     }
-                    $lineStart=$scan=$lf+1
+                    $lineStart=$lf+1
+                    $scan=$end+1
                 }
             }
             $used+=$count
@@ -84,6 +88,7 @@ function Read-Reply([string]$Path,$Payload){
 function Read-Choice($Part,[bool]$Streaming){
     if($Part -isnot [System.Dynamic.ExpandoObject] -or $Part.error -or ($Part.model -and $Part.model -cne $model)){Stop-Request 'unexpected_reply'}
     if($Part.usage.total_tokens -is [long] -and $Part.usage.total_tokens -ge 0){
+        if($key -and $Part.usage.total_tokens.ToString().Contains($key)){Stop-Request 'secret_in_output'}
         $script:result.total_tokens=$Part.usage.total_tokens
     }
     if($Part.choices -isnot [Collections.IList]){Stop-Request 'protocol'}
@@ -124,7 +129,7 @@ try{
     $list=Read-Reply 'models' $null
     if($list -isnot [System.Dynamic.ExpandoObject] -or $list.data -isnot [Collections.IList] -or $list.error){Stop-Request 'protocol'}
     $ids=@(foreach($item in $list.data){
-        if($item.id -isnot [string] -or $item.id -notmatch '\A[a-z0-9_./:@+-]{1,256}\z'){Stop-Request 'invalid_model_id'}
+        if($item.id -isnot [string] -or $item.id -cnotmatch '\A[A-Za-z0-9_./:@+-]{1,256}\z'){Stop-Request 'invalid_model_id'}
         $item.id
     })
     $result=[ordered]@{mode=$Mode;elapsed_ms=0}
@@ -159,7 +164,7 @@ try{
         if($Stream){
             # Parse only complete OpenAI SSE data events. Do not expose partial drafts.
             $done=$false
-            foreach($line in ($reply -split '\r?\n')){
+            foreach($line in ($reply -split '\r\n?|\n')){
                 if($timer.IsCancellationRequested){Stop-Request 'timeout'}
                 if(!$line -or $line.StartsWith(':')){continue}
                 if($done -or !$line.StartsWith('data:')){Stop-Request 'protocol'}

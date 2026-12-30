@@ -380,6 +380,7 @@ REQ-040 [DSH 只读辅助审查](relay/review.md) 已接通。pc-b 复用原生 
 2026-12-30 pc-b Codex，[PR #90](https://github.com/KagaMiku39/miku-bangumi/pull/90)，基线 `fe87bba`，实现 `2961a59`，修订 `28a036a`。合并以 GitHub 为准。已交付 [local-llm-api](../.agents/skills/local-llm-api/SKILL.md)、[选型与对照](../.agents/skills/local-llm-api/references/decision.md) 和 [用法](../.agents/skills/local-llm-api/references/usage.md)。对照 Ollama、llama.cpp、PAL 的标签、源码、许可和模型卡。脚本限定已显式确认的本机服务与能力画像，仅接受文本，拒绝代理、重定向、工具回包和自动回退。未改宿主设置、AGENTS 或安装版，无界面变动。
 
 - 规范根 `.dsh/req048/` 下 `mock.log` 初测 8 组通过。DSH 首次退出码 1（authorization），未获得原始状态码，不能推断余额。探针通过后第二次首行不匹配。按用户指令恢复，第三次同材料原入口 `dsh90-3.log` 134 秒，版本和标识匹配。采纳三项意见。长连接和字段名误报在 `before3.log` 复现，按 SSE 结束事件交付，密钥只查返回数据和输入。避免旧版日期自动转换，修正 JSON 对象被管道展开的问题。PowerShell 7.6.9 与 Python 3.12 下 `mock4.log` 共 11 组通过，技能校验通过。最终提交复核见 PR。无二进制构建。
+- DSH `dsh90-4.log` 286 秒，对应 `e5a28f9`。在 `before4.log` 中复现 CR 分隔流在长连接上超时和数字密钥被返回到用量字段，两处已修复。原 PowerShell -notmatch 默认忽略大小写，实际接受大写模型 ID，现显式限定 ASCII 并加混合大小写样例。模型列表中不符合约定的 ID 仍按不可信协议报错。回环测试增至 14 组，全部通过（`mock5.log`）。
 - 未发现获准的模型服务，真实模型 smoke、与强模型的准确性、返工、总时延、额度对比和 PowerShell 7.4 实机待验。固定抽取样例仅作可复验基准，不据此扩大使用或声称收益。
 
 
