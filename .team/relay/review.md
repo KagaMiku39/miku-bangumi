@@ -10,16 +10,16 @@
 
 优先复用 [DSH headless](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) 和 [CLI 补丁](https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/cli/README.md)。默认 headless 不继承桌面认证。本仓库用已审阅的 flash-review.yml 模板启用本机凭据服务，review-isolation.yml 禁用工具、工程指令、技能和派单，临时保存本次会话。无需安装第三方插件或传入密钥。视觉设计另见[辅助分工](pilot.md)。
 
-## UI 与视觉审查（MiniMax M4，必做，不用 M Plan / Go Plan）
+## UI 与视觉审查（MiniMax M4，必做；M Plan/Go Plan 优先，官方 API 兜底）
 
-有 UI 设计、界面改动或视觉验收时，owner 必须在定稿/合并前实际调用 MiniMax M4；与 DSH 代码审查是两条独立线，不能互相替代。固定入口与完整说明见 [DSH 调用 MiniMax M4](../workbench/docs/minimax-ui-review.md)，要点：
+有 UI 设计、界面改动或视觉验收时，owner 必须在定稿/合并前实际调用 MiniMax M4；与 DSH 代码审查是两条独立线，不能互相替代。调用优先级与完整说明见 [MiniMax M4 视觉审查](../workbench/docs/minimax-ui-review.md)，要点：
 
-- 调用：`pwsh -NoProfile -File .team/relay/minimax-review.ps1 -Prompt (Get-Content -Raw .dsh/ui-prompt.txt) -ImagePath "a.png,b.png" -Effort high -MaxTokens 8000 | Tee-Object .dsh/ui-review.log`。脚本读取本机 `%USERPROFILE%\.minimax\config.yaml` 的官方 API Key（`api.minimax.cn/anthropic` custom provider），模型固定 `MiniMax-M4`；**不要使用 `provider.minimax`（`agent.minimaxi.com/mavis`）的 M Plan/Go Plan 订阅网关**，不要用 M3/Highspeed 等替代，不打印/提交 Key。
+- **调用顺序**：优先使用 **M Plan/Go Plan 订阅额度**，通过本机官方 MiniMax Code 客户端/CLI 调用 `MiniMax-M4`（正式审查 high），记录会话/日志与可得用量/额度；**只有 M Plan/Go Plan 额度不足或不可用时，才回退官方 API**：`pwsh -NoProfile -File .team/relay/minimax-review.ps1 -Prompt (Get-Content -Raw .dsh/ui-prompt.txt) -ImagePath "a.png,b.png" -Effort high -MaxTokens 8000 | Tee-Object .dsh/ui-review.log`。脚本读取本机 `%USERPROFILE%\.minimax\config.yaml` 的官方 API Key（`api.minimax.cn/anthropic` custom provider），模型固定 `MiniMax-M4`。回退前记录 M Plan/Go Plan 额度不足或不可用的证据；**不得用 M3/Highspeed 等替代，不打印/提交 Key 或订阅令牌**。
 - 强度：正式设计/方案对比与合并前视觉审查用 **high（默认）**；快速初筛/多轮迭代可 `-Effort medium`；`max` 仅用于复杂多屏/多约束设计且 high 不足；`low` 仅 Probe/极简。官方 M4 省略 effort 时默认 `max`（消耗/耗时不可控），脚本必须显式传 `output_config.effort`；`-Probe` 自动 low，只验证连通性，不能当作正式审查。详见 [调用说明](../workbench/docs/minimax-ui-review.md) 的查证表。
 - 设计阶段先给目标、尺寸、交互限制让其比较布局；截图阶段用同版、同 DPI、明/暗主题的脱敏截图（一次 1–4 张，建议拆成 1–2 张/轮；避免宽泛长提示耗尽 `max_tokens`）。先 `-Probe` 只验证文本连通性，不能拿 `-Probe` 代替正式审查。
-- 记录：PR 正文与台账写明 `MiniMax-M4`、endpoint、截图数/主题/DPI、input/output tokens、发现、采纳/驳回理由与 `.dsh/` 日志路径；不得把“未调用/无法核实”写成已完成 M4 审查。
-- 回退：只有脚本实跑失败（缺配置/官方 Key、HTTP 错误、超时、输出被截断且重试仍失败）才允许 owner 用同版截图自行复验，并写明实际命令、错误摘要、重试与缺口；不得以“没有工具/额度未知”未尝试就跳过。
-- 安全：只发同版脱敏截图与界面状态，不传仓库、账号、订阅、日志、用户数据；截图与响应日志放 gitignored `.dsh/`，不入 Git；M4 意见需 owner 结合源码/截图复验。
+- 记录：PR 正文与台账写明实际通道（M Plan/Go Plan 或官方 API）、`MiniMax-M4`、effort、截图数/主题/DPI、可用用量（官方 API 记 endpoint 与 input/output tokens；M Plan/Go Plan 记会话/日志与可得额度/用量，缺失写未知）、发现、采纳/驳回理由与日志路径；不得把“未调用/无法核实”写成已完成 M4 审查。
+- 回退：只有 **M Plan/Go Plan 通道与官方 API 兜底都实跑失败**（如 M Plan/Go Plan 额度不足且官方 API 缺配置/Key、HTTP 错误、超时、输出被截断且重试仍失败）才允许 owner 用同版截图自行复验，并写明实际命令/通道、额度或错误摘要、重试与缺口；不得以“没有工具/额度未知”未尝试就跳过。
+- 安全：只发同版脱敏截图与界面状态，不传仓库、账号、订阅、日志、用户数据；不提取/复制 MiniMax Code 的订阅令牌，M Plan/Go Plan 只在官方客户端/CLI 内使用；截图与响应/会话日志放 gitignored `.dsh/`，不入 Git；M4 意见需 owner 结合源码/截图复验。
 
 ## 正式审查超时恢复（REQ-040）
 
