@@ -48,7 +48,11 @@ partial class Desk {
         DesktopTests.Check(toggle.Checked&&pendingNotices.Count>0,"notifications enabled by default");
         toggle.Checked=false;
         int count=history.Count;
+        var selected=noticeList!.SelectedItem;
         Record(second,"已暂停","示例");
+        Application.DoEvents();
+        DesktopTests.Check(selected!=null&&ReferenceEquals(noticeList.SelectedItem,selected)&&noticeList.SelectedIndex==1,
+            "inserting a newer notice keeps the selected first item and its target");
         DesktopTests.Check(!LibraryPrefs.Read().DesktopNotices&&pendingNotices.Count==0&&history.Count==count+1,
             "mute persists and clears queued balloons but keeps history");
         opened.Close();

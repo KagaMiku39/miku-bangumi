@@ -758,6 +758,8 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
     - 未处理（设计边界，已披露）：`PlaybackSteps` 为后进先出，栈顶存在暂停对时更早的步骤仍不恢复——撤销非栈顶步骤会使其上的配对失效，需重新设计调度顺序，不在本 PR 范围。
   - 测试：`--notice-check` 全通过（含本轮新增 6 条播放优先与标题匹配断言，该组断言只在 `--notice-check` 入口运行）；全量桌面测试 1772 通过（exit=0），日志 `.dsh/req054-takeover/desktop-full-r3fix.log`。
   - 2026-12-31 用户确认恢复 #105，Codex 在 pc-b 同步 #120。对原分支复测桌面 1772 项通过，通知专项 36 项通过。补测先复现连续提优后邻居转下载导致重启丢失两步记录，再按任务关联保留恢复顺序，允许无关对独立恢复并跳过会破坏记录的候选，收紧标题下划线和小数边界。上文栈顶暂停限制已修复。双语提交丢响应时保留映射并提示待确认，核验返回后复查暂停和任务状态。跨页定位由 DisplayPage 清空筛选。最终版本、测试与 DSH 分包复核结果见 PR #105，日志位于本机 .dsh/req054-resume-20261231010130/。
+  - DSH 0.4.1.0 在 fd2a3a4 首次退出 1（unknown），同期系统记录 Wi-Fi 切换。原入口零工具探针通过后 8 包回包均匹配。复现并修正两项：播放标题按完整文件名或无扩展名的全名与常用播放器后缀匹配（自定义标题可能不提优），新消息插入按对象保留选择和滚动锚点。其他意见逐项复验见 PR。参考 [mpv master 标题选项](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst) 的可变标题边界、[qB 5.0.3 队列报告](https://github.com/qbittorrent/qBittorrent/issues/22296) 的队列异常场景。Windows 本机独立 Release 副本，合成静音播放器标题 Episode 06.mkv - PotPlayer，播放命中 302、停止及退出均无命中。通知专项 44 项通过。未验证真实播放器自定义标题或真实 qB 丢响应。
+  - 交互补验：本机 MiniMax Code 3.1.31.268 默认 custom_provider，订阅无已核准自动入口（CLI 限固定探针），官方 API api.minimax.cn/anthropic MiniMax-M4 high，设计 0 图 282/1012 tokens，采纳保留首项与滚动位置，不加跟随开关；同版 175% 明暗 2 图 2247/691 tokens，详情、开关及定位无必须修改项。日志同上目录 m4-interaction.log、m4-final.log、player.log、fixed.log。最终提交复核另见 PR。
 
 ## REQ-055 AI 误删事故与操作安全防护
 

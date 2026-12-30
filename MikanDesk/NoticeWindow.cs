@@ -9,12 +9,18 @@ partial class Desk {
     }
     void RefreshNotices(){
         if(noticeList is not {IsDisposed:false} list)return;
-        var current=list.SelectedIndex>0?list.SelectedItem:null;
+        var current=list.SelectedItem;
+        var top=list.TopIndex>=0&&list.TopIndex<list.Items.Count?list.Items[list.TopIndex]:null;
         list.BeginUpdate();
         try{
             list.Items.Clear();
             list.Items.AddRange(history.ToArray());
-            if(current!=null&&list.Items.Contains(current))list.SelectedItem=current;
+            int index=history.FindIndex(n=>ReferenceEquals(n,current));
+            if(index>=0){
+                list.SelectedIndex=index;
+                int anchor=history.FindIndex(n=>ReferenceEquals(n,top));
+                if(anchor>=0)list.TopIndex=anchor;
+            }
             else if(list.Items.Count>0)list.SelectedIndex=0;
         }finally{list.EndUpdate();}
     }
