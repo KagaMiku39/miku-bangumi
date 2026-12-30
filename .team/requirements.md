@@ -674,3 +674,18 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - **度量与试行**：试行 4 周，记录发布频率、合并到稳定版提前期、每班用户可见变更数、失败发布率（7 天内 hotfix/回滚/撤回）、恢复时间、回滚次数、安装/升级冒烟结果、已知问题与反馈；按 DORA 吞吐/不稳定度口径复盘；若每周稳定导致失败率/返工上升，降为双周稳定 + 每周 beta；稳定则继续/再评估。不采集未经同意的遥测。
 
 **验收**：首次执行发布任务时按本要求产出至少一班 beta/稳定版（或记录阻塞）；发布页/README/版本/校验值/回滚/已知问题一致；发布清单与度量记录入台账/发布记录；不越过单写者、PR、独立复核与检查；不把完整矩阵/外测门禁当每次发布前置，也不无门禁发布；本 PR 仅调研+需求，不改产品代码/安装器/版本/README/队列/AGENTS/NEXT。
+
+## REQ-057 MiniMax 视觉审查通道优先级：M Plan/Go Plan 优先，官方 API 兜底
+
+2026-12-30 用户新增，**规则维护（不写产品队列）**。关联 REQ-001、REQ-040、REQ-046、REQ-052、REQ-055、REQ-056。用户明确：**MiniMax-M4 的 UI/视觉审查先使用 M Plan/Go Plan 订阅额度；只有 M Plan/Go Plan 额度不够了，才调用官方 API**。本条取代此前“只走官方 API、不得走 M Plan/Go Plan”的现行规则；历史记录保留，不追改既往报告/台账。
+
+**要求**
+
+- **第一优先 M Plan/Go Plan**：通过本机官方 MiniMax Code 客户端/CLI 使用已登录订阅额度，模型固定 `MiniMax-M4`，正式设计/合并前审查 `high`（快速初筛 medium，max 仅复杂多屏/多约束且 high 不足，low 仅 Probe/极简）；记录实际客户端/会话、模型、effort、截图数/主题/DPI、可得用量/额度、发现、采纳/驳回与日志或会话路径，缺失写“未知”。不用 M3 / M3.1-Flash / M4-Highspeed 等替代 M4。
+- **第二优先官方 API 兜底**：仅当 M Plan/Go Plan 额度不足或不可用时，才用 `.team/relay/minimax-review.ps1`（读取 `%USERPROFILE%\.minimax\config.yaml` 的官方 `api.minimax.cn/anthropic` custom provider，`MiniMax-M4`、`high`）；回退前记录额度不足/不可用证据，回退后记录 endpoint、input/output tokens、截图、发现、采纳/驳回与日志；不得静默切换，不得混写两种通道的用量口径。
+- **共同要求**：先给目标/尺寸/交互限制比较布局，再用同版脱敏截图审查；只发送脱敏同版截图与界面状态，不传仓库/账号/订阅/日志/用户数据；不打印/保存/提交官方 API Key 或 MiniMax Code 订阅令牌，不提取客户端令牌，不把订阅令牌复制进官方 API 配置；截图与响应/会话日志放 gitignored `.dsh/`。不得用 owner 自查冒充 M4 审查。
+- **回退 owner 复验**：只有 M Plan/Go Plan 与官方 API 兜底都实跑失败（含 M Plan/Go Plan 额度不足且官方 API 缺配置/Key、HTTP 错误、超时、输出截断重试失败）才允许 owner 用同版截图复验，并记录实际命令/通道、额度或错误摘要、重试与缺口；不得以“未尝试/额度未知”跳过。
+- **文档同步**：`AGENTS.md`、`.team/NEXT.md`、`.team/relay/pilot.md`、`review.md`、`relay/README.md`、`.agents/skills/miku-clients/SKILL.md`、`.team/workbench/docs/minimax-ui-review.md` 同步改为 M Plan/Go Plan 优先、官方 API 兜底；`minimax-review.ps1` 保留为官方 API 兜底入口，M Plan/Go Plan 具体入口以本机实际验证为准；旧“只走官方 API/不得用 M Plan”的 2026-12-29 段落标为历史，不再作为现行规则。
+- **边界**：保持既有权限/审批配置不变；不把“额度不足”当默认假设，也不得为了省额度改用其他模型；REQ-052 的 E 项在测试时因 pc-a 缺官方配置未执行，本规则更新不追改已发布报告，后续补测按新优先级如实记录实际通道。
+
+**验收**：当前规则与入口文档无“只用官方 API、禁用 M Plan/Go Plan”的现行表述（标注历史或既往记录除外）；调用记录能区分实际通道、模型、effort、截图、用量/额度、发现与日志；`minimax-review.ps1` 仍作为官方 API 兜底可用；本 PR 仅规则/文档与需求记录，不改产品代码、安装器、队列、路由或主控；`git diff --check`、`.team/relay/test.ps1`、无 `-Agent` 的 `check.ps1` 通过；独立只读复核无阻塞后合并。

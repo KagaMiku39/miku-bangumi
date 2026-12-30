@@ -11,14 +11,14 @@
 
 无人值守时以当前 goal 为唯一续跑权威：不创建第二个 goal、不恢复 handed-off 的旧 goal、不在旧会话继续写入；自动交接后新会话先读交接文档再继续。调用 `session_handoff` 时让它成为该 step 唯一工具，不在同一批并行其他工具；交接后旧会话后续工具由插件拒绝，当前 turn 只收尾并写会话日志。自动 PR 合并只在已审 head、检查与独立只读复核通过、基线/队列未变时按仓库规则执行，不自动改范围/换序/跳项/切主控、部署安装版或改账号凭据。完整流程与停止条件见[自动交接](.team/relay/auto-handoff.md)。
 
-Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/relay/pilot.md)，代码审查由 DSH 只读辅助、UI 设计与视觉审查调用 MiniMax；**UI 任务必须实际调用 MiniMax-M4**：用 `.team/relay/minimax-review.ps1` 读取本机官方 API Key（`%USERPROFILE%\.minimax\config.yaml` 的 `api.minimax.cn/anthropic` custom provider），正式设计/合并前审查默认 `-Effort high`（快速初筛可 medium，max 仅复杂多屏/多约束设计且 high 不足，low 仅 Probe/极简），**不得走 M Plan/Go Plan / `agent.minimaxi.com/mavis` 订阅网关，不用 M3/Highspeed 等替代，不打印/提交 Key**；先给目标/尺寸/交互限制比较布局，再用同版脱敏截图审查，并在 PR/台账记录模型、effort、截图数、用量、发现、采纳与日志路径。**只有脚本实跑失败才可回退 owner 复验并记录命令/错误；不得以“无法核实接口/额度未知”未尝试就跳过或用 owner 自查冒充 M4 审查。** DSH 只读代码审查同样必须实际执行（[review.md](.team/relay/review.md) 的 `review-dsh.ps1` 或严格只读 DSH 子智能体，固定 head/base/PR/日志），不得跳过。**调用说明见 [minimax-ui-review.md](.team/workbench/docs/minimax-ui-review.md)。** 产品开发，每项执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，不跳项、不代写、不自动切主控；在途 PR 只由分支 owner 继续。用户明确指定的规则维护独立走 PR，执行无 -Agent 的状态预检和主控检查，核对无冲突在途，不得借此接产品任务。
+Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/relay/pilot.md)，代码审查由 DSH 只读辅助、UI 设计与视觉审查调用 MiniMax；**UI 任务必须实际调用 MiniMax-M4**：**优先使用 M Plan/Go Plan 订阅额度**（通过本机官方 MiniMax Code 客户端/CLI，模型 `MiniMax-M4`，正式设计/合并前审查 `high`；快速初筛可 medium，max 仅复杂多屏/多约束设计且 high 不足，low 仅 Probe/极简）；**只有 M Plan/Go Plan 额度不足或不可用时，才回退官方 API**（用 `.team/relay/minimax-review.ps1` 读取本机 `%USERPROFILE%\.minimax\config.yaml` 的 `api.minimax.cn/anthropic` custom provider）。不用 M3/Highspeed 等替代，不打印/提交 Key 或订阅令牌；先给目标/尺寸/交互限制比较布局，再用同版脱敏截图审查，并在 PR/台账记录实际通道（M Plan/Go Plan 或官方 API）、模型、effort、截图数、可用用量/额度、发现、采纳与日志路径。**只有 M Plan/Go Plan 与官方 API 兜底都实跑失败（含额度不足且官方 API 不可用）才可回退 owner 复验并记录命令/错误；不得以“未尝试/额度未知”跳过或用 owner 自查冒充 M4 审查。** DSH 只读代码审查同样必须实际执行（[review.md](.team/relay/review.md) 的 `review-dsh.ps1` 或严格只读 DSH 子智能体，固定 head/base/PR/日志），不得跳过。**调用说明见 [minimax-ui-review.md](.team/workbench/docs/minimax-ui-review.md)。** 产品开发，每项执行 `.team/relay/check.ps1 -Agent <本人>`。只接全局队首，不跳项、不代写、不自动切主控；在途 PR 只由分支 owner 继续。用户明确指定的规则维护独立走 PR，执行无 -Agent 的状态预检和主控检查，核对无冲突在途，不得借此接产品任务。
 
 ## 跨 Agent 调用与交接
 
 - 每批任务按 [miku-clients](.agents/skills/miku-clients/SKILL.md) 区分客户端、模型和桌面会话。产品预检自动盘点本机版本与已核验的 DSH 配置。规则维护手动执行同一盘点，便于在未知版本时修复。独立复测可使用当前客户端已授权的隔离执行器，记录真实执行方，不把只读复核当作测试派单。
 
 - 不猜 CLI、可执行路径、模型或 provider；`.team/work.ps1 -Agent` 只是身份与分支标签，不是启动器。跨 App 调用只用本文件、[自动交接](.team/relay/auto-handoff.md)、[分工与辅助入口](.team/relay/pilot.md)和[接力手册](.team/relay/README.md)中已核实的入口；不另建调度器、MCP 或第三方路由插件。
-- 入口以本机只读探测为准。MiniMax Code 桌面会话当前无已验证自动入口，保持人工 GUI；官方独立 CLI（@minimax-ai/code 0.9.3）已在 pc-b 按 miku-clients 验证固定互调探针，仅开放已核验范围，不派发写入任务，不反向调用 Codex；其官方 API 只按[分工](.team/relay/pilot.md)用于 M4 视觉审查，不等于 Agent 交接。DSH 自动续跑与只读审查分别按[自动交接](.team/relay/auto-handoff.md)和 [review.md](.team/relay/review.md)执行，不改隔离模板指纹。
+- 入口以本机只读探测为准。MiniMax Code 桌面会话当前无已验证自动入口，保持人工 GUI；官方独立 CLI（@minimax-ai/code 0.9.3）已在 pc-b 按 miku-clients 验证固定互调探针，仅开放已核验范围，不派发写入任务，不反向调用 Codex；其官方 API 只按[分工](.team/relay/pilot.md)作为 M4 视觉审查的兜底（优先 M Plan/Go Plan 订阅额度），不等于 Agent 交接。DSH 自动续跑与只读审查分别按[自动交接](.team/relay/auto-handoff.md)和 [review.md](.team/relay/review.md)执行，不改隔离模板指纹。
 - 仅 DSH 正式只读审查的进程等待超时允许按 [review.md](.team/relay/review.md) 自动缩包并切换独立隔离会话一次。备用回包校验后由 owner 自动复验并接续原 PR，无需用户触发。其他入口失败一次即停：保留原始错误并写入交接文档或 PR；缺凭据、未登录、找不到入口、权限不足、配置指纹不符或协议不兼容时，不换命令、模型、provider 或 App 重试。
 - pc-a 的本机入口表、只读探测命令与故障记录见 `D:\agent\dsh\AGENT-HANDOFF.md`；其他设备按本机实测，不照抄绝对路径。探测只用于确认入口，不替代仓库的预检、自动交接或审查流程。
 
@@ -59,7 +59,7 @@ Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/rel
 
 ## 实机与实网验收
 
-- 自 2026-12-30 起，各需求本地具备条件的实机/实网验收不得只停在“待实机/待验收”；本规则不改变单写者原则，并行只按用户明确授权和需求中记录的边界执行。主开发在本机实际执行，必要时用本机 Agent 并行测试；UI 交互与视觉审查仍按 REQ-001 实际调用 MiniMax-M4（官方 API，默认 high），DSH 主测与 MiniMax 审查相互独立。
+- 自 2026-12-30 起，各需求本地具备条件的实机/实网验收不得只停在“待实机/待验收”；本规则不改变单写者原则，并行只按用户明确授权和需求中记录的边界执行。主开发在本机实际执行，必要时用本机 Agent 并行测试；UI 交互与视觉审查仍按 REQ-001 实际调用 MiniMax-M4（优先 M Plan/Go Plan 订阅额度，额度不足或不可用时回退官方 API，默认 high），DSH 主测与 MiniMax 审查相互独立。
 - 测试样例至少包含本地可重建的极端/暴力合成样例（超长与异常路径、古怪文件名、重复/缺失/错季错集、损坏/零种/弱源/假磁链、并发与重复点击、暂停/重启、断网/代理、损坏状态与备份恢复等），以及现实存在的公开片源/站点请求。**极端/暴力样例的类别、边界和预期必须先参考 GitHub 开源项目的测试用例、Issue、安全公告/漏洞报告与真实动画/媒体站点结构（附来源链接、项目/版本和借鉴点），不得凭主观臆造。** 测试思路与实际执行记录环境、版本、样例、步骤、观察、截图/日志与结果；不把隔离单测或台账自述当作实机通过。
 - 在独立目录、临时配置和独立副本中进行，保护现有安装版、用户订阅、任务、媒体和凭据；只做检索、元数据、少量分片/短时下载并清理，不保存完整受版权内容，不绕过验证码、登录、付费或地域限制。
 - 只有本地确实无法满足的外部条件（第二台设备、真实账号或付费资源、人工现场等）才标“待实机/待外部验证”，逐项写明缺项与下一步。其他空闲设备（含晚间可开 DSH + MiniMax 的设备）在测试方案与测试包确定后可并行做隔离实机复核，以加快进度、减少本机卡顿；须先准备测试包、步骤和证据回收方式，各机使用隔离目录与临时配置，且不得并发写同一分支或仓库。
@@ -71,4 +71,4 @@ Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/rel
 - 工程选型先搜 GitHub，尽量比较多个相关开源项目。读关键源码、测试和文档，弄清模块边界、数据流、异常处理及取舍。优先复用成熟组件，按米库追番的实际需求组合、适配和优化。确需自研时说明现有方案的具体缺口，避免重复造轮子。
 - UI 审美与交互可参考开源应用、设计系统、技术文章和研究论文。结合真实使用场景说明布局、配色、层级和动效的依据，用原型、截图对比或操作测试验证，避免仅凭个人想象定稿。
 - 在方案或交接中附来源链接，简述借鉴了什么、改了什么、如何验证。复用代码、图标、字体等前核对许可、署名和分发要求。
-- UI 设计/视觉检查在定稿与合并前必须实际调用 MiniMax M4 并按 [调用说明](.team/workbench/docs/minimax-ui-review.md) 留证（默认 effort high；不要用 M Plan/Go Plan 或其他模型替代；记录模型、effort、截图、用量、发现/采纳与日志路径）；未调用或仅 owner 自查不得记为完成 UI 审查，除非脚本实跑失败并记录回退。
+- UI 设计/视觉检查在定稿与合并前必须实际调用 MiniMax M4 并按 [调用说明](.team/workbench/docs/minimax-ui-review.md) 留证（默认 effort high；优先 M Plan/Go Plan 订阅额度，只有额度不足或不可用时才回退官方 API；不要用其他模型替代；记录实际通道、模型、effort、截图、可用用量/额度、发现/采纳与日志路径）；未调用或仅 owner 自查不得记为完成 UI 审查，除非 M Plan/Go Plan 与官方 API 兜底都实跑失败并记录回退。

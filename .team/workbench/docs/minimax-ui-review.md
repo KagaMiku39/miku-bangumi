@@ -2,11 +2,13 @@
 
 2026-12-29 · 规则维护（用户明确要求）。目标：把「DSH 主开发 → MiniMax M4 做 UI 设计/视觉审查」的调用方式写死、可复现、可核验，避免再次出现“没调用 API Key / 没实际审查却按 owner 复验交付”。
 
+> **2026-12-30 用户更新（当前优先规则）**：MiniMax-M4 视觉/UI 审查改为 **M Plan/Go Plan 订阅额度优先；只有 M Plan/Go Plan 额度不够了，才调用官方 API**。本文件下方 2026-12-29 的“只走官方 API / 不用 M Plan”段落是历史规则，现由本更新、REQ-057 与最新 `AGENTS.md`/`pilot.md`/`review.md` 取代；实际执行按最新规则。
+
 ## 结论（先看这一段）
 
-- **UI 设计/视觉审查是必做项，不是可选参考。** 由 owner 用本机 **MiniMax 官方 API Key** 调用 **MiniMax-M4**；不经过 MiniMax Code 的订阅/套餐网关，不使用 M Plan / Go Plan，不用 M3 / M3.1-Flash / M4-Highspeed 等替代 M4。
-- 统一入口：`.team/relay/minimax-review.ps1`（仓库内脚本，运行在 owner 机器）。脚本从 `%USERPROFILE%\.minimax\config.yaml` 的**官方 custom provider**（`baseURL: https://api.minimax.cn/anthropic`）读取 `apiKey`，只在内存使用，不打印、不落盘、不入 Git。
-- 调用记录（模型、endpoint、图片数、input/output tokens、发现、采纳/驳回、日志路径）必须写入 PR 正文与台账。**只有脚本实跑失败**（缺配置/Key、HTTP 错误、超时）才允许回退 owner 复验，并必须记录实际命令、错误与回退；不得以“无法核实接口/没有工具/额度未知”直接跳过，不得伪造 M4 调用或用其他模型冒充。
+- **UI 设计/视觉审查是必做项，不是可选参考。** 由 owner 调用 **MiniMax-M4**；**优先使用 M Plan/Go Plan 订阅额度（官方 MiniMax Code 客户端/CLI）；只有 M Plan/Go Plan 额度不足或不可用时，才回退官方 API**；不用 M3 / M3.1-Flash / M4-Highspeed 等替代 M4。
+- **第一优先通道（M Plan/Go Plan）**：通过本机官方 MiniMax Code 客户端/CLI 使用已登录的订阅额度，模型固定 `MiniMax-M4`，正式设计/合并前审查默认 high；保存会话/日志与可得的用量/额度。**第二优先通道（官方 API 兜底）**：`.team/relay/minimax-review.ps1`，从 `%USERPROFILE%\.minimax\config.yaml` 的官方 custom provider（`baseURL: https://api.minimax.cn/anthropic`）读取 `apiKey`，只在内存使用，不打印、不落盘、不入 Git；仅在 M Plan/Go Plan 额度不足或不可用时使用，先记录额度不足/不可用证据。
+- 调用记录（实际通道、模型、effort、截图数/主题/DPI、可用用量/额度、发现、采纳/驳回、日志路径；官方 API 另记 endpoint 与 input/output tokens，M Plan/Go Plan 记会话/日志与可得额度，缺失写未知）必须写入 PR 正文与台账。**只有 M Plan/Go Plan 与官方 API 兜底都实跑失败**（如 M Plan/Go Plan 额度不足且官方 API 缺配置/Key、HTTP 错误、超时）才允许回退 owner 复验，并必须记录实际命令/通道、额度或错误摘要与回退；不得以“无法核实接口/没有工具/额度未知”直接跳过，不得伪造 M4 调用或用其他模型冒充。
 - 先按官方文档 + 本机实测使用 `MiniMax-M4`（原生多模态，能读图）；参数用 `thinking: {type: "adaptive"}` + 显式 `output_config: {effort: ...}`。**默认 `high`**（正式设计/合并前视觉审查；实测两图约 56–66 秒）；`medium` 用于快速初筛/迭代（约 34 秒）；`max` 仅复杂多屏/多约束设计且 high 不足；`low` 仅 Probe/极简。**不要省略 effort**（官方默认 `max`，容易长思考/耗尽预算）与 **adaptive thinking**（否则可能耗尽 `max_tokens` 而无 text 输出）。
 
 ## 调研与取舍（2026-12-29，公开来源）
@@ -22,7 +24,7 @@
 | LinuxDo：[token 消耗顶不住了，codex cli 怎么实现 GPT 主代理审核 + DeepSeek 子代理写代码](https://linux.do/t/topic/2910866/21) | 社区采用“主代理 + 顾问/审查模型”分工，主代理负责规划与写，审查/顾问用另一模型。 | 直接支持本仓库“DSH 主开发 + MiniMax M4 审查”的分工，而不是让两个 Agent 互相聊天。 |
 | LinuxDo：[DSH 等待子代理太久会自动停止子代理](https://linux.do/t/topic/3039513/3) | DSH 子代理等待过久可能被停，用户转而自行审查。 | 说明外部审查不要依赖长时间挂起的 DSH 子代理会话；一次同步 API 调用（分图、限 effort、限时）更可控。 |
 
-**取舍**：采用“官方 API 直连 + 仓库内薄脚本 + 明确规则”，与 `gh-helper.ps1`/`review-dsh.ps1` 的本地工具形态一致；复用 DSH 生态验证过的“CLI/skill 委托、无 MCP、固定审查角色”设计，不安装第三方路由插件、不新增常驻服务、不复制外部代码（脚本为本仓库实现，MIT 兼容的公开资料只作设计参考）。
+**取舍（2026-12-29 历史设计；现行通道优先级见上方 2026-12-30 更新）**：当时采用“官方 API 直连 + 仓库内薄脚本 + 明确规则”，与 `gh-helper.ps1`/`review-dsh.ps1` 的本地工具形态一致；复用 DSH 生态验证过的“CLI/skill 委托、无 MCP、固定审查角色”设计，不安装第三方路由插件、不新增常驻服务、不复制外部代码（脚本为本仓库实现，MIT 兼容的公开资料只作设计参考）。
 
 ## 思考强度（effort）怎么选（2026-12-29 补充查证）
 
@@ -43,8 +45,9 @@
 
 本机 `%USERPROFILE%\.minimax\config.yaml` 中：
 
-- **官方 API（使用这一条）**：`custom_provider` → `provider-e2cff3`（name `MiniMax (minimax.cn)`，`api: anthropic-messages`，`authMode: api-key`，`baseURL: https://api.minimax.cn/anthropic`），其下 `apiKey`（`sk-` 开头，约 126 字符）。`models` 中的 `MiniMax-M4` 虽被自动发现为 `attachment: false`，**实测可正常读取 PNG 截图**（2026-12-29 验证，见下）。
-- **不要使用**：`provider.minimax`（`baseURL: https://agent.minimaxi.com/mavis/api/v1/llm/v1`，`apiKey` 在本机是 6 字符占位/套餐网关，调用返回 401；即 MiniMax Code 的订阅/Plan 路径，包括 M Plan / Go Plan）。不要读取、打印、复制或提交任何 Key；不要从其他应用界面切模型来“代替 API Key”。
+- **M Plan/Go Plan（第一优先）**：通过本机官方 MiniMax Code 客户端/CLI 使用已登录的订阅额度，模型固定 `MiniMax-M4`，正式审查 high；记录会话/日志与可得用量/额度。不要从 `.minimax/config.yaml` 的 `provider.minimax` 占位 Key 直接调用 `agent.minimaxi.com/mavis` 网关（旧记录返回 401）；不要把订阅令牌复制到官方 API 配置或日志。本机没有可用 M Plan/Go Plan 入口时，记录“不可用”后回退官方 API。
+- **官方 API（兜底通道，仅在 M Plan/Go Plan 额度不足或不可用时使用）**：`custom_provider` → `provider-e2cff3`（name `MiniMax (minimax.cn)`，`api: anthropic-messages`，`authMode: api-key`，`baseURL: https://api.minimax.cn/anthropic`），其下 `apiKey`（`sk-` 开头，约 126 字符）。`models` 中的 `MiniMax-M4` 虽被自动发现为 `attachment: false`，**实测可正常读取 PNG 截图**（2026-12-29 验证，见下）。
+- 不读取、打印、复制或提交任何 Key/订阅令牌；不提取或复制 MiniMax Code 客户端会话凭据，不把订阅令牌用于官方 API 兜底。
 
 已验证的 HTTP 形态（脚本内部实现）：
 
@@ -71,6 +74,8 @@ content-type: application/json
 
 ## 使用方式
 
+**优先顺序**：先通过本机官方 MiniMax Code 客户端/CLI 使用 M Plan/Go Plan 额度调用 M4（正式 high）；记录会话/日志与可得用量。只有 M Plan/Go Plan 额度不足或不可用时，才执行下面的官方 API 脚本作为兜底，并先记录额度不足/不可用证据。
+
 ```powershell
 # 连通性自检（只发“只回复 OK”的文本，不传截图）
 pwsh -NoProfile -File .team/relay/minimax-review.ps1 -Probe
@@ -93,12 +98,12 @@ pwsh -NoProfile -File .team/relay/minimax-review.ps1 `
 
 1. **开工/设计前**：owner 读本文件；有 UI 设计决策时先调用 M4 比较布局与交互（给目标、尺寸、限制、备选），记录发现与采纳；没有截图也能先做设计审查。每个有 UI/视觉改动的需求至少执行一次正式审查（不是只跑 `-Probe` 代替）。
 2. **截图后**：用同一构建、同一 DPI、明/暗主题的脱敏截图；先 `owner` 自查布局、对齐、裁剪、主题、操作语义，再让 M4 按“必须改 / 建议改 / 可选微调 / 保持现状”给出可执行意见；只发脱敏局部/整窗截图与界面状态，不发仓库、账号、订阅、日志、用户数据。
-3. **记录**：PR 正文与台账写明 `MiniMax-M4`、endpoint（`api.minimax.cn/anthropic`）、截图数量/主题/DPI、input/output tokens、发现与采纳/驳回及理由、日志路径（`.dsh/`，不入 Git）。PR 中不得再把“未调用/无法核实”写成已完成 M4 审查。
-4. **回退**：仅当脚本实跑失败（缺 `config.yaml`/官方 Key、HTTP 错误、超时、输出被截断且重试仍失败）时，允许回退 owner 用自己的同版截图复验；必须写出实际命令、错误摘要、已尝试的重试，并说明缺口。不得用 M Plan/Go Plan 网关、其他模型或“以前调用过”替代。
+3. **记录**：PR 正文与台账写明实际通道（M Plan/Go Plan 或官方 API）、`MiniMax-M4`、effort、截图数量/主题/DPI、可用用量（官方 API 记 endpoint（`api.minimax.cn/anthropic`）与 input/output tokens；M Plan/Go Plan 记会话/日志与可得额度/用量，缺失写未知）、发现与采纳/驳回及理由、日志路径（`.dsh/`，不入 Git）。PR 中不得再把“未调用/无法核实”写成已完成 M4 审查，也不得把 M Plan/Go Plan 与官方 API 的用量口径混写。
+4. **回退**：仅当 **M Plan/Go Plan 通道与官方 API 兜底都实跑失败**（如 M Plan/Go Plan 额度不足且官方 API 缺 `config.yaml`/Key、HTTP 错误、超时、输出被截断且重试仍失败）时，允许回退 owner 用自己的同版截图复验；必须写出实际命令/通道、额度或错误摘要、已尝试的重试，并说明缺口。不得用其他模型或“以前调用过”替代。
 5. **DSH 代码审查同样必须实际执行**：按 [review.md](../../relay/review.md) 用 `review-dsh.ps1 -Scope`（隔离 headless），或在本机 headless 不可用时用**严格只读的 DSH 子智能体**（固定 head/base/PR/日志；禁止写文件、运行测试、改 PR/队列）并记录；不得以“无法核实”跳过。只有 headless 与严格只读子智能体都实跑失败时，才记录实际命令、错误与缺口并由 owner 复验披露。UI 审查与 DSH 代码审查是两条独立线，互不替代。
 6. **本规则适用于所有 Agent 主开发**；MiniMax 自己主开发时，UI 审查仍须独立调用 M4（独立会话/接口），DSH 侧仍做只读代码审查。
 
-## 本次实测与 REQ-046 补做记录（2026-12-29）
+## 历史实测与 REQ-046 补做记录（2026-12-29，当时走官方 API）
 
 REQ-046 合并（`d308dcc`）时曾把“无法核实独立 M4 接口”当作回退，属流程遗漏（用户指出）。补做：
 
@@ -111,7 +116,7 @@ REQ-046 合并（`d308dcc`）时曾把“无法核实独立 M4 接口”当作�
 
 ## 安全与边界
 
-- API Key 只在运行时从本机 profile 读取，不写入仓库、日志、PR、聊天或脚本参数；`-ConfigPath` 仅用于测试/新机 profile 路径确认。
+- 官方 API Key 只在运行时从本机 profile 读取，不写入仓库、日志、PR、聊天或脚本参数；`-ConfigPath` 仅用于测试/新机 profile 路径确认。M Plan/Go Plan 订阅令牌只在官方 MiniMax Code 客户端/CLI 内使用，不提取、不复制、不写入仓库/日志/PR。
 - Key 提取限定在官方 `baseURL` 同缩进的 options 块内（不跨 provider）；打印错误详情前将 Key 替换为 `***`；日志/meta 记录 effort、max_tokens、thinking、duration_ms、probe、started_at，便于独立核验档位与耗时。
-- 截图会发送给 MiniMax 官方 API；只发脱敏的同版界面截图/状态，不含账号、订阅、日志、用户数据、真实路径或凭据。截图原图与响应日志放 `.dsh/`（gitignored），不入 Git。
+- 截图只发送给 MiniMax 官方通道（M Plan/Go Plan 官方客户端/CLI 或官方 API 兜底）；只发脱敏的同版界面截图/状态，不含账号、订阅、日志、用户数据、真实路径或凭据。截图原图与响应/会话日志放 `.dsh/`（gitignored），不入 Git。
 - 审查是建议，不替代测试、审批、实机验证与 owner 复验；M4 看图结论需 owner 对照源码/截图复验并记录采纳或驳回。

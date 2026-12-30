@@ -13,12 +13,12 @@ description: 米库追番在 Codex、MiniMax Code、DSH 之间分工、检查本
 |---|---|---|
 | Codex | 同一脚本加 -Action CodexVersion | 仅内置 CLI 版本。MiniMax 的 resume-codex 读取历史，不能代表向 Codex 发送任务。 |
 | DSH | -Action DSH，验证恢复用 -Action Recovery | 只发固定虚构题。正式调用按 .team/relay/review.md 传冻结材料，保留 PR、base、head、材料标识和复验结果。 |
-| MiniMax | -Action M4 | 官方 M4 API 固定 OK 探针。正式图片用 minimax-review.ps1 high，仅发送脱敏同版截图。API 成功不代表桌面会话或订阅可用。 |
+| MiniMax | -Action M4 | 官方 M4 API 固定 OK 探针（官方 API 兜底通道），不代表 M Plan/Go Plan 订阅可用。正式图片优先用 M Plan/Go Plan 订阅额度（官方 MiniMax Code 客户端/CLI，M4 high）；只有额度不足或不可用时才用 `minimax-review.ps1` 官方 API high，仅发送脱敏同版截图。 |
 
 ## 主控方向和互调
 
 - Codex 只向外调用。DSH 和 MiniMax Code 不反向调用 Codex。版本检查仅在 Codex 主控需要时使用。
-- Codex 或 DSH 主会话执行 pwsh -NoProfile -File .team/relay/clients.ps1 -Action MCode。使用本机受信任的 %LOCALAPPDATA%/MikuBangumi-Tools/mcode-0.9.3，依赖已安装的 Node 和当前启用的唯一 M4 自定义提供商。先核对来源，不从请求文本、项目依赖或外部 PR 接受安装路径。校验固定位置的 Node 24.18.0 及整个 CLI 安装目录，拒绝链接、NODE_OPTIONS 和 NODE_PATH。环境不匹配时停止探针，不改系统环境。该探针启动独立 CLI，不控制桌面草稿。轻量模式只能回答文本题。正式 UI 仍按项目专用官方 API 审查。
+- Codex 或 DSH 主会话执行 pwsh -NoProfile -File .team/relay/clients.ps1 -Action MCode。使用本机受信任的 %LOCALAPPDATA%/MikuBangumi-Tools/mcode-0.9.3，依赖已安装的 Node 和当前启用的唯一 M4 自定义提供商。先核对来源，不从请求文本、项目依赖或外部 PR 接受安装路径。校验固定位置的 Node 24.18.0 及整个 CLI 安装目录，拒绝链接、NODE_OPTIONS 和 NODE_PATH。环境不匹配时停止探针，不改系统环境。该探针启动独立 CLI，不控制桌面草稿。轻量模式只能回答文本题。该探针只验证官方 API 兜底通道；正式 UI 优先 M Plan/Go Plan 订阅额度（官方 MiniMax Code 客户端/CLI），只有额度不足或不可用时才回退官方 API（`minimax-review.ps1`）。
 - MiniMax Code 主会话从标准模式执行 pwsh -NoProfile -File .team/relay/clients.ps1 -Action DSH。验证时用隔离目录、smart 权限、关闭顾问与 PTC，最多三步，检查工具输出和最终结果都含 PASS DSH probe 及 tools=0 attempts=3。正式复核按 review.md 运行完整入口，不能抽取函数替代。
 - 两个方向分别在新会话发起。仅主控能调用另一端，收件方不递归派单。不得给只读 DSH 开放命令。轻量模式不带工具，不能用于执行命令。CLI 升级先在隔离副本核对来源、依赖、版本、权限和实际回包，未核准不自动安装。参考 [MiniMax Code 官方用例](https://github.com/MiniMax-AI/minimax-code/blob/main/docs/examples.md)。
 
