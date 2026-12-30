@@ -4,6 +4,8 @@ partial class Desk {
     internal void ExercisePickerFeedback(){
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
         ShowInTaskbar=false;Opacity=0;Show();Switch(true);Application.DoEvents();
+        // A popup opened on an inactive fixture closes on AppFocusChange before its first check.
+        Activate();dayBox.Focus();Application.DoEvents();
         int today=Weekday(DateTime.Today);
         DesktopTests.Check(shelfDay==today&&dayBox.Text==DayText(today)+"  ▾"&&
             dayBox.BackColor==soft&&dayBox.ForeColor==ink,
