@@ -1,6 +1,6 @@
-# 「网络与代理」按钮与弹窗的文案和层级调研（REQ-058）
+# 「网络与代理」入口/页面与默认可用原则调研（REQ-058）
 
-> 2026-12-30 用户提出：设置里的「网络与代理」按钮及其弹窗显示内容过于复杂、看不懂、杂乱，要求调研开源下载器/动画工具怎么做网络与代理设置并安排这个功能。本文只做只读调研、方案建议与排期建议，不改产品代码；实现另按需求排期。基线 `main` `adeaa52`（2026-12-30 22:12；REQ-058 首轮登记已合并为 `2390fbb`）。
+> 2026-12-30 用户提出：设置里的「网络与代理」按钮及其弹窗显示内容过于复杂、看不懂、杂乱，要求调研开源下载器/动画工具怎么做网络与代理设置并安排这个功能。本文只做只读调研、方案建议与排期建议，不改产品代码；实现另按需求排期。基线 `main` `adeaa52`（2026-12-30 22:12；REQ-058 首轮登记已合并为 `2390fbb`）；本次拍板更新基于 main `86843e9`（产品源码同 `adeaa52`）。
 
 ## 1. 用户反馈与范围
 
@@ -12,7 +12,7 @@
 
 > 我说的是网络与代理设置里面的网络与代理按钮。及其里面的显示内容过于复杂之类的，我也看不懂，也不知道在说什么，感觉有点乱七八糟的。
 
-因此本项范围明确为：**设置窗口里的「网络与代理」入口按钮（开启严格暂停时变为「网络 · 严格暂停」）及其点击后的「网络与代理」弹窗**。下载列表的「状态」列、筛选、侧栏活动等不在本项范围（如果以后要整理，另立需求）。
+因此本项范围明确为**设置里的「网络与代理」入口与显示内容**（现状为底部「网络与代理 / 网络 · 严格暂停」按钮及其点击后的是/否弹窗；最终形态见下）。下载列表的「状态」列、筛选、侧栏活动等不在本项范围（如果以后要整理，另立需求）。
 
 **2026-12-30 用户拍板（本次只更新需求与调研文档，未开始写代码）**：
 
@@ -102,9 +102,9 @@ VPN、TUN 和外部下载器需单独检查。直连可能向节点暴露出口 
 
 - **渐进披露（Progressive Disclosure）**（[NN/g Progressive Disclosure](https://www.nngroup.com/articles/progressive-disclosure/)）：NN/g 定义「Progressive disclosure defers advanced or rarely used features to a secondary screen, making applications easier to learn and less error-prone」；「Initially, show users only a few of the most important options」。→ 首屏只留：当前状态一句话、严格暂停开关/动作、一个「查看技术详情」入口；计量、代理字段、绑定、Tracker/DHT/Web Seed 等放到二级层或使用说明。
 - **技术术语是相对的**（[NN/g Dealing with Technical or Professional Jargon](https://www.nngroup.com/articles/technical-jargon/)）：NN/g 指出「whether or not a given word counts as jargon depends on who is reading it. The same word can be meaningful to you, but meaningless to your reader.」→ 对普通追番用户，qB/BT/Peer/Tracker/DHT/Web Seed/网卡绑定/计量网络 都是术语；要么换成白话，要么在二级层解释。
-- **命令按钮与对话框**（[Microsoft Command Buttons](https://learn.microsoft.com/en-us/windows/win32/uxguide/ctrl-command-buttons)、[Microsoft Confirmations](https://learn.microsoft.com/en-us/windows/win32/uxguide/mess-confirm)）：标签用具体动词、自解释；需要更多信息/确认的命令加省略号，但仅打开独立设置页/窗口的入口（如 About/Options/Settings）不加省略号；不要用命令按钮设置状态；确认类对话框建议在理由对用户显而易见时用具体回应，否则用是/否，不要用「确定/取消」替代是/否；默认按钮取安全项。→ 米库可用具体动作按钮（如「启用严格暂停」「解除严格暂停」，取消仍用标准「取消」），最终文案与是否用省略号交由 M4 比稿与用户确认。
-- **状态可见性**（[NN/g Visibility of System Status](https://www.nngroup.com/articles/visibility-system-status/)）：在当前状态、能做什么、点下去会怎样三件事上给足反馈，让用户感到可控。→ 弹窗首行先给「当前：严格暂停已开启/未开启」，动作完成后给出结果回显，而不是让用户从约 8 行技术文本里自己推断。
-- **排版/信息层级**：ANI-RSS 等把关联操作分组并给标题；Windows 代理用两级页面；米库的设置弹窗是 650×370 的小窗，不应承载一整段技术说明 + 决策。可考虑把「网络与代理」变成设置里的独立一页或独立对话框（需 M4 比稿）。
+- **命令按钮与对话框**（[Microsoft Command Buttons](https://learn.microsoft.com/en-us/windows/win32/uxguide/ctrl-command-buttons)、[Microsoft Confirmations](https://learn.microsoft.com/en-us/windows/win32/uxguide/mess-confirm)）：标签用具体动词、自解释；需要更多信息/确认的命令加省略号，但仅打开独立设置页/窗口的入口（如 About/Options/Settings）不加省略号；不要用命令按钮设置状态；确认类对话框建议在理由对用户显而易见时用具体回应，否则用是/否，不要用「确定/取消」替代是/否；默认按钮取安全项。→ 米库入口已确认为独立设置页、不加省略号；页内控件与文案由 M4 比稿、用户确认（严格暂停用开关或具体动作按钮，取消仍用标准「取消」）。
+- **状态可见性**（[NN/g Visibility of System Status](https://www.nngroup.com/articles/visibility-system-status/)）：在当前状态、能做什么、点下去会怎样三件事上给足反馈，让用户感到可控。→ 页面首屏先给「当前：严格暂停已开启/未开启」，动作完成后给出结果回显，而不是让用户从约 8 行技术文本里自己推断。
+- **排版/信息层级**：ANI-RSS 等把关联操作分组并给标题；Windows 代理用两级页面；米库的设置弹窗是 650×370 的小窗，不应承载一整段技术说明 + 决策。已确认改为设置里的独立「网络」页（见 §4、§6）；具体版式由 M4 比稿。
 
 ## 4. 方案建议
 
