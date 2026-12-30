@@ -1,0 +1,4 @@
+interface:
+  display_name: "本机模型只读草稿"
+  short_description: "通过已核验的回环接口，用本机模型整理脱敏材料并复核草稿"
+  default_prompt: "用 $local-llm-api 从脱敏测试记录抽取失败项，附原文依据并复核。"
