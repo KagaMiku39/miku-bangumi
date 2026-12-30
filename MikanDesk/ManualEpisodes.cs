@@ -123,9 +123,10 @@ partial class Desk {
                     continue;
                 }
                 bool Exists(int ep)=>state.Jobs.ContainsKey(id+"-"+ep);
-                var choices=skipRemoved&&!all&&!choose
+                // Show the same episode numbers even after automatic sync has added a job.
+                var choices=choose?ChooseEpisodes(rows,BestDirectRelease):skipRemoved&&!all
                     ?SyncChoices(sub,rows,g=>FollowRelease(sub,g),prefs.LatestOnly.Contains(id),Exists)
-                    :ManualChoices(sub,rows,BestDirectRelease,!all&&!choose,skipRemoved,Exists);
+                    :ManualChoices(sub,rows,BestDirectRelease,!all,skipRemoved,Exists);
                 if(syncCheck)upgrades.Add((sub,rows));
                 if(skipRemoved&&rows.Max(r=>r.Episode)<sub.Baseline){
                     if(error.Length>0){failed++;note=error;}else{unavailable++;note="暂未找到最新集";}
@@ -190,7 +191,9 @@ partial class Desk {
             if(!IsDisposed){UpdateDownloadControls();Render();}
         }
     }
-    List<DirectRelease> PickDirectEpisodes(DirectSubscription sub,List<DirectRelease> choices){
+    List<DirectRelease> PickDirectEpisodes(DirectSubscription sub,List<DirectRelease> episodes){
+        bool Exists(DirectRelease release)=>state.Jobs.ContainsKey(sub.Id+"-"+release.Episode);
+        var choices=episodes.Where(r=>!Exists(r)).ToList();
         using var f=Dialog("选集下载",540,415);
         Say(f,sub.Title,24,12,492,36,true);
         var panel=Put(f,new FlowLayoutPanel{AutoScroll=true,WrapContents=true,BackColor=paper},20,64,504,264);
@@ -203,18 +206,26 @@ partial class Desk {
             if(selected.Count==choices.Count)selected.Clear();else selected.UnionWith(choices);
             RefreshSelection();
         });
-        Command(f,"最新集",132,353,104,()=>{selected.Clear();selected.Add(choices[^1]);RefreshSelection();});
+        toggle.Enabled=choices.Count>0;
+        var latest=episodes[^1];
+        Command(f,"最新集",132,353,104,()=>{selected.Clear();selected.Add(latest);RefreshSelection();}).Enabled=!Exists(latest);
         void RefreshSelection(){
             foreach(var (episode,button) in buttons){
                 button.BackColor=selected.Contains(episode)?aqua:soft;
                 button.ForeColor=selected.Contains(episode)?Color.White:ink;
             }
-            toggle.Text=selected.Count==choices.Count?"取消全选":"全选";
+            toggle.Text=selected.Count>0&&selected.Count==choices.Count?"取消全选":"全选";
             submit.Text=(PausedQueue?"加入队列":"下载所选")+$" ({selected.Count})";
             submit.Enabled=selected.Count>0;
         }
         panel.SuspendLayout();
-        foreach(var release in choices.AsEnumerable().Reverse()){
+        foreach(var release in episodes.AsEnumerable().Reverse()){
+            if(Exists(release)){
+                var existing=Command(panel,$"{release.Episode} · 已有",0,0,110,()=>{});
+                existing.Enabled=false;
+                existing.Margin=new Padding(4);
+                continue;
+            }
             var b=Command(panel,$"第 {release.Episode} 集",0,0,110,()=>{
                 if(!selected.Add(release))selected.Remove(release);
                 RefreshSelection();
@@ -225,6 +236,6 @@ partial class Desk {
         panel.ResumeLayout();
         RefreshSelection();ScaleDialog(f);
         if(testing)f.Opacity=0;
-        return f.ShowDialog(this)==DialogResult.OK?choices.Where(selected.Contains).ToList():[];
+        return f.ShowDialog(this)==DialogResult.OK?choices.Where(r=>selected.Contains(r)&&!Exists(r)).ToList():[];
     }
 }

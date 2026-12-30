@@ -79,11 +79,56 @@ partial class Desk{
         DesktopTests.Check(first.LastError.Length>0&&poll.Submitted.Count==1,"network outage preserves queue and schedules retry");
         int cursor=-1;
         LookupEpisodes=(sub,after,backfill)=>{cursor=after;return normalLookup(sub,after,backfill);};
+        void InspectPicker(int count,int missing){
+            bool inspected=false;
+            BeginInvoke((Action)(()=>{
+                var dialog=OwnedForms.Single(f=>f.Text=="选集下载");
+                var grid=dialog.Controls.OfType<FlowLayoutPanel>().Single();
+                var buttons=grid.Controls.OfType<SoftButton>().ToArray();
+                var actions=dialog.Controls.OfType<SoftButton>();
+                var latest=actions.Single(b=>b.Text=="最新集");
+                var toggle=actions.Single(b=>b.Text=="全选");
+                var submit=actions.Single(b=>b.Text.StartsWith("下载所选"));
+                using var shot=new Bitmap(dialog.Width,dialog.Height);
+                dialog.DrawToBitmap(shot,new Rectangle(Point.Empty,shot.Size));
+                shot.Save($"picker-{count}.png",System.Drawing.Imaging.ImageFormat.Png);
+                DesktopTests.Check(buttons.Length==count&&buttons[0].Text==$"{count} · 已有"&&
+                    !buttons[0].Enabled&&!latest.Enabled&&!submit.Enabled&&toggle.Enabled==(missing>0),
+                    "existing latest stays visible and cannot walk backwards "+count);
+                buttons[0].PerformClick();latest.PerformClick();
+                DesktopTests.Check(!submit.Enabled,"disabled picker actions are inert");
+                toggle.PerformClick();
+                DesktopTests.Check(submit.Text.EndsWith($"({missing})")&&submit.Enabled==(missing>0),
+                    "select all only counts missing episodes");
+                inspected=true;dialog.Close();
+            }));
+            int before=poll.Submitted.Count;
+            Click(2);
+            DesktopTests.Check(inspected&&before==poll.Submitted.Count,"inspection never enqueues");
+        }
         for(int i=4;i<=15;i++){
             last=i;
             first.LastAttemptUtc=DateTime.UtcNow.AddMinutes(i==4?-3:-16);
             check=SyncDirect();Pump();check.GetAwaiter().GetResult();
             DesktopTests.Check(cursor==i-1&&first.Baseline==3,"alias search beyond latest job preserves follow boundary "+i);
+            if(i==12){
+                InspectPicker(12,2);
+                string key=first.Id+"-12";
+                var savedJob=State.Read().Jobs[key];
+                const string file="picker-12.mkv";
+                File.WriteAllText(file,"fixture");
+                state.Jobs[key]=savedJob with{Local=true,Folder=Environment.CurrentDirectory,FileName=file};
+                var trackedLookup=LookupEpisodes;
+                LookupEpisodes=async (sub,after,backfill)=>{
+                    var result=await normalLookup(sub,after,backfill);
+                    return new SearchResult([..result.Rows,result.Rows[^1]],"timeout");
+                };
+                InspectPicker(12,2);
+                DesktopTests.Check(File.ReadAllText(file)=="fixture"&&state.Jobs[key].Local,
+                    "partial results and repeated selection preserve local episode");
+                state.Jobs[key]=savedJob;
+                LookupEpisodes=trackedLookup;
+            }
             var requests=searches;
             for(int tick=0;tick<30;tick++)SyncDirect().GetAwaiter().GetResult();
             DesktopTests.Check(poll.Submitted.Count==i-2&&poll.Submitted.Distinct().Count()==i-2&&
@@ -108,7 +153,7 @@ partial class Desk{
             var dialog=OwnedForms.Single(f=>f.Text=="选集下载");
             var submit=dialog.Controls.OfType<SoftButton>().Single(b=>b.Text.StartsWith("下载所选"));
             var episodes=dialog.Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<SoftButton>().ToList();
-            DesktopTests.Check(episodes.Count==2&&!submit.Enabled&&episodes.All(b=>b.Text!="第 3 集"),"only missing episodes are selectable");
+            DesktopTests.Check(episodes.Count==4&&!submit.Enabled&&episodes.Count(b=>b.Enabled)==2,"only missing episodes are selectable");
             episodes.Single(b=>b.Text=="第 2 集").PerformClick();
             clicked=true;submit.PerformClick();
         }));
@@ -126,6 +171,7 @@ partial class Desk{
         DesktopTests.Check(poll.Submitted.Count==3,"cancel full series is read only");
         Full(true);
         DesktopTests.Check(poll.Submitted.Count==4&&state.Jobs.Values.Any(j=>j.Episode==1),"full series fills missing episode");
+        InspectPicker(4,0);
         var manualStop=poll.Queue![0].hash;
         poll.Queue[0]=poll.Queue[0] with{state="stoppedDL"};
         var globalStop=ToggleDownloads();Pump();globalStop.GetAwaiter().GetResult();
