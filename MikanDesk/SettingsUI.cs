@@ -1,19 +1,20 @@
 partial class Desk {
-    enum SettingsPage { General, Downloads, Extensions }
+    enum SettingsPage { General, Downloads, Network, Extensions }
     void Settings()=>Settings(SettingsPage.General);
     void ConfigureMode()=>Settings(SettingsPage.Downloads);
 
-    // The three pages edit one draft. Changing a tab never applies settings.
+    // The four pages edit one draft. Changing a tab never applies settings.
     void Settings(SettingsPage start,Form? owner=null){
         using var f=Dialog("设置",650,370);
-        var tabs=Put(f,new ChoiceBar("设置分类",(int)start,"常规","下载","扩展"),24,16,602,37);
-        tabs.Primary(strong);
+        var tabs=Put(f,new ChoiceBar("设置分类",(int)start,"常规","下载","网络","扩展"),24,16,602,37);
+        tabs.Primary(strong,["\uE713","\uE896","\uE774","\uE74C"]);
         Put(f,new Panel{BackColor=Glass.Mix(soft,muted,.24f)},24,59,602,1);
         Panel PageBody(string name)=>Put(f,new Panel{BackColor=paper,ForeColor=ink,AccessibleName=name},0,65,650,244);
         var general=PageBody("常规");
         var downloads=PageBody("下载");
         var extensions=PageBody("扩展");
-        Panel[] pages=[general,downloads,extensions];
+        var network=PageBody("网络");
+        Panel[] pages=[general,downloads,network,extensions];
         void ShowPage(){
             var selected=pages[tabs.SelectedIndex];
             selected.Visible=true;
@@ -30,7 +31,9 @@ partial class Desk {
         if(!startup.Enabled&&!testing)startup.Text="无法读取启动项";
         var player=Put(general,new ChoiceBar("播放器",prefs.Player=="VLC"?1:prefs.Player=="System"?2:0,"PotPlayer","VLC","系统默认"),324,8,302,36);
         Say(general,"默认下载器",24,59,290,32,true);
-        var engine=EngineButtons(general,98,600,prefs.Engine=="Thunder"?1:prefs.Engine=="BitComet"?2:0);
+        Action? updateSave=null;
+        var engine=EngineButtons(general,98,600,prefs.Engine=="Thunder"?1:prefs.Engine=="BitComet"?2:0,_=>updateSave?.Invoke());
+        int originalEngine=engine();
         Say(general,"下载目录",24,154,290,30,true);
         var downloadFrame=Put(general,new Panel{BackColor=soft},24,191,492,36);
         var download=Put(downloadFrame,new TextBox{Text=Host.Root,ReadOnly=true,BorderStyle=BorderStyle.None,BackColor=soft,ForeColor=ink},10,7,472,22);
@@ -70,6 +73,7 @@ partial class Desk {
                 if(!External.Client(kind,dlg.FileName)){MessageBox.Show(f,"请选择已安装的"+External.Name(kind)+"程序。");return;}
                 path.Text=stagedPaths[kind]=dlg.FileName;
                 pick.Text="✓  "+title;
+                updateSave?.Invoke();
             });
         }
         ClientButton(ExternalKind.Thunder,24,112);
@@ -97,17 +101,10 @@ partial class Desk {
         frame.Click+=(_,_)=>source.Focus();
         var mirror=Put(extensions,new SwitchBox{Text="备用站（共享令牌）",Checked=prefs.Mirror},24,198,220,36);
         bool canSave=!busy&&!working;
-        bool strict=prefs.StrictPause;
-        SoftButton network=null!;
-        string PolicyLabel()=>strict?"网络 · 严格暂停":"网络与代理";
-        network=Command(f,PolicyLabel(),24,314,172,async()=>{
-            network.Enabled=false;
-            try{strict=await NetworkDetails(f,strict);if(!f.IsDisposed)network.Text=PolicyLabel();}
-            finally{if(!f.IsDisposed)network.Enabled=true;}
-        });
-        Command(f,"取消",354,314,112,f.Close);
+        var strictToggle=NetworkPage(network);
+        Command(f,"取消",354,314,112,f.Close).PrimaryAction=false;
         var apply=Command(f,"保存",478,314,148,()=>{
-            if(!network.Enabled)return;
+            bool strict=strictToggle.Checked;
             if(strict!=prefs.StrictPause&&source.Text.Trim()!=""){MessageBox.Show(f,"请分开保存绑定与网络策略。");return;}
             if(player.SelectedIndex==1&&Host.FindVlc()==null){
                 tabs.SelectedIndex=0;MessageBox.Show(f,"未找到 VLC，请先安装或选用系统默认播放器。");return;
@@ -174,7 +171,29 @@ partial class Desk {
             foreach(var label in clientInfo)label.Visible=!on;
             apply.Text=!canSave?"处理中…":on&&source.Text.Trim()!=""?"绑定并保存":"保存";
         }
-        apply.Enabled=canSave;
+        apply.PrimaryAction=true;
+        // Track editable values across all four pages, excluding navigation and live status.
+        var changed=new List<Func<bool>>();
+        updateSave=()=>apply.Enabled=canSave&&(engine()!=originalEngine||stagedPaths.Count!=0||changed.Any(test=>test()));
+        void Track(Control parent){
+            foreach(Control c in parent.Controls){
+                if(c is SwitchBox box){
+                    bool initial=box.Checked;
+                    changed.Add(()=>box.Checked!=initial);
+                    box.CheckedChanged+=(_,_)=>updateSave();
+                }else if(c is ChoiceBar choices){
+                    int initial=choices.SelectedIndex;
+                    changed.Add(()=>choices.SelectedIndex!=initial);
+                    choices.SelectedIndexChanged+=(_,_)=>updateSave();
+                }else if(c is TextBox text){
+                    string initial=text.Text;
+                    changed.Add(()=>text.Text!=initial);
+                    text.TextChanged+=(_,_)=>updateSave();
+                }else if(c is Panel)Track(c);
+            }
+        }
+        foreach(var page in pages)Track(page);
+        updateSave();
         enable.CheckedChanged+=(_,_)=>ExtensionChanged();
         source.TextChanged+=(_,_)=>ExtensionChanged();
         ExtensionChanged();
@@ -182,7 +201,8 @@ partial class Desk {
         ResetSwitchWatch();
         bool old=working;working=true;
         try{if(f.ShowDialog(owner??this)!=DialogResult.OK)return;}finally{working=old;}
-        if(strict!=prefs.StrictPause)SetStrictPause(strict);
+        bool policyChanged=!unbound&&strictToggle.Checked!=prefs.StrictPause;
+        if(policyChanged)SetStrictPause(strictToggle.Checked);
         if(!prefs.MikanEnabled){seasonLoad?.Cancel();rss.Clear();readingSchedule=false;scheduleError="";}
         if(originalSource!=(prefs.MikanEnabled,prefs.CalendarSource,prefs.Mirror)){
             calendarStarted=true;
@@ -190,7 +210,7 @@ partial class Desk {
         }
         UpdateHead();
         if(unbound){rss.Clear();UpdateHead();next=DateTime.MinValue;Render();status.Text="已取消本机订阅绑定。";}
-        else if(bind)_=Run(true);else{Render();status.Text="已保存";}
+        else if(bind)_=Run(true);else{Render();if(!policyChanged)status.Text="已保存";}
     }
 
     static Func<int> Number(Control page,int x,string label,int min,int max,int step,int initial){

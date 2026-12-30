@@ -50,7 +50,8 @@ static class DownloaderTests
             "only invalid active proxy triggers the hold, explicit split is preserved");
         var guarded=Make(policy);
         guarded.HoldTransfers=()=>true;
-        string summary=await guarded.RouteSummary();
+        var (proxyLabel,summary)=await guarded.RouteDetails();
+        Check(proxyLabel=="HTTP"&&!summary.Contains("8080"),"network page reports type without proxy endpoint");
         Check(!summary.Contains("sensitive")&&summary.Contains("已配置")&&summary.Contains("Peer 开关 关"),"route summary shows flags only");
         var h=new string('a',40);
         Check(await Catch(()=>guarded.Start(h)) is InvalidOperationException&&

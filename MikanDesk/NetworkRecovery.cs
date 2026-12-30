@@ -40,25 +40,6 @@ sealed class LinkWatch {
 }
 
 partial class Desk {
-    async Task<bool> NetworkDetails(Form owner,bool held){
-        try{
-            string summary="内置下载器未运行，配置未知";
-            if(!testing&&Downloader.Running()){
-                try{summary=await client.RouteSummary();}
-                catch{summary="无法读取下载器配置";}
-            }
-            if(owner.IsDisposed||quit)return held;
-            string question=held?"解除严格暂停？已暂停任务仍需手动继续。":
-                "启用严格暂停？将暂停本应用管理的内置下载，阻止添加、启动和登录恢复。";
-            string text=$"{link.State.Label}（热点可能未标为计量）\n"+
-                "元数据和检索按来源使用系统代理或直连。内置控制仅走本机。\n"+
-                summary+"\n开关仅在代理生效时适用。Tracker、DHT、Peer 和 Web Seed 的实际出口未知。\n"+
-                "VPN、TUN 和外部下载器需单独检查。直连可能向节点暴露出口 IP。\n\n"+
-                "限速可在主窗口选择。严格暂停不控制外部下载器或其他程序。\n"+question;
-            return MessageBox.Show(owner,text+"（保存后生效）","网络与代理",MessageBoxButtons.YesNo,MessageBoxIcon.Information,
-                MessageBoxDefaultButton.Button2)==DialogResult.Yes?!held:held;
-        }catch{return held;}
-    }
     bool proxyConflict;
     void SetStrictPause(bool enable){
         try{

@@ -93,6 +93,7 @@ static class Glass {
 sealed class SoftButton:Control,IButtonControl {
     bool hot,pressed;
     internal bool Navigation,Quiet,Danger;
+    internal bool? PrimaryAction,SelectedTab;
     int Season=-1;
     string months="";
     internal void SetQuarter(int index,bool calendar){
@@ -161,7 +162,7 @@ sealed class SoftButton:Control,IButtonControl {
         // The one filled surface carries the 初音绿 → 天蓝 gradient. Its ink is
         // a deep teal rather than white, which is what keeps the button from
         // reading as a glowing interface.
-        bool primary=!Navigation&&Season<0&&fg==Color.White;
+        bool primary=PrimaryAction.HasValue?Enabled&&PrimaryAction.Value:!Navigation&&Season<0&&fg==Color.White;
         // A destructive action wears the warning colour, not the brand one.
         // A disabled control wears the shared disabled fill instead: the pause
         // button has to read as unavailable when there is nothing to pause.
@@ -194,12 +195,16 @@ sealed class SoftButton:Control,IButtonControl {
         if(Navigation){
             // A disabled navigation button answers neither hover nor press and
             // keeps the shared disabled ink; a pressed one darkens its fill.
-            bool active=Enabled&&ForeColor==Color.White;
+            bool active=Enabled&&(SelectedTab??ForeColor==Color.White);
             fg=!Enabled?Glass.DisabledInk:active?Desk.accent:hot?Desk.ink:Desk.muted;
             if(Enabled&&(active||hot||pressed||Focused&&ShowFocusCues)){
                 Color fill=active?Desk.mint:Desk.soft;
                 if(pressed)fill=Glass.Mix(fill,Desk.Night?Color.White:Color.Black,.12f);
                 Glass.Pane(g,rc,U(11),fill,fill,fill);
+            }
+            if(active&&SelectedTab==true){
+                using var marker=new SolidBrush(fg);
+                g.FillRectangle(marker,U(4),Height/4,U(3),Height/2);
             }
             if(Symbol!="")Glass.Glyph(g,Symbol,U(25),Height/2,U(17),fg);
             TextRenderer.DrawText(g,Text,Font,new Rectangle(U(46),0,Width-U(50),Height),fg,

@@ -55,6 +55,7 @@ partial class Desk {
                 if(e.Button==MouseButtons.Left&&caption.Capture)Location=new Point(Left+e.X-down.X,Top+e.Y-down.Y);
             };
             var close=Command(this,"",ClientSize.Width-54,9,32,Close);
+            close.PrimaryAction=false;
             close.Symbol="\uE711";close.Height=32;close.AccessibleName="关闭";close.TabStop=false;
         }
         protected override void OnPaint(PaintEventArgs e){
@@ -81,6 +82,7 @@ partial class Desk {
                 for(int i=0;i<buttons.Count;i++){
                     buttons[i].BackColor=i==value?aqua:soft;
                     buttons[i].ForeColor=i==value?Color.White:ink;
+                    if(buttons[i].Navigation)buttons[i].SelectedTab=i==value;
                 }
                 SelectedIndexChanged?.Invoke(this,EventArgs.Empty);
             }
@@ -91,6 +93,7 @@ partial class Desk {
                 buttons[i].Font=strong;
                 buttons[i].Symbol=icons[i];
                 buttons[i].Navigation=true;
+                buttons[i].SelectedTab=i==index;
             }
         }
         // Same glyphs and weight as Primary, but the ordinary button style:
