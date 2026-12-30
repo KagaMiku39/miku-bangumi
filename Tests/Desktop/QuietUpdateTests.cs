@@ -15,6 +15,7 @@ partial class Desk {
             var before=ForegroundForCard();
             using var card=new QuietUpdate("新集更新 · 第 24 集 · 另有 3 条","极长番名与符号 & 第二季 · 漫长的旅程一直延伸到海的尽头 [简日双语]");
             var area=Screen.FromControl(this).WorkingArea;
+            var timer=System.Diagnostics.Stopwatch.StartNew();
             card.Present(area);
             Application.DoEvents();
             DesktopTests.Check(CardVisible(card.Handle)&&!card.ShowInTaskbar&&before==ForegroundForCard()&&area.Contains(card.Bounds),
@@ -24,7 +25,6 @@ partial class Desk {
             using var bitmap=new Bitmap(card.Width,card.Height);
             card.DrawToBitmap(bitmap,card.ClientRectangle);
             bitmap.Save(dark?"quiet-dark.png":"quiet-light.png",System.Drawing.Imaging.ImageFormat.Png);
-            var timer=System.Diagnostics.Stopwatch.StartNew();
             bool faded=false;
             while(!card.IsDisposed&&timer.ElapsedMilliseconds<6000){
                 Application.DoEvents();
