@@ -19,7 +19,14 @@ partial class Desk {
                 :[Math.Max(U(240),w-U(208)),U(84),U(124)];
             for(int i=0;i<widths.Length;i++)if(table.Columns[i].Width!=widths[i])table.Columns[i].Width=widths[i];
         }
-        table.VisibleChanged+=(_,_)=>{if(table.Visible){Glass.ScrollColors(dialog);Fit();}};
+        table.VisibleChanged+=(_,_)=>{
+            if(!table.Visible)return;
+            Glass.ScrollColors(dialog);
+            table.Height=U(220);
+            Fit();
+            if(preview&&table.Items.Count>0)
+                table.Height=Math.Min(table.Height,table.Items[table.Items.Count-1].Bounds.Bottom);
+        };
         table.DpiChangedAfterParent+=(_,_)=>Fit();
         table.ClientSizeChanged+=(_,_)=>{if(table.IsHandleCreated&&table.Visible)Fit();};
         if(preview)table.Pick=row=>{
@@ -31,6 +38,17 @@ partial class Desk {
             if(cell.Width<=0)return;
             var align=preview&&column!=2?TextFormatFlags.HorizontalCenter:
                 !preview&&column>0?TextFormatFlags.Right:TextFormatFlags.Left;
+            if(preview&&column==2&&text.Length>18&&TextRenderer.MeasureText(g,text,table.Font,Size.Empty,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix).Width>cell.Width){
+                // Keep the release suffix and extension as well as the series name.
+                int cut=text.Length-14;
+                if(char.IsLowSurrogate(text[cut]))cut--;
+                var suffix="…"+text[cut..];
+                int prefix=cut;
+                while(prefix>1&&TextRenderer.MeasureText(g,text[..prefix]+suffix,table.Font,Size.Empty,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix).Width>cell.Width)
+                    prefix/=2;
+                if(char.IsHighSurrogate(text[prefix-1]))prefix--;
+                text=text[..prefix]+suffix;
+            }
             TextRenderer.DrawText(g,text,table.Font,cell,color,align|TextFormatFlags.NoPadding|
                 TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
         }

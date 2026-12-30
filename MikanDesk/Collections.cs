@@ -52,7 +52,9 @@ partial class Desk {
         var list=CollectionTable(f,false);
         var files=CollectionTable(f,true);
         var note=Say(f,"读取磁链后可选择剧集和保存目录",24,304,688,36);
+        bool invalidFolder=false;
         void Invalid(CollectionField field,string message){
+            if(field==targetField){invalidFolder=true;next.Enabled=false;}
             note.Text=message;note.ForeColor=Night?Color.Salmon:DangerB;field.Error();
         }
         void ResetNotice(){
@@ -60,7 +62,13 @@ partial class Desk {
             queryField.ClearError();targetField.ClearError();
             note.ForeColor=muted;note.Text="";
         }
-        folderName.TextChanged+=(_,_)=>ResetNotice();
+        folderName.TextChanged+=(_,_)=>{
+            if(invalidFolder){
+                invalidFolder=false;
+                if(files.Visible)next.Enabled=files.CheckedItems.Count>0;
+            }
+            ResetNotice();
+        };
         input.TextChanged+=(_,_)=>ResetNotice();
         var auto=Put(f,new SwitchBox{Text="完成后匹配中文字幕",Checked=true,Visible=false},24,426,237,36);
         var external=Command(f,"外部下载…",24,426,140,()=>{
@@ -92,6 +100,7 @@ partial class Desk {
             }
         };
         void Preview(bool on){
+            invalidFolder=false;
             ResetNotice();
             files.Visible=auto.Visible=label.Visible=targetField.Visible=on;
             toggle.Visible=on&&files.Items.Count>1;
@@ -143,7 +152,7 @@ partial class Desk {
         };
         void UpdateCount(int n){
             toggle.Text=n==files.Items.Count?"取消全选":"全选";
-            next.Text=n==0?"选择剧集":$"添加下载  ·  {n} 集";next.Enabled=n>0;
+            next.Text=n==0?"选择剧集":$"添加下载  ·  {n} 集";next.Enabled=n>0&&!invalidFolder;
         }
         async Task Search(Collection? row,string? file=null){
             string query=input.Text.Trim();

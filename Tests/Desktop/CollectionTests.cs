@@ -136,7 +136,7 @@ partial class Desk {
                     Console.WriteLine($"preview dpi {dialog.DeviceDpi}");
                     field.Edit.Text="CON";
                     Button("添加下载  ·  2 集").PerformClick();
-                    DesktopTests.Check(dialog.Visible&&dialog.Controls.OfType<Label>().Any(c=>c.Text.Contains("有效的文件夹")),
+                    DesktopTests.Check(dialog.Visible&&!Button("添加下载  ·  2 集").Enabled&&dialog.Controls.OfType<Label>().Any(c=>c.Text.Contains("有效的文件夹")),
                         "invalid folder leaves preview open for retry");
                     dialog.DrawToBitmap(shot,dialog.ClientRectangle);
                     shot.Save(dark?"error-dark.png":"error-light.png",System.Drawing.Imaging.ImageFormat.Png);
