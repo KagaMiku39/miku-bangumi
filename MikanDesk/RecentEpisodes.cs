@@ -44,7 +44,7 @@ partial class Desk {
     long nextPromote;
     // Change qB priorities only. Preempted items remain queued, never manually stopped.
     async Task PrioritizeSync(List<string> keys){
-        if(!config.RecentFirst||keys.Count==0||Paused||state.AutomaticOrder.Count!=0)return;
+        if(Watching()!=null||state.PlaybackSteps.Count>0||!config.RecentFirst||keys.Count==0||Paused||state.AutomaticOrder.Count!=0)return;
         await directSubmission.WaitAsync();
         try{
             var live=(await client.List()).ToDictionary(t=>t.hash);

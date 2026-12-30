@@ -230,7 +230,9 @@ partial class Desk {
             while(state.Jobs.Keys.Any(k=>k.StartsWith(id+"-",StringComparison.Ordinal)))id=(long.Parse(id)+1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             string key=id+"-1";
             await client.AddSelection(seed,folder,hash,selected);
-            state.Jobs.Add(key,new Job(key,name,1,$"{name} · {selected.Length} 集",hash,folder,Origin:JobOrigin.ManualMagnet,MatchChinese:chinese));
+            state.Jobs.Add(key,new Job(key,name,1,$"{name} · {selected.Length} 集",hash,folder,Origin:JobOrigin.ManualMagnet,MatchChinese:chinese){
+                SelectedEpisode=SelectionNumber(selected)
+            });
             if(Paused)prefs.Resume.Add(hash);
             state.Save();prefs.Save();
             if(!Paused)await client.Start(hash);

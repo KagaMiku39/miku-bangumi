@@ -106,6 +106,7 @@ partial class Desk {
         var upgrades=new List<(DirectSubscription,List<DirectRelease>)>();
         string note="",gapNote="";
         try{
+            if(skipRemoved&&Watching() is {} playing)ids=ids.OrderByDescending(id=>id==playing).ToArray();
             await foreach(var (sub,result) in SearchManual(ids,single,all||choose,skipRemoved,prepared)){
                 var id=sub.Id;
                 var (rows,error)=result;
@@ -180,7 +181,7 @@ partial class Desk {
                 int staged=await UpgradeHistory(upgrades,revision);
                 if(staged>0)status.Text=$"正在下载 {staged} 个简日双语版 · 保留原版"+(failed>0?$" · {failed} 部失败":"");
                 directFailed=failed>0;
-                NotifyUpdates(CountUpdates(beforeSync!));
+                NotifyFollow(beforeSync!);
                 Sync.Note("同步下载 · "+status.Text);
             }
         }catch(Exception ex){if(skipRemoved)directFailed=true;status.Text=Sync.Explain(ex);Sync.Note("手动下载 · "+status.Text);}

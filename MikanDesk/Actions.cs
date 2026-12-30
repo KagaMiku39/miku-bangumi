@@ -59,7 +59,10 @@ partial class Desk{
     async Task<bool> Play(string hash,Job? clip=null){
         void Launch(string path){
             if(testing){PreviewPlayback?.Invoke(path);return;}
-            Host.Play(path,prefs.Player);
+            Host.Play(path,prefs.Player,PlaybackPath.DefaultRoot,psi=>{
+                using var player=System.Diagnostics.Process.Start(psi);
+                TrackPlayer(hash,player,Path.GetFileName(path));
+            });
         }
         try{
             if(state.Jobs.Values.FirstOrDefault(j=>j.Local&&string.Equals(j.Hash,hash,StringComparison.OrdinalIgnoreCase)) is {} local){

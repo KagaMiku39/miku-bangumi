@@ -201,6 +201,12 @@ static partial class DesktopTests {
             openingProbe.CheckOpening(args[1],watch);
             return;
         }
+        if(args is ["--notice-check"]){
+            using var probe=new Desk(false,true);
+            probe.ExerciseNotices();
+            Desk.ExercisePlaybackPriority();
+            return;
+        }
         if(args is ["--collection-ui"]){
             using var probe=new Desk(false,true);
             probe.ExerciseCollectionPreview();
@@ -1087,8 +1093,11 @@ partial class Desk{
                 var downloads=Page("下载");
                 CheckPage(downloads);
                 var switches=downloads.Controls.OfType<SwitchBox>().Where(x=>x.Visible).ToArray();
-                DesktopTests.Check(switches.Length==(prefs.MikanEnabled?6:5)&&switches.All(x=>x.Parent==downloads)
-                    &&switches.Any(x=>x.Text=="蜜柑先选集")==prefs.MikanEnabled,"download preferences are grouped");
+                DesktopTests.Check(switches.Length==6&&switches.All(x=>x.Parent==downloads)&&switches.Any(x=>x.Text=="桌面通知")
+                    &&!switches.Any(x=>x.Text=="蜜柑先选集"),"download preferences are grouped");
+                var idleLabel=downloads.Controls.OfType<Label>().Single(l=>l.Text=="空闲判定（分钟）");
+                DesktopTests.Check(switches.Where(x=>x.Text=="桌面通知"||x.Text=="升级简日双语").All(x=>x.Left==idleLabel.Left&&x.Right==idleLabel.Right),
+                    "third column switches share the stepper column");
                 foreach(var toggle in switches){
                     using var surface=new Bitmap(toggle.Width,toggle.Height);
                     using var g=Graphics.FromImage(surface);
@@ -1117,6 +1126,11 @@ partial class Desk{
                 DesktopTests.Check(Exposed()==prefs.MikanEnabled,"subscription controls follow saved setting");
                 enabled.Checked=enable;
                 CheckPage(manager);
+                DesktopTests.Check(manager.Controls.OfType<SwitchBox>().Single(c=>c.Text=="蜜柑先选集").Visible==enable,
+                    "mikan episode choice lives beside the extension switch");
+                DesktopTests.Check(manager.Controls.OfType<SwitchBox>().Single(c=>c.Text=="蜜柑先选集").Left==
+                    manager.Controls.OfType<SoftButton>().Single(b=>b.Text=="比特彗星路径…").Left,
+                    "mikan episode choice shares the second column");
                 DesktopTests.Check(manager.Controls.OfType<Label>().Single(l=>l.Text=="迅雷").Visible==!enable,"extension rows follow RSS switch");
                 DesktopTests.Check(Exposed()==enable,"manager toggles subscription settings");
                 using(var snap=new Bitmap(settings.Width,settings.Height)){
@@ -1126,6 +1140,7 @@ partial class Desk{
                 DesktopTests.Check(saveButton.Top>manager.Bottom&&saveButton.Bottom<=settings.ClientSize.Height&&
                     manager.Controls.Cast<Control>().All(c=>!c.Visible||c.Bottom<=manager.Height),"footer remains below visible options after extension change");
                 Go("下载");
+                CheckPage(downloads);
                 DesktopTests.Check(threshold.SelectedIndex==(enable?2:0)&&parallel.Text==(save?config.FastJobs.ToString():"3"),"tabs retain unsaved download settings");
                 if(save)saveButton.PerformClick();
                 else settings.Close();
@@ -1144,6 +1159,33 @@ partial class Desk{
         ConfigureExtension(false,true);
         DesktopTests.Check(LibraryPrefs.Read().SimplifiedFloor==2,"settings save 2 MiB/s");
         DesktopTests.Check(!LibraryPrefs.Read().MikanEnabled&&!MikanButton(),"disable persists and hides calendar entry");
+        void SaveFailure(){
+            BeginInvoke((Action)(()=>{
+                var settings=OwnedForms.Single(x=>x.Text=="设置");
+                var downloads=settings.Controls.OfType<Panel>().Single(c=>c.AccessibleName=="下载");
+                var notices=downloads.Controls.OfType<SwitchBox>().Single(c=>c.Text=="桌面通知");
+                DesktopTests.Check(File.Exists("library.json"),"preferences file exists before the rejected save");
+                bool original=prefs.DesktopNotices;
+                notices.Checked=!original;
+                bool rejected=false,rolled=false;string unexpected="";
+                File.SetAttributes("library.json",File.GetAttributes("library.json")|FileAttributes.ReadOnly);
+                try{settings.Controls.OfType<SoftButton>().Single(b=>b.Text=="保存").PerformClick();}
+                catch(Exception ex)when(ex is UnauthorizedAccessException or IOException){
+                    rejected=true;rolled=notices.Checked==original&&prefs.DesktopNotices==original;
+                }
+                catch(Exception ex){unexpected=ex.GetType().Name;}
+                finally{
+                    File.SetAttributes("library.json",File.GetAttributes("library.json")&~FileAttributes.ReadOnly);
+                    settings.Close();
+                }
+                DesktopTests.Check(rejected,"read-only preferences reject the save");
+                DesktopTests.Check(unexpected=="","rejected save surfaces an IO error, saw "+unexpected);
+                DesktopTests.Check(rolled,"rejected save rolls the notification switch back to the stored value");
+                DesktopTests.Check(LibraryPrefs.Read().DesktopNotices==original,"rejected save leaves stored preferences untouched");
+            }));
+            Settings();
+        }
+        SaveFailure();
         navigation[1].PerformClick();
         SelectDay(-1);
         var files=cache!=null&&Directory.Exists(cache)?Directory.GetFiles(cache,"*.jpg"):[];
