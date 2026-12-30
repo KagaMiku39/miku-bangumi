@@ -32,6 +32,14 @@ Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/rel
 - 不切换或直接写规范 main，不直推 main、强推、改写历史、批量暂存、reset、clean、stash、restore 或碰他人现场。安装版仅用户要求实机交付时部署。隔离测试，保护用户数据。凭据、订阅、下载、日志、缓存、会话、本机控制和任务状态不入 Git。见 [安全边界](.team/workbench/docs/security.md)。
 - 跨模块检索先用 & 'D:\agent\ai\projects\rag\search.ps1' '标识符'，不可用则 git grep。按需读取。新需求追加稳定编号，更新 .team/requirements.md 原条目中的证据、未决项和验收状态。
 
+## Windows 防误删（包括完全访问模式）
+
+- 不得给 PowerShell 自动变量 `$HOME`（包括 `$home`）赋值。临时测试使用全新的专用子目录。路径计算、赋值或验证出错立即停止，不能靠 `Test-Path` 判断目录可以删除。
+- 禁止递归删除、镜像清理或清空用户主目录、盘符根目录、工作区根目录、应用数据、会话目录、备份库或抢救目录。禁止跨 Shell 拼接或转交删除命令（如 PowerShell→cmd/WSL）。
+- 清理仅限本次任务创建的临时文件。先核对绝对路径及实际指向，遇到目录联接、符号链接、通配符、空路径或边界不明时停止。批量删除已有数据前需核实可恢复的备份，列出范围并获得用户明确确认。
+- 用户当前仍以完全访问模式开发为主；不要擅自更改 DSH、Codex、MiniMax 的权限或审批配置。即使完全访问，也必须遵守上述规则。若本机另行部署 Shell 守卫或独立备份，它们只是额外防线：守卫仅覆盖接入的 DSH 会话，不能假设 Codex/MiniMax 有同类拦截；不得以“已装守卫/有备份”为由放宽规则，也不要把 AGENTS 提醒当作运行时拦截。
+- 背景、部署验证与来源见 [REQ-055](.team/requirements.md)；参考 [DSH `$home` 误删报告](https://github.com/deepseek-ai/deepseek-harness/discussions/16129) 和 [同类 Windows 误删报告](https://github.com/deepseek-ai/deepseek-harness/discussions/10137)。
+
 ## Bug 优先级与排期（REQ-040）
 
 补充或调整[队列](.team/relay/queue.json)时先查[需求台账](.team/requirements.md)中的故障，按用户实际受阻程度排序。用户明确指定的次序优先。同一问题取最高适用级别，按影响范围、发生频率、是否为新回归、绕行成本依次判断先后。
