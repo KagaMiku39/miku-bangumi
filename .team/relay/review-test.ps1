@@ -48,7 +48,16 @@ Test-Rejection @{Reply=$header} '正文为空'
 Test-Rejection @{Reply="$header`r`n`t`r`n"} '正文为空'
 Test-Rejection @{Reply=$reply.Insert(3, [char]0x200B)} '材料不匹配'
 Test-Rejection @{Reply='批准合并'} '材料不匹配'
-'PASS review reply: 4 accepted + 12 rejected cases'
+foreach ($noise in ' ',[string][char]0xFEFF,'~~~','PRIVATE-SENTINEL') {
+    Test-Rejection @{Reply=$noise+$reply} '材料不匹配.*首行格式'
+}
+Test-Rejection @{Reply=$reply.Replace($p.Head,('0'*40))} '材料不匹配.*head'
+Test-Rejection @{Reply=$reply.Replace($p.Base,('0'*40))} '材料不匹配.*base'
+Test-Rejection @{Reply=$reply.Replace($data.req,'REQ-123')} '材料不匹配.*req'
+Test-Rejection @{Reply=$reply.Replace($header.Split(' ')[3],('0'*64))} '材料不匹配.*id'
+try { $null=& $scriptPath @p -Reply ('PRIVATE-SENTINEL'+$reply); throw '未拒绝含前缀的回包' }
+catch { if ($_.Exception.Message -notmatch '首行格式' -or $_.Exception.Message.Contains('PRIVATE-SENTINEL')) { throw } }
+'PASS review reply: strict binding + redacted mismatch diagnostics'
 
 # 离线校验。只用历史提交，错误输入必须在启动 CLI 前被拒绝。
 $runner = Join-Path $PSScriptRoot 'review-dsh.ps1'
@@ -89,6 +98,28 @@ Test-Rejection @{Reply=$reply;Compact=$true} '材料不匹配'
 Test-Rejection @{Reply=$shortReply;Compact=$true;Evidence='changed'} '材料不匹配'
 
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($runner,[ref]$null,[ref]$null)
+$classifier = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -eq 'Get-ReviewFailureCategory'},$false)
+. ([scriptblock]::Create($classifier.Extent.Text))
+$examples = @{
+    'elapsed=14031ms id=401b4a'='unknown'
+    'job 401 exited; 403 retries; 429 tokens'='unknown'
+    'HTTP 401 Unauthorized'='authorization'
+    'HTTP/2 403'='authorization'
+    'statusCode: 402'='balance'
+    'Insufficient Balance'='balance'
+    '{"status":429}'='rate-limit'
+    'HTTP 503'='service'
+    'HTTP 4291'='unknown'
+    'ECONNRESET id=403'='network'
+    'ptcRuntime startup failed'='startup'
+    'MISSING_CREDENTIAL'='credential'
+    'unauthorized'='authorization'
+}
+foreach ($example in $examples.GetEnumerator()) {
+    if ((Get-ReviewFailureCategory $example.Key) -cne $example.Value) { throw "分类不符 $($example.Value)" }
+}
+"PASS review failure categories: $($examples.Count) synthetic cases"
 $policy = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
     $n.Name -eq 'Invoke-ReviewWithRecovery'},$false)
 . ([scriptblock]::Create($policy.Extent.Text))
