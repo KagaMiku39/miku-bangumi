@@ -613,3 +613,20 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - **正在看的番优先下载**：先明确“正在看”的判定（正在播放该番、选集/详情当前页或最近观看，实现前与用户确认）并固定规则；命中时将其相关待下载集排在普通追番之前/提高调度优先级；不破坏用户手动排序、已单独暂停、失败/已完成/忽略、外部任务和下载器恢复语义；不抢断已开始的原子步骤；无正在看番时回到原顺序；重启后策略一致。
 - **实机观察（2026-12-30）**：手动添加文件名含 `- 24` 的单集磁链后，下载列表“集数”列显示为 `01`（标题为第 24 集，且当时仅有一个任务）；这与“哪一集在下载”的诉求直接相关，实现本项时先复现并修复或说明（证据 `.dsh/release-052/evidence/d-app-09-real-download.webp`）。**同日复现与定位**：隔离副本再次添加同一磁链，`state.json` 中任务为 `Episode=1`、`Origin=ManualMagnet`，列表仍显示“集数 01”；`MikanDesk/Collections.cs:198` 对手动选择固定 `Episode=1`，`MikanDesk/Program.cs:385` 以 `j.Episode.ToString("00")` 显示，故所有手动单集/合集任务都会显示 01。新证据 `.dsh/release-052/evidence/t01-manual-magnet-episode-01.png`、`t01-manual-magnet-state.txt`。
 - 参考 GitHub 开源项目（Animeko、Kazumi、Jellyfin、Sonarr/Radarr、qBittorrent 队列优先级等）的通知与调度设计并附来源；UI/悬浮球/托盘改动按 REQ-001 实际调用 MiniMax-M4 high 设计/视觉审查，记录模型/effort/截图/tokens/日志；DSH 只读复核 + 隔离测试 + D 盘隔离安装实机截图；不触碰真实用户数据，第二设备可并行验证。
+
+## REQ-055 AI 误删事故与操作安全防护
+
+2026-12-30 用户新增，**P0 级安全规则（仅规则维护，不入产品队列）**。关联 REQ-026、REQ-040、REQ-052。
+
+**事故与证据**：2026-12-30 上午，开发机 DSH 后台任务在创建隔离测试环境时把临时目录赋给 `$home`，随后对 `$home` 执行递归强制删除。PowerShell 变量名不区分大小写，`$home` 与只读自动变量 `$HOME` 是同一个变量；赋值失败后脚本没有停止，实际删除了真实 Windows 用户目录中的大量文件，包括 DSH/Codex 原生会话、多个应用安装和开发配置。已从 DSH 进程内提取到原始命令和报错，并经 Windows 卷影副本恢复；事后以独立备份完成还原校验。公开同类报告：[DSH #16129](https://github.com/deepseek-ai/deepseek-harness/discussions/16129)（`$home` 赋值后 `Remove-Item` 删除真实用户目录）、[#10137](https://github.com/deepseek-ai/deepseek-harness/discussions/10137)（Windows 用户目录递归删除）、[#16657](https://github.com/deepseek-ai/deepseek-harness/discussions/16657)（更新时递归删除安装目录），以及 [Linux.do 用户反馈](https://linux.do/t/topic/3228669?page=2)。Codex 侧聊核对其自身会话当时为 `danger-full-access`、命令免审批，并指出 Codex 同样可能写错 PowerShell 命令；本项据此以防误删为主，不改变用户既有的完全访问开发方式。
+
+**要求**：用户明确当前仍以完全访问模式开发为主，**本项不修改任何权限、审批策略或客户端配置**；防护以规则、运行时拦截和可恢复备份为主，不能只靠提示词。开发机的 DSH、Codex、MiniMax 三个工作区已写入相同的 4 条基础防误删规则；本 PR 将其同步到本仓库，并补充“保持既有权限/守卫不豁免”等说明与需求记录。
+
+- **保持既有权限**：不擅自把完全访问改成工作区只写或调整审批策略，不改用户、DSH、Codex、MiniMax 的权限配置；防误删依靠规则、守卫和备份，不以降低权限为交付或验收前提。
+- **文字规则**：根 `AGENTS.md` 增加“Windows 防误删（包括完全访问模式）”短规则，覆盖 `$HOME`/`$home` 赋值、递归清理范围、临时目录边界、绝对路径/重解析点核对、批量删除前的备份与用户确认、不得把提醒当作运行时拦截；对 Codex、MiniMax、DSH 一律生效。
+- **运行时拦截**：DSH 使用 [dsh-shell-dcg 0.3.0](https://github.com/joonokon/dsh-shell-dcg) + [DCG 0.17.0](https://github.com/Dicklesworthstone/destructive_command_guard)，`failClosed`，判定引擎异常时拒绝执行。2026-12-30 用 DSH 0.4.1-alpha.1 的 `danger-full-access` + `never` 隔离验证：事故完整 737 字符原命令、`$home` 递归删除片段、单独递归删除命令均被拒绝（Critical），正常查询放行，被拒命令未到达执行端；正式日志已有实际拒绝记录。该守卫只覆盖接入的 DSH 会话，Codex/MiniMax 不能假设有同类拦截；重启后须确认 Shell 守卫就绪，未就绪时不要以完全访问执行清理。
+- **独立备份**：开发机用 [restic 0.20.0](https://github.com/restic/restic/releases/tag/v0.20.0) + [resticprofile 0.35.0](https://github.com/creativeprojects/resticprofile/releases/tag/v0.35.0)，SYSTEM 计划任务写入、日常账户只读；AI 数据计划每 15 分钟、项目每小时、个人文件每日（关机或错过任务时实际间隔会拉长）；分层滚动保留（AI 为 16 个 15 分钟、24 个每小时、7 个每日、4 个每周、3 个每月；项目与个人按层级减少）。2026-12-30 的 17/18 份模拟快照测试观察到 restic 会额外保留最早时间点；这是快照数不足以填满各层时的行为，不是长期保留保证。容量保护：仓库达到 50 GiB 暂停新增（每轮开跑前检查，单轮可能略微超出）、D 盘剩余低于 40 GiB 提醒、低于 25 GiB 暂停；备份失败或源数据大降不淘汰旧版本。已注册开机锁恢复任务并手工连续验证两次（尚未经真实重启验证）；每周抽检（5% 数据包，非全量）与 `prune`；还原演练情况：首轮备份对 DSH 搜索库（125 条会话索引）与 Codex 历史库（14,382 条记录）执行 SQLite 完整性检查；卷影副本恢复的 126 份 DSH 与 296 份 Codex 文件（共 422 份）与快照清单 SHA-256 一致；后续快照还原核对了 129 份 DSH 原生会话与 298 份 Codex 会话文件（以上为文件数统计，不等同于会话数）。日常账户只读，但管理员权限进程仍可改动备份库；备份与系统同盘时仍有硬件风险，建议另备独立移动硬盘或不可变快照。
+
+**仓库边界**：本仓库只固化通用规则与需求记录；主机级守卫、备份库、密钥、日志、本机路径和人名不入 Git，由各开发机单独维护。上述部署数字与验证范围是开发机 2026-12-30 的实测/计划记录，不是所有电脑或产品安装包自带能力。
+
+**验收**：规则与本条一致、可执行、无“已装守卫/有备份即可放宽”的绕过表述；本 PR 仅文档/规则，不改产品源码、安装器、队列、路由或主控；`git diff --check`、`.team/relay/test.ps1`、无 `-Agent` 的 `check.ps1` 通过；独立只读复核无阻塞后合并。
