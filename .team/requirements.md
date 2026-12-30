@@ -738,7 +738,15 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
   - R1（接手改动轮，base `ed68bed`、head `6dcf301`、材料 Id `216FAD1BA4C91A21552E35AC57DB4FAF04BCD94FA531A450D87E14D846229D6E`，3 文件 8693 字符）：回包校验「材料匹配」，回包后重新 fetch 核对 base/head 未变。发现 1 条（中级）：`MikanDesk/SettingsUI.cs` 保存失败（`prefs.Save()` 抛异常）时 catch 只回滚 `prefs.DesktopNotices`，未回退设置页「桌面通知」开关、未重新调用 `SyncNoticeSwitch()`，页面显示失败的新状态而模型与追番动态窗口仍是旧值。**已采纳并修复**：catch 内回退 `notices.Checked=priorNotices` 并调用 `SyncNoticeSwitch()` 后再抛出；未改异常传播语义（保存失败仍向 UI 线程冒泡）。
   - 回归：新增保存失败断言（把 `library.json` 设为只读后点保存，捕获 `UnauthorizedAccessException`/`IOException`，断言开关与 `prefs.DesktopNotices` 回到已存值、存储未被改动，finally 恢复属性并关闭对话框）；撤掉修复时该断言在 `rejected save rolls the notification switch back to the stored value` 失败（判别性已验证），恢复修复后全量桌面测试 1772 通过（1767 + 新增 5 条），日志 `.dsh/req054-takeover/desktop-full-r1fix.log`。
   - 未处理（本次差异之前既有模式，按「每次只修一个根因」不在本 PR 改）：同 catch 中 `Player`/`Engine`/`MikanEnabled`/`ManualNew`/`Mirror`/`CalendarSource`/`UpgradeBilingual` 未回滚，`autoSwitch`/`floor` 控件未回退界面状态。
-  - 最终 head 的复核轮（接手改动 / 通知核心 / 播放优先核心）绑定最终 head，结果与材料 Id 见 PR 正文。
+  - R1b（接手改动轮，含 R1 修复；base `ed68bed`、head `e5e87b9`、材料 Id `E10213DA547314152C541341509769BCB89DA4DF95F80346549F4E2BD5B1D59F`，3 文件 11253 字符）：结论「所给范围未发现」，并注明缺少 `SyncNoticeSwitch()` 定义与追番动态窗口开关绑定（`MikanDesk/NoticeWindow.cs` 不在材料内）；回包后重新 fetch 核对 base/head 未变（首次 fetch 遇 TLS 失败，重试成功）。
+  - R2（通知核心，`EpisodeUpdates.cs`/`RecentEpisodes.cs`/`TrayMenu.cs`，head `e5e87b9`、材料 Id `7161DD79413822956C1579F602DAAB3DEF95C9009F514DB4D13B97B842815A6C`，3 文件 10148 字符）：1 条「高（编译阻断）」，认为 `TrayMenu.cs` 新增的「追番动态」入口调用了未定义的 `OpenUpdates`。**驳回（范围外误报）**：`OpenUpdates()` 在该 head 上定义于 `MikanDesk/NoticeWindow.cs:33`（另有 `Program.cs:171` 气泡点击调用），该文件不在本轮材料内；Release 构建 0 警告 0 错误、全量桌面测试通过。已在补充轮纳入该文件。
+  - R3（播放优先核心，`Watching.cs`/`DirectSync.cs`，head `e5e87b9`、材料 Id `3471DC98B55FEB9EC4104D918CAEA3A5A1E8B0B03980E01CB62C7CE175D9DDE9`，2 文件 9445 字符）：3 条发现。
+    - 高（已复现并修复）：提优对中一方被单独暂停、且 Raised 已不是当前播放番时，`SchedulePlayback` 直接返回，既不移除该步也不继续，使其他可交换对与新番提优被永久卡住（隔离复现：暂停被提优任务后改看另一番，调度 POST 计数不变）。修复：保留该步并继续尝试当前播放番的提优，同时新增 `OrphansTracked` 守卫——若新交换会使任何仍需恢复的已跟踪对失去相邻关系则本轮跳过，避免产生无人跟踪的残留提优；被暂停任务本身仍不移动。新增回归：无关提优不再被卡住、恢复后仍回到原顺序、会孤立暂停对的交换被跳过（去掉守卫时该断言失败，判别性已验证）。
+    - 中（驳回）：只枚举默认 Render/Multimedia 端点，播放器输出到非默认端点时不提优。这是 PR 正文与本条目已披露的保守边界（「非默认输出…可能不提优」）；枚举全部端点会增加误判风险，本次不改。
+    - 低（已修复）：`MainWindowTitle.Contains(文件名)` 存在子串误命中（同一进程从 `1.mp4` 切到 `11.mp4` 仍按旧番提优）。改为 `TitleShows`：要求匹配处前后都不是字母或数字，并拒绝空文件名；新增断言覆盖 `1.mp4`/`11.mp4`/`[字幕组] 番剧 - 01.mkv`/`番剧 - 011`。
+    - 未处理（设计边界，已披露）：`PlaybackSteps` 为后进先出，栈顶存在暂停对时更早的步骤仍不恢复——撤销非栈顶步骤会使其上的配对失效，需重新设计调度顺序，不在本 PR 范围。
+  - 测试：`--notice-check` 全通过（含本轮新增 6 条播放优先与标题匹配断言，该组断言只在 `--notice-check` 入口运行）；全量桌面测试 1772 通过（exit=0），日志 `.dsh/req054-takeover/desktop-full-r3fix.log`。
+  - 最终 head 的复核轮（接手改动 / 通知核心 / 播放优先核心 / `NoticeWindow.cs` 补充轮）绑定最终 head，结果与材料 Id 见 PR 正文。
 
 ## REQ-055 AI 误删事故与操作安全防护
 
