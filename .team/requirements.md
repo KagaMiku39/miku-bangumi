@@ -734,7 +734,11 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
   - 第二轮走 M Plan/Go Plan 订阅通道（minimax/MiniMax-M4，high，6 图，会话 mvs_62f009e3fa19494291652f5cd7b61be3）；该轮一次发送 6 张图，超出 pilot.md「一次 ≤4 张」的限制（已如实记录，终轮按 ≤4 张拆分）；订阅剩余额度接口未提供，用量记未知。发现：第三列左偏（已修）、扩展页左偏 14px（已修）、换源阈值选中项差异（驳回：测试自身暂存改动，既有断言 tabs retain unsaved download settings 通过）、关闭态缺覆盖（已补拍）、隐藏后原值保留（已核实并补提示）、底栏分隔线（暂不采纳）、依赖关系视觉提示（部分采纳，用悬停提示）。
   - 终轮（修复后，M Plan/Go Plan，MiniMax-M4，high，三轮各 ≤4 张，会话 mvs_165aac297c0e48ab9d3bc0411a19ecec / mvs_b6392ccc78f747f49b127860d91d58ca / mvs_9f2db1193f444add8889564e8f3db36a）：A（浅色主路径 4 图）、B（关闭态与切换后 3 图）、C（深色 4 图）均「必须改 无」；像素测量确认两处对齐到位（第三列开关与步进器左缘 762/761、扩展页开关与路径按钮同为 582，残差 ≤1 像素属抗锯齿），B 零阈值比对确认隐藏后无残留、页脚与启用态逐像素一致。
   - 未采纳/后续项：浅色关闭态开关轨道对底色 1.99:1（既有 SwitchBox 样式，全应用共用，本次范围外，建议单独立项）、「打开蜜柑」文字右缘内缩 56px（控件右缘本在 1095 参考线，内缩来自无底色文本按钮的居中字形，既有元素）、设置页内容区两侧窗口边框缺失（既有渲染）、扩展页启用态隐藏迅雷/比特彗星行（ExtensionChanged 明确为设计内隐藏）、追番动态底栏分隔线（底栏已有主按钮分组）。
-- DSH 只读复核：见 PR（绑定最终 head）。
+- DSH 只读复核（headless 隔离入口 `review-dsh.ps1`，无工具、只读、独立会话；材料与回包在 `.dsh/req054-takeover/`，不入 Git）：
+  - R1（接手改动轮，base `ed68bed`、head `6dcf301`、材料 Id `216FAD1BA4C91A21552E35AC57DB4FAF04BCD94FA531A450D87E14D846229D6E`，3 文件 8693 字符）：回包校验「材料匹配」，回包后重新 fetch 核对 base/head 未变。发现 1 条（中级）：`MikanDesk/SettingsUI.cs` 保存失败（`prefs.Save()` 抛异常）时 catch 只回滚 `prefs.DesktopNotices`，未回退设置页「桌面通知」开关、未重新调用 `SyncNoticeSwitch()`，页面显示失败的新状态而模型与追番动态窗口仍是旧值。**已采纳并修复**：catch 内回退 `notices.Checked=priorNotices` 并调用 `SyncNoticeSwitch()` 后再抛出；未改异常传播语义（保存失败仍向 UI 线程冒泡）。
+  - 回归：新增保存失败断言（把 `library.json` 设为只读后点保存，捕获 `UnauthorizedAccessException`/`IOException`，断言开关与 `prefs.DesktopNotices` 回到已存值、存储未被改动，finally 恢复属性并关闭对话框）；撤掉修复时该断言在 `rejected save rolls the notification switch back to the stored value` 失败（判别性已验证），恢复修复后全量桌面测试 1772 通过（1767 + 新增 5 条），日志 `.dsh/req054-takeover/desktop-full-r1fix.log`。
+  - 未处理（本次差异之前既有模式，按「每次只修一个根因」不在本 PR 改）：同 catch 中 `Player`/`Engine`/`MikanEnabled`/`ManualNew`/`Mirror`/`CalendarSource`/`UpgradeBilingual` 未回滚，`autoSwitch`/`floor` 控件未回退界面状态。
+  - 最终 head 的复核轮（接手改动 / 通知核心 / 播放优先核心）绑定最终 head，结果与材料 Id 见 PR 正文。
 
 ## REQ-055 AI 误删事故与操作安全防护
 
