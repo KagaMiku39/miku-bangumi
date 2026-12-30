@@ -100,7 +100,7 @@ partial class Desk {
         }
         BeginInvoke((Action)(()=>{
             var add=OwnedForms.Single(f=>f.Text=="添加磁链");
-            add.Controls.OfType<TextBox>().Single(b=>b.AccessibleName=="磁链或番名").Text="magnet:?xt=urn:btih:"+new string('a',40)+"&dn=sample&tr=https://invalid.invalid/";
+            add.Controls.OfType<CollectionField>().Select(c=>c.Edit).Single(b=>b.AccessibleName=="磁链或番名").Text="magnet:?xt=urn:btih:"+new string('a',40)+"&dn=sample&tr=https://invalid.invalid/";
             add.BeginInvoke((Action)(()=>Inspect(add,1)));
             add.Controls.OfType<SoftButton>().Single(b=>b.Text=="外部下载…").PerformClick();
             add.Close();

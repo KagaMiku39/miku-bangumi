@@ -23,7 +23,9 @@ partial class Desk {
         return index.MatchesStem(Regex.Replace(stem,@"\s+"," ").Trim());
     });
 
-    internal record CollectionFile(string Label,bool Missing);
+    internal record CollectionFile(string Name,string Episode,string Status,bool Missing){
+        internal string Label=>$"[{Status} · {Episode}]  {Name}";
+    }
     readonly record struct BatchEpisode(string Name,int Season,int Episode);
     // Release metadata after the episode number (".1080p", " 720p x265") is not part of the title.
     static readonly Regex ReleaseTail=new(@"(?i)(?:[.\s]+(?:480p|720p|1080p|1440p|2160p|4k|8k|web[-. ]?dl|webrip|bluray|bdrip|hdtv|dvdrip|x264|x265|h\.?264|h\.?265|hevc|avc|av1|10bit|8bit|aac|flac|ac3|dts|dual[- ]?audio|multi[- ]?sub|chs|cht|gb|big5))+\s*$");
@@ -65,8 +67,8 @@ partial class Desk {
         var counts=rows.Where(r=>r.Key.HasValue).GroupBy(r=>r.Key!.Value).ToDictionary(g=>g.Key,g=>g.Count());
         return rows.Select(r=>{
             bool duplicate=r.Key is {} key&&counts[key]>1;
-            string badge=r.Existing?"已有 · ":duplicate?"多版 · ":"";
-            return new CollectionFile($"[{badge}{r.Tag}]  {r.Text}",r.Key.HasValue&&!r.Existing&&!duplicate);
+            string status=r.Existing?"已有":duplicate?"多版":r.Key.HasValue?"缺集":r.Tag;
+            return new CollectionFile(r.Text,r.Key.HasValue?r.Tag:"—",status,r.Key.HasValue&&!r.Existing&&!duplicate);
         }).ToArray();
     }
 }
