@@ -550,7 +550,8 @@ partial class Desk {
                 var submit=dialog.Controls.OfType<SoftButton>().Single(b=>b.Text.StartsWith("下载所选"));
                 var toggle=dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="全选"||b.Text=="取消全选");
                 var latest=dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="最新集");
-                P54Require(buttons.Count==22&&buttons[0].Text=="第 24 集"&&buttons[^1].Text=="第 3 集"&&!submit.Enabled,"T2b picker initial order/state");
+                P54Require(buttons.Count==24&&buttons[0].Text=="第 24 集"&&buttons[21].Text=="第 3 集"&&
+                    buttons.Take(22).All(b=>b.Enabled)&&buttons.Skip(22).All(b=>!b.Enabled)&&!submit.Enabled,"T2b picker initial order/state");
                 toggle.PerformClick();
                 P54Require(toggle.Text=="取消全选"&&submit.Text.EndsWith("(22)",StringComparison.Ordinal)&&submit.Enabled,"T2b picker choose all");
                 toggle.PerformClick();
