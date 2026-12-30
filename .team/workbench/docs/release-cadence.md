@@ -41,7 +41,7 @@
 
 ### 2.1 DORA 指标与“高频发布”的证据边界
 
-- [DORA: software delivery performance metrics](https://dora.dev/guides/dora-metrics/) 把交付表现分为吞吐（变更提前期、部署频率、失败部署恢复时间）与不稳定度（变更失败率）等指标；重点不是单看“发了多少次”，而是频率、提前期、失败率、恢复时间一起看。
+- [DORA: software delivery performance metrics](https://dora.dev/guides/dora-metrics/) 把交付表现分为吞吐（变更提前期、部署频率、失败部署恢复时间）与不稳定度（变更失败率、部署返工率等）等指标；重点不是单看“发了多少次”，而是频率、提前期、失败率、恢复时间一起看。
 - [DORA 2025 报告](https://dora.dev/research/2025/dora-report/) 的关键发现是：AI 采纳已能提升交付吞吐，但仍与交付不稳定性上升相关。即“用 AI 更快写/合并”不会自动带来稳定发布，反而更需要发布门禁、回滚和恢复能力。
 - 这些是组织层面的行业研究，反映相关性和实践组合，不是“发布越频繁必然越好”的因果定律。对单人维护的桌面应用，应取“小批量、可预测、可回滚”的机制，用本项目的失败率/回滚/返工数据验证，而不是照搬大厂频率。
 
@@ -59,7 +59,6 @@
 | [Chrome](https://developer.chrome.com/blog/chrome-two-week-release) | 从 2026-09-08（Chrome 153）起，稳定版和 beta 从 4 周改为**每 2 周**；Canary/Dev 不变 | 大项目也采用固定短周期，但仍保留多通道；发布节奏与通道配套 |
 | [Firefox](https://blog.mozilla.org/sumo/2026/08/19/firefox-new-release-cadence-and-what-to-expect/) | 从 4 周改为**每 2 周**发布节奏；强调可预测性与更频繁更新，不一定增加功能量 | 节奏的价值是减少“攒批次”，不是强迫加功能 |
 | [Rust](https://doc.rust-lang.org/book/appendix-07-nightly-rust.html) | **6 周发布列车**；Nightly → Beta → Stable 三通道；主分支开发，beta 分支测试 | 三通道是典型做法；小项目可先简化为 beta/stable 两通道 |
-| [Kubernetes](https://kubernetes.io/releases/) | 约每 4 个月一个 minor，另有 patch 支持窗口 | 发布节奏与支持周期/风险等级相关，不能只看频率 |
 
 **结论：** 没有通用“正确频率”；产品风险、测试自动化、分发方式、支持能力决定节奏。桌面客户端有安装包、用户数据迁移和手动分发，风险高于纯 Web；但本项目已有较强隔离测试与安装/升级/实机能力，**每周稳定版 + 周期内 beta + hotfix** 是可试行目标，而不是 nightly。
 
@@ -83,9 +82,9 @@
 
 - **稳定版列车**：默认**每周一班**，固定窗口（建议周日或周一晚 Asia/Shanghai，具体由维护者固定后在发布说明中公示）。从已合并、可发布的 main 提交切出；有用户可见变更才发，无变更跳过，不发空版。
 - **beta/RC**：每个稳定周期内至少一次；在稳定窗口之前发布候选，也可在重要验收批次后立即发布。用于提前验证和缩小稳定批次；标记 pre-release，自愿用户使用。
-- **hotfix**：P0 修复 24 小时内、P1 修复 48 小时内发布；从 main 或最小修复分支；不等下一次列车。
+- **hotfix**：P0 修复 24 小时内、P1 修复 48 小时内发布（从修复合并或确认需要发布起算）；从 main 或最小修复分支；不等下一次列车；仍走 PR、独立复核与检查，不因紧急跳过。
 - **首个补发**：当前 `test.2` 已落后（43 提交/11 合并），规范启用后 **48 小时内先发 beta/RC，7 天内发首个稳定版**（若被构建/在途修复/严重缺陷阻塞，记录原因、阻塞项和预计日期；阻塞解除后立即补发）。
-- **落后度预算（试行指标）**：稳定版与 main 相隔 ≤ **7 天**且用户可见合并变更 ≤ **15 个**；beta ≤ **4 天** / ≤ **8 个**；超过则提前下一班或加发 beta；该预算不作为降低门禁的理由。
+- **落后度预算（试行指标）**：切出稳定版时，距 main 最新提交 ≤ **7 天**且自上一稳定版以来的用户可见合并变更 ≤ **15 个**；切出 beta 时 ≤ **4 天** / ≤ **8 个**；超过则提前下一班或加发 beta；该预算不作为降低门禁的理由。
 - **容量降级**：若连续两周因构建/验收容量无法完成每周稳定版，可临时改为**双周稳定 + 每周 beta**，必须在发布说明/台账记录原因与恢复条件；不得无期限停发。
 - **完整矩阵节奏**：REQ-052 式完整极端/真实矩阵按里程碑/重大风险变更执行；每次发布只做与改动相关的回归+核心冒烟。
 
@@ -104,9 +103,9 @@
 
 - 通道：`beta`（GitHub pre-release，自愿测试）、`stable`（GitHub latest，普通用户推荐）；`main` 不是分发通道。暂不增加 nightly，避免额外构建/验证负担；以后有自动化再评估。
 - 版本：按 SemVer 2.0.0。下一班建议 `0.5.0-beta.N` → `0.5.0`（已含 REQ-011/015/053 等用户可见变更）；之后新增功能/可见行为变化提升 MINOR，纯修复提升 PATCH；预发布用 `-beta.N`/`-rc.N`，构建元数据带提交 SHA。tag 与资产不复用、不覆盖。
-- README/使用说明/安装包 ProductVersion/Release 页保持一致（REQ-024）；README 只把**最新稳定版**标为“当前推荐安装包”；beta 放到单独的预发布说明里。
+- README/使用说明/安装包 ProductVersion/Release 页保持一致（REQ-024）；稳定版发布后，README 只把**最新稳定版**标为“当前推荐安装包”，beta 放到单独的预发布说明里；首个稳定版发布前可暂时保留当前 test.2 作为过渡，但必须标明其为预发布、未含变更与下一班计划。
 - 发布说明必须包含：版本/提交/日期、新增/修复/变更、已知问题、升级与回滚、校验值、与上一版的差异；避免只贴 Git 日志。
-- 旧版本资产与回滚包保留；发布失败时：发布新 patch/hotfix，必要时把原 Release 标回 pre-release 并在 README/Release 说明指引；不静默删除或覆盖已有资产。
+- 旧版本资产与回滚包保留；发布失败时：发布新 patch/hotfix，必要时把原 Release 标回 pre-release 并在 README/Release 说明指引；**本项目规则**：不静默删除或覆盖已有资产（GitHub 默认不强制不可变，需维护者执行；可评估启用 immutable releases）。
 - 在 REQ-041 自动更新上线前，发布页必须说明“需手动下载安装”；自动更新上线后，版本通道/单调发布序号/签名校验需与本政策对齐。
 
 ### 3.4 发布清单与度量
@@ -139,7 +138,7 @@
 - [DORA: software delivery performance metrics](https://dora.dev/guides/dora-metrics/)；[DORA 2025 report](https://dora.dev/research/2025/dora-report/)（AI 提升吞吐但仍增加不稳定性；属行业研究，非本项目实测）。
 - [Martin Fowler: Patterns for Managing Source Code Branches](https://martinfowler.com/articles/branching-patterns.html#release-train)；[Feature Toggles](https://martinfowler.com/articles/feature-toggles.html)。
 - [VS Code 1.111（2026-03-09，首个每周 Stable）](https://code.visualstudio.com/updates/v1_111)；[Chrome two-week release（2026-09-08 起）](https://developer.chrome.com/blog/chrome-two-week-release)；[Firefox two-week cadence](https://blog.mozilla.org/sumo/2026/08/19/firefox-new-release-cadence-and-what-to-expect/)。
-- [Rust: How Rust is Made and Nightly Rust](https://doc.rust-lang.org/book/appendix-07-nightly-rust.html)；[Kubernetes releases](https://kubernetes.io/releases/)。
+- [Rust: How Rust is Made and Nightly Rust](https://doc.rust-lang.org/book/appendix-07-nightly-rust.html)。
 - [Semantic Versioning 2.0.0](https://semver.org/)；[Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)；[Release Please](https://github.com/googleapis/release-please)；[GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)。
 - 本地事实：本机 2026-12-30 21:47 只读核对 main、test.2 Release、README、REQ-024/041/043/052 与提交范围；未构建/发布/安装。
 
