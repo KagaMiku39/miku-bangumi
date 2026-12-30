@@ -28,8 +28,9 @@ try {
         $q.paused = @('REQ-015','REQ-028')
         Test-RelayCase paused015 '未批准' -snapshot $null
         $q.next = @('REQ-028')
+        Test-RelayCase paused028 '未批准' -snapshot $null
         $q.paused = @()
-        Test-RelayCase protected028 '未批准' -snapshot $null
+        Test-RelayCase resumed028 $null -snapshot $null
     } finally { $q = $savedQueue }
     Test-RelayCase same '账号' -peer 'A***'
     Test-RelayCase missing 'not exist|cannot find|不存在|找不到' -inputFile "$f.missing"
@@ -100,6 +101,12 @@ $fixture.next = @('REQ-059')
 Test-Route codex '^REQ-059 owner=codex'
 Test-Route codex '^STOP.*在途' @{branch='pc-b-codex-req-058'}
 Test-Route codex '^STOP.*在途' @{branch='pc-b-codex-req-028'}
+$fixture.next = @('REQ-028')
+Test-Route codex '^STOP.*冲突'
+$fixture.paused = @()
+Test-Route codex '^REQ-028 owner=codex'
+Test-Route codex '^STOP.*在途' @{branch='pc-b-codex-req-059'}
+Test-Route dsh '^STOP.*不能跳项' @{branch='pc-b-codex-req-028'}
 $fixture.next = @()
 $r.parallelWriters = $true
 Test-Route codex '^STOP.*策略'
