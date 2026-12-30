@@ -73,43 +73,98 @@ static partial class DesktopTests {
 
 partial class Desk {
     internal void ExerciseCollectionPreview(){
-        string[] names=["示例番剧 S01E01.mkv","示例番剧 S01E02.mkv","示例番剧 S02E01.mkv","示例番剧 OVA 01.mkv","未标号.mkv"];
+        ShowInTaskbar=false;Opacity=0;Show();
+        ClientSize=LogicalToDeviceUnits(new Size(930,620));
+        CalendarView();Application.DoEvents();
+        string[] names=["示例番剧 S01E01.mkv","示例番剧 S01E02.mkv","示例番剧 S02E01.mkv","示例番剧 OVA 01.mkv","未标号-"+new string('长',62)+".mkv"];
         string files=string.Concat(names.Select(n=>$"d6:lengthi100e4:pathl{Encoding.UTF8.GetByteCount(n)}:{n}ee"));
         var seed=Encoding.UTF8.GetBytes($"d4:infod5:filesl{files}e4:name6:sample12:piece lengthi100e6:pieces100:{new string('x',100)}ee");
-        TorrentGuard.Local(seed);
+        string hash=TorrentGuard.Local(seed).Hash;
         File.WriteAllBytes("sample.torrent",seed);
         state.Jobs["1-1"]=new("1-1","示例番剧",1,"示例","hash","folder");
         foreach(bool dark in new[]{false,true}){
             SetTheme(dark);
-            bool checkedPreview=false;
+            Application.DoEvents();
+            var keys=quarters.Concat(days.Values).ToArray();
+            DesktopTests.Check(keys.Length==13&&keys.All(key=>calendarPanel.ClientRectangle.Contains(key.Bounds)&&
+                keys.All(other=>key==other||!key.Bounds.IntersectsWith(other.Bounds)))&&
+                quarters.Max(q=>q.Bottom)<days.Values.Min(d=>d.Top)&&days.Values.Max(d=>d.Bottom)<calendarGrid.Top,
+                "separate season and weekday rows at minimum width");
+            using(var header=new Bitmap(calendarPanel.Width,calendarGrid.Top)){
+                calendarPanel.DrawToBitmap(header,new Rectangle(Point.Empty,header.Size));
+                header.Save(dark?"seasons-dark.png":"seasons-light.png");
+            }
+            bool checkedPreview=false,submitted=false;
+            int phase=0;
             using var timer=new System.Windows.Forms.Timer{Interval=120};
             long end=Environment.TickCount64+6000;
             timer.Tick+=(_,_)=>{
-                var dialog=Application.OpenForms.Cast<Form>().LastOrDefault(x=>x.Controls.OfType<CheckedListBox>().Any());
+                var dialog=Application.OpenForms.Cast<Form>().LastOrDefault(x=>x.Text=="添加磁链");
                 if(dialog==null)return;
-                var list=dialog.Controls.OfType<CheckedListBox>().Single();
+                var list=dialog.Controls.OfType<QueueList>().Single(c=>c.CheckBoxes);
+                if(dark&&phase<2&&Environment.TickCount64<end){
+                    var results=dialog.Controls.OfType<QueueList>().Single(c=>!c.CheckBoxes);
+                    if(phase==0){
+                        phase++;
+                        dialog.Controls.OfType<CollectionField>().Single(c=>c.Visible).Edit.Text="示例番剧";
+                        dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="搜索").PerformClick();
+                    }else if(results.SelectedItems.Count==1){
+                        phase++;
+                        using var shot=new Bitmap(dialog.Width,dialog.Height);
+                        dialog.DrawToBitmap(shot,dialog.ClientRectangle);
+                        shot.Save("search-dark.png",System.Drawing.Imaging.ImageFormat.Png);
+                        dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="查看选集").PerformClick();
+                    }
+                    return;
+                }
                 if(!list.Visible&&Environment.TickCount64<end)return;
                 timer.Stop();
                 try{
                     DesktopTests.Check(list.Visible&&list.Items.Count==5&&list.CheckedItems.Count==0,"batch preview starts unchecked");
                     SoftButton Button(string text)=>dialog.Controls.OfType<SoftButton>().Single(b=>b.Visible&&b.Text==text);
                     Button("只选缺集").PerformClick();
-                    DesktopTests.Check(list.CheckedItems.Count==2&&list.CheckedItems.Cast<string>().All(s=>!s.Contains("已有")&&!s.Contains("特典")),"select missing in both seasons");
+                    DesktopTests.Check(list.CheckedItems.Count==2&&list.CheckedItems.Cast<ListViewItem>().All(r=>r.SubItems[3].Text=="缺集"),"select missing in both seasons");
                     DesktopTests.Check(Button("添加下载  ·  2 集").Enabled,"selected count enables confirm");
+                    var field=dialog.Controls.OfType<CollectionField>().Single(c=>c.Edit.AccessibleName=="保存文件夹");
+                    DesktopTests.Check(field.Visible&&field.Edit.BorderStyle==BorderStyle.None&&
+                        field.ClientRectangle.Contains(field.Edit.Bounds)&&field.Top>list.Bottom&&list.Scrollable&&list.Columns.Count==4,
+                        "rounded native folder field and long-name scroll");
+                    field.Edit.Focus();
                     using var shot=new Bitmap(dialog.Width,dialog.Height);
                     dialog.DrawToBitmap(shot,dialog.ClientRectangle);
                     shot.Save(dark?"collection-dark.png":"collection-light.png",System.Drawing.Imaging.ImageFormat.Png);
                     Console.WriteLine($"preview dpi {dialog.DeviceDpi}");
+                    field.Edit.Text="CON";
+                    Button("添加下载  ·  2 集").PerformClick();
+                    DesktopTests.Check(dialog.Visible&&!Button("添加下载  ·  2 集").Enabled&&dialog.Controls.OfType<Label>().Any(c=>c.Text.Contains("有效的文件夹")),
+                        "invalid folder leaves preview open for retry");
+                    dialog.DrawToBitmap(shot,dialog.ClientRectangle);
+                    shot.Save(dark?"error-dark.png":"error-light.png",System.Drawing.Imaging.ImageFormat.Png);
+                    field.Edit.Text="示例番剧";
                     Button("全选").PerformClick();
                     DesktopTests.Check(list.CheckedItems.Count==5,"select all remains explicit");
                     Button("取消全选").PerformClick();
                     DesktopTests.Check(list.CheckedItems.Count==0&&!Button("选择剧集").Enabled,"clear selection disables confirm");
+                    list.Pick!(list.Items[0]);
+                    DesktopTests.Check(list.CheckedItems.Count==1,"row click toggles one item");
+                    if(dark){
+                        Button("只选缺集").PerformClick();
+                        Button("添加下载  ·  2 集").PerformClick();
+                        DesktopTests.Check(dialog.DialogResult==DialogResult.OK,"retry confirms selection");
+                    }
                     checkedPreview=true;
                 }finally{dialog.Close();}
             };
             timer.Start();
-            AddDownloadDialog(Path.GetFullPath("sample.torrent"));
-            DesktopTests.Check(checkedPreview&&state.Jobs.Count==1,"cancel preserves jobs");
+            if(!dark)AddDownloadDialog(Path.GetFullPath("sample.torrent"));
+            else{
+                byte[] rss=Encoding.UTF8.GetBytes($"<rss><channel><item><title>示例番剧 S01-S02 [01-12] [合集] [1080p]</title><infoHash>{hash}</infoHash><link>https://nyaa.si/download/777.torrent</link><size>3.1 GiB</size><seeders>12</seeders></item></channel></rss>");
+                ChooseCollection(null,(_,_)=>Task.FromResult(rss),(_,_)=>Task.FromResult(seed),
+                    (data,id,paths,match,name)=>submitted=data==seed&&id==hash&&match&&name=="示例番剧"&&
+                        paths.SequenceEqual(new[]{"sample/"+names[1],"sample/"+names[2]}));
+                DesktopTests.Check(submitted,"search to add passes exactly the missing files");
+            }
+            DesktopTests.Check(checkedPreview&&state.Jobs.Count==1,"isolated selection preserves jobs");
         }
     }
 }

@@ -308,22 +308,22 @@ partial class Desk {
             int U(int v)=>LogicalToDeviceUnits(v);
             int w=f.ClientSize.Width,h=f.ClientSize.Height;
             if(w<U(460)||h<U(180))return;
-            // One row, one size: the year stepper, the season cards and the
-            // weekday cards all sit on the same line at the same height, so
-            // no card in the row reads as larger than its neighbours.
-            const int rowTop=2,rowHeight=38;
-            previous.SetBounds(U(5),U(rowTop),U(29),U(rowHeight));
-            years.SetBounds(U(35),U(rowTop),U(57),U(rowHeight));
-            following.SetBounds(U(93),U(rowTop),U(29),U(rowHeight));
-            bool wrap=w<U(930);
-            int step=wrap?U(91):Math.Clamp((w-U(540))/5,U(80),U(99));
-            for(int i=0;i<4;i++)quarters[i].SetBounds(U(134)+i*step,U(rowTop),step-U(4),U(rowHeight));
-            int span=wrap?Math.Min(U(780),w-U(8)):Math.Min(U(660),w-U(155)-4*step);
-            int start=wrap?U(4):w-span-U(6);
-            int column=0;
-            foreach(var button in days.Values)
-                button.SetBounds(start+span*column++/9,U(wrap?49:rowTop),span/9-U(3),U(rowHeight));
-            int top=U(wrap?94:53);
+            int left=U(4),end=Math.Min(w-left,U(1080));
+            previous.SetBounds(left,U(5),U(34),U(38));
+            years.SetBounds(left+U(35),U(5),U(66),U(38));
+            following.SetBounds(left+U(102),U(5),U(34),U(38));
+            int start=left+U(152),span=end-start;
+            int seasonHeight=span<U(480)?U(54):U(44);
+            for(int i=0;i<4;i++){
+                int x=start+span*i/4;
+                quarters[i].SetBounds(x,U(2),start+span*(i+1)/4-x-U(6),seasonHeight);
+            }
+            int dayTop=seasonHeight+U(12),column=0;
+            foreach(var button in days.Values){
+                int x=left+(end-left)*column/9;
+                button.SetBounds(x,dayTop,left+(end-left)*++column/9-x-U(6),U(34));
+            }
+            int top=dayTop+U(44);
             grid.SetBounds(0,top,w,h-top-U(mikan?40:0));
             siteButton.SetBounds(w-U(141),h-U(36),U(132),U(35));
         }

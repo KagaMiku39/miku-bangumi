@@ -76,9 +76,12 @@ partial class Desk {
             SoftButton[] keys()=>((Panel)((ToolStripControlHost)seasonPopup!.Items[0]).Control).Controls.OfType<SoftButton>().ToArray();
             static bool On(SoftButton b)=>b.BackColor==mint&&b.ForeColor==accent;
             string[] labels=["冬季 1–3月","春季 4–6月","夏季 7–9月","秋季 10–12月"];
-            foreach(var group in new[]{keys(),calendarPanel.Controls.OfType<SoftButton>().ToArray()})
-                DesktopTests.Check(labels.All(label=>group.Count(b=>b.AccessibleName==label&&b.Text==label[..2])==1),
-                    "each season button announces its month range without changing the short title");
+            DesktopTests.Check(labels.All(label=>keys().Count(b=>b.AccessibleName==label&&b.Text==label[..2])==1),
+                "library season picker keeps its month range");
+            string[] starts=["冬季 一月","春季 四月","夏季 七月","秋季 十月"];
+            DesktopTests.Check(starts.SequenceEqual(quarters.Select(b=>b.AccessibleName))&&
+                quarters.Select(b=>b.Text).SequenceEqual(starts.Select(label=>label[..2])),
+                "calendar announces the season and its opening month in order");
             var all=keys().Single(b=>b.Text=="全部季度");
             DesktopTests.Check(On(all)&&all.AccessibleName?.Contains("月")!=true&&keys().Where(b=>b!=all).All(b=>!On(b)),
                 "expanded quarter picker marks 全部季度 when it is the active filter");
