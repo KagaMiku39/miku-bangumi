@@ -15,6 +15,7 @@ static class StreamingTests {
     internal static async Task<int> Main(string[] args){
         try{
             Pure();
+            WatchCases.Run();
             Targets();
             Labels();
             await HttpCases.Run();
