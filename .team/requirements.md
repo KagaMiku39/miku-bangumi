@@ -104,7 +104,7 @@ pc-b 在冻结提交运行 Release 八组隔离测试。SwitchRecovery 54、Feed
 当前 `Bilingual.cs` 的 `ConsiderBilingual` 取候选最大集号，`CurrentEdition` 也按基线和已有更新集过滤，检索、暂存和最终切换均需核查。自动管理的已完成任务可在独立目录暂存升级版，验证完整并可靠保存后切换播放映射，保留原版和进度。保护用户手选、主动忽略、本地文件及外部任务。验收覆盖同番第 11、12 集分组不一致、新旧同时命中、较早集迟发双语、同组弱源回退、暂停、重启去重及失败回滚。
 
 **2026-12-30 · PR #95 实现，合并以 GitHub 为准。** 开启升级后，自动追番与立即同步优先通过同集校验的 NYAA 简日 1080p。优先最新双语组，至少 5 种且没有低于速度下限的估计才给同组优先权，弱源允许回退。新增下载先处理，随后只对下载器已确认完成的 AutoFollow 回查，历史结果不用于新增。保留原文件和集键，手选、忽略、本地、外部、暂停及已暂存均保护。关开关可停止后续切换。
-隔离 Desktop 首轮 1745 项通过，含旧实现失败的 12→11 跨基线同组、弱源、迟发、暂停、重读状态、保存回滚及历史不补新集。Release 构建零警告零错误。复用现有 Group、Estimate、独占目录及状态备份，参考 [Sonarr](https://github.com/Sonarr/Sonarr/blob/develop/src/NzbDrone.Core/DecisionEngine/Specifications/UpgradableSpecification.cs) 的升级门槛与 [AutoBangumi](https://github.com/EstrellaXD/Auto_Bangumi) 规则解析，未复制外部代码。DSH 固定提交审查记录见 #95 与本机 .dsh/req015/。无界面变更，未部署或用真实资源测下载，REQ-043 外测证据仍不足。
+隔离 Desktop 首轮 1745 项通过，含旧实现失败的 12→11 跨基线同组、弱源、迟发、暂停、重读状态、保存回滚及历史不补新集。Release 构建零警告零错误。复用现有 Group、Estimate、独占目录及状态备份，参考 [Sonarr](https://github.com/Sonarr/Sonarr/blob/develop/src/NzbDrone.Core/DecisionEngine/Specifications/UpgradableSpecification.cs) 的升级门槛与 [AutoBangumi](https://github.com/EstrellaXD/Auto_Bangumi) 规则解析，未复制外部代码。DSH V4.1 Flash 只读复核 af9ee2f，采纳已占用候选仍需回查，统一过滤并补回归。复核 CanUpgrade 已在提交前检查开关、本地、外部及来源，KeptOriginal 为换源自动回退，非手选。最终提交审查记录见 #95 与本机 .dsh/req015/。无界面变更，未部署或用真实资源测下载，REQ-043 外测证据仍不足。
 
 ## REQ-016 12 集分组、正逆序和三层进度
 已实现待实机验证。D2:4–8，B22–24。834055f、d4f0505 提供起始集与方向、包内允许并发、包间有序。折叠默认全局，展开显示当前番与当前 12 集组。验证 13/24/46 集、缺集、暂停、重启和一次性任务，确认后组等待、三条进度分母清楚。逻辑分组与多文件合集分开处理。

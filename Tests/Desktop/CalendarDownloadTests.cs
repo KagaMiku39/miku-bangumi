@@ -280,6 +280,10 @@ partial class Desk{
         tasks[old11.Hash]=new(old11.Hash,"","stoppedUP",1,0,"",old11.Folder,0);
         UpgradeHistory([(sub1,[latest])],pauseRevision).GetAwaiter().GetResult();
         DesktopTests.Check(historyReads==1&&!state.Jobs.ContainsKey(old12.Key),"history lookup never adds missing episodes");
+        state.ExternalJobs[same.Hash]="fixture";
+        UpgradeHistory([(sub1,[same])],pauseRevision).GetAwaiter().GetResult();
+        DesktopTests.Check(historyReads==2&&UpgradeCandidate([same,other],"group")==other,"occupied dual triggers history lookup and alternative");
+        state.ExternalJobs.Remove(same.Hash);
         tasks.Remove(old11.Hash);LookupEpisodes=priorLookup;
         state.Jobs.Remove(old11.Key+"-dual");state.Jobs.Remove(old11.Key);state.Jobs.Remove(old12.Key);
         sub1.Baseline=baseline;state.Save();

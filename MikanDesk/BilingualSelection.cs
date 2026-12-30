@@ -22,12 +22,14 @@ partial class Desk {
     }
     DirectRelease FollowRelease(DirectSubscription sub,IEnumerable<DirectRelease> rows)=>
         (prefs.UpgradeBilingual?PreferredDual(rows,DualGroup(sub).Group):null)??BestDirectRelease(rows);
+    DirectRelease? UpgradeCandidate(IEnumerable<DirectRelease> rows,string group)=>
+        PreferredDual(rows.Where(r=>!DirectSwitchPolicy.Used(state,tasks.Values,r.Hash)&&!state.EditionBackups.ContainsKey(r.Hash)),group);
     void ConsiderBilingual(DirectSubscription sub,List<DirectRelease> rows,List<(DirectSubscription,DirectRelease)> pending){
         var (group,anchor)=DualGroup(sub);
         foreach(var episode in rows.GroupBy(r=>r.Episode).OrderByDescending(g=>g.Key)){
             string key=sub.Id+"-"+episode.Key;
             if(!state.Jobs.TryGetValue(key,out var old)||!CanUpgrade(sub,old)||state.Jobs.ContainsKey(EditionKey(key)))continue;
-            var pick=PreferredDual(episode.Where(r=>!DirectSwitchPolicy.Used(state,tasks.Values,r.Hash)),group);
+            var pick=UpgradeCandidate(episode,group);
             if(pick==null)continue;
             pending.Add((sub,pick));
             if(episode.Key>anchor&&DirectSpeeds.Group(pick.Title) is {Length:>0} chosen){
@@ -44,12 +46,13 @@ partial class Desk {
                 tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&t.progress>=1).ToArray();
             if(eligible.Length==0)continue;
             var merged=rows;
-            if(eligible.Any(j=>PreferredDual(rows.Where(r=>r.Episode==j.Episode),"")==null)){
+            if(eligible.Any(j=>UpgradeCandidate(rows.Where(r=>r.Episode==j.Episode),"")==null)){
                 try{merged=MergeReleases(rows.Concat((await LookupEpisodes(sub,0,true)).Rows));}
                 catch(Exception ex){Sync.Note("双语回查 · "+Sync.Explain(ex));}
             }
             if(revision!=pauseRevision)return 0;
-            ConsiderBilingual(sub,merged,pending);
+            var completed=eligible.Select(j=>j.Episode).ToHashSet();
+            ConsiderBilingual(sub,merged.Where(r=>completed.Contains(r.Episode)).ToList(),pending);
         }
         return await StageBilingual(pending);
     }
