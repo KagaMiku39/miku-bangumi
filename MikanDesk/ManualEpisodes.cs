@@ -103,7 +103,7 @@ partial class Desk {
         if(skipRemoved){manualSync=true;directFailed=false;Stats();}else UpdateDownloadControls();
         int added=0,failed=0,skipped=0,unavailable=0;
         var newHeads=new List<string>();
-        var upgrades=new List<(DirectSubscription,DirectRelease)>();
+        var upgrades=new List<(DirectSubscription,List<DirectRelease>)>();
         string note="",gapNote="";
         try{
             await foreach(var (sub,result) in SearchManual(ids,single,all||choose,skipRemoved,prepared)){
@@ -123,13 +123,13 @@ partial class Desk {
                 }
                 bool Exists(int ep)=>state.Jobs.ContainsKey(id+"-"+ep);
                 var choices=skipRemoved&&!all&&!choose
-                    ?SyncChoices(sub,rows,BestDirectRelease,prefs.LatestOnly.Contains(id),Exists)
+                    ?SyncChoices(sub,rows,g=>FollowRelease(sub,g),prefs.LatestOnly.Contains(id),Exists)
                     :ManualChoices(sub,rows,BestDirectRelease,!all&&!choose,skipRemoved,Exists);
+                if(syncCheck)upgrades.Add((sub,rows));
                 if(skipRemoved&&rows.Max(r=>r.Episode)<sub.Baseline){
                     if(error.Length>0){failed++;note=error;}else{unavailable++;note="暂未找到最新集";}
                     continue;
                 }
-                if(skipRemoved&&choices.Count==0)ConsiderBilingual(sub,rows,upgrades);
                 int[] gaps=[];
                 if(all){
                     int known=state.Jobs.Values.Where(j=>IdOf(j.Key)==id).Select(j=>j.Episode).DefaultIfEmpty().Max();
@@ -177,7 +177,7 @@ partial class Desk {
             }else status.Text=failed>0?$"{failed} 部未添加 · "+(ids.Length==1?note:"请稍后重试"):unavailable>0?(ids.Length==1?note:$"{unavailable} 部暂无可下载的剧集"):skipped==ids.Length&&skipRemoved?"追番已是最新":note.Length>0?note:"没有可添加的剧集";
             if(skipRemoved){
                 await PrioritizeSync(newHeads);
-                int staged=await StageBilingual(upgrades);
+                int staged=await UpgradeHistory(upgrades,revision);
                 if(staged>0)status.Text=$"正在下载 {staged} 个简日双语版 · 保留原版"+(failed>0?$" · {failed} 部失败":"");
                 directFailed=failed>0;
                 NotifyUpdates(CountUpdates(beforeSync!));

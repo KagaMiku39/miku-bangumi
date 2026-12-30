@@ -239,7 +239,7 @@ partial class Desk {
             checkingSubscriptions=true;directFailed=false;Stats();
             var beforeSync=state.Jobs.Keys.ToHashSet();
             var addedHeads=new List<string>();
-            var upgrades=new List<(DirectSubscription,DirectRelease)>();
+            var upgrades=new List<(DirectSubscription,List<DirectRelease>)>();
             // Overlap at most three independent reads, commit in follow order.
             // Baseline initialization and all queue mutations stay serialized.
             async Task<SearchResult> ReadDue(DirectSubscription entry){
@@ -289,7 +289,7 @@ partial class Desk {
                             sub.LastError=error;
                             Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");
                         }else sub.LastError="";
-                        var chosen=ChooseEpisodes(rows,BestDirectRelease,sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
+                        var chosen=ChooseEpisodes(rows,g=>FollowRelease(sub,g),sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
                         // Targeted first-episode repair for the opted-in show
                         // that was followed after episode 1 had already aired.
                         // The other episodes keep their original sync boundary.
@@ -301,7 +301,7 @@ partial class Desk {
                         // Never walk backwards if the index is partial or the latest episode was removed.
                         if(chosen.Count==0&&sub.IncludeCurrent&&sub.Baseline>0&&
                             !state.Jobs.Values.Any(j=>IdOf(j.Key)==sub.Id&&j.Episode>=sub.Baseline))
-                            chosen=ManualChoices(sub,rows,BestDirectRelease,true,true,ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep));
+                            chosen=ManualChoices(sub,rows,g=>FollowRelease(sub,g),true,true,ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep));
                         chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
                         bool added=false;
                         if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
@@ -319,7 +319,7 @@ partial class Desk {
                             // not silently undone by the next timer sync.
                             if(repairFirst&&state.Jobs.ContainsKey(sub.Id+"-1"))sub.Dismissed.Add(1);
                         }
-                        else if(chosen.Count==0&&!DirectPlanStore.Data.Active)ConsiderBilingual(sub,rows,upgrades);
+                        upgrades.Add((sub,rows));
                         if(added){ScheduleExtras(sub.Id,rows.Max(r=>r.Episode));state.Save();Render();}
                     }catch(Exception ex){
                         sub.LastError=Sync.Explain(ex);
@@ -330,7 +330,7 @@ partial class Desk {
             DirectStore.Save();
             if(Interrupted())return;
             await PrioritizeSync(addedHeads);
-            await StageBilingual(upgrades);
+            await UpgradeHistory(upgrades,revision);
             NotifyUpdates(CountUpdates(beforeSync));
         }catch(Exception ex){directFailed=true;Sync.Note("直接订阅 · "+Sync.Explain(ex));}
         finally{
