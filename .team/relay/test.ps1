@@ -21,6 +21,16 @@ try {
     'name = "米库追番"', 'status = "PAUSED"' | Set-Content $f
     Test-RelayCase normal $null
     Test-RelayCase queue $null -snapshot $null
+    $savedQueue = $q
+    try {
+        $q = '{"status":"ready","last_device":"pc-b","legacy":[],"next":["REQ-015","REQ-011"],"paused":["REQ-028"]}' | ConvertFrom-Json
+        Test-RelayCase resumed015 $null -snapshot $null
+        $q.paused = @('REQ-015','REQ-028')
+        Test-RelayCase paused015 '未批准' -snapshot $null
+        $q.next = @('REQ-028')
+        $q.paused = @()
+        Test-RelayCase protected028 '未批准' -snapshot $null
+    } finally { $q = $savedQueue }
     Test-RelayCase same '账号' -peer 'A***'
     Test-RelayCase missing 'not exist|cannot find|不存在|找不到' -inputFile "$f.missing"
     Test-RelayCase stale 'main' -remote 'old'
@@ -76,6 +86,12 @@ Test-Route minimax '^REQ-014 owner=minimax' @{branch='pc-a-minimax-req-014'}
 Test-Route codex '^STOP.*不能跳项' @{branch='pc-a-minimax-req-014'}
 $fixture.next = @('REQ-014','REQ-014')
 Test-Route codex '^STOP.*冲突'
+$fixture.next = @('REQ-015','REQ-011')
+$fixture.paused = @('REQ-028')
+Test-Route codex '^REQ-015 owner=codex'
+Test-Route codex '^STOP.*在途' @{branch='pc-b-codex-req-011'}
+$fixture.next = @('REQ-011')
+Test-Route codex '^REQ-011 owner=codex'
 $fixture.next = @('REQ-004')
 Test-Route codex '^REQ-004 owner=codex'
 $fixture.next = @()

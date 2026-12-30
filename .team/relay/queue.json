@@ -2,9 +2,11 @@
   "status": "ready",
   "last_device": "pc-b",
   "legacy": [],
-  "next": [],
-  "paused": [
+  "next": [
     "REQ-015",
+    "REQ-011"
+  ],
+  "paused": [
     "REQ-028"
   ]
 }
