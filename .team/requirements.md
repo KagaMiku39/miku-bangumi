@@ -537,7 +537,7 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 
 1. 在 GitHub Releases 发布一个从当前已验收 main 构建、可直接下载使用的 **Wizard 安装包**：主程序自包含、内置 qBittorrent 5.3.1、包含安装向导与可选组件；提供版本/构建提交/大小/SHA-256/包含与未包含需求/安装步骤/已知限制/回退方法，并回读 Release 资产验证。不得用旧 `v0.4.12-test.1` 或历史归档包冒充最新可用 Wizard；旧资产保持不动，除非用户明确要求替换。
 2. 把本地可执行的“待实机/待验收”项推进为真实验收：本机 DeepSeek（DSH）主测 + MiniMax-M4 辅助 UI/交互审查；构造本地极端/暴力样例，并使用现实存在的公开片源与站点请求；以实际观察、日志、截图和回执为证据，不把隔离单测、台账自述或“待实机”当作实机通过。
-3. 先调研 GitHub 开源项目、国外开源动画/媒体站点与真实项目站点，形成测试思路，再按矩阵实际执行；可调用本机 Agent 做独立只读测试或审查。
+3. 先调研 GitHub 开源项目、国外开源动画/媒体站点与真实项目站点，形成测试思路，再按矩阵实际执行；可调用本机 Agent 做独立只读测试或审查。**极端/暴力样例的类别、边界和预期必须来自 GitHub 开源项目的测试用例、Issue、安全公告/漏洞报告与真实站点结构，逐条附出处链接、项目/版本和借鉴点，不得凭主观臆造。** 调研范围包括但不限于 qBittorrent、Sonarr/Radarr/Prowlarr、AutoBangumi、ani-rss、Animeko、Kazumi、Jellyfin、yt-dlp、7-Zip，以及 Nyaa、Mikan/蜜柑、AnimeGarden、Yuc.wiki、Bangumi、AniList/MyAnimeList/AniDB 等真实站点。
 
 **范围与约束**
 
