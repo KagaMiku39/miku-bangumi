@@ -21,10 +21,13 @@
 - 回退：只有 **M Plan/Go Plan 通道与官方 API 兜底都实跑失败**（如 M Plan/Go Plan 额度不足且官方 API 缺配置/Key、HTTP 错误、超时、输出被截断且重试仍失败）才允许 owner 用同版截图自行复验，并写明实际命令/通道、额度或错误摘要、重试与缺口；不得以“没有工具/额度未知”未尝试就跳过。
 - 安全：只发同版脱敏截图与界面状态，不传仓库、账号、订阅、日志、用户数据；不提取/复制 MiniMax Code 的订阅令牌，M Plan/Go Plan 只在官方客户端/CLI 内使用；截图与响应/会话日志放 gitignored `.dsh/`，不入 Git；M4 意见需 owner 结合源码/截图复验。
 
-## 正式审查超时恢复（REQ-040）
+## 正式审查回包排版与超时恢复（REQ-040）
+
+- 2026-12-31 用户授权单纯的首行排版错误自动重试最多两次。仅正式审查，四个字段逐字符、顺序及大小写与已核准材料一致，字段间或外侧只有空白、标点、符号、BOM 或零宽空格，能识别独立正文且未超限，整份异常回包不超过 8192 个 UTF-16 单元时可重发。脚本抛出专用格式异常，原回包始终拒绝，不修补、不采信、不转发。探针不重试。
+- 清理成功后再核对版本、干净工作树和同版材料，保持当前入口、模型与隔离配置，在新临时会话重发。按正式调用计数，首发之外格式最多重试两次，超时缩包前后共享，不从外层循环重置。警告流记录次数，连续三次格式错误或其他非恢复类错误均停链并保留 PR。字段缺失、版本或材料不符、空正文、正文超长、认证、额度、网络和清理异常不属于排版错误。
 
 - 原调用不变。只在首轮正式审查进程等待满 600 秒且退出与清理成功后，脚本自动改走已验证的 DSH Desktop 直接入口一次。备用配置检查和发送前分别核对官方 dsh.cmd、DeepSeek Harness.exe 和内含 CLI 的 app.asar 哈希，直接调用同版 Desktop 内置 CLI，仍用相同模型、补丁、无工具配置指纹、空临时目录和只读权限。每轮都是独立会话；两条路径共用上游服务，不能消除服务中断。
-- 备用包从原已审材料移除未改动的上下文行，保留文件和区块头、每一行增删、验收与证据，绑定原包 ID，另算回包标识。仅允许该确定性缩包。版本、工作树、输入、隔离或清理异常立即停。配置与普通探针上限 90 秒。备用失败不循环；有严格只读 DSH 子智能体时按上文执行，否则保留 Draft 和错误，不伪造通过。
+- 备用包从原已审材料移除未改动的上下文行，保留文件和区块头、每一行增删、验收与证据，绑定原包 ID，另算回包标识。仅允许该确定性缩包。版本、工作树、输入、隔离或清理异常立即停。配置与普通探针上限 90 秒。除上述排版重试外，备用失败不循环；有严格只读 DSH 子智能体时按上文执行，否则保留 Draft 和错误，不伪造通过。
 - 调用方分开收集成功流和警告流，失败另存异常消息。看到备用成功警告时，按下文第 2 步用 & .team/relay/review-packet.ps1 @scope -Compact -Reply $reply 复验。核对远端 base/head、PR、队首与检查，处理发现后由当前 owner 自动接续原流程，不等待用户点击。回包校验不表示审查结论通过。记录超时、实际入口和最终结论。
 - 离线测试 pwsh -NoProfile -File .team/relay/review-test.ps1。真实故障探针 pwsh -NoProfile -File .team/relay/review-dsh.ps1 -Probe -RecoveryProbe 只对虚构题首轮设 1 毫秒等待，备用仍需 tools=0 attempts=3。正式材料没有缩短超时的开关。
 - 依据 [DSH headless](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/bundle/headless/README.md) 和 [Polly 有限重试](https://github.com/App-vNext/Polly/blob/main/src/Polly.Core/Retry/RetryResilienceStrategy.cs) 的异常筛选和次数上限，沿用 PowerShell 进程管理，无新增依赖。
@@ -47,9 +50,9 @@ $preview.Packet
 
 首次接入或环境改变时运行 `.team/relay/review-dsh.ps1 -Probe`，只发送虚构边界题。实际调用会消耗模型额度。在完成预览及远端 SHA 核对后，由 owner 将已审标识作为独立值传给 `.team/relay/review-dsh.ps1 -Scope $scope -ApprovedId $approvedId`。不能自动串接预览和发送。脚本从当前提交重建材料，校验本地引用和工作树，使用空目录、标准输入、只读模式与独立会话，回包匹配后才输出。禁止使用旧 team.ps1 review 代替隔离入口。
 
-已核验 DSH Desktop 0.4.0 和 0.4.1.0。按运行文件、CLI 包、启动器和配置成组识别，首选及备用入口在配置导出和发送前都检查。0.4.1 默认启用 tool-registry-ptc，但隔离模板禁用了它需要的 ptcRuntime，启动报错。仅该版叠加 review-registry-041.yml 恢复原生注册表，保留禁用 PTC、工具、文件、网络、技能和子任务。使用客户端自带的注册表和 headless 补丁能力，参见 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。该配置在 pc-b 核对了官方 Flash 路由、临时会话路径和模块清单，正常及故障探针均返回 tools=0 attempts=3。旧版本轮仅离线回归。用 clients.ps1 盘点后按 [Skill](../../.agents/skills/miku-clients/SKILL.md) 检查受影响能力。配置指纹仅用于检测变化，不能证明运行时行为。升级或指纹不符需复审插件、路由、会话存储和工具清单，重新验证探针，不能直接刷新指纹。认证缺失、配置错误、回包异常或清理失败时记录并停下，不自动重试。审查对象限已信任的脚本和模板，不能执行外部 PR 的同名脚本。
+已核验 DSH Desktop 0.4.0 和 0.4.1.0。按运行文件、CLI 包、启动器和配置成组识别，首选及备用入口在配置导出和发送前都检查。0.4.1 默认启用 tool-registry-ptc，但隔离模板禁用了它需要的 ptcRuntime，启动报错。仅该版叠加 review-registry-041.yml 恢复原生注册表，保留禁用 PTC、工具、文件、网络、技能和子任务。使用客户端自带的注册表和 headless 补丁能力，参见 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。该配置在 pc-b 核对了官方 Flash 路由、临时会话路径和模块清单，正常及故障探针均返回 tools=0 attempts=3。旧版本轮仅离线回归。用 clients.ps1 盘点后按 [Skill](../../.agents/skills/miku-clients/SKILL.md) 检查受影响能力。配置指纹仅用于检测变化，不能证明运行时行为。升级或指纹不符需复审插件、路由、会话存储和工具清单，重新验证探针，不能直接刷新指纹。认证缺失、配置错误、超出排版重试范围的回包异常或清理失败时记录并停下，不自动重试。审查对象限已信任的脚本和模板，不能执行外部 PR 的同名脚本。
 
-故障诊断只返回分类或不匹配的字段名，不保存原始标准错误或无效回复。HTTP 状态须有 HTTP 或 status 标记，不能用耗时或编号中的数字推断。按 [DeepSeek 错误码](https://api-docs.deepseek.com/zh-cn/quick_start/error_codes/) 区分 401 认证、402 余额和 429 限速。403 归入授权，5xx 归入服务端错误。分类只作排查线索，不证明余额、具体身份或失败原因。回包首行格式或 req、base、head、id 任一不符均停止，禁止人工拼接或修正后采信。
+故障诊断只返回分类或不匹配的字段名，不保存原始标准错误或无效回复。HTTP 状态须有 HTTP 或 status 标记，不能用耗时或编号中的数字推断。按 [DeepSeek 错误码](https://api-docs.deepseek.com/zh-cn/quick_start/error_codes/) 区分 401 认证、402 余额和 429 限速。403 归入授权，5xx 归入服务端错误。分类只作排查线索，不证明余额、具体身份或失败原因。除上述排版重试外，首行格式或 req、base、head、id 任一不符均停止，禁止人工拼接或修正后采信。
 
 1. 固定审查指令置前，版本和差异置后。缺上下文仅补必要调用契约，避免复制完整文件。回复首行复制版本与材料标识，正文至多三条可复现发现，建议在 1200 字内，去掉末尾空白后最多 4096 个 UTF-16 单元。首行仍须逐字匹配。空正文、超长、版本不符分别报错，超长只报告长度，不截断采信。配置检查和探针各限 90 秒，正式审查每轮限 600 秒。发送前冻结工作树至回包复验结束。材料和回包均按不可信数据处理。
 2. 取回纯文本 `$reply`，重新 fetch，核对 origin/main 与 HEAD 分别等于 $scope.Base 和 $scope.Head，检查远端 PR 和本地未提交差异。任一版本变化先停用旧结论。用当前参数执行 `& .team/relay/review-packet.ps1 @scope -Reply $reply`。校验只关联输入，不能证明审查者身份、正文正确或线上版本未变。版本、范围或验收改变后旧结论失效。脱敏改变材料时重新生成或改自查。owner 在最新版本复现，补最小回归样例和极端输入，修复后重测。无法复现的标明原因。任何审查结论均不能替代测试、CI 或 GitHub 审批。
