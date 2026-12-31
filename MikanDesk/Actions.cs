@@ -88,15 +88,17 @@ partial class Desk{
                 if(!File.Exists(file)){status.Text="本地视频文件已不存在，请重新扫描下载目录。";return false;}
                 Launch(file);return true;
             }
+            if(clip?.Hash!=hash)clip=null;
             var main=clip?.Hash==hash&&clip.MainVideo!=null?clip:state.Jobs.Values.FirstOrDefault(j=>j.Hash==hash&&j.MainVideo!=null);
             tasks.TryGetValue(hash,out var t);
+            if(t?.state is "error" or "missingFiles"){status.Text="任务异常，请在下载列表检查文件和任务状态。";return false;}
             if(main!=null&&(t==null||t.progress>=1)&&MainReady(main)){Launch(Path.GetFullPath(Path.Combine(main.Folder,main.MainVideo!)));return true;}
             if(t==null||t.progress<1){
                 // REQ-042: an unfinished owned qB task may enter same-machine
                 // streaming; the player receives a loopback URL, never the
                 // preallocated file itself.
                 if(clip?.MainVideo!=null){status.Text="补充片段需等待下载完成后再播放。";return false;}
-                var job=clip??state.Jobs.Values.FirstOrDefault(j=>j.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
+                var job=clip==null?state.Jobs.Values.FirstOrDefault(j=>j.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase)):state.Jobs.GetValueOrDefault(clip.Key);
                 var option=StreamOption(job,t,StreamPlayerReady());
                 if(!option.Allowed){status.Text=option.Hint;return false;}
                 var started=await Streams.Begin(hash,job!.Folder);

@@ -5,6 +5,7 @@ partial class Desk {
         if(job.Hash!=ep.Hash||ep.Job==null||!Same(job.Folder,ep.Job.Folder))
             return new("已更新","任务已更新，请重新打开选集。");
         var t=tasks.GetValueOrDefault(ep.Hash);
+        if(!job.Local&&t?.state is ("error" or "missingFiles"))return new("任务异常","请在下载列表检查文件和任务状态。");
         if(job.Local||t?.progress>=1||t==null&&MainReady(ep.Job))
             return new("可播放","点击播放已下载的视频。",true,true);
         return StreamOption(job,t,playerReady);

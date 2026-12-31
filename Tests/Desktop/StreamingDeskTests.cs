@@ -222,7 +222,25 @@ partial class Desk {
             }));
             desk.SelectEpisodes(true,false,[ep.Id,second.Id],[ep,second]);
             DesktopTests.Check(desk.Streams.Has(hash)&&qb.Adds==0&&qb.Starts==0&&qb.Stops==0,"REQ-060 multiple shows stream the same task without changing pause intent");
-            var arm=desk.Play(hash);StreamPump(arm);
+            desk.BeginInvoke((Action)(()=>{
+                var f=desk.OwnedForms.Single(d=>d.Text=="选集播放");
+                var buttons=f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().ToArray();
+                buttons[0].Focus();
+                desk.tasks[hash]=qb.Row() with{state="error"};
+                StreamPump(desk.Streams.TickAsync(desk.tasks));
+                StreamPump(Task.Delay(1200));
+                bool Reason()=>f.Controls.OfType<Label>().Any(l=>l.Text.Contains("已退出边看")&&l.Text.Contains("检查"));
+                DesktopTests.Check(Reason(),"REQ-060 live failure preserves stream exit and action");
+                buttons[1].Focus();buttons[0].Focus();
+                DesktopTests.Check(Reason(),"REQ-060 returning to failed episode restores its own reason");
+                f.Close();
+            }));
+            desk.Playback([ep,..siblings]);
+            desk.tasks[hash]=qb.Row();
+            desk.tasks[hash]=qb.Row() with{progress=1,state="missingFiles"};
+            DesktopTests.Check(!desk.EpisodeOption(ep,true).Allowed,"REQ-060 missing files override stale completion");
+            desk.tasks[hash]=qb.Row();
+            var arm=desk.Play(hash,other);StreamPump(arm);
             DesktopTests.Check(arm.GetAwaiter().GetResult()&&qb.Seq&&qb.First&&desk.Streams.Has(hash),"REQ-042 session armed before the exit test");
             var exitWatch=Stopwatch.StartNew();
             // DoEvents above uninstalls WindowsFormsSynchronizationContext; install

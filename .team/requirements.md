@@ -895,6 +895,7 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - 按 [libtorrent RC_2_0 顺序与部分分片测试](https://github.com/arvidn/libtorrent/blob/RC_2_0/test/test_piece_picker.cpp)、[qB #10420 两项独立策略](https://github.com/qbittorrent/qBittorrent/issues/10420)、[qB 5.0 分片状态接口](https://github.com/qbittorrent/qBittorrent/blob/release-5.0.0/src/webui/api/torrentscontroller.cpp) 验证仅放行已校验范围、独立恢复策略。沿用当前网络，[蜜柑](https://mikanani.me/) 及 [Classic RSS](https://mikanani.me/RSS/Classic) HTTP 200，解析 100 条含 enclosure 的元数据，无公网媒体下载。
 - 任务树 .dsh/red.log 旧版失败，picker.log 和 desktop3.log 覆盖同一任务三入口、暂停竞争、连点、重开、缓冲中完成、状态原因及退出，桌面使用隔离假 qB 和播放器回调。build3.log Release 0 警告错误。lab531.log、lab2.log 为真实内置 5.3.1 副本、5.3.2 独立 profile，各 135 项通过。回环限速种源 16+8 MiB 合成 MKV，分别在 10.278/10.261 秒开始供流，13.329/13.233 秒完成，HTTP 读取零停顿，双文件完整且策略恢复。未触碰用户任务、未部署，未测个人片源及 PotPlayer/VLC 解码首帧。
 - MCode CLI 0.9.3 订阅未列 M4，官方 API MiniMax-M4 high。设计 0 图 128/4989 tokens，采用两行状态、焦点提示和原位刷新。168 DPI 初审、复审、终审各 3 图，输入/输出 4916/4909、4938/3540、5032/5333，余额未知。采纳当前项描边和下载进度列名，列表与网格独立处理 Enter，键盘实测覆盖四类受阻项。终审未见裁剪遮挡，保留列表整数与详情一位小数。日志 design.log、visual.log、visual2.log、visual3.log。DSH 按最终提交分三包独立只读复核选集、播放逻辑及绘制与测试，日志 dsh0.log 至 dsh2.log，实际回包及合并以 PR 为准。
+- DSH 首轮 1920e43 的任务错误提示丢失在 red2.log 复现，改为按任务保留原因和下一步，补回切、错误集记录和进度 100% 但文件缺失用例。暂停保持拒绝新开播，已有会话仍可等数据。分包未含的状态赋值在 Dialogs.cs，已用窗口断言复验。修订后截图与终审哈希一致。最终构建、桌面和只读复审见 build4.log、desktop4.log、final*.log 及 PR。
 
 ## REQ-061 加载和搜索响应速度
 

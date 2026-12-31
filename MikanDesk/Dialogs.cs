@@ -208,21 +208,24 @@ partial class Desk{
         var detail=Say(f,"",222,332,500,30);
         var hint=Say(f,"",222,364,500,36);
         Episode current=first;
-        string? failure=null;
+        var failures=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        string Hint(Episode ep,PlayOption option){
+            if(!failures.TryGetValue(ep.Hash,out var reason))return option.Hint;
+            return option.Allowed?reason:reason+" · "+option.Hint;
+        }
         void StreamEnded(string hash,string reason){
-            if(!f.IsDisposed&&current.Hash==hash)failure=reason;
+            if(!f.IsDisposed)failures[hash]=reason;
         }
         bool opening=false;
         spec.AutoEllipsis=detail.AutoEllipsis=true;
         void Describe(Episode ep){
-            if(current!=ep)failure=null;
             current=ep;
             foreach(SoftButton b in grid.Controls){
                 bool show=ReferenceEquals(b.Tag,ep);
                 if(b.ShowingDetails==show)continue;
                 b.ShowingDetails=show;b.Invalidate();
             }
-            hint.Text=failure??EpisodeOption(ep,playerReady).Hint;
+            hint.Text=Hint(ep,EpisodeOption(ep,playerReady));
             var source=tasks.GetValueOrDefault(ep.Hash)?.name;
             var labels=PlaybackInfo(ep,source);
             spec.Text=labels.Main;detail.Text=labels.Detail;
@@ -233,9 +236,9 @@ partial class Desk{
             btn.Enter+=(_,_)=>Describe(ep);
             btn.Click+=async (_,_)=>{
                 if(opening)return;
-                failure=null;
                 Describe(ep);
                 if(!EpisodeOption(ep,playerReady).Allowed)return;
+                failures.Remove(ep.Hash);
                 opening=true;
                 hint.Text="正在检查播放条件…";
                 try{
@@ -243,7 +246,7 @@ partial class Desk{
                         if(f.Tag is SoftButton previous){previous.BackColor=mint;previous.ForeColor=accent;}
                         f.Tag=btn;btn.BackColor=aqua;btn.ForeColor=Color.White;
                     }
-                    else if(!f.IsDisposed&&current==ep)failure=status.Text;
+                    else if(!f.IsDisposed)failures[ep.Hash]=status.Text;
                 }finally{opening=false;if(!f.IsDisposed)RefreshPlayback();}
             };
             grid.Controls.Add(btn);
@@ -255,7 +258,8 @@ partial class Desk{
                 var option=EpisodeOption((Episode)b.Tag!,playerReady);
                 if(option.Complete)done++;
                 else if(option.Allowed)streamable++;
-                b.AccessibleDescription=option.Hint;
+                if(option.Complete&&b.EpisodeStatus!="可播放")failures.Remove(((Episode)b.Tag!).Hash);
+                b.AccessibleDescription=Hint((Episode)b.Tag!,option);
                 if(b.EpisodeStatus==option.Label)continue;
                 b.EpisodeStatus=option.Label;
                 b.AccessibleName=b.Text+" "+option.Label;
@@ -266,9 +270,7 @@ partial class Desk{
                 b.Invalidate();
             }
             summary.Text=$"共 {eps.Count} 项  ·  可播放 {done}  ·  边下边看 {streamable}";
-            var selected=EpisodeOption(current,playerReady);
-            if(!selected.Allowed)failure=null;
-            if(!opening)hint.Text=failure??selected.Hint;
+            if(!opening)hint.Text=Hint(current,EpisodeOption(current,playerReady));
         }
         using var refresh=new System.Windows.Forms.Timer{Interval=1000};
         refresh.Tick+=(_,_)=>RefreshPlayback();
