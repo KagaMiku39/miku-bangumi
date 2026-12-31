@@ -8,8 +8,9 @@ partial class Desk {
     const string ExplicitRangeStart=@"(?:"+LabeledEpisode+@"(?:v\d)?(?:\s*[話话集回])?|(?<!\d)"+NumberWithUnit+@")";
     const string RangeStart=@"(?:"+ExplicitRangeStart+@"|(?<!\d)(?!1080(?:\s+[-–]|[-–]\s+))"+BareRangeNumber+@"(?:v\d)?)";
     const string FourDigitListItem=@"(?:\b(?:ep?|episode)\s*|第\s*|(?<!\d)(?!1080))1[0-8]\d{2}(?:v\d)?[話话集回]?";
-    const string EpisodeEnd=@"(?!\d|[pi]|\.\d|[\s._-]*(?:fps|bit[s]?|k|[km]?hz|ch|[kmg]b(?:ps)?|[kmg]bps|p|i)\b)";
+    const string EpisodeEnd=@"(?!\d|[pi]|\.\d|(?:ch|[kmg]b)\b|[\s._-]*(?:fps|bits?|k|[km]?hz|(?-i:ch)|[kmg]bps|p|i)\b)";
     static readonly Regex BatchMarker=new(@"(?i)(?<![a-z])(?:batch|complete)(?![a-z])|合[集輯]|全集|(?:全|共|合[计計]|[总總][计計]?)\s*\d+\s*[話话集回]|"+
+        @"(?<!\d)\d{1,3}\s*[-~～–至]\s*\d{1,3}(?!\d|[pi])|"+
         FourDigitListItem+@"(?:\s*[,，+、&]\s*|\s+)"+FourDigitListItem+EpisodeEnd+"|"+
         RangeStart+
         @"\s*[-~～–至]\s*(?:(?:ep?|episode|第)\s*\d{1,4}(?!\d|[pi])|"+NumberWithUnit+@")|"+
