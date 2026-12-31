@@ -55,6 +55,24 @@ partial class Desk{
         if(!result.Launched)throw new IOException();
         return Task.FromResult<string?>(kind.ToString());
     }
+    readonly record struct PlayOption(string Label,string Hint,bool Allowed=false,bool Complete=false);
+    PlayOption StreamOption(Job? job,Transfer? t,bool playerReady){
+        if(job!=null&&state.ExternalJobs.ContainsKey(job.Hash))return new("外部任务","外部任务不支持边下边看，请在对应客户端查看。");
+        if(t==null)return new("待载入","下载任务尚未载入，请稍后重试或检查下载列表。");
+        if(job==null||job.Local||!Own(job,t))return new("待检查","任务目录或归属不符，请检查下载列表。");
+        if(job.MainVideo!=null||job.ExtraLabel!=null||job.Origin is JobOrigin.Supplement or JobOrigin.Bilingual)
+            return new("待完成","补充片段或双语候选不支持边下边看，请下载完成后播放。");
+        if(state.Replaced.ContainsKey(job.Key)||state.DirectSwitches.GetValueOrDefault(job.Key)?.Pending()==true)
+            return new("换源中","换源期间不支持边下边看，请换源结束后重新选集。");
+        if(Paused)return new("已暂停","已全部暂停，请先点「继续全部」再边下边看。");
+        if(Stopped(t))return new("已暂停","请先在下载列表继续该任务。");
+        if(t.state is "error" or "missingFiles")return new("任务异常","请在下载列表检查文件和任务状态。");
+        if(t.state is "metaDL" or "forcedMetaDL")return new("等元数据","正在获取文件信息，请稍后再试。");
+        if(!playerReady)return new("播放器","当前播放器不能可靠播放本机地址，请安装并选择 PotPlayer 或 VLC。");
+        var label=streams?.Label(job.Hash)??"边下边看";
+        return new(label,$"{label} · 已下载 {t.progress:P1} · "+(label=="边下边看"?"点击检查分片并缓冲":"可在下载列表退出边看"),true);
+    }
+    bool StreamPlayerReady()=>prefs.Player!="System"&&(testing||Host.CanStream(prefs.Player));
     internal Action<string>? PreviewPlayback=null;
     async Task<bool> Play(string hash,Job? clip=null){
         void Launch(string path){
@@ -76,20 +94,10 @@ partial class Desk{
                 // REQ-042: an unfinished owned qB task may enter same-machine
                 // streaming; the player receives a loopback URL, never the
                 // preallocated file itself.
-                if(t==null){status.Text="下载任务尚未载入，暂时不能边下边看。";return false;}
-                if(clip?.MainVideo!=null){status.Text="补充片段需等待下载完成后再播放。";return false;}
                 var job=state.Jobs.Values.FirstOrDefault(j=>j.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
-                if(job==null||job.Local||!Own(job,t)||state.ExternalJobs.ContainsKey(t.hash)||job.MainVideo!=null||
-                    job.ExtraLabel!=null||job.Origin is JobOrigin.Supplement or JobOrigin.Bilingual||
-                    state.Replaced.ContainsKey(job.Key)||
-                    state.DirectSwitches.GetValueOrDefault(job.Key)?.Pending()==true){
-                    status.Text="该任务不支持边下边看，将继续普通下载，完成后可播放。";return false;
-                }
-                if(Paused&&!Streams.Has(hash)){status.Text="已全部暂停，请先点「继续全部」再边下边看。";return false;}
-                if(prefs.Player=="System"||(!testing&&!Host.CanStream(prefs.Player))){
-                    status.Text="当前播放器不能可靠播放边下边看的本机地址，将继续普通下载，完成后可播放。";return false;
-                }
-                var started=await Streams.Begin(hash,job.Folder);
+                var option=StreamOption(job,t,StreamPlayerReady());
+                if(!option.Allowed){status.Text=option.Hint;return false;}
+                var started=await Streams.Begin(hash,job!.Folder);
                 status.Text=started.Message;
                 nextView=DateTime.MinValue;Render();
                 return started.Started;

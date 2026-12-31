@@ -181,6 +181,10 @@ static partial class DesktopTests {
         Check(Host.ChooseRoot().EndsWith("Anime")&&Path.IsPathFullyQualified(Host.ChooseRoot()),"new Windows profile");
         File.WriteAllText("library.path",Path.Combine(root,"测试 路径","Anime"));
         Host.Configure();
+        if(args is ["--stream-picker"]){
+            Desk.ExerciseStreamingDesk();
+            return;
+        }
         if(args is ["--subtitle-speech",var audio,var subtitles]){
             var frames=Timing.Speech(audio,default);
             var voice=Timing.VoiceFit(frames,File.ReadAllBytes(subtitles),default);

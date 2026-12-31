@@ -778,6 +778,7 @@ sealed class StreamCoordinator : IDisposable {
             catch(Exception ex)when(StreamErrors.Transient(ex)){return new StreamStart(false,"暂时无法读取下载任务，请稍后再试。");}
             if(t==null)return new StreamStart(false,"未找到当前下载任务，不能边下边看，将继续普通下载。");
             if(t.progress>=1)return new StreamStart(false,"该集已完成，可直接播放。");
+            if(t.state is "stoppedDL" or "pausedDL")return new StreamStart(false,"已暂停，请先在下载列表继续该任务。");
             if(t.state is "metaDL" or "forcedMetaDL")return new StreamStart(false,"任务尚未取得文件信息，请稍后重试。");
             if(t.state is "error" or "missingFiles")return new StreamStart(false,"当前任务异常，无法边下边看，将继续普通下载。");
             if(!Path.TrimEndingDirectorySeparator(Path.GetFullPath(t.save_path)).Equals(Path.TrimEndingDirectorySeparator(folder),StringComparison.OrdinalIgnoreCase))

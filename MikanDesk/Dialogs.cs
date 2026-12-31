@@ -84,8 +84,17 @@ partial class Desk{
         if(working)return;
         if(!play&&busy){status.Text="正在同步，结束后可选择下载。播放不受影响。";return;}
         if(play&&ids.Length==1){Playback(eps);return;}
-        bool wasWorking=working;working=true;
+        bool wasWorking=working;working=!play;
         try{SelectEpisodes(play,whole,ids,eps);}finally{working=wasWorking;}
+    }
+    PlayOption EpisodeOption(Episode ep,bool playerReady){
+        if(!state.Jobs.TryGetValue(ep.Key,out var job))
+            return new("待下载","请先在「选集下载」中选择这集。");
+        if(job.Hash!=ep.Hash||ep.Job==null)return new("已更新","任务已更新，请重新打开选集。");
+        var t=tasks.GetValueOrDefault(ep.Hash);
+        if(job.Local||t?.progress>=1||t==null&&MainReady(ep.Job))
+            return new("可播放","点击播放已下载的视频。",true,true);
+        return StreamOption(job,t,playerReady);
     }
     void SelectEpisodes(bool play,bool whole,string[] ids,List<Episode> eps){
         using var f=Dialog(play?"播放":"选集下载",780,play?508:548);
@@ -102,7 +111,7 @@ partial class Desk{
         var rules=eps.GroupBy(x=>x.Id).ToDictionary(g=>g.Key,g=>new EpisodeRule(g.Max(x=>x.Number),prefs.LatestOnly.Contains(g.Key),prefs.Follow(g.Key)));
         bool Locked(Episode e)=>e.Job!=null?(Paused||rules[e.Id].Latest):rules[e.Id].Latest&&e.Number<rules[e.Id].Last;
         bool batch=false;
-        void Count(){if(!batch)tally.Text=play?"双击已完成的剧集播放":$"已勾选 {list.CheckedItems.Count} / {eps.Count} 集";}
+        void Count(){if(!batch)tally.Text=play?"双击或按 Enter 播放":$"已勾选 {list.CheckedItems.Count} / {eps.Count} 集";}
         void Mark(bool value){
             batch=true;list.BeginUpdate();
             foreach(ListViewItem row in list.Items)if(!Locked((Episode)row.Tag!))row.Checked=value;
@@ -118,14 +127,36 @@ partial class Desk{
             row.Checked=!row.Checked;
         };
         list.ItemChecked+=(_,_)=>Count();
-        list.KeyDown+=(_,e)=>{if(e.Control&&e.KeyCode==Keys.A){if(play){foreach(ListViewItem row in list.Items)row.Selected=true;}else Mark(true);e.SuppressKeyPress=true;}};
+        list.KeyDown+=(_,e)=>{if(e.Control&&e.KeyCode==Keys.A){if(!play)Mark(true);e.SuppressKeyPress=true;}};
         Count();
         int bottom=play?450:490;
         // Scope changes only the rules being edited. Other titles keep their own values.
+        using var refresh=new System.Windows.Forms.Timer{Interval=1000};
         if(play){
-            // Local videos have no queue task; they are ready exactly like the
-            // single-show playback list treats them, so this picker must agree.
-            void Pick(){if(list.SelectedItems.Count>0&&list.SelectedItems[0].Tag is Episode x){if(x.Job?.Local==true||tasks.GetValueOrDefault(x.Hash)?.progress>=1){f.Tag=x;f.DialogResult=DialogResult.OK;}else MessageBox.Show(f,"这集还未下载完成。");}}
+            list.MultiSelect=false;
+            bool playerReady=StreamPlayerReady();
+            var hint=Say(f,"选择一集查看播放条件。",24,409,732,32);
+            Episode? SelectedEpisode()=>list.SelectedItems.Count==1?list.SelectedItems[0].Tag as Episode:null;
+            void UpdateRows(){
+                foreach(ListViewItem row in list.Items){
+                    var ep=(Episode)row.Tag!;
+                    var option=EpisodeOption(ep,playerReady);
+                    string value=option.Label;
+                    if(!option.Complete&&tasks.TryGetValue(ep.Hash,out var task))value+=$" {task.progress:P0}";
+                    if(row.SubItems[2].Text!=value)row.SubItems[2].Text=value;
+                }
+                if(SelectedEpisode() is {} selected)hint.Text=EpisodeOption(selected,playerReady).Hint;
+            }
+            void Pick(){
+                if(SelectedEpisode() is not {} x)return;
+                var option=EpisodeOption(x,playerReady);
+                if(!option.Allowed){hint.Text=option.Hint;return;}
+                f.Tag=x;f.DialogResult=DialogResult.OK;
+            }
+            list.SelectedIndexChanged+=(_,_)=>hint.Text=SelectedEpisode() is {} ep?EpisodeOption(ep,playerReady).Hint:"请选择一集。";
+            list.KeyDown+=(_,e)=>{if(e.KeyCode is Keys.Enter or Keys.Space){e.SuppressKeyPress=true;Pick();}};
+            refresh.Tick+=(_,_)=>UpdateRows();
+            UpdateRows();refresh.Start();
             list.DoubleClick+=(_,_)=>Pick();Command(f,"播放所选",598,450,157,Pick,true);
         }else{
             var scope=Put(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="追更设置适用番剧"},24,412,296,32);
@@ -173,13 +204,13 @@ partial class Desk{
         }
         Command(f,"取消",370,bottom,98,f.Close);
         ScaleDialog(f);
-        list.HandleCreated+=(_,_)=>FitList(list,233,60,108);
-        list.ClientSizeChanged+=(_,_)=>FitList(list,233,60,108);
-        f.Shown+=(_,_)=>FitList(list,233,60,108);
+        list.HandleCreated+=(_,_)=>FitList(list,233,60,play?148:108);
+        list.ClientSizeChanged+=(_,_)=>FitList(list,233,60,play?148:108);
+        f.Shown+=(_,_)=>FitList(list,233,60,play?148:108);
         if(testing)f.Opacity=0;
         var result=f.ShowDialog(this);
         if(result!=DialogResult.OK)return;
-        if(play){if(f.Tag is Episode x)_=Play(x.Hash);return;}
+        if(play){if(f.Tag is Episode x)_=Play(x.Hash,x.Job);return;}
         var keys=list.CheckedItems.Cast<ListViewItem>().Select(i=>((Episode)i.Tag!).Key).ToHashSet();
         if(Paused){
             SavePlan(eps,keys,rules);
@@ -200,45 +231,80 @@ partial class Desk{
         eps=items.OrderBy(e=>ExtraOrder(e.Job?.ExtraLabel)).ThenBy(e=>e.Number).ThenBy(e=>e.Job?.ExtraLabel).ToList();
         Put(f,new CoverCard{Cover=covers.GetValueOrDefault(first.Id)},22,24,177,249);
         Say(f,first.Name,22,280,181,80,true);
-        int done=eps.Count(e=>e.Job?.Local==true||MainReady(e.Job)||tasks.GetValueOrDefault(e.Hash)?.progress>=1);
-        Say(f,$"共 {eps.Count} 项  ·  {done} 项可播放",222,20,365,35,true);
+        var summary=Say(f,"",222,20,500,35,true);
+        bool playerReady=StreamPlayerReady();
         
         var latest=Put(f,new SwitchBox{Text="只追最新集",Checked=prefs.LatestOnly.Contains(first.Id),Enabled=!busy},22,369,195,32);
         latest.CheckedChanged+=(_,_)=>SetLatest(first.Id,latest.Checked);
-        var grid=Put(f,new ShelfPanel(),222,70,500,251);
-        var spec=Say(f,"",222,329,500,32,true);
-        var detail=Say(f,"",222,363,500,30);
+        var grid=Put(f,new ShelfPanel(),222,62,500,234);
+        var spec=Say(f,"",222,300,500,32,true);
+        var detail=Say(f,"",222,332,500,30);
+        var hint=Say(f,"",222,364,500,36);
+        Episode current=first;
+        string? failure=null;
+        bool opening=false;
         spec.AutoEllipsis=detail.AutoEllipsis=true;
         void Describe(Episode ep){
+            if(current!=ep)failure=null;
+            current=ep;
+            hint.Text=failure??EpisodeOption(ep,playerReady).Hint;
             var source=tasks.GetValueOrDefault(ep.Hash)?.name;
             var labels=PlaybackInfo(ep,source);
             spec.Text=labels.Main;detail.Text=labels.Detail;
         }
         Describe(eps.LastOrDefault(e=>e.Job?.Local==true||tasks.GetValueOrDefault(e.Hash)?.progress>=1)??first);
         foreach(var ep in eps){
-            bool ready=ep.Job?.Local==true||MainReady(ep.Job)||tasks.GetValueOrDefault(ep.Hash) is {progress:>=1};
-            var btn=new SoftButton{Text=ep.Job?.ExtraLabel??$"第 {ep.Number:00} 集",Tag=ep,Size=new(86,40),Margin=new Padding(4),Enabled=ready,BackColor=mint,ForeColor=accent};
+            var btn=new SoftButton{Text=ep.Job?.ExtraLabel??$"第 {ep.Number:00} 集",Tag=ep,Size=new(86,48),Margin=new Padding(4),BackColor=mint,ForeColor=accent};
             btn.MouseEnter+=(_,_)=>Describe(ep);
             btn.Enter+=(_,_)=>Describe(ep);
             btn.Click+=async (_,_)=>{
-                if(!btn.Enabled)return;
+                if(opening)return;
+                failure=null;
                 Describe(ep);
-                btn.Enabled=false;
+                if(!EpisodeOption(ep,playerReady).Allowed)return;
+                opening=true;
+                hint.Text="正在检查播放条件…";
                 try{
                     if(await Play(ep.Hash,ep.Job)&&!f.IsDisposed){
                         if(f.Tag is SoftButton previous){previous.BackColor=mint;previous.ForeColor=accent;}
                         f.Tag=btn;btn.BackColor=aqua;btn.ForeColor=Color.White;
                     }
-                }finally{if(!btn.IsDisposed)btn.Enabled=true;}
+                    else if(!f.IsDisposed&&current==ep)failure=status.Text;
+                }finally{opening=false;if(!f.IsDisposed)RefreshPlayback();}
+
             };
             grid.Controls.Add(btn);
         }
+        void RefreshPlayback(){
+            int done=0,streamable=0;
+            foreach(SoftButton b in grid.Controls){
+                var option=EpisodeOption((Episode)b.Tag!,playerReady);
+                if(option.Complete)done++;
+                else if(option.Allowed)streamable++;
+                if(b.EpisodeStatus==option.Label)continue;
+                b.EpisodeStatus=option.Label;
+                b.AccessibleName=b.Text+" "+option.Label;
+                b.AccessibleDescription=option.Hint;
+                if(!option.Allowed||f.Tag!=b){
+                    b.BackColor=option.Allowed?mint:soft;
+                    b.ForeColor=option.Allowed?accent:muted;
+                }
+                b.Invalidate();
+            }
+            summary.Text=$"共 {eps.Count} 项  ·  可播放 {done}  ·  边下边看 {streamable}";
+            var selected=EpisodeOption(current,playerReady);
+            if(!selected.Allowed||selected.Complete)failure=null;
+            if(!opening)hint.Text=failure??selected.Hint;
+        }
+        using var refresh=new System.Windows.Forms.Timer{Interval=1000};
+        refresh.Tick+=(_,_)=>RefreshPlayback();
+        RefreshPlayback();refresh.Start();
         Command(f,"打开目录",22,410,174,()=>Open(eps.Select(x=>x.Job?.Folder).FirstOrDefault(Directory.Exists)??Host.Root));
         SubtitleButton(f,222,410);
         Command(f,"选集下载",472,410,124,()=>f.DialogResult=DialogResult.Retry,true);
         Command(f,"关闭",609,410,109,f.Close);
         ScaleDialog(f);
-        f.Shown+=(_,_)=>{foreach(Control b in grid.Controls){b.Size=new(f.LogicalToDeviceUnits(86),f.LogicalToDeviceUnits(40));b.Margin=new Padding(f.LogicalToDeviceUnits(4));}};
+        f.Shown+=(_,_)=>{foreach(Control b in grid.Controls){b.Size=new(f.LogicalToDeviceUnits(86),f.LogicalToDeviceUnits(48));b.Margin=new Padding(f.LogicalToDeviceUnits(4));}};
         if(testing)f.Opacity=0;
         var r=f.ShowDialog(this);
         if(r==DialogResult.Retry){
