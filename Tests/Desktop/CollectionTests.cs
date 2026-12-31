@@ -3,6 +3,16 @@ using System.Text;
 
 static partial class DesktopTests {
     internal static async Task CollectionCases(){
+        var manual=new Job("2000000000-1","[风铃] 示例番剧",1,"原发布标题",new string('b',40),"folder",Origin:JobOrigin.ManualMagnet);
+        var selected=new TorrentFile(1,"片名/示例番剧 - 24.mkv",100,1,1);
+        var extra=new TorrentFile(2,"片名/示例番剧 - 12.5.mkv",125,1,1);
+        Check(Desk.DisplaySeries(manual)=="示例番剧"&&Desk.DisplaySeries(manual with{Name="[原名]"})=="[原名]","display group removed without empty title");
+        Check(Desk.WithManualFiles(manual,[selected,extra with{priority=0}]) is {Size:100,SelectedEpisode:"24"} one&&
+            one.FileName==selected.name&&one.Folder==manual.Folder&&one.Title==manual.Title&&one.Key==manual.Key,"selected completed file keeps old identity");
+        Check(Desk.WithManualFiles(manual,[selected,extra]) is {Size:225,FileName:"",SelectedEpisode:"合集",ManualVideos:{Length:2}},"batch stores selected videos without fake primary file");
+        foreach(var bad in new[]{selected with{progress=.99},selected with{size=0},selected with{name="../fake.mkv"},selected with{name="C:/a.mp4"}})
+            Check(Desk.WithManualFiles(manual,[bad])==null,"ignore incomplete or unsafe completion "+bad.name);
+        Check(Desk.WithManualFiles(manual,[selected,selected])==null&&Desk.WithManualFiles(manual with{FileName="other.mkv"},[selected])==null,"no duplicate or conflicting completion");
         const string title="约会大作战";
         var first=new AliasIndex("1",title);
         var second=new AliasIndex("2",title+" 第二季");

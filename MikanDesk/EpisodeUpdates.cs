@@ -15,7 +15,11 @@ partial class Desk {
         if(job.ExtraLabel!=null)return job.ExtraLabel;
         if(job.Origin!=JobOrigin.ManualMagnet)return job.Episode.ToString("00");
         if(job.SelectedEpisode is not (null or "—" or "特典"))return job.SelectedEpisode;
-        if(job.FileName.Length>0)return SelectionNumber([job.FileName]);
+        if(job.FileName.Length>0){
+            string label=SelectionNumber([job.FileName]);
+            if(label!="—")return label;
+        }
+        if(job.SelectedEpisode=="—")return HalfNumber(job.Name+".mkv")??"—";
         if(job.SelectedEpisode=="特典")return "特典";
         if(!job.Title.EndsWith(" · 1 集",StringComparison.Ordinal))return "合集";
         return SelectionNumber([job.Name+".mkv"]);
@@ -24,7 +28,11 @@ partial class Desk {
         if(job.Origin!=JobOrigin.ManualMagnet)return job.Name;
         // Keep the original release in Title and never rename the save folder.
         var rest=System.Text.RegularExpressions.Regex.Replace(job.Name,@"^\s*[\[【][^\]】]{1,72}[\]】][\s_]*","");
-        return rest.Length>0&&char.IsLetterOrDigit(rest[0])?rest:job.Name;
+        if(rest.Length==0||!char.IsLetterOrDigit(rest[0]))rest=job.Name;
+        var suffix=System.Text.RegularExpressions.Regex.Match(rest,@"\s+-\s+(?<n>[0-9]{1,4}(?:\.5)?)(?:v\d)?(?:\s*[\[(【].*)?$");
+        if(suffix.Success&&suffix.Index>0&&suffix.Groups["n"].Value.TrimStart('0')==EpisodeNumber(job).TrimStart('0'))
+            return rest[..suffix.Index];
+        return rest;
     }
     static string EpisodeCaption(Job job){
         string number=EpisodeNumber(job);

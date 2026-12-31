@@ -290,7 +290,7 @@ partial class Desk:Form{
             try{await streams.TickAsync(tasks);}catch(Exception ex)when(CleanupError(ex)){Sync.Note("边下边看刷新 · "+Sync.Explain(ex));}
         }
         RefreshJobView(sampled,unrestricted);
-        if(sampled&&!busy&&!working){_=MatchFinished();_=CommitBilingual();_=FillExtras();}
+        if(sampled&&!busy&&!working){_=RecordManualCompletion();_=MatchFinished();_=CommitBilingual();_=FillExtras();}
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
     void RefreshJobView(bool sampled,bool? unrestricted=false,bool deferSwitch=false){
