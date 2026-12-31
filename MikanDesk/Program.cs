@@ -88,7 +88,8 @@ partial class Desk:Form{
             prefs.AutoSync&&(Linked||DirectStore.All.Count>0);
         pause.Text=changingPause?(resuming?"继续中":"暂停中"):Paused?"继续全部":"全部暂停";
         pause.Symbol=Paused?"\uE768":"\uE769";
-        pause.Danger=!Paused;
+        pause.BackColor=Paused?aqua:soft;
+        pause.ForeColor=Paused?Color.White:ink;
         pause.Enabled=!strict&&!changingPause&&(Paused?!working:canPause);
         pause.AccessibleName=pause.Text;
         pause.AccessibleDescription=strict?StrictHint:changingPause||Paused&&working?"正在处理任务，请稍候。":
@@ -152,7 +153,6 @@ partial class Desk:Form{
         var garden=Btn("资源站",830,18,87,()=>SourceBrowser(this),icon:"\uE774");
         var settings=Btn("设置",924,18,72,Settings,false,"\uE713");
         garden.AccessibleName="资源站";settings.AccessibleName="设置";
-        pause.BackColor=aqua;pause.ForeColor=Color.White;
         Place(status,213,570,486,27);status.Font=small;
         Place(elapsed,710,570,80,27);elapsed.Font=small;
         status.Text=Linked?"正在同步…":"";

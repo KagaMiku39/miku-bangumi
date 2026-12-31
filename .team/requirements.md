@@ -1008,7 +1008,10 @@ MCode 0.9.3 订阅未列 M4，额度未知，官方 API MiniMax-M4 high 设计 0
 
 ## REQ-072 清空列表与空态操作安全
 
-2026-12-31 REQ-052 实测反馈，待复验。P2 待复核。核实有内容时确认、取消及范围，空列表禁用无效动作，区分暂停与清空风险。修正空态引导位置和下载计划命名。
+2026-12-31 pc-b Codex，P2，[#145](https://github.com/KagaMiku39/miku-bangumi/pull/145)。[实测 #106](https://github.com/KagaMiku39/miku-bangumi/issues/106) 空列表仍能清空，全部暂停比清空更醒目。基线 1b30aad 空态断言失败。按可见任务数禁用清空，零命中先清筛选，非空无选择仍作用全部，明确无障碍说明。暂停用普通色，继续全部保留主色。追番引导只在入口可见时按按钮名指路，统一「下载计划」。未改文件、下载引擎和确认逻辑。
+
+- Windows 隔离 WinForms 96/168 DPI，dotnet run --project Tests/Desktop -- --clear-ui 96dpi 和默认缩放全量 1971 项通过。参考 [Fluent UI Dialog master 测试](https://github.com/microsoft/fluentui/blob/master/packages/react-components/react-dialog/library/src/components/Dialog/Dialog.test.tsx) 按触发动作核对对话框，沿用本库 8 部各 6 集样例。实网 [蜜柑首页](https://mikanani.me/) 返回 192 个番剧链接，仅查元数据。空列表、零命中、恢复、暂停可用、筛出 6 项清空含隐藏 42 项、单选 1 项、取消和默认保留文件、异常清理保护无关文件均通过。首次提前创建窗体干扰异步测试，已移至 UI 段。路径夹具对临时根长度敏感，沿用上项 D 盘独立同长度目录，未改断言。未部署，未进行代理专项，REQ-043 整包门槛未达。
+- 本机 .dsh/req072/ 下 red.log、96final.log、full5.log。MCode CLI 0.9.3 实查订阅 OAuth 未列 M4，回退官方 API MiniMax-M4 high，余额未知。design.log 0 图 115/3554 tokens，采纳按钮名与范围提示，最小窗布局通过，未重排。visual.log 4 图 9351/5308，首轮跨步骤误配，补暂停断言和确认前截图。paired.log 4 图 7038/5286，复核范围、风险层级、无遮挡，不阻断，弹窗单独截图未覆盖背景。DSH 固定版本复核与合并状态见 PR。
 
 ## REQ-073 安装更新卸载的动作与保留边界
 

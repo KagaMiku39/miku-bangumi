@@ -104,7 +104,7 @@ static partial class DesktopTests {
 
     [STAThread]
     static void Main(string[] args){
-        if(args is ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
+        if(args is ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
             Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -190,6 +190,11 @@ static partial class DesktopTests {
             var voice=Timing.VoiceFit(frames,File.ReadAllBytes(subtitles),default);
             Console.WriteLine($"Speech frames {frames.Length}, fit {voice}");
             Check(voice is {Reliable:true}&&Math.Abs(voice.ShiftMs-160+2000)<=300,"speech fixture delayed by two seconds");
+            return;
+        }
+        if(args is ["--clear-ui"] or ["--clear-ui","96dpi"]){
+            using var probe=new Desk(false,true);
+            probe.CheckClearUI();
             return;
         }
         if(args is ["--subtitle-ui"] or ["--subtitle-ui","96dpi"]){
@@ -608,6 +613,7 @@ static partial class DesktopTests {
         var bothQueuedTasks=bothQueued.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,state="queuedDL",progress=0,priority=30});
         Check(RecentEpisodes.Candidates(bothQueued,bothQueuedTasks,(_,_)=>true,12,today).SequenceEqual(["11-2"]),
             "two queued episodes still promote only the newest one");
+        using(var clearProbe=new Desk(false,true))clearProbe.CheckClearUI();
         Sync.Note("token=TEST_SECRET&x");
         Check(!File.ReadAllText("同步记录.txt").Contains("TEST_SECRET"),"redacted log");
         var state=State.Read();
@@ -1502,6 +1508,7 @@ partial class Desk{
         DesktopTests.Check(MarkedJobs().Length==6&&MarkedJobs().All(j=>j.Name=="春日来信"),"select all respects title filter");
         Key(Keys.Escape);
         DesktopTests.Check(search.Text==""&&MarkedJobs().Length==6,"first escape only clears search");
+        DesktopTests.Check(jobActions[2].Enabled,"pause is enabled for the active selected episode");
         Snapshot("downloads");
         Key(Keys.Escape);
         DesktopTests.Check(MarkedJobs().Length==0&&jobActions[0].Text=="清空列表","second escape clears selection and labels global action");
@@ -1523,10 +1530,43 @@ partial class Desk{
             var operation=ClearCompletedDownloads();
             DesktopTests.Check(operation.IsCompletedSuccessfully&&state.Jobs.Count==count&&!working,"cancel preserves downloads without engine calls");
         }
-        search.Text="春日";CancelDelete(true);
-        ToggleJob(jobs.Items[0]);CancelDelete(false);
+        search.Text="春日";
+        DesktopTests.Check(visibleJobCount==6&&MarkedJobs().Length==0&&jobActions[0].Enabled,"six visible and none selected before global clear");
+        Snapshot("before-clear");
+        CancelDelete(true);
+        ToggleJob(jobs.Items[0]);
+        DesktopTests.Check(MarkedJobs().Length==1&&jobActions[0].Text=="删除所选","one selected before deletion");
+        Snapshot("before-delete");
+        CancelDelete(false);
         Key(Keys.Escape);Key(Keys.Escape);
         Switch(true);Hide();
+    }
+
+    internal void CheckClearUI(){
+        ShowInTaskbar=false;Opacity=0;Show();Switch(false);Application.DoEvents();
+        void Capture(string name){
+            using var image=new Bitmap(Width,Height);
+            DrawToBitmap(image,new Rectangle(0,0,Width,Height));
+            image.Save(name+".png",ImageFormat.Png);
+        }
+        Capture("empty-downloads");
+        DesktopTests.Check(state.Jobs.Count==0&&!jobActions[0].Enabled&&!selectJobs.Enabled&&
+            !jobActions[1].Enabled&&!jobActions[2].Enabled&&jobActions[7].Enabled,"empty list disables only unavailable task actions");
+        Switch(true);
+        var hint=shelf.Controls.OfType<Label>().Single().Text;
+        DesktopTests.Check(hint.Contains("去新番表追番")&&hint.Contains(planButton.Text)&&!hint.Contains("下方")&&
+            shelf.Controls.OfType<SoftButton>().Any(b=>b.Visible&&b.Text=="去新番表追番"),"empty guide matches visible controls");
+        Capture("empty-shelf");
+        Switch(false);
+        var series=new Series("8011","0","春日来信");
+        state.Jobs["8011-1"]=new("8011-1",series.Name,1,"剧集 1",1.ToString("x40"),state.FolderFor(series));
+        Render();
+        DesktopTests.Check(jobActions[0].Enabled&&!pause.Danger,"clear available and pause reversible");
+        search.Text="无匹配";
+        DesktopTests.Check(!jobActions[0].Enabled&&state.Jobs.Count==1,"zero search results protect hidden tasks");
+        search.Clear();
+        DesktopTests.Check(jobActions[0].Enabled,"clearing filter restores action");
+        Hide();
     }
 
     void ExerciseEpisodePlan(){

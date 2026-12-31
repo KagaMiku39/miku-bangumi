@@ -222,7 +222,7 @@ partial class Desk {
         }
     }
     string EmptyShelf(){
-        if(!Linked&&state.Jobs.Count==0&&DirectStore.All.Count==0)return "还没有追番。点击下方按钮打开新番表，右键封面即可追番；\n最新集和后续更新会自动下载，想补旧集可用「计划下载」。";
+        if(ShowOnboarding())return "点击「去新番表追番」，右键封面即可追番。\n新集会自动下载，补旧集可用「下载计划」。";
         if(shelfSeason!=0||shelfDay>=0){
             if(prefs.MikanEnabled&&readingSchedule)return "正在读取蜜柑排期…";
             if(prefs.MikanEnabled&&scheduleError!="")return scheduleError;
