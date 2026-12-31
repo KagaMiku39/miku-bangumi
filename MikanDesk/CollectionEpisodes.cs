@@ -5,7 +5,7 @@ partial class Desk {
     const string BareRangeNumber=@"(?:\d{1,3}|1[0-8]\d{2})";
     const string NumberWithUnit=@"\d{1,4}(?:v\d)?\s*[話话集回]";
     const string RangeSuffix=@"(?:v\d)?(?:\s*[話话集回])?";
-    static readonly Regex BatchMarker=new(@"(?i)(?<![a-z])(?:batch|complete)(?![a-z])|合[集輯]|全集|全\s*\d+\s*[話话集回]|"+
+    static readonly Regex BatchMarker=new(@"(?i)(?<![a-z])(?:batch|complete)(?![a-z])|合[集輯]|全集|(?:全|共|合[计計]|[总總][计計]?)\s*\d+\s*[話话集回]|"+
         @"(?:(?:\b(?:ep?|episode)|第)\s*\d{1,4}|(?<!\d)(?!1080)"+BareRangeNumber+@")"+RangeSuffix+
         @"\s*[-~～–至]\s*(?:(?:ep?|episode|第)\s*\d{1,4}(?!\d|[pi])|"+NumberWithUnit+@")|"+
         // A spaced dash can introduce a resolution or year. Keep compact ranges like 1079-1080.
@@ -24,7 +24,7 @@ partial class Desk {
         if(BatchMarker.IsMatch(rest))return true;
         if(!SeasonMarker.IsMatch(title))return false;
         // Explicit episode labels disambiguate E1080. Bare four-digit numbers can be years or resolution tags.
-        return !Regex.IsMatch(rest,@"(?i)(?<!\d)"+NumberWithUnit+@"|(?:(?:\b(?:ep?|episode)|第)\s*\d{1,4}|[-–\[【\s](?:\d{1,3}|(?!1080)1[0-8]\d{2}))(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
+        return !Regex.IsMatch(rest,@"(?i)(?<!\w)"+NumberWithUnit+@"|(?:(?:\b(?:ep?|episode)|第)\s*\d{1,4}|[-–\[【\s](?:\d{1,3}|(?!1080)1[0-8]\d{2}))(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
     }
     internal static bool BatchMatches(AliasIndex index,byte[] rss)=>Collections(rss).Any(row=>{
         var stem=MetaGroup.Replace(row.Title," ");
