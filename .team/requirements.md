@@ -951,7 +951,11 @@ MCode CLI 0.9.3 订阅 OAuth 未列 M4，额度未知。官方 API https://api.m
 
 ## REQ-067 暂停后速度残留和恢复等待
 
-2026-12-31 REQ-052 实测反馈，待复验。P2。T07 暂停仍显示旧速度，继续后约两分钟几乎无进度。核对重启、暂停前采样与 qB 实际进度，行、侧栏和底栏一致，区分等待与实际下载，不以慢源判定故障。
+2026-12-31 REQ-052 实测反馈，已复验。P2。T07 暂停仍显示旧速度，继续后约两分钟几乎无进度。核对重启、暂停前采样与 qB 实际进度，行、侧栏和底栏一致，区分等待与实际下载，不以慢源判定故障。
+
+2026-12-31 pc-b Windows .NET 10 [PR #134](https://github.com/KagaMiku39/miku-bangumi/pull/134)。复现 T07 旧速率，暂停隐藏数字，继续后未见新增数据时标等待，分开全局和单独暂停，保留手动停下的任务。仅更新显示和重置旧均速采样，不改文件、任务或网络配置。参考 [qB #18993](https://github.com/qbittorrent/qBittorrent/issues/18993) 和 [libtorrent RC_2_0 暂停测试](https://github.com/arvidn/libtorrent/blob/RC_2_0/simulation/test_pause.cpp) 区分会话与单项。独立 profile、32 MiB 随机 WebSeed，5.3.1/5.3.2 暂停仍报 downloading，继续首帧 192533/208090 B/s，约两秒后新增字节，重启继续。5.3.1 模拟断供 120 秒后自动恢复，134 秒达 39%，重启达 45%。未确认原慢源原因。实网[蜜柑 RSS](https://mikanani.me/RSS/Classic) 200、100 条，仅元数据。未部署。
+
+MCode 0.9.3 OAuth 无 M4，额度未知，官方 API MiniMax-M4 high 设计 0 图 277/9397，采纳隐藏旧速率。最小窗亮暗四图 8814/7871，采纳暂停来源、底栏提示、缩窗后原生滚动条三项。168 DPI 旧版 WS_HSCROLL 检查失败，改在原生缩放完成后调整列宽。复审四图 8859/4833 无阻断，保留“单独暂停”强调继续后不会启动。规范根 .dsh/req067/ 下 design.log、visual.log、visual2.log、red-scroll.log、real.log、real532.log、slow.log、check5.log、full5.log。DSH 初次首行格式异常停链，用户已授权重新复核。 暂停专项 51、全量桌面 1940 通过。
 
 ## REQ-068 手动磁链集号、标题和完成记录
 

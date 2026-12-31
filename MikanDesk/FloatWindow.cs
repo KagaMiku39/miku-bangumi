@@ -444,7 +444,7 @@ sealed partial class FloatWindow : Form {
         total=Math.Max(0,total);done=Math.Clamp(done,0,total);
         var next=Limit(progress);
         var list=downloading?.Select(item=>item with{Progress=Limit(item.Progress)}).ToArray()??[];
-        string rate=Speed(bytesPerSecond);
+        string rate=bytesPerSecond==0&&done<total?"—":Speed(bytesPerSecond);
         if(Visible&&!dragging&&!morphing&&card!=ConstrainCard(card)){Trace("stats-constrain");Arrange();}
         if(activity==status&&this.done==done&&this.total==total&&rate==speed&&fraction==next&&active.SequenceEqual(list)&&packBar==pack&&seriesBar==series)return;
         bool resize=!mini&&expanded&&list.Length!=active.Length;

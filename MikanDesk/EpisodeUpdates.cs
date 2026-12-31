@@ -120,7 +120,8 @@ partial class Desk {
         if(owned.Any(t=>t.state is "error" or "missingFiles"))return "下载失败";
         if(syncing)return "正在同步";
         if(failed)return "同步异常";
-        if(owned.Any(t=>t.progress<1&&t.state is "downloading" or "forcedDL" or "stalledDL"))return "下载中";
+        if(owned.Any(t=>Receiving(t)&&t.dlspeed>0))return "下载中";
+        if(owned.Any(t=>Receiving(t)||t.state=="stalledDL"&&t.progress<1))return "等待数据";
         if(paused)return "已暂停";
         if(planned||owned.Any(t=>t.progress<1&&t.state is "queuedDL" or "metaDL" or "forcedMetaDL" or "checkingDL"))return "排队中";
         return owned.Any(t=>t.progress<1&&Stopped(t))?"已暂停":"";
