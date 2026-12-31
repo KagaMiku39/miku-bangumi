@@ -27,7 +27,28 @@ partial class Desk {
     internal static bool SafeDownloadName(string name)=>name.Length is >0 and <=80&&
         name.TrimEnd(' ','.')==name&&!name.StartsWith('.')&&name.IndexOfAny(Path.GetInvalidFileNameChars())<0&&
         !Regex.IsMatch(name,@"(?i)^(?:con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$");
+    enum TargetState { Available, Occupied, Link, Inaccessible }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path,uint access,uint share,
+        IntPtr security,uint disposition,uint flags,IntPtr template);
+    static TargetState CheckTarget(string path){
+        // Ask Windows for creation rights without creating a probe file or following a junction.
+        const uint addFile=2,addDirectory=4,shareAll=7,openExisting=3,backupSemantics=0x02000000,openReparsePoint=0x00200000;
+        static TargetState Access(string directory,uint rights){
+            using var handle=CreateFileW(directory,rights,shareAll,IntPtr.Zero,openExisting,backupSemantics|openReparsePoint,IntPtr.Zero);
+            return handle.IsInvalid?TargetState.Inaccessible:TargetState.Available;
+        }
+        try{
+            FileAttributes attributes;
+            try{attributes=File.GetAttributes(path);}
+            catch(FileNotFoundException){return Access(Path.GetDirectoryName(path)!,addDirectory);}
+            if(attributes.HasFlag(FileAttributes.ReparsePoint))return TargetState.Link;
+            if(!attributes.HasFlag(FileAttributes.Directory)||Directory.EnumerateFileSystemEntries(path).Any())return TargetState.Occupied;
+            return Access(path,addFile|addDirectory);
+        }catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){return TargetState.Inaccessible;}
+    }
     static bool EmptyTarget(string path){
+        // Automatic extras can have multiple missing parent directories.
         try{return !File.Exists(path)&&(!Directory.Exists(path)||!File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)&&!Directory.EnumerateFileSystemEntries(path).Any());}
         catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){return false;}
     }
@@ -53,8 +74,8 @@ partial class Desk {
         var files=CollectionTable(f,true);
         var note=Say(f,"读取磁链后可选择剧集和保存目录",24,304,688,36);
         bool invalidFolder=false;
-        void Invalid(CollectionField field,string message){
-            if(field==targetField){invalidFolder=true;next.Enabled=false;}
+        void Invalid(CollectionField field,string message,bool retry=false){
+            if(field==targetField&&!retry){invalidFolder=true;next.Enabled=false;}
             note.Text=message;note.ForeColor=Night?Color.Salmon:DangerB;field.Error();
         }
         void ResetNotice(){
@@ -141,7 +162,13 @@ partial class Desk {
             if(seed==null||files.CheckedItems.Count==0)return;
             var target=folderName.Text.Trim();
             if(!SafeDownloadName(target)){Invalid(targetField,"请输入有效的文件夹名称");return;}
-            if(!EmptyTarget(Path.Combine(Host.Root,target))){Invalid(targetField,"目录已有内容，请换一个名称");return;}
+            switch(CheckTarget(Path.Combine(Host.Root,target))){
+                case TargetState.Occupied:Invalid(targetField,"目录已有内容，请换一个名称");return;
+                case TargetState.Link:Invalid(targetField,"保存位置是链接，请换一个文件夹名称");return;
+                case TargetState.Inaccessible:
+                    Invalid(targetField,"无法访问或写入保存目录，请检查权限后重试，或换一个名称",retry:true);
+                    return;
+            }
             f.DialogResult=DialogResult.OK;
         }
         list.DoubleClick+=(_,_)=>{if(next.Enabled)Next();};
@@ -195,7 +222,7 @@ partial class Desk {
                 var suggested=Feed.FolderName(stem);
                 if(suggested.Length>70)suggested=suggested[..70];
                 if(!SafeDownloadName(suggested))suggested="下载_"+hash[..8];
-                if(!EmptyTarget(Path.Combine(Host.Root,suggested)))suggested+="_"+hash[..8];
+                if(CheckTarget(Path.Combine(Host.Root,suggested)) is TargetState.Occupied or TargetState.Link)suggested+="_"+hash[..8];
                 folderName.Text=suggested;
                 if(entries is [{Missing:true}])files.Items[0].Checked=true;
                 cancel.Text=list.Items.Count>0?"返回":"取消";

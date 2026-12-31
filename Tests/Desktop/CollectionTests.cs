@@ -1,3 +1,4 @@
+using System.Security.AccessControl;
 using System.Text;
 
 static partial class DesktopTests {
@@ -155,18 +156,48 @@ partial class Desk {
                         "invalid folder leaves preview open for retry");
                     dialog.DrawToBitmap(shot,dialog.ClientRectangle);
                     shot.Save(dark?"error-dark.png":"error-light.png",System.Drawing.Imaging.ImageFormat.Png);
-                    field.Edit.Text="示例番剧";
+                    field.Edit.Text=dark?"示例番剧":"亮色示例";
+                    var target=Directory.CreateDirectory(Path.Combine(Host.Root,field.Edit.Text));
+                    using var identity=System.Security.Principal.WindowsIdentity.GetCurrent();
+                    foreach(var denied in new[]{FileSystemRights.ListDirectory,FileSystemRights.CreateFiles}){
+                        var acl=target.GetAccessControl();
+                        var rule=new FileSystemAccessRule(identity.User!,denied,AccessControlType.Deny);
+                        acl.AddAccessRule(rule);
+                        try{
+                            target.SetAccessControl(acl);
+                            var confirm=Button("添加下载  ·  2 集");
+                            confirm.PerformClick();
+                            DesktopTests.Check(dialog.Visible&&confirm.Enabled&&field.Edit.Text==target.Name&&
+                                dialog.Controls.OfType<Label>().Any(c=>c.Text.Contains("权限")&&c.Text.Contains("重试")),
+                                $"denied {denied} keeps selection and same-name retry");
+                            dialog.DrawToBitmap(shot,dialog.ClientRectangle);
+                            shot.Save(dark?"permission-dark.png":"permission-light.png",System.Drawing.Imaging.ImageFormat.Png);
+                        }finally{acl.RemoveAccessRuleSpecific(rule);target.SetAccessControl(acl);}
+                    }
+                    if(dark){
+                        Button("添加下载  ·  2 集").PerformClick();
+                        DesktopTests.Check(dialog.DialogResult==DialogResult.OK,"retry immediately after restoring permissions");
+                        checkedPreview=true;
+                        return;
+                    }
+                    var marker=Path.Combine(target.FullName,"原文件.mkv");
+                    File.WriteAllText(marker,"keep");
+                    Button("添加下载  ·  2 集").PerformClick();
+                    DesktopTests.Check(dialog.Visible&&dialog.Controls.OfType<Label>().Any(c=>c.Text.Contains("已有内容"))&&
+                        File.ReadAllText(marker)=="keep","occupied directory preserves original file");
+                    var link=Directory.CreateDirectory(Path.Combine(Host.Root,"链接"));
+                    DesktopTests.Check(PlaybackPath.CreateJunction(link.FullName,target.FullName),"isolated junction created");
+                    field.Edit.Text=link.Name;
+                    Button("添加下载  ·  2 集").PerformClick();
+                    DesktopTests.Check(dialog.Visible&&dialog.Controls.OfType<Label>().Any(c=>c.Text.Contains("链接"))&&
+                        File.ReadAllText(marker)=="keep","junction rejected without modifying target");
+                    field.Edit.Text="新目录";
                     Button("全选").PerformClick();
                     DesktopTests.Check(list.CheckedItems.Count==5,"select all remains explicit");
                     Button("取消全选").PerformClick();
                     DesktopTests.Check(list.CheckedItems.Count==0&&!Button("选择剧集").Enabled,"clear selection disables confirm");
                     list.Pick!(list.Items[0]);
                     DesktopTests.Check(list.CheckedItems.Count==1,"row click toggles one item");
-                    if(dark){
-                        Button("只选缺集").PerformClick();
-                        Button("添加下载  ·  2 集").PerformClick();
-                        DesktopTests.Check(dialog.DialogResult==DialogResult.OK,"retry confirms selection");
-                    }
                     checkedPreview=true;
                 }finally{dialog.Close();}
             };
