@@ -14,7 +14,12 @@ partial class Desk {
                 var input=f.Controls.OfType<CollectionField>().Single(c=>c.Visible).Edit;
                 var search=f.Controls.OfType<SoftButton>().Single(b=>b.Text=="搜索");
                 if(!search.Enabled&&Environment.TickCount64<end)return;
-                if(phase==0){phase++;input.Text="OVA";search.PerformClick();return;}
+                if(phase==0){
+                    phase++;
+                    input.Text=new string('a',111);search.PerformClick();
+                    DesktopTests.Check(requests==0&&f.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.Contains("110")),"long query reports length without network");
+                    input.Text="OVA";search.PerformClick();return;
+                }
                 var retry=f.Controls.OfType<SoftButton>().SingleOrDefault(b=>b.Visible&&b.Text=="重试");
                 string expected=phase switch{1=>"超时",2=>"解析",3=>"连接",4=>"未找到",_=>"个合集"};
                 var message=f.Controls.OfType<Label>().FirstOrDefault(c=>c.Visible&&c.Text.Contains(expected));
@@ -79,7 +84,9 @@ partial class Desk {
             if(picker==null)return;
             var panel=picker.Controls.OfType<FlowLayoutPanel>().Single();
             DesktopTests.Check(panel.Controls.OfType<SoftButton>().Any(b=>b.Text=="第 3 集"),"retry preserves old row");
-            if(++dialogs<=2)picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重试").PerformClick();
+            string expected=dialogs switch{1=>"超时",2=>"解析",3=>"连接",_=>""};
+            if(expected.Length>0)DesktopTests.Check(picker.Controls.OfType<Label>().Any(l=>l.Visible&&l.Text.Contains(expected)),"retry distinguishes "+expected);
+            if(++dialogs<=4)picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重试").PerformClick();
             else{
                 DesktopTests.Check(panel.Controls.Count==2&&!picker.Controls.OfType<SoftButton>().Any(b=>b.Text=="重试"),"successful retry merges and clears warning");
                 picker.Close();
@@ -90,11 +97,13 @@ partial class Desk {
             LookupEpisodes=(_,_,_)=>++calls switch{
                 1=>Task.FromResult(new SearchResult([new DirectRelease("测试","示例",new string('b',40),"","",3,300,400000000)],"部分来源超时")),
                 2=>throw new TimeoutException(),
+                3=>throw new System.Xml.XmlException(),
+                4=>throw new HttpRequestException("private"),
                 _=>Task.FromResult(new SearchResult([new DirectRelease("测试","示例",new string('c',40),"","",4,300,400000000)],""))
             };
             retryTimer.Start();
             P54PumpTask(DownloadDirectAvailable([sub.Id],false,choose:true,single:sub),"retry selection");
-            DesktopTests.Check(calls==3&&dialogs==3,"failed retry then successful retry");
+            DesktopTests.Check(calls==5&&dialogs==5,"failed retry then successful retry");
         }finally{retryTimer.Stop();LookupEpisodes=original;}
     }
 }

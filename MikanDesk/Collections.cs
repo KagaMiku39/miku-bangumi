@@ -293,7 +293,7 @@ partial class Desk {
 
                 toggle.Text="全选";next.Text=files.CheckedItems.Count==1?"开始下载":"选择剧集";
                 note.Text=Summary(entries);
-            }catch(Exception ex)when(textQuery&&ex is HttpRequestException or IOException or InvalidDataException or XmlException or OperationCanceledException or TimeoutException or ArgumentException or InvalidOperationException){
+            }catch(Exception ex)when(textQuery&&IsSearchFailure(ex)){
                 if(token.IsCancellationRequested)return;
                 var (title,advice)=SearchIssue(ex);
                 ShowIssue(title,advice);

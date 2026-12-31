@@ -156,7 +156,7 @@ partial class Desk {
                         status.Text="正在重新检索 · "+sub.Title;
                         SearchResult fresh;
                         try{fresh=await LookupEpisodes(sub,0,true);}
-                        catch(Exception){fresh=new([],"重新检索失败");}
+                        catch(Exception ex)when(IsSearchFailure(ex)){fresh=new([],SearchIssue(ex).Title);}
                         if(IsDisposed||quit||PausedQueue||revision!=pauseRevision)return;
                         if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){status.Text="追番已取消";return;}
                         rows=MergeReleases(rows.Concat(fresh.Rows));
