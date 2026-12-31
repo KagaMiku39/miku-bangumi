@@ -159,6 +159,13 @@ partial class Desk {
                     return;
                 }
                 if(!list.Visible&&Environment.TickCount64<end)return;
+                if(dark&&phase==2&&list.Visible){
+                    phase++;
+                    dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="返回").PerformClick();
+                    DesktopTests.Check(!list.Visible&&dialog.Visible,"return restores source results");
+                    dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="查看选集").PerformClick();
+                    return;
+                }
                 timer.Stop();
                 try{
                     DesktopTests.Check(list.Visible&&list.Items.Count==6&&list.CheckedItems.Count==0,"batch preview starts unchecked");
@@ -175,6 +182,17 @@ partial class Desk {
                     dialog.DrawToBitmap(shot,dialog.ClientRectangle);
                     shot.Save(dark?"collection-dark.png":"collection-light.png",System.Drawing.Imaging.ImageFormat.Png);
                     Console.WriteLine($"preview dpi {dialog.DeviceDpi}");
+                    Button("全选").PerformClick();
+                    DesktopTests.Check(list.CheckedItems.Count==6,"select all remains explicit");
+                    var consent=dialog.Controls.OfType<SwitchBox>().Single(c=>c.Text=="仍下载已有集");
+                    DesktopTests.Check(consent.Visible&&!consent.Checked&&!Button("添加下载  ·  6 集").Enabled,"existing episodes require opt-in after select all");
+                    dialog.DrawToBitmap(shot,dialog.ClientRectangle);
+                    shot.Save(dark?"confirm-dark.png":"confirm-light.png",System.Drawing.Imaging.ImageFormat.Png);
+                    consent.Checked=true;
+                    DesktopTests.Check(Button("添加下载  ·  6 集").Enabled,"explicit permission for existing version");
+                    Button("取消全选").PerformClick();
+                    DesktopTests.Check(!consent.Checked&&!consent.Visible,"selection change resets permission");
+                    Button("只选缺集").PerformClick();
                     field.Edit.Text="CON";
                     Button("添加下载  ·  2 集").PerformClick();
                     DesktopTests.Check(dialog.Visible&&!Button("添加下载  ·  2 集").Enabled&&dialog.Controls.OfType<Label>().Any(c=>c.Text.Contains("有效的文件夹")),
@@ -236,12 +254,13 @@ partial class Desk {
                         File.ReadAllText(marker)=="keep","junction rejected without modifying target");
                     field.Edit.Text="新目录";
                     Button("全选").PerformClick();
-                    DesktopTests.Check(list.CheckedItems.Count==6,"select all remains explicit");
                     Button("取消全选").PerformClick();
                     DesktopTests.Check(list.CheckedItems.Count==0&&!Button("选择剧集").Enabled,"clear selection disables confirm");
                     list.Pick!(list.Items[0]);
                     DesktopTests.Check(list.CheckedItems.Count==1,"row click toggles one item");
                     checkedPreview=true;
+                    Button("取消").PerformClick();
+                    DesktopTests.Check(dialog.DialogResult==DialogResult.Cancel,"local cancel closes without opening another seed");
                 }finally{dialog.Close();}
             };
             timer.Start();
@@ -254,6 +273,50 @@ partial class Desk {
                 DesktopTests.Check(submitted,"search to add passes exactly the missing files");
             }
             DesktopTests.Check(checkedPreview&&state.Jobs.Count==1,"isolated selection preserves jobs");
+            var previous=state.Jobs["1-1"];
+            var oldJob=previous with{Hash=hash.ToUpperInvariant(),Origin=JobOrigin.ManualMagnet,
+                ManualVideos=dark?null:["sample/"+names[3],"sample/"+names[4]]};
+            state.Jobs[oldJob.Key]=oldJob;
+            bool attempted=false;
+            long deadline=Environment.TickCount64+5000;
+            using var duplicateTimer=new System.Windows.Forms.Timer{Interval=150};
+            bool sentMagnet=false;
+            if(dark)Downloader.StoreSeed(hash,seed);
+            duplicateTimer.Tick+=(_,_)=>{
+                var dialog=Application.OpenForms.Cast<Form>().LastOrDefault(x=>x.Text=="添加磁链");
+                if(dialog==null)return;
+                var view=dialog.Controls.OfType<QueueList>().Single(c=>c.Columns.Count==4);
+                if(dark&&!sentMagnet){
+                    sentMagnet=true;
+                    dialog.Controls.OfType<CollectionField>().Single(c=>c.Visible).Edit.Text="magnet:?xt=urn:btih:"+hash;
+                    var parse=dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="解析");
+                    parse.PerformClick();parse.PerformClick();
+                    return;
+                }
+                if(!view.Visible&&Environment.TickCount64<deadline)return;
+                duplicateTimer.Stop();
+                try{
+                    DesktopTests.Check(view.Visible&&view.Items.Count==6&&dialog.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.Contains("已添加")),"duplicate preview before submission");
+                    var rows=view.Items.Cast<ListViewItem>().ToArray();
+                    DesktopTests.Check(dark?rows.All(r=>r.SubItems[3].Text=="未知"):
+                        rows.Count(r=>r.SubItems[3].Text=="已选")==2&&rows.Count(r=>r.SubItems[3].Text=="未选")==4,"duplicate reports known selection or unknown");
+                    view.Pick?.Invoke(rows[0]);view.Pick?.Invoke(rows[0]);
+                    DesktopTests.Check(!dialog.Controls.OfType<SoftButton>().Any(b=>b.Visible&&b.Enabled&&
+                        (b.Text.Contains("下载")||b.Text.Contains("全选")||b.Text.Contains("缺集"))),"duplicate cannot select or submit");
+                    using var image=new Bitmap(dialog.Width,dialog.Height);
+                    dialog.DrawToBitmap(image,dialog.ClientRectangle);
+                    image.Save(dark?"duplicate-dark.png":"duplicate-light.png",System.Drawing.Imaging.ImageFormat.Png);
+                }finally{dialog.Close();}
+            };
+            duplicateTimer.Start();
+            ChooseCollection(dark?null:Path.GetFullPath("sample.torrent"),(_,_)=>throw new InvalidOperationException(),
+                (_,_)=>throw new InvalidOperationException(),(_,_,_,_,_)=>attempted=true);
+            DesktopTests.Check(!attempted&&ReferenceEquals(oldJob,state.Jobs[oldJob.Key]),"duplicate leaves original job untouched");
+            state.Jobs[oldJob.Key]=previous;
+            state.ExternalJobs[hash.ToUpperInvariant()]="Backup";
+            DesktopTests.Check(CollectionAdded(hash),"external same hash is protected");
+            state.ExternalJobs.Remove(hash.ToUpperInvariant());
+            DesktopTests.Check(!CollectionAdded(hash),"distinct resource remains selectable");
         }
     }
 }
