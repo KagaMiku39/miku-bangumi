@@ -927,6 +927,10 @@ P1 已复现并修复，REQ-052 pc-b T09，[PR #129](https://github.com/KagaMiku
 
 P2，REQ-052 test.2 的 S01E1225 等 7 项中 5 项误判，影响选集，暂可手动核对文件。复现 IsBatch 路径，覆盖四位集数、年份、分辨率、真实范围及特典，避免把单集排除在追番外。
 
+[PR #131](https://github.com/KagaMiku39/miku-bangumi/pull/131) · 2026-12-31 pc-b Windows .NET 10。去季标后原规则仅认 1–3 位。显式 E/EP/Episode/第 支持四位，裸四位按正片常见范围 1000–1899 排除 1080，保留合集优先。参照 [Anitomy 2dc1435](https://github.com/erengy/anitomy/blob/2dc14354a351016d105ac82ae8ecf6bd9e8cf435/test/data.json) 的 S01E06v2 与 WEB 1080p 样例和 [Nyaa 实际标题](https://nyaa.si/?page=rss&q=Detective%20Conan&c=1_0&f=0)，覆盖年份、分辨率、跨千范围、特典和简中单集。未改正片语言、大小或清晰度策略。
+
+隔离 DesktopTests --collection-check 先在 S01E1225 失败，修后 69 项通过，全量 1842 项通过。实网同份 RSS 经本机桌面程序集 Desk.Collections 从 7 条降至 2 条，排除 1222–1225 共 5 条，保留 309-310-311 两版。仅元数据，无下载、部署或 UI 变动。D:/MikuTmp064-puxlkqx 下 red.log、green.log、conan.xml，独立复核及合并记录见 PR。
+
 ## REQ-065 绝对集号预览误标第一季
 
 P2，REQ-052 双机第二季 13–24 预览显示第 1 季。暂须核对文件名。按证据区分显式季、绝对集号及未知季，核对已有判断，不能把所有 13 起的条目定为第二季。
