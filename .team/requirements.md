@@ -693,6 +693,8 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - **DSH 严格只读复核**：本索引核实的 REQ-052 严格只读复核为 PR #99（2 轮）、#101、#103、#104、#108、#110、#111（3 轮）、#113（本汇总；第 1 轮 BLOCK 后同步修正、第 2 轮 PASS）、#116（pc-a 第二设备回收；2 轮 PASS）、#117（pc-a 补测回收 + pc-b T10/T09 阶段①；3 轮：第 1/2 轮 BLOCK 后修正、第 3 轮 PASS）、#118（pc-b T09 阶段②③/T15 最小窗宽入账；轮次日志见 `review-logs/pr118-review-round*.md`）、#119（T15 最小窗宽补充与收尾前置记录；轮次日志见 `review-logs/pr119-review-round*.md`）与 #120（本 PR：T09 退避运行时入账与 REQ-052 收尾；轮次日志见 `review-logs/pr120-review-round*.md`）；日志 `.dsh/release-052/review-logs/pr*-review-round*.md`（#111 为 `pr111-review-round1..3.md`，3 轮 PASS 并采纳 5+4 条证据修正）。#94 为 installer-scout 两轮审查（见 PR 正文）、#96 见 `checkpoint-notes.md`（“已复核通过并合并 `f5c5480`”），均非本索引的严格只读日志；#95 为 REQ-015 产品代码审查，不列入。
 - **发布/隔离检查**：`release-final.json`、`Setup --verify`、向导/更新/卸载截图；`second-device-kit.md`；本轮 T08 清理后系统代理逐项恢复、测试进程 0、D:\MikuTest052 删除；pc-a 补测回执（#114 comment 8225995364）含清理回执（停进程、先拆 Junction 再删目录、ACL 恢复、登记/快捷方式移除、install/data/outside/seed qb/download/`D:\mkseed` 已删、保留 followup evidence/logs/tools、`LongPathsEnabled=0`/DPI=96/代理原值未变、无 Miku/qB 进程）；pc-b T10/T09 阶段①（23:46）恢复系统代理（`ProxyEnable=0`/`127.0.0.1:7890`/override 与备份逐项一致）、停受控代理（18888 无监听）与隔离 app/qB/seed qB、先拆 junction 再删 `D:\MikuTest052`（现有 `D:\MikuTest052`/`C:\MikuTest052`/`D:\MikuTest052sb` 均不存在、无 Miku/qB 进程、原安装 exe `7DB2D622…` 未变）；证据 `evidence/t10-longpath-acl-findings.md`、`evidence/t09-partial-findings.md` 与 `t10-*`/`t09-phase1-*`（本机忽略区，不入 Git）；pc-b T09（00:05–00:08；阶段②③ 00:06–00:08）与 T15 最小窗宽（00:08–00:09）清理：系统代理恢复（`ProxyEnable=0`/`127.0.0.1:7890`/override 与备份一致）、受控代理（18888 无监听、ctlproxy 进程 0）与隔离 app/qB 已停、`D:\MikuTest052` 已校验无 reparse point 后删除（现有 D:/C: 测试目录与 `D:\mkseed` 均不存在）、无 Miku/qB 进程、原安装 exe `7DB2D622…` 未变；证据 `evidence/t09-single-source-failure-findings.md`、`evidence/t15-min-width-findings.md` 与 `t09b-*`/`t15-min930-*`（本机忽略区，不入 Git）；pc-b T15 最小窗宽补充（00:20–00:25）清理：停隔离进程 21068、测试进程 0、无用户安装版/qB 进程，校验 `D:\MikuTest052` 为自身路径且 reparse=0 后删除（D/C/SB 均不存在）；系统代理保持原值（`ProxyEnable=0`/`127.0.0.1:7890`/override）、18888 无监听、原安装 exe `7DB2D622…` 未变；证据 `evidence/t15-min-width-supplement-findings.md` 与 `t15-min930-my-anime.png`/`t15-min930-dark-my-anime.png`/`t15-min930-dark-main.png`（本机忽略区，不入 Git）；pc-b T09 退避运行时（00:33–00:36）清理：恢复系统代理（与备份逐项一致：`ProxyEnable=0`/`127.0.0.1:7890`/override）、停 ctlproxy（等待 3s 后 18888 无监听、进程 0）与隔离进程 30508、测试进程 0、无用户安装版/qB 进程，校验 `D:\MikuTest052` 为自身路径且 reparse=0 后删除（D/C/SB 均不存在）；原安装 exe `7DB2D622…` 未变；证据 `evidence/t09-backoff-runtime-findings.md` 与 `t09c-*`（无 `t09c-state.json`；本机忽略区，不入 Git）。
 
+**2026-12-31 用户改派** 保留虚拟网卡开启和当前网络配置，正常开发，暂停代理专项开发与测试。先修复影响使用的验收问题，详见[分项](relay/acceptance-fixes.md)。原 test.2 手动磁链 01 问题后续 #121 已引入 SelectedEpisode、SelectionNumber 和 EpisodeNumber，保留回归验证，不重复修复。
+
 **F. 缺陷与 UI 待复验索引（均另立修复项/PR，不在 REQ-052 文档 PR 夹带产品代码）**
 
 - **已确认缺陷（三项）**：① 手动单集/合集磁链固定 `Episode=1`，列表“集数”显示 01（根因 `root-cause-manual-magnet-episode.md`；**pc-a 第二设备独立复现**：C 项，集数 01/标题第 24 集，截图 C-07、`C-task-list-uia.txt`，源码 `Collections.cs:198`；已登记 REQ-054；Codex PR #105 声称修正单集磁链集号，但该 PR 已按用户 2026-12-31 指示关闭（closed、merged=false、head `087facae`/base `242399e`，分支 `pc-b-codex-req-054` 保留），未合入 main，缺陷仍在；后续如需继续由分支 owner 同步 main/队列后重开或另开 PR）；② 第二季绝对集号 13–24 标为“第 1 季”，可能使已追 S2 用户误判缺集（**pc-a 预览亦见 `[第1季 · 13]…[第1季 · 23]`，独立观察**）；③ 四位集号 `S01E1225` 等单集被 `IsBatch` 误列“合集”（真实 “Detective Conan” 7 项中 5 项）。②③ 尚未修复。
@@ -888,7 +890,7 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 2026-12-31 用户反馈，关联 REQ-042、REQ-024。P2，已有入口受阻，下载列表可绕行。pc-b Windows，Wizard 卸载项显示 0.4.12+b547800。追番同步后内置任务正在下载，从「我的番剧」打开选集，对应集为灰色，无法点进去看。代码核对 Dialogs.cs 的 ready 条件和列表 Pick 都限制未完成剧集，Actions.cs 的 Play 支持部分未完成任务。具体用户任务是否符合条件待隔离复现。现可在下载列表只选该任务按 Enter 或双击，使用已安装的 PotPlayer 或 VLC。
 
 - 期望符合条件的剧集在选集窗口可直接启动边看，缓冲、等待、失败原因可见。暂停、外部任务、换源、补充片段、播放器不支持及任务未载入等状态给出原因和可用下一步。完成后仍走普通播放。
-- 验收用同一内置任务对照单集、多集和下载列表，检查同步后进度更新、重复点击、关闭重开、缓冲中完成和退出恢复。不得重下、读取未校验分片、覆盖暂停意图或影响其他任务。待排期，未修复。
+- 验收用同一内置任务对照单集、多集和下载列表，检查同步后进度更新、重复点击、关闭重开、缓冲中完成和退出恢复。不得重下、读取未校验分片、覆盖暂停意图或影响其他任务。已排在下载与追番阻断项后，未修复。
 
 ## REQ-061 加载和搜索响应速度
 
@@ -896,3 +898,23 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 
 - 分开记录启动至可操作、页面切换至内容可见、输入或提交搜索至首条可用结果及全部来源结束。区分本地筛选和联网检索，记录安装版本、数据量、网络和来源、冷启动与缓存命中，先定位耗时再选改动。
 - 同样例对比前后耗时、请求数和界面可操作性。覆盖慢源、超时、空结果、连续改词与切页，旧结果不覆盖新查询，部分失败仍展示可用结果及原因。不得以遗漏结果、提高站点请求频率或失去退避换取速度。待排期，未验收。
+
+## REQ-062 下载任务报错后无法原地重试
+
+P1，REQ-052 test.2 pc-a T10 实测。写入失败后 qB 状态 error，权限恢复后列表仍无可用开始操作，原先只能移除重加。优先验证当前版本的单项手动恢复。保留原任务、文件、已校验进度与全局暂停，不得通过改全局 Stopped 影响换源或删除。验证持续失败、重复操作、重启、其他任务及 missingFiles 边界。待修复。
+
+## REQ-063 日历追番标题带第2期时可能漏集
+
+P1 待调查，REQ-052 pc-b T09。标题含第2期时有公开第 24 集却返回零行，去掉季标可添加。核实来源、别名、季标与绝对集数，不以无季标直接放行，验证错季保护、重复与基线。没有可靠季证据时不猜测自动下载。
+
+## REQ-064 四位集号单集被当成合集
+
+P2，REQ-052 test.2 的 S01E1225 等 7 项中 5 项误判，影响选集，暂可手动核对文件。复现 IsBatch 路径，覆盖四位集数、年份、分辨率、真实范围及特典，避免把单集排除在追番外。
+
+## REQ-065 绝对集号预览误标第一季
+
+P2，REQ-052 双机第二季 13–24 预览显示第 1 季。暂须核对文件名。按证据区分显式季、绝对集号及未知季，核对已有判断，不能把所有 13 起的条目定为第二季。
+
+## REQ-066 目录权限不足被误报为已有内容
+
+P2，REQ-052 双机 T10。无法枚举目录时 EmptyTarget 提示已有内容，恢复权限或换可写目录可绕行。区分空、非空、不可访问和链接，保持拒绝覆盖，验证可写后重试和原文件完整性。
