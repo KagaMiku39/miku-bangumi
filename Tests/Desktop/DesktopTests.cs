@@ -192,10 +192,10 @@ static partial class DesktopTests {
             Check(voice is {Reliable:true}&&Math.Abs(voice.ShiftMs-160+2000)<=300,"speech fixture delayed by two seconds");
             return;
         }
-        if(args is [] or ["--clear-ui"] or ["--clear-ui","96dpi"]){
+        if(args is ["--clear-ui"] or ["--clear-ui","96dpi"]){
             using var probe=new Desk(false,true);
             probe.CheckClearUI();
-            if(args.Length>0)return;
+            return;
         }
         if(args is ["--subtitle-ui"] or ["--subtitle-ui","96dpi"]){
             using var probe=new Desk(false,true);
@@ -613,6 +613,7 @@ static partial class DesktopTests {
         var bothQueuedTasks=bothQueued.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,state="queuedDL",progress=0,priority=30});
         Check(RecentEpisodes.Candidates(bothQueued,bothQueuedTasks,(_,_)=>true,12,today).SequenceEqual(["11-2"]),
             "two queued episodes still promote only the newest one");
+        using(var clearProbe=new Desk(false,true))clearProbe.CheckClearUI();
         Sync.Note("token=TEST_SECRET&x");
         Check(!File.ReadAllText("同步记录.txt").Contains("TEST_SECRET"),"redacted log");
         var state=State.Read();
@@ -1507,6 +1508,7 @@ partial class Desk{
         DesktopTests.Check(MarkedJobs().Length==6&&MarkedJobs().All(j=>j.Name=="春日来信"),"select all respects title filter");
         Key(Keys.Escape);
         DesktopTests.Check(search.Text==""&&MarkedJobs().Length==6,"first escape only clears search");
+        DesktopTests.Check(jobActions[2].Enabled,"pause is enabled for the active selected episode");
         Snapshot("downloads");
         Key(Keys.Escape);
         DesktopTests.Check(MarkedJobs().Length==0&&jobActions[0].Text=="清空列表","second escape clears selection and labels global action");
@@ -1528,8 +1530,14 @@ partial class Desk{
             var operation=ClearCompletedDownloads();
             DesktopTests.Check(operation.IsCompletedSuccessfully&&state.Jobs.Count==count&&!working,"cancel preserves downloads without engine calls");
         }
-        search.Text="春日";CancelDelete(true);
-        ToggleJob(jobs.Items[0]);CancelDelete(false);
+        search.Text="春日";
+        DesktopTests.Check(visibleJobCount==6&&MarkedJobs().Length==0&&jobActions[0].Enabled,"six visible and none selected before global clear");
+        Snapshot("before-clear");
+        CancelDelete(true);
+        ToggleJob(jobs.Items[0]);
+        DesktopTests.Check(MarkedJobs().Length==1&&jobActions[0].Text=="删除所选","one selected before deletion");
+        Snapshot("before-delete");
+        CancelDelete(false);
         Key(Keys.Escape);Key(Keys.Escape);
         Switch(true);Hide();
     }
