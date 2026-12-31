@@ -42,10 +42,11 @@ partial class Desk {
             bool entering=stop&&!Paused;
             if(entering){
                 // Publish the gate before waiting for an in-flight atomic submission.
-                pauseRevision++;ResetSwitchWatch();
+                pauseRevision++;ResetSwitchWatch();speeds.Interrupt();
                 state.DownloadsPaused=true;
                 prefs.Resume.Clear();
                 prefs.Save();
+                Render();
             }
             if(entering||stop&&pausePending)state.Save();
             // An already accepted batch owns its mutation. Leave the gate closed

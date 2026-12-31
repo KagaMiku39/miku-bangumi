@@ -28,13 +28,14 @@ partial class Desk {
                 int ep=d.state.Jobs.Count+1;
                 string key="860300000-"+ep;
                 var j=d.state.Jobs[key]=new Job(key,name,ep,"测试",(860300000+ep).ToString("x40"),Path.Combine(Host.Root,Feed.FolderName(name)));
-                poll.Queue.Add(new Transfer(j.Hash,j.Name,phase,.2,0,"",j.Folder,100));
+                poll.Queue.Add(new Transfer(j.Hash,j.Name,phase,.2,1048576,"",j.Folder,100));
             }
             var original=poll.Queue.ToArray();
             d.tasks=poll.Queue.ToDictionary(t=>t.hash);d.Switch(false);d.Render();
             void Pick(string hash){
                 d.jobPicked.Clear();d.jobPicked.Add(hash);d.ApplyJobSelection();
             }
+            DesktopTests.Check(d.speed.Text=="1.00 MiB/s","only live transfers contribute despite stale stopped, queued and failed rates");
             var failed=original[3];
             Pick(original[4].hash);
             DesktopTests.Check(!d.jobActions[1].Enabled,"missing files cannot be retried");
@@ -82,6 +83,7 @@ partial class Desk {
             d.Switch(true);poll.WaitSession.SetResult();Await(first);d.Switch(false);
             DesktopTests.Check(poll.SessionPaused&&poll.SessionPosts==1&&poll.SessionReads==1&&d.prefs.Resume.Count==0&&State.Read().DownloadsPaused,"session paused and read back across page change");
             DesktopTests.Check(d.pause.Enabled&&d.pause.Text=="继续全部"&&!d.refresh.Enabled&&!d.syncButton.Enabled&&d.syncButton.Checked,"empty restore set still offers continue and locks switches");
+            DesktopTests.Check(d.speed.Text=="—"&&d.jobs.Items[original[0].hash]!.SubItems[2].Text.Contains("全部暂停"),"session pause masks retained speed and active state");
             bool blocked=false;
             try{Await(d.client.AddMagnet("unused",Host.Root,new string('a',40),false));}
             catch(OperationCanceledException){blocked=true;}
@@ -117,6 +119,22 @@ partial class Desk {
             d.initialFollowCheck=false;d.next=DateTime.MaxValue;
             poll.IgnoreSession=false;Await(d.ToggleDownloads());
             DesktopTests.Check(!poll.SessionPaused&&!d.Paused&&d.initialFollowCheck&&d.AutoSyncDue&&d.DirectSyncDue&&original.SequenceEqual(poll.Queue),"continue schedules catch-up and preserves stopped and failed torrents");
+            DesktopTests.Check(d.speed.Text=="—"&&d.activityLabel.Text=="等待数据"&&d.jobs.Items[original[0].hash]!.SubItems[2].Text.Contains("等待数据"),"resume does not replay pre-pause speed");
+            var current=original[0];
+            foreach(bool dark in new[]{false,true}){
+                d.SetTheme(dark);d.ArrangeWindow();d.Render();Application.DoEvents();
+                using var shot=new Bitmap(d.Width,d.Height);
+                d.DrawToBitmap(shot,new Rectangle(Point.Empty,d.Size));
+                shot.Save($"waiting-{dark}.png",System.Drawing.Imaging.ImageFormat.Png);
+            }
+            d.tasks[current.hash]=current with{downloaded=1024};d.Render();
+            DesktopTests.Check(d.speed.Text=="1.00 MiB/s"&&d.activityLabel.Text=="下载中"&&d.jobs.Items[current.hash]!.SubItems[2].Text.Contains("MiB/s"),"fresh bytes release the display even at unchanged rate and progress");
+            d.tasks[current.hash]=current with{state="stoppedDL",downloaded=1024};d.Render();
+            d.tasks[current.hash]=current with{progress=.21,downloaded=1024};d.Render();
+            DesktopTests.Check(d.speed.Text=="—"&&d.activityLabel.Text=="等待数据","flushing completed pieces after individual stop is not a download");
+            d.tasks[current.hash]=current with{downloaded=2048};d.Render();
+            DesktopTests.Check(d.speed.Text=="1.00 MiB/s"&&FloatStatus([current with{dlspeed=0}],false,false,false,false)=="等待数据","individual resume and zero-rate float");
+            d.tasks[current.hash]=current;
             d.prefs.AutoSync=d.syncButton.Checked=false;
             poll.FailSession=true;int posts=poll.SessionPosts;Await(d.ToggleDownloads());
             DesktopTests.Check(d.Paused&&d.pausePending&&poll.SessionPosts==posts+1&&original.SequenceEqual(poll.Queue),"ambiguous failure never falls back or replays");

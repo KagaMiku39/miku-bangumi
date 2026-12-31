@@ -358,14 +358,14 @@ partial class Desk:Form{
                 shownName+=" · 比速中";
             var snapshot=tasks.GetValueOrDefault(j.Hash);
             bool mismatch=!j.Local&&snapshot!=null&&!Same(j.Folder,snapshot.save_path);
-            var meanRate=speeds.Live(j.Hash);
+            var meanRate=snapshot!=null&&DisplayRate(snapshot)>0?speeds.Live(j.Hash):null;
             // The streaming phase is part of the paint stamp: without it a label
             // change (正在缓冲/可播放/等待数据) would keep the cached row text.
             var streamLabel=!j.Local&&snapshot!=null&&snapshot.progress<1&&streams?.Has(j.Hash)==true?streams.Label(j.Hash):null;
             if(Paused&&!pausePending&&!changingPause&&!j.Local&&snapshot!=null&&Own(j,snapshot)&&Active(snapshot))
                 streamLabel="全部暂停 · "+snapshot.progress.ToString("P1");
             var stamp=new PaintedJob(j,shownName,mismatch?"different-folder":streamLabel??snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
-                snapshot?.dlspeed??0,snapshot?.progress??0,movable.Contains(j.Hash)?DisplayPriority(j.Hash):0,snapshot?.num_seeds??0,snapshot?.num_leechs??0,
+                snapshot==null?0:DisplayRate(snapshot),snapshot?.progress??0,movable.Contains(j.Hash)?DisplayPriority(j.Hash):0,snapshot?.num_seeds??0,snapshot?.num_leechs??0,
                 movable.Contains(j.Hash),state.ExternalJobs.ContainsKey(j.Hash),Night,meanRate,ForeColor);
             bool sameIndex=wanted.Count<current.Count&&current[wanted.Count].Name==j.Hash;
             if(sameIndex&&paintedJobs.TryGetValue(j.Hash,out var previous)&&previous==stamp){
@@ -374,7 +374,8 @@ partial class Desk:Form{
             paintedJobs[j.Hash]=stamp;
             string msg=j.Local?"已完成":offline?"下载器未启动":"未连接或已移除";
             if(!j.Local&&tasks.TryGetValue(j.Hash,out var t)){
-                var rate=t.dlspeed>=1048576?$"{t.dlspeed/1048576d:0.0} MiB/s":$"{t.dlspeed/1024d:0.#} KiB/s";
+                var bytes=DisplayRate(t);
+                var rate=bytes==0?"等待数据":bytes>=1048576?$"{bytes/1048576d:0.0} MiB/s":$"{bytes/1024d:0.#} KiB/s";
                 msg=t.state switch{
                 "metaDL" or "forcedMetaDL"=>"读取磁链 · "+t.num_seeds+" 做种",
                     _=>TransferLabel(t) is "" or "下载中"?$"{t.progress:P1} · {rate}":TransferLabel(t)};
