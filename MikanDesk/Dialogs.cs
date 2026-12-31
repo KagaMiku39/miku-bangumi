@@ -243,8 +243,7 @@ partial class Desk{
                 hint.Text="正在检查播放条件…";
                 try{
                     if(await Play(ep.Hash,ep.Job)&&!f.IsDisposed){
-                        if(f.Tag is SoftButton previous){previous.BackColor=mint;previous.ForeColor=accent;}
-                        f.Tag=btn;btn.BackColor=aqua;btn.ForeColor=Color.White;
+                        f.Tag=btn;
                     }
                     else if(!f.IsDisposed)failures[ep.Hash]=status.Text;
                 }finally{opening=false;if(!f.IsDisposed)RefreshPlayback();}
@@ -260,13 +259,12 @@ partial class Desk{
                 else if(option.Allowed)streamable++;
                 if(option.Complete&&b.EpisodeStatus!="可播放")failures.Remove(((Episode)b.Tag!).Hash);
                 b.AccessibleDescription=Hint((Episode)b.Tag!,option);
+                bool selected=option.Allowed&&f.Tag==b;
+                b.BackColor=selected?aqua:option.Allowed?mint:soft;
+                b.ForeColor=selected?Color.White:option.Allowed?accent:muted;
                 if(b.EpisodeStatus==option.Label)continue;
                 b.EpisodeStatus=option.Label;
                 b.AccessibleName=b.Text+" "+option.Label;
-                if(!option.Allowed||f.Tag!=b){
-                    b.BackColor=option.Allowed?mint:soft;
-                    b.ForeColor=option.Allowed?accent:muted;
-                }
                 b.Invalidate();
             }
             summary.Text=$"共 {eps.Count} 项  ·  可播放 {done}  ·  边下边看 {streamable}";

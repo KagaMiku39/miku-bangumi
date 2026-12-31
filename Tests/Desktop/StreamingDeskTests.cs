@@ -186,6 +186,8 @@ partial class Desk {
                 enabled=b.Enabled;
                 b.PerformClick();b.PerformClick();
                 Capture(f,"grid");
+                desk.CheckPickerRefresh(qb,buttons,ep,siblings[0]);
+                launches=0;
                 f.Close();
             }));
             desk.Playback([ep,..siblings]);

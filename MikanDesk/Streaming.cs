@@ -759,7 +759,7 @@ sealed class StreamCoordinator : IDisposable {
     internal string? UrlForTest(string hash)=>sessions.TryGetValue(hash,out var s)?s.Url:null;
     internal StreamSession? SessionForTest(string hash)=>sessions.GetValueOrDefault(hash);
 
-    internal async Task<StreamStart> Begin(string hash,string folder){
+    internal async Task<StreamStart> Begin(string hash,string folder,bool existingOnly=false){
         hash=hash.ToLowerInvariant();
         await gate.WaitAsync();
         try{
@@ -770,6 +770,7 @@ sealed class StreamCoordinator : IDisposable {
                 if(!sessions.ContainsKey(hash))return new StreamStart(false,"播放器启动失败，将继续普通下载，完成后可播放。");
                 return new StreamStart(true,existing.Launched?"已开始边下边看":"边下边看 · "+existing.Label());
             }
+            if(existingOnly)return new StreamStart(false,"已全部暂停，请先点「继续全部」再边下边看。");
             string root=Path.GetFullPath(Root);
             folder=Path.GetFullPath(folder);
             if(!StreamFiles.FolderSafe(root,folder))return new StreamStart(false,"下载目录不在媒体库内或包含链接，无法边下边看，将继续普通下载。");
