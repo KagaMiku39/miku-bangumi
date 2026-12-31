@@ -4,7 +4,7 @@ partial class Desk {
     // A season number is not the beginning of an episode range.
     const string BareRangeNumber=@"(?:\d{1,3}|1[0-8]\d{2})";
     const string NumberWithUnit=@"\d{1,4}(?:v\d)?\s*[話话集回]";
-    const string LabeledEpisode=@"(?:\b(?:ep?|episode)|第)\s*\d{1,4}";
+    const string LabeledEpisode=@"(?:(?:\b|(?<=_))(?:ep?|episode)|第)\s*\d{1,4}";
     const string ExplicitRangeStart=@"(?:"+LabeledEpisode+@"(?:v\d)?(?:\s*[話话集回])?|(?<!\d)"+NumberWithUnit+@")";
     const string RangeStart=@"(?:"+ExplicitRangeStart+@"|(?<!\d)(?!1080(?:\s+[-–]|[-–]\s+))"+BareRangeNumber+@"(?:v\d)?)";
     static readonly Regex BatchMarker=new(@"(?i)(?<![a-z])(?:batch|complete)(?![a-z])|合[集輯]|全集|(?:全|共|合[计計]|[总總][计計]?)\s*\d+\s*[話话集回]|"+
@@ -26,7 +26,7 @@ partial class Desk {
         if(BatchMarker.IsMatch(rest))return true;
         if(!SeasonMarker.IsMatch(title))return false;
         // Explicit episode labels disambiguate E1080. Bare four-digit numbers can be years or resolution tags.
-        return !Regex.IsMatch(rest,@"(?i)(?<!\w)"+NumberWithUnit+@"|(?:"+LabeledEpisode+@"|[-–\[【\s](?:\d{1,3}|(?!1080)1[0-8]\d{2}))(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
+        return !Regex.IsMatch(rest,@"(?i)(?<!\w)"+NumberWithUnit+@"|(?:"+LabeledEpisode+@"|[-–\[【\s]\d{1,3}|[-–\[【\s(（_.](?!1080)1[0-8]\d{2})(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
     }
     internal static bool BatchMatches(AliasIndex index,byte[] rss)=>Collections(rss).Any(row=>{
         var stem=MetaGroup.Replace(row.Title," ");
