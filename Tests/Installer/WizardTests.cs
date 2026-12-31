@@ -74,6 +74,11 @@ class WizardTests {
                 Field<Button>("uninstall").PerformClick();Shot("remove");
                 Console.WriteLine("Focus "+(w.ActiveControl==null?"none":w.ActiveControl.Text));
                 Check(w.Text.Contains("卸载")&&w.AcceptButton==Field<Button>("cancel")&&w.ActiveControl==Field<Button>("cancel")&&!Field<CheckBox>("uninstallAnime").Checked,"safe uninstall");
+                var cancel=Field<Button>("cancel");
+                Check(cancel.FlatAppearance.BorderSize==2,"cancel focus indicator");
+                w.ActiveControl=Field<Button>("next");
+                Check(cancel.FlatAppearance.BorderSize==0,"indicator follows focus");
+                w.ActiveControl=cancel;
                 Setup.Update=false;
                 Field<Button>("next").PerformClick();Wait("卸载完成");Shot("removed");
                 Check(!Field<Button>("cancel").Visible&&File.Exists(Path.Combine(Setup.DefaultAnimeTarget,"keep.txt")),"single close and retained fixture");

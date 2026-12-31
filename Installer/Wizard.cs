@@ -198,7 +198,11 @@ internal sealed class Window:Form {
         note.ForeColor=Color.Firebrick;
         note.Text="卸载会删除订阅、设置、缓存和下载记录，无法恢复。\r\n默认保留番剧文件和独立组件。";
         back.Visible=false;uninstall.Visible=false;next.Text="开始卸载";next.Enabled=true;cancel.Text="取消";
+        cancel.FlatAppearance.BorderColor=teal;
+        cancel.Enter+=delegate{cancel.FlatAppearance.BorderSize=2;};
+        cancel.Leave+=delegate{cancel.FlatAppearance.BorderSize=0;};
         ActiveControl=cancel;cancel.Focus();
+        cancel.FlatAppearance.BorderSize=cancel.ContainsFocus?2:0;
     }
     async Task RunUninstall(){
         bool clearAnime=uninstallAnime.Enabled&&uninstallAnime.Checked;
@@ -221,10 +225,10 @@ internal sealed class Window:Form {
             if(Setup.Registered()!=null||File.Exists(Path.Combine(registered,".miku-owned-v1")))
                 throw new InvalidOperationException("卸载未完成，安装记录仍存在。");
             uninstalled=true;uninstallProgress.Visible=false;
-            Finish("卸载","已移除米库追番及程序数据。\r\n\r\n"+(clearAnime?"已清空番剧目录。":"未清空番剧目录。")+"\r\n"+
+            Finish("卸载","已移除米库追番及程序数据。\r\n\r\n"+(clearAnime?"已清空番剧目录。":"已保留番剧目录中的文件。")+"\r\n"+
                 (removeComponents?"已执行组件卸载流程。":"未卸载独立组件。"));
             note.ForeColor=Color.FromArgb(0,128,84);
-            note.Text=Directory.Exists(registered)?"原目录中仍有文件，请按需检查。":"";
+            note.Text=Directory.Exists(registered)?"程序目录仍有文件，请按需检查。":"";
             next.Text="关闭";cancel.Visible=false;CancelButton=next;next.Focus();return;
         }catch(Exception error){
             uninstallProgress.Visible=false;title.Text="卸载未完成";note.ForeColor=Color.Firebrick;
