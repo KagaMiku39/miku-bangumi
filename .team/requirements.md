@@ -899,6 +899,7 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - c1e1959 复审发现恢复或切集时按钮颜色滞后，red5.log 复现。颜色随实际状态刷新。保留补下附加文件时已校验的正片入口，全局暂停仅可复用既有边看会话，锁内再查，不能新建。修订验证见 picker5.log、desktop5.log、build5.log、stream5.log、review5-*.log 和 PR。
 - ee06f5f 桌面 1824 项通过。DSH 复审指出同哈希多记录时可能串播，red6.log 复现。选集按当前记录键、哈希和目录核对，避免借用另一记录的正片。无已校验正片记录时仍拒绝仅凭异常任务的 100% 进度开播。修订验证见 picker6.log、desktop6.log、build6.log、review6-*.log 和 PR。
 - f96c027 桌面 1825 项通过。按复核补充列表重入保护、分集失败提示、错误快照拒绝和开播前计数、流地址断言。picker7.log 通过，三张截图与 M4 终审一致。最终结果见 desktop7.log、build7.log、review7-*.log 和 PR。
+- f64e7d7 桌面 1826 项通过，非增量重建测试项目无警告错误。分包所疑调用和赋值见 Actions.cs、Dialogs.cs 及窗口断言。采纳复核建议，弹窗退出时立即停止计时器，避免选集下载期间刷新旧窗口。播放校验期间保留被点击集的反馈。最终验证见 desktop8.log、build8.log、review8*.log 及 PR。
 
 ## REQ-061 加载和搜索响应速度
 

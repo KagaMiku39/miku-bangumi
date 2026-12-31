@@ -290,7 +290,7 @@ partial class Desk{
         if(testing)f.Opacity=0;
         DialogResult r;
         Streams.Ended+=StreamEnded;
-        try{r=f.ShowDialog(this);}finally{Streams.Ended-=StreamEnded;}
+        try{r=f.ShowDialog(this);}finally{refresh.Stop();Streams.Ended-=StreamEnded;}
         if(r==DialogResult.Retry){
             if(DirectStore.All.ContainsKey(first.Id))_=DownloadDirectAvailable([first.Id],false,choose:true);
             else OpenSelection(false,singleId:library?first.Id:null);
