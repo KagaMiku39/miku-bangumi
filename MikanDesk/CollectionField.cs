@@ -2,6 +2,7 @@
 sealed class CollectionField:Panel {
     internal readonly TextBox Edit;
     bool invalid;
+    internal bool HasError=>invalid;
     bool Prompt=>Edit.TextLength==0&&!Edit.Focused;
     internal CollectionField(string name,string prompt,int limit){
         DoubleBuffered=true;ResizeRedraw=true;

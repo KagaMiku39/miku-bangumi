@@ -104,7 +104,7 @@ static partial class DesktopTests {
 
     [STAThread]
     static void Main(string[] args){
-        if(args is ["--network-preview","96dpi"]){
+        if(args is ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
             Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -192,7 +192,7 @@ static partial class DesktopTests {
             Check(voice is {Reliable:true}&&Math.Abs(voice.ShiftMs-160+2000)<=300,"speech fixture delayed by two seconds");
             return;
         }
-        if(args is ["--subtitle-ui"]){
+        if(args is ["--subtitle-ui"] or ["--subtitle-ui","96dpi"]){
             using var probe=new Desk(false,true);
             probe.CheckSubtitleDialog();
             Console.WriteLine($"Subtitle UI tests passed {passed}");
