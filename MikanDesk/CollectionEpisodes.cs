@@ -29,6 +29,8 @@ partial class Desk {
         rest=Regex.Replace(rest,@"(?<![\da-zA-Z])\d{3,4}\s*[xX×]\s*(?!26[456](?!\d))\d{3,4}(?!\d)"," ");
         if(BatchMarker.IsMatch(rest))return true;
         if(!SeasonMarker.IsMatch(title))return false;
+        // A resolution followed by a spaced year is not an episode. Keep explicit units.
+        rest=Regex.Replace(rest,@"(?<!\w)1080(?:\s+[-–]\s*|[-–]\s+)18\d{2}(?!\w|\s*[話话集回])"," ");
         // Explicit episode labels disambiguate E1080. Bare four-digit numbers can be years or resolution tags.
         return !Regex.IsMatch(rest,@"(?i)(?<![\p{L}\p{N}])"+NumberWithUnit+@"|(?:"+LabeledEpisode+@"|[-–\[【\s]\d{1,3}|[-–\[【\s(（_.](?!1080)1[0-8]\d{2})(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
     }
