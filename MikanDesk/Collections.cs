@@ -11,7 +11,8 @@ partial class Desk {
         using var stream=new MemoryStream(data);
         using var reader=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=4<<20});
         var results=new List<Collection>();
-        foreach(var item in XDocument.Load(reader).Descendants("item")){
+        var channel=XDocument.Load(reader).Element("rss")?.Element("channel")??throw new InvalidDataException();
+        foreach(var item in channel.Elements("item")){
             string Read(string key)=>item.Elements().FirstOrDefault(x=>x.Name.LocalName==key)?.Value.Trim()??"";
             string title=Read("title"),hash=Read("infoHash").ToLowerInvariant(),url=Read("link");
             if(title.Length>500||!Regex.IsMatch(title,@"(?i)1080")||Regex.IsMatch(title,@"(?i)2160|4320|1440|\b[48]k\b")||
@@ -75,6 +76,11 @@ partial class Desk {
         SoftButton searchButton=null!,local=null!,cancel=null!,next=null!;
         var list=CollectionTable(f,false);
         var files=CollectionTable(f,true);
+        var reason=Say(f,"",24,112,688,40,true);
+        var hint=Say(f,"",24,156,688,32);
+        reason.TextAlign=hint.TextAlign=ContentAlignment.MiddleCenter;
+        reason.Visible=hint.Visible=false;
+        SoftButton retry=null!;
         var note=Say(f,"读取磁链后可选择剧集和保存目录",24,304,688,36);
         var normalFont=note.Font;
         var detail=Say(f,"",24,354,688,44);
@@ -163,6 +169,20 @@ partial class Desk {
             next.Text="查看选集";next.Enabled=list.SelectedItems.Count>0;cancel.Text="取消";
             note.Text=$"{list.Items.Count} 个合集   ·   1080p   ·   按做种数排序";
         });
+        retry=Command(f,"重试",308,207,120,()=>_=Search(null));
+        retry.TabIndex=3;retry.Visible=false;
+        void ShowIssue(string title,string advice){
+            list.Visible=false;
+            note.Text="";
+            reason.Text=title;hint.Text=advice;
+            reason.Visible=hint.Visible=retry.Visible=true;
+            retry.Focus();
+        }
+        void ClearIssue(){
+            if(!retry.Visible)return;
+            reason.Visible=hint.Visible=retry.Visible=false;
+            list.Visible=true;
+        }
         searchButton=Command(f,"搜索",476,17,94,()=>_=Search(null),true);
         local=Command(f,"打开种子",582,17,130,()=>{
             using var pick=new OpenFileDialog{Title="选择种子",Filter="BT 种子|*.torrent",RestoreDirectory=true};
@@ -173,6 +193,10 @@ partial class Desk {
         external.TabIndex=auto.TabIndex=6;sites.TabIndex=toggle.TabIndex=7;cancel.TabIndex=8;next.TabIndex=9;
         next.Enabled=false;
         input.TextChanged+=(_,_)=>{
+            ClearIssue();
+            list.Items.Clear();
+            next.Enabled=false;
+            note.Text="";
             searchButton.Text=input.Text.TrimStart().StartsWith("magnet:",StringComparison.OrdinalIgnoreCase)?"解析":"搜索";
             if(files.Visible){Preview(false);next.Enabled=false;next.Text="查看选集";seed=null;note.Text="请重新解析";}
         };
@@ -213,11 +237,13 @@ partial class Desk {
             if(row==null&&file==null&&query.Length==0){input.Focus();return;}
             if(!searchButton.Enabled)return;
             next.Enabled=input.Enabled=external.Enabled=list.Enabled=local.Enabled=searchButton.Enabled=false;
+            ClearIssue();
             Preview(false);next.Text="查看选集";cancel.Text="取消";
             note.Text="正在读取…";
+            bool magnet=row==null&&file==null&&query.StartsWith("magnet:",StringComparison.OrdinalIgnoreCase);
+            bool textQuery=row==null&&file==null&&!magnet;
             try{
                 using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
-                bool magnet=row==null&&file==null&&query.StartsWith("magnet:",StringComparison.OrdinalIgnoreCase);
                 timeout.CancelAfter(TimeSpan.FromSeconds(magnet?50:14));
                 if(magnet){
                     if(!query.StartsWith("magnet:?",StringComparison.OrdinalIgnoreCase)||query.Any(char.IsControl)||!TryMagnetHash(query,out var key)){Invalid(queryField,"请检查磁链格式");return;}
@@ -226,14 +252,21 @@ partial class Desk {
                     seed=await PreviewSeed(key,note,timeout.Token);
                     if(seed==null)return;
                 }else if(row==null&&file==null){
-                    if(query.Length>110){Invalid(queryField,"请检查番名或磁链");return;}
                     list.Items.Clear();
-                    var rss=await feed(NyaaUrl(query),timeout.Token);
-                    var rows=await Task.Run(()=>Collections(rss),timeout.Token);
+                    if(query.Length>110){Invalid(queryField,"番名请控制在 110 个字符以内");return;}
+                    var url=NyaaUrl(query);
+                    var rss=await feed(url,timeout.Token);
+                    Collection[] rows;
+                    try{rows=await Task.Run(()=>Collections(rss),timeout.Token);}
+                    catch(Exception ex)when(ex is XmlException or InvalidDataException){
+                        PublicFeeds.Discard(url,rss);
+                        throw;
+                    }
                     token.ThrowIfCancellationRequested();
                     list.Items.AddRange(rows.Select(r=>new ListViewItem(new[]{r.Title,r.Seeds.ToString(),$"{r.Size/(1L<<30):0.0} GiB"}){Tag=r,ToolTipText=r.Title}).ToArray());
-                    if(rows.Length>0)list.Items[0].Selected=true;
-                    note.Text=rows.Length==0?"未找到合适的合集，试试外文名或打开本地种子。":$"{rows.Length} 个合集   ·   1080p   ·   按做种数排序";
+                    if(rows.Length==0){ShowIssue("未找到匹配的 1080p 合集","试试其他译名，或打开本地种子。");return;}
+                    list.Items[0].Selected=true;
+                    note.Text=$"{rows.Length} 个合集   ·   1080p   ·   按做种数排序";
                     return;
                 }
                 if(file!=null&&new FileInfo(file).Length>6<<20)throw new InvalidDataException();
@@ -260,9 +293,17 @@ partial class Desk {
 
                 toggle.Text="全选";next.Text=files.CheckedItems.Count==1?"开始下载":"选择剧集";
                 note.Text=Summary(entries);
+            }catch(Exception ex)when(textQuery&&IsSearchFailure(ex)){
+                if(token.IsCancellationRequested)return;
+                var (title,advice)=SearchIssue(ex);
+                ShowIssue(title,advice);
             }catch(InvalidOperationException ex){if(!token.IsCancellationRequested)note.Text=ex.Message;}
-            catch(Exception ex)when(ex is HttpRequestException or IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException or XmlException or OperationCanceledException){
-                if(!token.IsCancellationRequested)note.Text="读取失败，请检查网络、种子格式和大小限制。";
+            catch(Exception ex)when(ex is HttpRequestException or IOException or InvalidDataException or ArgumentException or UnauthorizedAccessException or XmlException or OperationCanceledException or TimeoutException){
+                if(!token.IsCancellationRequested)note.Text=ex switch{
+                    OperationCanceledException or TimeoutException=>magnet?"磁链解析超时，请重新解析。":"读取种子超时，请重试。",
+                    HttpRequestException=>"无法获取资源，请检查网络后重试。",
+                    _=>magnet?"磁链解析失败，请检查磁链或打开本地种子。":"无法读取种子，请检查格式、大小和文件权限。"
+                };
             }finally{
                 if(!token.IsCancellationRequested){input.Enabled=external.Enabled=list.Enabled=local.Enabled=searchButton.Enabled=true;next.Enabled=files.Visible?CanSubmit():list.SelectedItems.Count>0;
                     if(note.ForeColor!=muted)input.Focus();

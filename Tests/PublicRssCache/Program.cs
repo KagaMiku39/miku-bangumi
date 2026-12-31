@@ -9,6 +9,7 @@ var tests = new (string Name, Func<Task> Run)[]
 {
     ("allowlist+precancel", AllowlistAndPreCancel),
     ("sync-success", SyncSuccess),
+    ("discard-invalid-only", DiscardInvalidOnly),
     ("sync-throw", SyncThrow),
     ("failure-retry", FailureRetry),
     ("coalesce+cancel+reuse", CoalesceCancelReuse),
@@ -305,6 +306,19 @@ static async Task SizeLimit()
     current = new byte[] { 1, 2, 3 };
     Same(current, await cache.Get(Rss("oversize"), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2)));
     Check(fetches == 4, "oversize failure retried successfully");
+}
+
+static async Task DiscardInvalidOnly()
+{
+    int calls = 0;
+    var cache = new PublicRssCache(_ => Task.FromResult(new byte[]{(byte)++calls}), () => 0);
+    var url = Rss("OVA");
+    var invalid = await cache.Get(url, default);
+    cache.Discard(url, invalid);
+    var valid = await cache.Get(url, default);
+    cache.Discard(url, invalid);
+    Same(valid, await cache.Get(url, default));
+    Check(calls == 2 && valid[0] == 2, "late discard must preserve replacement");
 }
 
 sealed class FakeClock

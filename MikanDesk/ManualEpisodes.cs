@@ -150,7 +150,21 @@ partial class Desk {
                 }
                 if(all&&!ConfirmSeries(sub,choices,gaps)){status.Text="已取消下载";return;}
                 if(choose){
-                    choices=PickDirectEpisodes(sub,choices);
+                    while(true){
+                        choices=PickDirectEpisodes(sub,choices,error,out bool retry);
+                        if(!retry)break;
+                        status.Text="正在重新检索 · "+sub.Title;
+                        SearchResult fresh;
+                        // Keep the rows already found even when the retry fails for a
+                        // reason this build cannot classify; only the wording differs.
+                        try{fresh=await LookupEpisodes(sub,0,true);}
+                        catch(Exception ex){fresh=new([],IsSearchFailure(ex)?SearchIssue(ex).Title:"重新检索失败");}
+                        if(IsDisposed||quit||PausedQueue||revision!=pauseRevision)return;
+                        if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){status.Text="追番已取消";return;}
+                        rows=MergeReleases(rows.Concat(fresh.Rows));
+                        error=fresh.Error;
+                        choices=ChooseEpisodes(rows,BestDirectRelease);
+                    }
                     if(choices.Count==0){status.Text="已取消选集";return;}
                 }
                 if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){note="追番已取消";continue;}
@@ -191,12 +205,19 @@ partial class Desk {
             if(!IsDisposed){UpdateDownloadControls();Render();}
         }
     }
-    List<DirectRelease> PickDirectEpisodes(DirectSubscription sub,List<DirectRelease> episodes){
+    List<DirectRelease> PickDirectEpisodes(DirectSubscription sub,List<DirectRelease> episodes,string error,out bool retry){
+        bool incomplete=error.Length>0;
         bool Exists(DirectRelease release)=>state.Jobs.ContainsKey(sub.Id+"-"+release.Episode);
         var choices=episodes.Where(r=>!Exists(r)).ToList();
         using var f=Dialog("选集下载",540,415);
         Say(f,sub.Title,24,12,492,36,true);
-        var panel=Put(f,new FlowLayoutPanel{AutoScroll=true,WrapContents=true,BackColor=paper},20,64,504,264);
+        SoftButton? refresh=null;
+        Label? warning=null;
+        if(incomplete){
+            warning=Say(f,PartialHint(error),24,50,370,36);
+            refresh=Command(f,"重试",402,50,114,()=>f.DialogResult=DialogResult.Retry);
+        }
+        var panel=Put(f,new FlowLayoutPanel{AutoScroll=true,WrapContents=true,BackColor=paper},20,incomplete?96:64,504,incomplete?232:264);
         var buttons=new Dictionary<DirectRelease,SoftButton>();
         var selected=new HashSet<DirectRelease>();
         var submit=Command(f,"下载所选",368,353,148,()=>f.DialogResult=DialogResult.OK,true);
@@ -217,6 +238,10 @@ partial class Desk {
             toggle.Text=selected.Count>0&&selected.Count==choices.Count?"取消全选":"全选";
             submit.Text=(PausedQueue?"加入队列":"下载所选")+$" ({selected.Count})";
             submit.Enabled=selected.Count>0;
+            if(refresh!=null&&warning!=null){
+                refresh.Enabled=selected.Count==0;
+                warning.Text=PartialHint(error,selected.Count>0);
+            }
         }
         panel.SuspendLayout();
         foreach(var release in episodes.AsEnumerable().Reverse()){
@@ -236,6 +261,8 @@ partial class Desk {
         panel.ResumeLayout();
         RefreshSelection();ScaleDialog(f);
         if(testing)f.Opacity=0;
-        return f.ShowDialog(this)==DialogResult.OK?choices.Where(r=>selected.Contains(r)&&!Exists(r)).ToList():[];
+        var outcome=f.ShowDialog(this);
+        retry=outcome==DialogResult.Retry;
+        return outcome==DialogResult.OK?choices.Where(r=>selected.Contains(r)&&!Exists(r)).ToList():[];
     }
 }

@@ -34,6 +34,11 @@ public sealed class PublicRssCache
         if (start) _ = Load(url, shared);
         return shared.Task.WaitAsync(ct);
     }
+    internal void Discard(string url, byte[] invalid)
+    {
+        lock (gate)
+            if (cache.TryGetValue(url, out var hit) && ReferenceEquals(hit.Data, invalid)) cache.Remove(url);
+    }
     async Task Load(string url, TaskCompletionSource<byte[]> shared)
     {
         try
