@@ -165,6 +165,8 @@ foreach ($case in 'pass','recover','exhaust','drift','changed','auth','config') 
             'stale' { $bad.Replace($p.Head,('0'*40)) }
             'empty' { ' '+$header }
             'body' { ' '+$header+[char]10+('x'*4097) }
+            'split' { $valid.Replace('REQ-040 ', 'REQ-040'+[char]10) }
+            'punctuation' { ' '+$header+[char]10+('-'*4097)+[char]10+'x' }
             'noise' { 'HTTP 401' }
             'cleanup' { throw '清理失败' }
             default { $bad }
@@ -172,7 +174,7 @@ foreach ($case in 'pass','recover','exhaust','drift','changed','auth','config') 
         $null = & $generator @Scope -Compact:$direct -Reply $candidate
         $candidate
     }
-    foreach ($case in 'third','exhaust','mixed','stale','empty','body','noise','cleanup','probe','drift') {
+    foreach ($case in 'third','exhaust','mixed','stale','empty','body','split','punctuation','noise','cleanup','probe','drift') {
         $Probe = $case -eq 'probe'
         $calls=[Collections.Generic.List[bool]]::new()
         $actual=$null

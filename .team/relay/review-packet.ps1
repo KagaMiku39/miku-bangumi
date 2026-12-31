@@ -74,11 +74,11 @@ if ($PSBoundParameters.ContainsKey('Reply')) {
         }
         $message = "审查版本或材料不匹配（$reason）"
         # Only classify for a fresh request. Never accept a repaired response.
-        if ($reason -ceq '首行格式' -and $Reply.Length -le 8192) {
-            $sep = '[\s\p{P}\p{S}\uFEFF\u200B]+'
-            $pattern = '\A(?:' + $sep + ')?' + ($header.Split(' ') -join $sep) + '(?:' + $sep + ')?\r?\n'
-            $match = [regex]::Match($Reply,$pattern,[Text.RegularExpressions.RegexOptions]::NonBacktracking)
-            $bodyLength = $Reply.Substring($match.Length).TrimEnd().Length
+        if ($reason -ceq '首行格式' -and $Reply.Length -le 8192 -and $parts.Count -eq 2) {
+            $sep = '[ \t\p{Zs}\p{P}\p{S}\uFEFF\u200B]+'
+            $pattern = '\A(?:' + $sep + ')?' + ($header.Split(' ') -join $sep) + '(?:' + $sep + ')?\z'
+            $match = [regex]::Match($parts[0],$pattern,[Text.RegularExpressions.RegexOptions]::NonBacktracking)
+            $bodyLength = $parts[1].TrimEnd().Length
             if ($match.Success -and $bodyLength -gt 0 -and $bodyLength -le $replyLimit) {
                 throw [FormatException]::new($message)
             }
