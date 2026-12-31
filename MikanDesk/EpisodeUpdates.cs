@@ -27,11 +27,13 @@ partial class Desk {
     internal static string DisplaySeries(Job job){
         if(job.Origin!=JobOrigin.ManualMagnet)return job.Name;
         // Keep the original release in Title and never rename the save folder.
-        var rest=System.Text.RegularExpressions.Regex.Replace(job.Name,@"^\s*[\[【][^\]】]{1,72}[\]】][\s_]*","");
-        if(rest.Length==0||!char.IsLetterOrDigit(rest[0])&&rest[0] is not ('【' or '['))rest=job.Name;
-        var suffix=System.Text.RegularExpressions.Regex.Match(rest,@"\s+-\s+(?<n>[0-9]{1,4}(?:\.5)?)(?:v\d)?(?:\s*[\[(【].*)?$");
-        if(suffix.Success&&suffix.Index>0&&suffix.Groups["n"].Value.TrimStart('0')==EpisodeNumber(job).TrimStart('0'))
-            return rest[..suffix.Index];
+        var rest=job.Name;
+        var suffix=System.Text.RegularExpressions.Regex.Match(rest,@"\s+-\s+(?<n>[0-9]{1,4}(?:[.．]5)?)(?:v\d)?(?:\s*[\[(【].*)?$");
+        if(suffix.Success&&suffix.Index>0&&suffix.Groups["n"].Value.Replace('．','.').TrimStart('0')==EpisodeNumber(job).TrimStart('0'))
+            rest=rest[..suffix.Index];
+        // Strip a leading publisher only if a title remains, including quoted names.
+        var title=System.Text.RegularExpressions.Regex.Replace(rest,@"^\s*[\[【][^\]】]{1,72}[\]】][\s_]*","");
+        if(title.Any(char.IsLetterOrDigit))return title;
         return rest;
     }
     static string EpisodeCaption(Job job){

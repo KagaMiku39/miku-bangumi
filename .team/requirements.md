@@ -969,6 +969,8 @@ MCode 0.9.3 OAuth 无 M4，额度未知，官方 API MiniMax-M4 high 设计 0 �
 
 MCode 0.9.3 订阅未列 M4，额度未知。官方 API MiniMax-M4 high 设计 0 图 284/1631，采纳保留模态预览和勾选语义，依需求单列半集与发布组。视觉 4 图 9133/1938 无阻断，最终复测图片 SHA256 一致。规范根 .dsh/req068/ 下 design.log、visual.log、real.log、real.txt、red.log、check3.log、collection-ui3.log、notice-check3.log、notice4.log、full.log。
 
+采纳 DSH 复核中的选集标签保留、旧文件名与合集根目录、选中大小、紧贴标题的半集、括号与日文引号、全角点后缀修正。旧路径冲突仍拒写。二轮 B 首行异常未采信，规则 #137 合并后新版本重新复核。一次误传参数触发桌面套件星期弹层断言失败，随后串行通过。最新专项 collection-check7.log 177、notice-check7.log、collection-ui7.log 均通过，四图与送审截图逐张 SHA256 一致。
+
 ## REQ-069 重复添加与预览已有状态
 
 2026-12-31 REQ-052 实测反馈，待复验。P2。相同资源再次添加时标明已有、缺失及选择范围，覆盖跨来源同 hash、多版本和重复点击，不能重复下载或误改旧任务。

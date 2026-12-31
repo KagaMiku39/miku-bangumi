@@ -18,6 +18,9 @@ static partial class DesktopTests {
         Check(Desk.WithManualFiles(manual with{FileName="片名"},[selected,extra]) is {ManualVideos:{Length:2},Size:225},"legacy batch folder");
         Check(Desk.WithManualFiles(manual with{FileName="示例番剧 - 24.mkv",SelectedEpisode="12.5"},[selected]) is {SelectedEpisode:"12.5",Size:100},"legacy basename preserves explicit selection");
         Check(Desk.WithManualFiles(manual with{Size=225,SelectedEpisode="特典"},[selected,extra with{name="字幕.ass"}]) is {SelectedEpisode:"特典",Size:100},"legacy total excludes subtitles and retains special");
+        Check(Desk.DisplaySeries(manual with{Name="[风铃] 「示例」番剧 - 24",SelectedEpisode="24"})=="「示例」番剧","quoted title separated from group");
+        Check(Desk.DisplaySeries(manual with{Name="[风铃] 示例番剧 - 12．5",SelectedEpisode="12.5"})=="示例番剧","fullwidth half suffix");
+        Check(Desk.DisplaySeries(manual with{Name="[示例番剧] - 24",SelectedEpisode="24"})=="[示例番剧]","sole bracketed title retained");
         const string title="约会大作战";
         var first=new AliasIndex("1",title);
         var second=new AliasIndex("2",title+" 第二季");
