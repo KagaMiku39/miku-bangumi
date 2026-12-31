@@ -605,6 +605,8 @@ partial class Desk{
             priorityHint.Text=count>0?$"已选 {count} 项":"";
             selectJobs.Enabled=visibleJobCount>0;
             selectJobs.Text=count>0&&count==visibleJobCount?"取消全选":"全选";
+            jobActions[0].Enabled=visibleJobCount>0;
+            jobActions[0].AccessibleDescription=count>0?"只删除所选任务，默认保留文件。":"清空全部任务，包括筛选外的任务，默认保留文件。";
             jobActions[0].Text=count>0?"删除所选":"清空列表";
             var pickedTasks=Selected().Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToArray();
             bool retry=count==1&&pickedTasks is [var task]&&Retryable(task);

@@ -104,7 +104,7 @@ static partial class DesktopTests {
 
     [STAThread]
     static void Main(string[] args){
-        if(args is ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
+        if(args is ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
             Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -191,6 +191,11 @@ static partial class DesktopTests {
             Console.WriteLine($"Speech frames {frames.Length}, fit {voice}");
             Check(voice is {Reliable:true}&&Math.Abs(voice.ShiftMs-160+2000)<=300,"speech fixture delayed by two seconds");
             return;
+        }
+        if(args is [] or ["--clear-ui"] or ["--clear-ui","96dpi"]){
+            using var probe=new Desk(false,true);
+            probe.CheckClearUI();
+            if(args.Length>0)return;
         }
         if(args is ["--subtitle-ui"] or ["--subtitle-ui","96dpi"]){
             using var probe=new Desk(false,true);
@@ -1527,6 +1532,33 @@ partial class Desk{
         ToggleJob(jobs.Items[0]);CancelDelete(false);
         Key(Keys.Escape);Key(Keys.Escape);
         Switch(true);Hide();
+    }
+
+    internal void CheckClearUI(){
+        ShowInTaskbar=false;Opacity=0;Show();Switch(false);Application.DoEvents();
+        void Capture(string name){
+            using var image=new Bitmap(Width,Height);
+            DrawToBitmap(image,new Rectangle(0,0,Width,Height));
+            image.Save(name+".png",ImageFormat.Png);
+        }
+        Capture("empty-downloads");
+        DesktopTests.Check(state.Jobs.Count==0&&!jobActions[0].Enabled&&!selectJobs.Enabled&&
+            !jobActions[1].Enabled&&!jobActions[2].Enabled&&jobActions[7].Enabled,"empty list disables only unavailable task actions");
+        Switch(true);
+        var hint=shelf.Controls.OfType<Label>().Single().Text;
+        DesktopTests.Check(hint.Contains("去新番表追番")&&hint.Contains(planButton.Text)&&!hint.Contains("下方")&&
+            shelf.Controls.OfType<SoftButton>().Any(b=>b.Visible&&b.Text=="去新番表追番"),"empty guide matches visible controls");
+        Capture("empty-shelf");
+        Switch(false);
+        var series=new Series("8011","0","春日来信");
+        state.Jobs["8011-1"]=new("8011-1",series.Name,1,"剧集 1",1.ToString("x40"),state.FolderFor(series));
+        Render();
+        DesktopTests.Check(jobActions[0].Enabled&&!pause.Danger,"clear available and pause reversible");
+        search.Text="无匹配";
+        DesktopTests.Check(!jobActions[0].Enabled&&state.Jobs.Count==1,"zero search results protect hidden tasks");
+        search.Clear();
+        DesktopTests.Check(jobActions[0].Enabled,"clearing filter restores action");
+        Hide();
     }
 
     void ExerciseEpisodePlan(){
