@@ -79,7 +79,7 @@ partial class Desk {
                 }
                 e.Graphics.DrawPath(outline,shape);
             }else TextCell(e.Graphics,e.SubItem.Text,rc,e.ColumnIndex,
-                preview&&e.ColumnIndex==3?(e.SubItem.Text=="缺集"?accent:muted):ink);
+                preview&&e.ColumnIndex==3?(e.SubItem.Text=="缺集"?accent:ink):ink);
             if(e.Item.Focused&&table.Focused&&e.ColumnIndex==0)ControlPaint.DrawFocusRectangle(e.Graphics,rc);
         };
         return table;
