@@ -30,7 +30,7 @@ partial class Desk {
         if(BatchMarker.IsMatch(rest))return true;
         if(!SeasonMarker.IsMatch(title))return false;
         // Explicit episode labels disambiguate E1080. Bare four-digit numbers can be years or resolution tags.
-        return !Regex.IsMatch(rest,@"(?i)(?<!\w)"+NumberWithUnit+@"|(?:"+LabeledEpisode+@"|[-–\[【\s]\d{1,3}|[-–\[【\s(（_.](?!1080)1[0-8]\d{2})(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
+        return !Regex.IsMatch(rest,@"(?i)(?<![\p{L}\p{N}])"+NumberWithUnit+@"|(?:"+LabeledEpisode+@"|[-–\[【\s]\d{1,3}|[-–\[【\s(（_.](?!1080)1[0-8]\d{2})(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
     }
     internal static bool BatchMatches(AliasIndex index,byte[] rss)=>Collections(rss).Any(row=>{
         var stem=MetaGroup.Replace(row.Title," ");
