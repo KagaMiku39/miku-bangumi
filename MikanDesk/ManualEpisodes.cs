@@ -155,8 +155,10 @@ partial class Desk {
                         if(!retry)break;
                         status.Text="正在重新检索 · "+sub.Title;
                         SearchResult fresh;
+                        // Keep the rows already found even when the retry fails for a
+                        // reason this build cannot classify; only the wording differs.
                         try{fresh=await LookupEpisodes(sub,0,true);}
-                        catch(Exception ex)when(IsSearchFailure(ex)){fresh=new([],SearchIssue(ex).Title);}
+                        catch(Exception ex){fresh=new([],IsSearchFailure(ex)?SearchIssue(ex).Title:"重新检索失败");}
                         if(IsDisposed||quit||PausedQueue||revision!=pauseRevision)return;
                         if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){status.Text="追番已取消";return;}
                         rows=MergeReleases(rows.Concat(fresh.Rows));

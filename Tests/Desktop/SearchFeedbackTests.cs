@@ -84,9 +84,9 @@ partial class Desk {
             if(picker==null)return;
             var panel=picker.Controls.OfType<FlowLayoutPanel>().Single();
             DesktopTests.Check(panel.Controls.OfType<SoftButton>().Any(b=>b.Text=="第 3 集"),"retry preserves old row");
-            string expected=dialogs switch{1=>"超时",2=>"解析",3=>"连接",_=>""};
+            string expected=dialogs switch{1=>"超时",2=>"解析",3=>"连接",4=>"暂不可用",_=>""};
             if(expected.Length>0)DesktopTests.Check(picker.Controls.OfType<Label>().Any(l=>l.Visible&&l.Text.Contains(expected)),"retry distinguishes "+expected);
-            if(++dialogs<=4)picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重试").PerformClick();
+            if(++dialogs<=5)picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重试").PerformClick();
             else{
                 DesktopTests.Check(panel.Controls.Count==2&&!picker.Controls.OfType<SoftButton>().Any(b=>b.Text=="重试"),"successful retry merges and clears warning");
                 picker.Close();
@@ -99,11 +99,12 @@ partial class Desk {
                 2=>throw new TimeoutException(),
                 3=>throw new System.Xml.XmlException(),
                 4=>throw new HttpRequestException("private"),
+                5=>throw new FormatException(),
                 _=>Task.FromResult(new SearchResult([new DirectRelease("测试","示例",new string('c',40),"","",4,300,400000000)],""))
             };
             retryTimer.Start();
             P54PumpTask(DownloadDirectAvailable([sub.Id],false,choose:true,single:sub),"retry selection");
-            DesktopTests.Check(calls==5&&dialogs==5,"failed retry then successful retry");
+            DesktopTests.Check(calls==6&&dialogs==6,"unclassified retry failure keeps rows and still retries");
         }finally{retryTimer.Stop();LookupEpisodes=original;}
     }
 }
