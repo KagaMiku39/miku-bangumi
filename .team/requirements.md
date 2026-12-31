@@ -996,3 +996,14 @@ MCode 0.9.3 OAuth 无 M4，额度未知，官方 API MiniMax-M4 high 设计 0 �
 ## REQ-077 欢迎提示与新番表反馈
 
 2026-12-31 REQ-052 实测反馈，待复验。P5。核对欢迎框默认焦点、确定与做种说明；季度月份布局、空白加载失败区分、点季度重试指向和 P1=12话 等内部字段。核对后续版本已修项。
+
+## REQ-078 下载列表同番同季折叠、时间排序与季度分类
+
+2026-12-31 用户补登，P4，已调研，待排期和实现。来源为[归档 PR #4 中的旧 REQ-039](https://github.com/KagaMiku39/miku-bangumi/blob/d958e69c08776f955fd876dd646ebee562b7c33f/.team/requirements.md#req-039-下载列表按番剧折叠与集数排序)，因当时编号冲突另编。与 REQ-016 分包、REQ-017 下载优先级和 REQ-076 可读性分开。保留 #127 既定队列。
+
+- 用户明确要求同一部番剧同一季可独立展开和收起，在「已完成」等状态筛选旁提供一个下拉入口，可按最新、最旧排序及按季度分类。保留原状态筛选、搜索和添加磁链。旧稿提到的暂停优先仍未确认。
+- 调研建议用一个「排序与分组」菜单，排序区单选默认顺序、最新添加、最早添加，分组区独立开关「按首播季度分类」，使季度与时间排序可组合。示例为「2026 年春季 → 某番 第 2 季 → 1、2、10、18、18.5、19」。筛选后只显示有匹配项的组。最新添加按组内可见任务的最晚添加时间降序，最早添加按最早时间升序，同时间按稳定标识排序，缺失置后。组内按集数自然排序，特典等沿用 REQ-019。时间口径、首播季度和默认展开是建议，尚未定稿。
+- [qB 5.0 WebAPI](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-%28qBittorrent-5.0%29) 分开 added_on 和 creation_date。米库 Job.ReleaseDay 是发布日，RecentEpisodes 的回退是种子创建日，两者都不代表添加时间。建议记录首次添加时间，旧记录仅在来源可靠时读原任务 added_on，换源和重试不刷新组序。不用下载日猜首播季。按该季首播年份和 1/4/7/10 月档分类，跨季度连载不拆散，缺资料显示「季度未知」。同名不同季、重制、分割放送及手动磁链无可信标识时避免强行合并。
+- [Sonarr 季面板](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/frontend/src/Series/Details/SeriesDetailsSeason.tsx) 以剧集标识和季号获取内容并单独控制展开，参考[跨季匹配测试](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/src/NzbDrone.Core.Test/DecisionEngineTests/Search/SeasonMatchSpecificationTests/SeasonMatchSpecificationFixture.cs)验证错季、跨季合集。参照 [qB 列表](https://github.com/qbittorrent/qBittorrent/blob/master/src/gui/transferlistwidget.cpp) 在排序或筛选发生变化前锁定目标任务标识。仅参考交互与测试，未复制代码。
+- 初步布局调研。MCode 0.9.3 OAuth 未列 M4，额度未知，官方 API MiniMax-M4 high 0 图 302/1353，规范根 .dsh/req078/research.log。M4 建议双下拉或另起一行，考虑用户一个入口及最小宽度，建议同一菜单两个独立选区。现有最小宽 930，最后一个筛选结束于 535，添加磁链始于 802，已选提示占 110，原型需验证余宽与大计数。采纳键盘焦点、组头已选数、隐藏选择安全提示。正式实现仍需同版截图复审。
+- 验收多番多季、跨年、未知季度、批量同秒添加、部分暂停及完成切换。进度刷新保留展开状态、选中任务与滚动锚点。折叠不能误选整组，批量操作含隐藏项须明确范围，删除前确认。逐集操作核对原任务，视图排序不得更改 qB 队列或触发下载。验收亮暗、键盘、读屏、最小窗口及高 DPI。
