@@ -215,6 +215,11 @@ static partial class DesktopTests {
             Desk.ExercisePlaybackPriority();
             return;
         }
+        if(args is ["--search-feedback"]){
+            using var probe=new Desk(false,true);
+            probe.ExerciseSearchFeedback();
+            return;
+        }
         if(args is ["--collection-ui"]){
             using var probe=new Desk(false,true);
             probe.ExerciseCollectionPreview();

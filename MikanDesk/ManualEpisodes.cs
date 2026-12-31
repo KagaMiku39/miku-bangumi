@@ -150,7 +150,7 @@ partial class Desk {
                 }
                 if(all&&!ConfirmSeries(sub,choices,gaps)){status.Text="已取消下载";return;}
                 if(choose){
-                    choices=PickDirectEpisodes(sub,choices);
+                    choices=PickDirectEpisodes(sub,choices,error.Length>0);
                     if(choices.Count==0){status.Text="已取消选集";return;}
                 }
                 if(single==null&&DirectStore.All.GetValueOrDefault(id)!=sub){note="追番已取消";continue;}
@@ -191,12 +191,13 @@ partial class Desk {
             if(!IsDisposed){UpdateDownloadControls();Render();}
         }
     }
-    List<DirectRelease> PickDirectEpisodes(DirectSubscription sub,List<DirectRelease> episodes){
+    List<DirectRelease> PickDirectEpisodes(DirectSubscription sub,List<DirectRelease> episodes,bool incomplete){
         bool Exists(DirectRelease release)=>state.Jobs.ContainsKey(sub.Id+"-"+release.Episode);
         var choices=episodes.Where(r=>!Exists(r)).ToList();
         using var f=Dialog("选集下载",540,415);
         Say(f,sub.Title,24,12,492,36,true);
-        var panel=Put(f,new FlowLayoutPanel{AutoScroll=true,WrapContents=true,BackColor=paper},20,64,504,264);
+        if(incomplete)Say(f,"部分来源暂不可用，仅显示已找到的剧集。可稍后重新选集。",24,48,492,30);
+        var panel=Put(f,new FlowLayoutPanel{AutoScroll=true,WrapContents=true,BackColor=paper},20,incomplete?86:64,504,incomplete?242:264);
         var buttons=new Dictionary<DirectRelease,SoftButton>();
         var selected=new HashSet<DirectRelease>();
         var submit=Command(f,"下载所选",368,353,148,()=>f.DialogResult=DialogResult.OK,true);
