@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 partial class Desk {
     // A season number is not the beginning of an episode range.
-    static readonly Regex BatchMarker=new(@"(?i)(?<![a-z])(?:batch|complete)(?![a-z])|合[集輯]|全集|全\s*\d+\s*[話话集]|(?<!\d)\d{1,3}\s*[-~～–至]\s*\d{1,3}(?!\d|[pi])");
+    static readonly Regex BatchMarker=new(@"(?i)(?<![a-z])(?:batch|complete)(?![a-z])|合[集輯]|全集|全\s*\d+\s*[話话集]|(?:\b(?:ep?|episode)\s*\d{1,4}\s*[-~～–至]\s*(?:ep?)?\d{1,4}|(?<!\d)(?:\d{1,3}|1[0-8]\d{2})\s*[-~～–至]\s*(?:\d{1,3}|1[0-8]\d{2}))(?!\d|[pi])");
     static readonly Regex SeasonMarker=new(@"(?i)(?<![a-z])(?<!final )(?<!last )(?:season[ ._-]?|s)\d{1,2}(?!\d)|(?<!\d)\d{1,2}(?:st|nd|rd|th)\s+season\b|(?<![a-z])(?:the\s+)?(?:final|last)\s+season\b|(?<![a-z])part\s*\d{1,2}(?!\d)|第\s*[一二三四五六七八九十兩两\d]+\s*[季期]");
     // Season tokens removed from a file title before the series name is compared; Parts stay in the name.
     static readonly Regex NameSeason=new(@"(?i)(?<![a-z])(?<!final )(?<!last )(?:season[ ._-]?|s)\d{1,2}(?!\d)|(?<!\d)\d{1,2}(?:st|nd|rd|th)\s+season\b|第\s*[一二三四五六七八九十兩两\d]+\s*[季期]");
@@ -15,7 +15,8 @@ partial class Desk {
         var rest=SeasonMarker.Replace(title," ");
         if(BatchMarker.IsMatch(rest))return true;
         if(!SeasonMarker.IsMatch(title))return false;
-        return !Regex.IsMatch(rest,@"(?i)(?:\b(?:ep?|episode)\s*|第|[-–\[\s])\d{1,3}(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
+        // Explicit episode labels disambiguate E1080. Bare four-digit numbers can be years or resolution tags.
+        return !Regex.IsMatch(rest,@"(?i)(?:(?:\b(?:ep?|episode)|第)\s*\d{1,4}|[-–\[【\s](?:\d{1,3}|(?!1080)1[0-8]\d{2}))(?:v\d)?(?!\d|[pi])|(?<![a-z])(?:OVA|OAD|SP|NCOP|NCED)\d*(?![a-z])");
     }
     internal static bool BatchMatches(AliasIndex index,byte[] rss)=>Collections(rss).Any(row=>{
         var stem=MetaGroup.Replace(row.Title," ");
