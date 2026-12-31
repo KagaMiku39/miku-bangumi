@@ -162,6 +162,17 @@ partial class Desk {
                     DesktopTests.Check(CheckTarget(Path.Combine(Host.Root,"新目录"))==TargetState.Available,"missing leaf under writable root");
                     var target=Directory.CreateDirectory(Path.Combine(Host.Root,field.Edit.Text));
                     using var identity=System.Security.Principal.WindowsIdentity.GetCurrent();
+                    var parent=Directory.CreateDirectory(Path.Combine(Host.Root,"受限父目录"));
+                    var child=Path.Combine(parent.FullName,"未创建");
+                    var inherited=new FileSystemAccessRule(identity.User!,FileSystemRights.CreateFiles,
+                        InheritanceFlags.ContainerInherit,PropagationFlags.None,AccessControlType.Deny);
+                    var parentAcl=parent.GetAccessControl();
+                    parentAcl.AddAccessRule(inherited);
+                    try{
+                        parent.SetAccessControl(parentAcl);
+                        DesktopTests.Check(CheckTarget(child)==TargetState.Inaccessible&&!Directory.Exists(child),
+                            "parent denies inherited file creation without creating a directory");
+                    }finally{parentAcl.RemoveAccessRuleSpecific(inherited);parent.SetAccessControl(parentAcl);}
                     foreach(var denied in new[]{FileSystemRights.ListDirectory,FileSystemRights.CreateFiles}){
                         var acl=target.GetAccessControl();
                         var rule=new FileSystemAccessRule(identity.User!,denied,AccessControlType.Deny);
@@ -193,6 +204,7 @@ partial class Desk {
                         File.ReadAllText(marker)=="keep","occupied directory preserves original file");
                     var link=Directory.CreateDirectory(Path.Combine(Host.Root,"链接"));
                     DesktopTests.Check(PlaybackPath.CreateJunction(link.FullName,target.FullName),"isolated junction created");
+                    DesktopTests.Check(CheckTarget(Path.Combine(link.FullName,"新目录"))==TargetState.Link,"junction parent rejected");
                     field.Edit.Text=link.Name;
                     Button("添加下载  ·  2 集").PerformClick();
                     DesktopTests.Check(dialog.Visible&&dialog.Controls.OfType<Label>().Any(c=>c.Text.Contains("链接"))&&

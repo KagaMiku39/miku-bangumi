@@ -39,9 +39,12 @@ partial class Desk {
             return handle.IsInvalid?TargetState.Inaccessible:TargetState.Available;
         }
         try{
+            var parent=Path.GetDirectoryName(path);
+            if(parent==null)return TargetState.Inaccessible;
+            if(File.GetAttributes(parent).HasFlag(FileAttributes.ReparsePoint))return TargetState.Link;
             FileAttributes attributes;
             try{attributes=File.GetAttributes(path);}
-            catch(FileNotFoundException){return Access(Path.GetDirectoryName(path)!,addDirectory);}
+            catch(FileNotFoundException){return Access(parent,addFile|addDirectory);}
             if(attributes.HasFlag(FileAttributes.ReparsePoint))return TargetState.Link;
             if(!attributes.HasFlag(FileAttributes.Directory)||Directory.EnumerateFileSystemEntries(path).Any())return TargetState.Occupied;
             return Access(path,addFile|addDirectory);

@@ -947,6 +947,8 @@ pc-b Windows .NET 10 隔离实测，旧版拒绝列目录失败见 red.log。添
 
 MCode CLI 0.9.3 订阅 OAuth 未列 M4，额度未知。官方 API https://api.minimax.cn/anthropic/v1/messages MiniMax-M4 high 设计 0 图 83/1336，采纳原位提示和原按钮重试。视觉 2 图 3188/953 提出目录名不同，改同名亮暗前后 4 图 6202/1127 输入/输出 tokens，复审通过。规范根 .dsh/req066/ 下 design.log、visual.log、visual2.log、ui2.log、check.log、full.log、real2.log。
 
+采纳 DSH 首轮两项，拒绝父目录联接，并对新目录保守检查父目录创建文件及子目录权利。父目录仅允许建目录的特殊 ACL 可能需先手建可写空目录。验证 red-parent.log、ui3.log、check3.log，复测亮暗四图 SHA256 与 M4 复审一致。
+
 ## REQ-067 暂停后速度残留和恢复等待
 
 2026-12-31 REQ-052 实测反馈，待复验。P2。T07 暂停仍显示旧速度，继续后约两分钟几乎无进度。核对重启、暂停前采样与 qB 实际进度，行、侧栏和底栏一致，区分等待与实际下载，不以慢源判定故障。
