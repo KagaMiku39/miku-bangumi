@@ -7,15 +7,34 @@ partial class Desk {
     static string SelectionNumber(string[] paths){
         if(paths.Length!=1)return "合集";
         var row=CollectionFiles(paths,[])[0];
+        if(row.Status is "手选" or "特典"&&row.Episode!="—")return row.Episode;
         return row.Missing&&FileEpisode(paths[0]) is {} episode?episode.Episode.ToString("00"):
             row.Status=="特典"?"特典":"—";
     }
     static string EpisodeNumber(Job job){
         if(job.ExtraLabel!=null)return job.ExtraLabel;
         if(job.Origin!=JobOrigin.ManualMagnet)return job.Episode.ToString("00");
-        if(job.SelectedEpisode!=null)return job.SelectedEpisode;
+        if(job.SelectedEpisode is not (null or "—"))return job.SelectedEpisode;
+        if(job.FileName.Length>0){
+            string label=SelectionNumber([job.FileName]);
+            if(label!="—")return label;
+        }
+        if(job.SelectedEpisode=="—")return HalfNumber(job.Name+".mkv")??"—";
+
         if(!job.Title.EndsWith(" · 1 集",StringComparison.Ordinal))return "合集";
         return SelectionNumber([job.Name+".mkv"]);
+    }
+    internal static string DisplaySeries(Job job){
+        if(job.Origin!=JobOrigin.ManualMagnet)return job.Name;
+        // Keep the original release in Title and never rename the save folder.
+        var rest=job.Name;
+        var suffix=System.Text.RegularExpressions.Regex.Match(rest,@"\s+-\s+(?<n>[0-9]{1,4}(?:[.．]5)?)(?:v\d)?(?:话|話|集|回)?(?:\s*[\[(【（].*)?$");
+        if(suffix.Success&&suffix.Index>0&&suffix.Groups["n"].Value.Replace('．','.').TrimStart('0')==EpisodeNumber(job).TrimStart('0'))
+            rest=rest[..suffix.Index];
+        // Strip a leading publisher only if a title remains, including quoted names.
+        var title=System.Text.RegularExpressions.Regex.Replace(rest,@"^\s*[\[【][^\]】]{1,72}[\]】][\s_]*","");
+        if(title.Any(char.IsLetterOrDigit))return title;
+        return rest;
     }
     static string EpisodeCaption(Job job){
         string number=EpisodeNumber(job);
@@ -35,7 +54,7 @@ partial class Desk {
     }
     void Record(Job job,string status,string detail,bool alert=false){
         if(quit||IsDisposed)return;
-        var item=new EpisodeNotice(job.Key,job.Hash,job.Name,EpisodeCaption(job),status,detail,DateTime.Now);
+        var item=new EpisodeNotice(job.Key,job.Hash,DisplaySeries(job),EpisodeCaption(job),status,detail,DateTime.Now);
         history.Insert(0,item);
         if(history.Count>200)history.RemoveAt(history.Count-1);
         if(alert&&prefs.DesktopNotices){

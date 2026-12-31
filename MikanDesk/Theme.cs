@@ -441,7 +441,7 @@ partial class Desk {
             var details=state.Jobs.Values.Where(j=>!j.Local&&
                 tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&DisplayRate(t)>0)
                 .OrderBy(j=>j.Name).ThenBy(j=>j.Episode)
-                .Select(j=>new FloatEpisode(j.Name,j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed,EpisodeCaption(j)));
+                .Select(j=>new FloatEpisode(DisplaySeries(j),j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed,EpisodeCaption(j)));
             var levels=PackOrder.Progress(state.Jobs.Values,tasks,Own);
             var activity=FloatStatus(list.Select(t=>t with{dlspeed=DisplayRate(t)}).ToArray(),busy||checkingSubscriptions||manualSync,
                 Linked&&rssFailed||directFailed||DirectStore.All.Values.Any(s=>s.LastError.Length>0),

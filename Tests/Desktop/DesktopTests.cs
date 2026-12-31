@@ -211,7 +211,7 @@ static partial class DesktopTests {
         }
         if(args is ["--notice-check"]){
             using var probe=new Desk(false,true);
-            probe.ExerciseNotices();
+            probe.ExerciseNotices();Desk.ExerciseManualRecord();
             Desk.ExercisePlaybackPriority();
             return;
         }

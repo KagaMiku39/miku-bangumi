@@ -15,6 +15,8 @@ record Job(string Key,string Name,int Episode,string Title,string Hash,string Fo
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? SelectedEpisode {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ManualVideos {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ReleaseSource {get;init;}
     public string? ExtraLabel {get;init;}
     public string? MainVideo {get;init;}

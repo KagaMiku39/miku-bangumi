@@ -290,7 +290,7 @@ partial class Desk:Form{
             try{await streams.TickAsync(tasks);}catch(Exception ex)when(CleanupError(ex)){Sync.Note("边下边看刷新 · "+Sync.Explain(ex));}
         }
         RefreshJobView(sampled,unrestricted);
-        if(sampled&&!busy&&!working){_=MatchFinished();_=CommitBilingual();_=FillExtras();}
+        if(sampled&&!busy&&!working){_=RecordManualCompletion();_=MatchFinished();_=CommitBilingual();_=FillExtras();}
         if(!busy&&!working&&!Paused)_=AdvanceUpgrades();
     }
     void RefreshJobView(bool sampled,bool? unrestricted=false,bool deferSwitch=false){
@@ -355,7 +355,7 @@ partial class Desk:Form{
         bool offline=tasks.Count==0&&viewChecked&&state.Jobs.Count>0&&!Downloader.Running();
         foreach(var j in state.Jobs.Values.Where(Match).OrderBy(j=>ExtraOrder(j.ExtraLabel)).ThenBy(j=>movable.Contains(j.Hash)?-1:Rank(j))
             .ThenBy(j=>movable.Contains(j.Hash)?DisplayPriority(j.Hash):0).ThenBy(j=>j.Name).ThenBy(j=>j.Episode)){
-            string shownName=YucFeed.Name(IdOf(j.Key),j.Name);
+            string shownName=YucFeed.Name(IdOf(j.Key),DisplaySeries(j));
             if(j.Origin==JobOrigin.Bilingual)shownName+=" · 双语升级";
             if(state.DirectSwitches.GetValueOrDefault(j.Key) is {} trial&&trial.Pending())
                 shownName+=" · 比速中";

@@ -3,6 +3,28 @@ using System.Text;
 
 static partial class DesktopTests {
     internal static async Task CollectionCases(){
+        var manual=new Job("2000000000-1","[风铃] 示例番剧",1,"原发布标题",new string('b',40),"folder",Origin:JobOrigin.ManualMagnet);
+        var selected=new TorrentFile(1,"片名/示例番剧 - 24.mkv",100,1,1);
+        var extra=new TorrentFile(2,"片名/示例番剧 - 12.5.mkv",125,1,1);
+        Check(Desk.CollectionFiles(["Show/OVA/示例 特典.mkv"],[])[0] is {Episode:"—",Status:"特典",Missing:false},"parent OVA cannot override generic special");
+        Check(Desk.DisplaySeries(manual with{Name="示例番剧 - 12.5话",SelectedEpisode="12.5"})=="示例番剧","half episode with unit");
+        Check(Desk.DisplaySeries(manual with{Name="示例番剧 - 24（1080p）",SelectedEpisode="24"})=="示例番剧","fullwidth suffix");
+        Check(Desk.WithManualFiles(manual with{Size=100,FileName="片名"},[selected,extra with{priority=0}]) is {ManualVideos:{Length:1},Size:100},"legacy batch folder with one selection");
+        Check(Desk.DisplaySeries(manual)=="示例番剧"&&Desk.DisplaySeries(manual with{Name="[原名]"})=="[原名]","display group removed without empty title");
+        Check(Desk.WithManualFiles(manual,[selected,extra with{priority=0}]) is {Size:100,SelectedEpisode:"24"} one&&
+            one.FileName==selected.name&&one.Folder==manual.Folder&&one.Title==manual.Title&&one.Key==manual.Key,"selected completed file keeps old identity");
+        Check(Desk.WithManualFiles(manual,[selected,extra]) is {Size:225,FileName:"",SelectedEpisode:"合集",ManualVideos:{Length:2}},"batch stores selected videos without fake primary file");
+        foreach(var bad in new[]{selected with{progress=.99},selected with{size=0},selected with{name="../fake.mkv"},selected with{name="C:/a.mp4"}})
+            Check(Desk.WithManualFiles(manual,[bad])==null,"ignore incomplete or unsafe completion "+bad.name);
+        Check(Desk.WithManualFiles(manual,[selected,selected])==null&&Desk.WithManualFiles(manual with{FileName="other.mkv"},[selected])==null,"no duplicate or conflicting completion");
+        Check(Desk.DisplaySeries(manual with{Name="[风铃] 【示例番剧】 - 24",SelectedEpisode="24"})=="【示例番剧】","keep bracketed title without publisher");
+        Check(Desk.CollectionFiles(["示例番剧第12.5话.mkv"],[])[0] is {Episode:"12.5",Missing:false},"attached half episode");
+        Check(Desk.WithManualFiles(manual with{FileName="片名"},[selected,extra]) is {ManualVideos:{Length:2},Size:225},"legacy batch folder");
+        Check(Desk.WithManualFiles(manual with{FileName="示例番剧 - 24.mkv",SelectedEpisode="12.5"},[selected]) is {SelectedEpisode:"12.5",Size:100},"legacy basename preserves explicit selection");
+        Check(Desk.WithManualFiles(manual with{Size=225,SelectedEpisode="特典"},[selected,extra with{name="字幕.ass"}]) is {SelectedEpisode:"特典",Size:100},"legacy total excludes subtitles and retains special");
+        Check(Desk.DisplaySeries(manual with{Name="[风铃] 「示例」番剧 - 24",SelectedEpisode="24"})=="「示例」番剧","quoted title separated from group");
+        Check(Desk.DisplaySeries(manual with{Name="[风铃] 示例番剧 - 12．5",SelectedEpisode="12.5"})=="示例番剧","fullwidth half suffix");
+        Check(Desk.DisplaySeries(manual with{Name="[示例番剧] - 24",SelectedEpisode="24"})=="[示例番剧]","sole bracketed title retained");
         const string title="约会大作战";
         var first=new AliasIndex("1",title);
         var second=new AliasIndex("2",title+" 第二季");
@@ -54,7 +76,10 @@ static partial class DesktopTests {
         Check(Desk.CollectionFiles(["Show/Show E01.4K.mkv"],[])[0] is {Missing:true} uhd&&uhd.Episode=="季未知 · 01","4K after a dot is not a half episode");
         Check(Desk.CollectionFiles(["Show/01.1080p.mkv"],[])[0] is {Missing:true} bare&&bare.Episode=="季未知 · 01","bare episode with resolution uses the root folder");
         Check(Desk.CollectionFiles(["Show/E01.720p.mkv"],[])[0] is {Missing:true} bareEp&&bareEp.Episode=="季未知 · 01","bare E episode with resolution uses the root folder");
-        Check(!Desk.CollectionFiles(["Show/Show 12.5.mkv"],[])[0].Missing,"half episode stays manual");
+        Check(Desk.CollectionFiles(["Show/Show 12.5.mkv"],[])[0] is {Episode:"12.5",Status:"手选",Missing:false},"half episode stays manual with number");
+        Check(files[4] is {Episode:"2.5",Missing:false},"S02E02.5 is a half episode");
+        Check(Desk.CollectionFiles(["[SubsPlease] Boku no Kokoro no Yabai Yatsu - 12.5 (1080p) [67210C23].mkv"],[])[0].Episode=="12.5","public half episode title");
+        Check(Desk.CollectionFiles(["Show/Show OVA 01.mkv"],[])[0] is {Episode:"OVA",Status:"特典",Missing:false},"OVA not regular episode");
         Job plain=new("5-1","SPY×FAMILY",1,"旧集","hash","folder");
         Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY - 01.mkv"],[plain])[0].Label.Contains("已有"),"matching seasonless identifiers");
         var absolute=Desk.CollectionFiles(Enumerable.Range(13,12).Select(n=>$"Batch/[LoliHouse] Yasei no Last Boss ga Arawareta! - {n} [WebRip 1080p HEVC-10bit AAC SRTx2].mkv").ToArray(),[]);
@@ -92,9 +117,9 @@ partial class Desk {
         ShowInTaskbar=false;Opacity=0;Show();
         ClientSize=LogicalToDeviceUnits(new Size(930,620));
         CalendarView();Application.DoEvents();
-        string[] names=["示例番剧 S01E01.mkv","示例番剧 - 13.mkv","示例番剧 S02E01.mkv","示例番剧 OVA 01.mkv","未标号-"+new string('长',62)+".mkv"];
+        string[] names=["示例番剧 S01E01.mkv","示例番剧 - 13.mkv","示例番剧 S02E01.mkv","示例番剧 OVA 01.mkv","示例番剧 - 12.5.mkv","未标号-"+new string('长',62)+".mkv"];
         string files=string.Concat(names.Select(n=>$"d6:lengthi100e4:pathl{Encoding.UTF8.GetByteCount(n)}:{n}ee"));
-        var seed=Encoding.UTF8.GetBytes($"d4:infod5:filesl{files}e4:name6:sample12:piece lengthi100e6:pieces100:{new string('x',100)}ee");
+        var seed=Encoding.UTF8.GetBytes($"d4:infod5:filesl{files}e4:name6:sample12:piece lengthi100e6:pieces120:{new string('x',120)}ee");
         string hash=TorrentGuard.Local(seed).Hash;
         File.WriteAllBytes("sample.torrent",seed);
         state.Jobs["1-1"]=new("1-1","示例番剧 第一季",1,"示例","hash","folder");
@@ -136,7 +161,7 @@ partial class Desk {
                 if(!list.Visible&&Environment.TickCount64<end)return;
                 timer.Stop();
                 try{
-                    DesktopTests.Check(list.Visible&&list.Items.Count==5&&list.CheckedItems.Count==0,"batch preview starts unchecked");
+                    DesktopTests.Check(list.Visible&&list.Items.Count==6&&list.CheckedItems.Count==0,"batch preview starts unchecked");
                     SoftButton Button(string text)=>dialog.Controls.OfType<SoftButton>().Single(b=>b.Visible&&b.Text==text);
                     Button("只选缺集").PerformClick();
                     DesktopTests.Check(list.CheckedItems.Count==2&&list.CheckedItems.Cast<ListViewItem>().All(r=>r.SubItems[3].Text=="缺集"),"select missing in both seasons");
@@ -211,7 +236,7 @@ partial class Desk {
                         File.ReadAllText(marker)=="keep","junction rejected without modifying target");
                     field.Edit.Text="新目录";
                     Button("全选").PerformClick();
-                    DesktopTests.Check(list.CheckedItems.Count==5,"select all remains explicit");
+                    DesktopTests.Check(list.CheckedItems.Count==6,"select all remains explicit");
                     Button("取消全选").PerformClick();
                     DesktopTests.Check(list.CheckedItems.Count==0&&!Button("选择剧集").Enabled,"clear selection disables confirm");
                     list.Pick!(list.Items[0]);
