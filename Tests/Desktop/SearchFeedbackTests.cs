@@ -30,6 +30,12 @@ partial class Desk {
                 }
                 timer.Stop();
                 DesktopTests.Check(retry==null&&f.Controls.OfType<SoftButton>().Any(b=>b.Text=="查看选集"&&b.Enabled),"retry restores results and action");
+                input.Text="magnet:?xt=urn:btih:bad";
+                var parse=f.Controls.OfType<SoftButton>().Single(b=>b.Text=="解析");
+                parse.PerformClick();
+                DesktopTests.Check(f.Controls.OfType<Label>().Any(l=>l.Visible&&l.Text.Contains("磁链格式"))&&requests==5&&!f.Controls.OfType<SoftButton>().Single(b=>b.Text=="查看选集").Enabled,"bad magnet stays out of text lookup");
+                input.Text="OVA";
+                DesktopTests.Check(search.Text=="搜索"&&search.Enabled,"switching back restores text action");
                 f.Close();
             };
             timer.Start();
@@ -51,7 +57,10 @@ partial class Desk {
                 var retry=picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重试");
                 DesktopTests.Check(retry.Enabled,"partial search can retry");
                 panel.Controls.OfType<SoftButton>().First().PerformClick();
-                DesktopTests.Check(!retry.Enabled,"retry cannot discard a pending selection");
+                DesktopTests.Check(!retry.Enabled&&banner.Text.Contains("取消勾选"),"retry cannot discard a pending selection");
+                panel.Controls.OfType<SoftButton>().First().PerformClick();
+                DesktopTests.Check(retry.Enabled&&banner.Text.Contains("已保留"),"unchecking restores retry");
+                panel.Controls.OfType<SoftButton>().First().PerformClick();
                 using var shot=new Bitmap(picker.Width,picker.Height);
                 picker.DrawToBitmap(shot,picker.ClientRectangle);
                 shot.Save(dark?"partial-dark.png":"partial-light.png",System.Drawing.Imaging.ImageFormat.Png);

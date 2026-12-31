@@ -2,10 +2,11 @@ using System.Net.Http;
 using System.Xml;
 
 partial class Desk {
-    internal static string PartialHint(string error){
+    internal static string PartialHint(string error,bool selected=false){
         var sources=new[]{"NYAA","动漫花园","AnimeGarden","蜜柑计划"}.Where(name=>error.Contains(name+" 暂时不可用")).ToArray();
-        if(sources.Length>0)return sources[0]+(sources.Length>1?" 等来源":"")+"暂不可用，已保留可选集";
-        return error.Contains("超时")?"部分来源超时，已保留可选集":"部分来源暂不可用，已保留可选集";
+        string reason=sources.Length>0?sources[0]+(sources.Length>1?" 等":"")+"暂不可用":
+            error.Contains("超时")?"部分来源超时":"部分来源暂不可用";
+        return reason+(selected?"，取消勾选后可重试":"，已保留可选集");
     }
     internal static (string Title,string Advice) SearchIssue(Exception ex)=>ex switch{
         OperationCanceledException or TimeoutException=>("搜索超时","站点响应较慢，请稍后重试。"),

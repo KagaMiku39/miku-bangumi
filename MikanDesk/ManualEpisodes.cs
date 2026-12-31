@@ -210,8 +210,9 @@ partial class Desk {
         using var f=Dialog("选集下载",540,415);
         Say(f,sub.Title,24,12,492,36,true);
         SoftButton? refresh=null;
+        Label? warning=null;
         if(incomplete){
-            Say(f,PartialHint(error),24,50,370,36);
+            warning=Say(f,PartialHint(error),24,50,370,36);
             refresh=Command(f,"重试",402,50,114,()=>f.DialogResult=DialogResult.Retry);
         }
         var panel=Put(f,new FlowLayoutPanel{AutoScroll=true,WrapContents=true,BackColor=paper},20,incomplete?96:64,504,incomplete?232:264);
@@ -235,7 +236,10 @@ partial class Desk {
             toggle.Text=selected.Count>0&&selected.Count==choices.Count?"取消全选":"全选";
             submit.Text=(PausedQueue?"加入队列":"下载所选")+$" ({selected.Count})";
             submit.Enabled=selected.Count>0;
-            if(refresh!=null)refresh.Enabled=selected.Count==0;
+            if(refresh!=null&&warning!=null){
+                refresh.Enabled=selected.Count==0;
+                warning.Text=PartialHint(error,selected.Count>0);
+            }
         }
         panel.SuspendLayout();
         foreach(var release in episodes.AsEnumerable().Reverse()){

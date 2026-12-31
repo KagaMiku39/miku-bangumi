@@ -194,6 +194,9 @@ partial class Desk {
         next.Enabled=false;
         input.TextChanged+=(_,_)=>{
             ClearIssue();
+            list.Items.Clear();
+            next.Enabled=false;
+            note.Text="";
             searchButton.Text=input.Text.TrimStart().StartsWith("magnet:",StringComparison.OrdinalIgnoreCase)?"解析":"搜索";
             if(files.Visible){Preview(false);next.Enabled=false;next.Text="查看选集";seed=null;note.Text="请重新解析";}
         };

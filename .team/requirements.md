@@ -987,7 +987,13 @@ MCode CLI 0.9.3 订阅未列 M4，额度未知。官方 API MiniMax-M4 high 设�
 
 ## REQ-070 文本检索失败原因与恢复操作
 
-2026-12-31 REQ-052 实测反馈，待复验。P2。OVA 搜索失败却提示种子格式错误。区分无结果、超时、部分源失败、解析失败和输入类型。错误放在结果区，保留输入和可重试操作，恢复正确按钮名称。
+2026-12-31 REQ-052 实测反馈，已复验。P2。OVA 搜索失败却提示种子格式错误。区分无结果、超时、部分源失败、解析失败和输入类型。错误放在结果区，保留输入和可重试操作，恢复正确按钮名称。
+
+2026-12-31 pc-b Windows .NET 10 [PR #141](https://github.com/KagaMiku39/miku-bangumi/pull/141)。OVA 文本超时原例 red.log 复现。结果区区分超时、网络、限流、非 RSS 和无匹配，保留输入可重试，改输入清旧结果。仅移除同一次异常 RSS，避免晚到的失败覆盖已刷新数据。磁链和本地种子独立提示。多源选集显示可核对的来源或部分超时，未勾选时可重试，失败保留已找到的集，恢复后按 hash 去重。未部署。
+
+参考 [Sonarr 47a6448 RSS](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/src/NzbDrone.Core/Indexers/RssParser.cs) 区分 HTML 与 RSS，[测试](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/src/NzbDrone.Core.Test/IndexerTests/BasicRssParserFixture.cs) 字段校验，[Jackett](https://github.com/Jackett/Jackett/wiki/How-to-request-a-new-tracker) 检索元数据约定。实网 [OVA 公开 RSS](https://nyaa.si/?page=rss&q=OVA&c=1_0&f=0) HTTP 200、75 条，未下载媒体。隔离 168 DPI 亮暗界面复验超时、异常网页、网络失败、无结果到恢复，错误磁链改回文本，部分失败保留第 3 集、再次重试加入第 4 集。缓存 9、合集 181、重复添加界面通过。规范根 .dsh/req070/ 下 real-app.log、check4.log、cache.log、collection.log、collectionui.log、full3.log 1963。
+
+MCode 0.9.3 订阅未列 M4，额度未知，官方 API MiniMax-M4 high 设计 0 图 139/5262 采纳结果区重试，视觉每轮 4 图。5173/766 后补来源和重试，5200/970 后补取消勾选恢复提示与交互验证，终轮 5264/1442 无阻断。design.log、visual.log、visual2.log、visual3.log。
 
 ## REQ-071 备份恢复和文件缺失反馈
 
