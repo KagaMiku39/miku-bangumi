@@ -159,6 +159,13 @@ partial class Desk {
                     return;
                 }
                 if(!list.Visible&&Environment.TickCount64<end)return;
+                if(dark&&phase==2&&list.Visible){
+                    phase++;
+                    dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="返回").PerformClick();
+                    DesktopTests.Check(!list.Visible&&dialog.Visible,"return restores source results");
+                    dialog.Controls.OfType<SoftButton>().Single(b=>b.Text=="查看选集").PerformClick();
+                    return;
+                }
                 timer.Stop();
                 try{
                     DesktopTests.Check(list.Visible&&list.Items.Count==6&&list.CheckedItems.Count==0,"batch preview starts unchecked");
@@ -252,6 +259,8 @@ partial class Desk {
                     list.Pick!(list.Items[0]);
                     DesktopTests.Check(list.CheckedItems.Count==1,"row click toggles one item");
                     checkedPreview=true;
+                    Button("取消").PerformClick();
+                    DesktopTests.Check(dialog.DialogResult==DialogResult.Cancel,"local cancel closes without opening another seed");
                 }finally{dialog.Close();}
             };
             timer.Start();
@@ -304,6 +313,10 @@ partial class Desk {
                 (_,_)=>throw new InvalidOperationException(),(_,_,_,_,_)=>attempted=true);
             DesktopTests.Check(!attempted&&ReferenceEquals(oldJob,state.Jobs[oldJob.Key]),"duplicate leaves original job untouched");
             state.Jobs[oldJob.Key]=previous;
+            state.ExternalJobs[hash.ToUpperInvariant()]="Backup";
+            DesktopTests.Check(CollectionAdded(hash),"external same hash is protected");
+            state.ExternalJobs.Remove(hash.ToUpperInvariant());
+            DesktopTests.Check(!CollectionAdded(hash),"distinct resource remains selectable");
         }
     }
 }
