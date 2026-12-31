@@ -153,6 +153,45 @@ foreach ($case in 'pass','recover','exhaust','drift','changed','auth','config') 
 }
 'PASS compact packet + 7 recovery paths'
 
+# Use the real reply validator, including rejection of malformed stale headers.
+& {
+    function Invoke-IsolatedReview($direct,$packet) {
+        $calls.Add($direct)
+        if ($case -eq 'mixed' -and $calls.Count -eq 2) { throw [TimeoutException]::new('DSH 审查超时') }
+        $valid = if ($direct) { $shortReply } else { $reply }
+        $bad = '  ' + $valid.Replace(' ','  ')
+        $candidate = switch ($case) {
+            'third' { if ($calls.Count -eq 3) { $valid } else { $bad } }
+            'stale' { $bad.Replace($p.Head,('0'*40)) }
+            'empty' { ' '+$header }
+            'body' { ' '+$header+[char]10+('x'*4097) }
+            'split' { $valid.Replace('REQ-040 ', 'REQ-040'+[char]10) }
+            'punctuation' { ' '+$header+[char]10+('-'*4097)+[char]10+'x' }
+            'noise' { 'HTTP 401' }
+            'cleanup' { throw '清理失败' }
+            default { $bad }
+        }
+        $null = & $generator @Scope -Compact:$direct -Reply $candidate
+        $candidate
+    }
+    foreach ($case in 'third','exhaust','mixed','stale','empty','body','split','punctuation','noise','cleanup','probe','drift') {
+        $Probe = $case -eq 'probe'
+        $calls=[Collections.Generic.List[bool]]::new()
+        $actual=$null
+        try { $actual=Invoke-ReviewWithRecovery $a 3>$null }
+        catch { if ($case -eq 'third') { throw } }
+        $expected = switch ($case) {
+            'mixed' { 'False,False,True,True' }
+            {$_ -in 'third','exhaust'} { 'False,False,False' }
+            default { 'False' }
+        }
+        if (($calls -join ',') -cne $expected -or
+            ($case -eq 'third' -and $actual -cne $reply) -or
+            ($case -ne 'third' -and $null -ne $actual)) { throw "格式重试测试失败 $case $calls" }
+    }
+}
+'PASS bound format retries + shared budget + rejection paths'
+
 $runtime = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
     $n.Name -eq 'Assert-ReviewRuntime'},$false)
 . ([scriptblock]::Create($runtime.Extent.Text))
