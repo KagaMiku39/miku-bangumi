@@ -3,7 +3,30 @@ using System.Text;
 using System.Text.Json;
 
 static partial class DesktopTests {
+    static void RunAbsoluteSeasonCases(){
+        const string calendar="野生的最终BOSS出现了 第2期";
+        const string heading="[LoliHouse] 野生的大魔王出现了！ / 野生的最终BOSS出现了！ / Yasei no Last Boss ga Arawareta!";
+        string Single(int ep)=>$"{heading} - {ep} [WebRip 1080p HEVC-10bit AAC][简繁内封字幕]";
+        var index=new AliasIndex("804523001",calendar);
+        string last=Single(24)+"[END]";
+        Check(index.AnalyzeCandidate(Single(13)).episode==13&&index.AnalyzeCandidate(last).episode==24,
+            "calendar season two accepts verified absolute endpoints without a metadata lookup");
+        Check(index.Analyze(last).episode==0&&!index.MatchesStem(heading)&&
+            new AliasIndex("",calendar.Replace("2","3")).AnalyzeCandidate(last).episode==0&&
+            new AliasIndex("","月光旅人 第2期").AnalyzeCandidate("月光旅人 - 24 [1080p][简中]").episode==0,
+            "no inferred season for replacements, bare stems, other seasons or unrelated shows");
+        string[] invalid=[Single(12),Single(25),last+"[S01]",last+"[Part 3]",last+"[外传]",
+            last.Replace("大魔王","另一部"),last.Replace("1080p","2160p"),last.Replace(" - 24"," [13-24 合集]")];
+        Check(invalid.All(t=>index.AnalyzeCandidate(t).episode==0),"reject conflicting aliases, seasons, batches and out-of-range releases");
+        var sub=new DirectSubscription{Baseline=22,Dismissed=[23],IncludeCurrent=false};
+        var rows=new[]{22,23,24,24}.Select(ep=>new DirectRelease("AnimeGarden",Single(ep),ep.ToString("x40"),"","",
+            index.AnalyzeCandidate(Single(ep)).episode,300,1)).ToList();
+        Check(Desk.SyncChoices(sub,rows,g=>g.First(),false,_=>false).Single().Episode==24&&
+            Desk.SyncChoices(sub,rows,g=>g.First(),false,ep=>ep==24).Count==0&&sub.Baseline==22&&sub.Dismissed.SetEquals([23]),
+            "absolute numbering preserves baseline and skips dismissed, duplicate and existing episodes");
+    }
     static async Task RunTranslatedAliasCases(){
+        RunAbsoluteSeasonCases();
         const string calendar="被流放的超能附魔师讴歌随心所欲的第二人生";
         const string official="被放逐的作弊赋予魔术师享受随心所欲的第二人生。";
         const string bangumiAlias="被流放的开挂魔术师讴歌随心所欲第二人生";
