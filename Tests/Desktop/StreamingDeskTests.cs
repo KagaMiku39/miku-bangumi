@@ -142,7 +142,107 @@ partial class Desk {
             File.WriteAllBytes(Path.Combine(folder,"video.mkv.!qB"),Fixtures.Mkv(8<<20,256<<10,false));
             qb.States=Fixtures.States(32,0,1,2,3);qb.State="downloading";qb.Progress=0;
             desk.prefs.Player=previousPlayer;desk.state.ExternalJobs.Clear();desk.state.Replaced.Clear();desk.state.Jobs[key]=baseJob;
-            var arm=desk.Play(hash);StreamPump(arm);
+            desk.tasks[hash]=qb.Row();
+            var ep=desk.Episodes().Single(e=>e.Key==key);
+            void Capture(Form f,string name){
+                if(Environment.GetEnvironmentVariable("MIKU_PICKER_SHOTS") is not {} dir)return;
+                using var image=new Bitmap(f.Width,f.Height);
+                f.DrawToBitmap(image,f.ClientRectangle);
+                image.Save(Path.Combine(dir,name+".png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
+            var other=baseJob with{Key="960300001-2",Hash=new string('a',40),Name="星空旅行",Episode=2};
+            desk.state.Jobs[other.Key]=other;
+            desk.tasks[other.Hash]=qb.Row() with{hash=other.Hash,state="stoppedDL",progress=0.42};
+            var second=desk.Episodes().Single(e=>e.Key==other.Key);
+            var siblings=Enumerable.Range(2,5).Select(n=>{
+                var j=baseJob with{Key="960300000-"+n,Hash=n.ToString("x40"),Episode=n};
+                desk.state.Jobs[j.Key]=j;
+                if(n!=5)desk.tasks[j.Hash]=qb.Row() with{hash=j.Hash,state=n==3?"pausedDL":"downloading",progress=n==2?1:0.38};
+                if(n==4)desk.state.ExternalJobs[j.Hash]="fixture";
+                if(n==6)desk.state.Replaced[j.Key]=j;
+                return desk.Episodes().Single(e=>e.Key==j.Key);
+            }).ToArray();
+            qb.State="stoppedDL";
+            var stale=desk.Play(hash);StreamPump(stale);
+            DesktopTests.Check(!stale.Result&&!qb.Seq&&!qb.First,"REQ-060 live pause beats a stale downloading row");
+            qb.State="downloading";
+            int launches=0;
+            desk.PreviewPlayback=url=>{played=url;launches++;};
+            bool enabled=false;
+            int before=qb.ToggleSeq;
+            desk.BeginInvoke((Action)(()=>{
+                var f=desk.OwnedForms.Single(d=>d.Text=="选集播放");
+                var buttons=f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().ToArray();
+                var b=buttons[0];
+                DesktopTests.Check(buttons.Select(x=>x.EpisodeStatus).SequenceEqual(["边下边看","可播放","已暂停","外部任务","待载入","换源中"]),"REQ-060 grid distinguishes eligibility and explains unavailable episodes");
+                foreach(var item in buttons.Skip(2)){
+                    item.Focus();
+                    var enter=typeof(SoftButton).GetMethod("ProcessDialogKey",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+                    DesktopTests.Check(enter.Invoke(item,[Keys.Enter]) is true&&f.Visible,"REQ-060 Enter handled by "+item.EpisodeStatus);
+                    DesktopTests.Check(item.Focused&&buttons.Single(x=>x.ShowingDetails)==item&&f.Controls.OfType<Label>().Any(l=>l.Text==item.AccessibleDescription),"REQ-060 focus and recovery hint for "+item.EpisodeStatus);
+                }
+                buttons[2].Focus();buttons[2].PerformClick();Capture(f,"paused");
+                b.Focus();
+                enabled=b.Enabled;
+                desk.CheckSharedHash(ep,b);b.PerformClick();
+                DesktopTests.Check(qb.ToggleSeq==before+1&&launches==0,"REQ-060 repeat click reuses one session without early launch");
+                Capture(f,"grid");
+                desk.CheckPickerRefresh(qb,buttons,ep,siblings[0]);
+                launches=0;
+                f.Close();
+            }));
+            desk.Playback([ep,..siblings]);
+            DesktopTests.Check(enabled&&desk.Streams.Has(hash),"REQ-060 downloading episode starts from the grid");
+            desk.BeginInvoke((Action)(()=>{
+                var f=desk.OwnedForms.Single(d=>d.Text=="选集播放");
+                var b=f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().Single();
+                DesktopTests.Check(b.EpisodeStatus=="正在缓冲","REQ-060 reopen retains buffering state");
+                qb.Progress=1;qb.State="uploading";
+                qb.States=Fixtures.States(32,Enumerable.Range(0,32).ToArray());
+                File.Move(Path.Combine(folder,"video.mkv.!qB"),Path.Combine(folder,"video.mkv"));
+                desk.tasks[hash]=qb.Row();
+                StreamPump(desk.Streams.TickAsync(desk.tasks));
+                StreamPump(Task.Delay(1200));
+                DesktopTests.Check(b.EpisodeStatus=="可播放"&&launches==1&&played.StartsWith("http://127.0.0.1:")&&!qb.Seq&&!qb.First,"REQ-060 completion during buffering refreshes in place and launches once");
+                f.Close();
+            }));
+            desk.Playback([ep]);
+            StreamPump(desk.Streams.Leave(hash,"已退出边看"));
+            File.Move(Path.Combine(folder,"video.mkv"),Path.Combine(folder,"video.mkv.!qB"));
+            qb.Progress=0;qb.State="downloading";qb.States=Fixtures.States(32,0,1,2,3);
+            desk.tasks[hash]=qb.Row();
+            desk.BeginInvoke((Action)(()=>{
+                var f=desk.OwnedForms.Single(d=>d.Text=="播放");
+                var list=f.Controls.OfType<ListView>().Single();
+                var play=f.Controls.OfType<SoftButton>().Single(b=>b.Text=="播放所选");
+                list.Items[1].Selected=true;play.PerformClick();
+                DesktopTests.Check(f.Visible&&!desk.Streams.Has(other.Hash)&&f.Controls.OfType<Label>().Any(l=>l.Text.Contains("继续该任务")),"REQ-060 paused row stays open with recovery hint");
+                list.Items[0].Selected=true;
+                Capture(f,"list");
+                play.PerformClick();
+                if(f.DialogResult!=DialogResult.OK)f.Close();
+            }));
+            desk.SelectEpisodes(true,false,[ep.Id,second.Id],[ep,second]);
+            DesktopTests.Check(desk.Streams.Has(hash)&&qb.Adds==0&&qb.Starts==0&&qb.Stops==0,"REQ-060 multiple shows stream the same task without changing pause intent");
+            desk.BeginInvoke((Action)(()=>{
+                var f=desk.OwnedForms.Single(d=>d.Text=="选集播放");
+                var buttons=f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().ToArray();
+                buttons[0].Focus();
+                desk.tasks[hash]=qb.Row() with{state="error"};
+                StreamPump(desk.Streams.TickAsync(desk.tasks));
+                StreamPump(Task.Delay(1200));
+                bool Reason()=>f.Controls.OfType<Label>().Any(l=>l.Text.Contains("已退出边看")&&l.Text.Contains("检查"));
+                DesktopTests.Check(Reason(),"REQ-060 live failure preserves stream exit and action");
+                buttons[1].Focus();buttons[0].Focus();
+                DesktopTests.Check(Reason(),"REQ-060 returning to failed episode restores its own reason");
+                f.Close();
+            }));
+            desk.Playback([ep,..siblings]);
+            desk.tasks[hash]=qb.Row();
+            desk.tasks[hash]=qb.Row() with{progress=1,state="missingFiles"};
+            DesktopTests.Check(!desk.EpisodeOption(ep,true).Allowed,"REQ-060 missing files override stale completion");
+            desk.tasks[hash]=qb.Row();
+            var arm=desk.Play(hash,other);StreamPump(arm);
             DesktopTests.Check(arm.GetAwaiter().GetResult()&&qb.Seq&&qb.First&&desk.Streams.Has(hash),"REQ-042 session armed before the exit test");
             var exitWatch=Stopwatch.StartNew();
             // DoEvents above uninstalls WindowsFormsSynchronizationContext; install

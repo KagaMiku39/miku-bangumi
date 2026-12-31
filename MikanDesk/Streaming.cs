@@ -759,7 +759,7 @@ sealed class StreamCoordinator : IDisposable {
     internal string? UrlForTest(string hash)=>sessions.TryGetValue(hash,out var s)?s.Url:null;
     internal StreamSession? SessionForTest(string hash)=>sessions.GetValueOrDefault(hash);
 
-    internal async Task<StreamStart> Begin(string hash,string folder){
+    internal async Task<StreamStart> Begin(string hash,string folder,bool existingOnly=false){
         hash=hash.ToLowerInvariant();
         await gate.WaitAsync();
         try{
@@ -770,6 +770,7 @@ sealed class StreamCoordinator : IDisposable {
                 if(!sessions.ContainsKey(hash))return new StreamStart(false,"播放器启动失败，将继续普通下载，完成后可播放。");
                 return new StreamStart(true,existing.Launched?"已开始边下边看":"边下边看 · "+existing.Label());
             }
+            if(existingOnly)return new StreamStart(false,"已全部暂停，请先点「继续全部」再边下边看。");
             string root=Path.GetFullPath(Root);
             folder=Path.GetFullPath(folder);
             if(!StreamFiles.FolderSafe(root,folder))return new StreamStart(false,"下载目录不在媒体库内或包含链接，无法边下边看，将继续普通下载。");
@@ -778,6 +779,7 @@ sealed class StreamCoordinator : IDisposable {
             catch(Exception ex)when(StreamErrors.Transient(ex)){return new StreamStart(false,"暂时无法读取下载任务，请稍后再试。");}
             if(t==null)return new StreamStart(false,"未找到当前下载任务，不能边下边看，将继续普通下载。");
             if(t.progress>=1)return new StreamStart(false,"该集已完成，可直接播放。");
+            if(t.state is "stoppedDL" or "pausedDL")return new StreamStart(false,"已暂停，请先在下载列表继续该任务。");
             if(t.state is "metaDL" or "forcedMetaDL")return new StreamStart(false,"任务尚未取得文件信息，请稍后重试。");
             if(t.state is "error" or "missingFiles")return new StreamStart(false,"当前任务异常，无法边下边看，将继续普通下载。");
             if(!Path.TrimEndingDirectorySeparator(Path.GetFullPath(t.save_path)).Equals(Path.TrimEndingDirectorySeparator(folder),StringComparison.OrdinalIgnoreCase))
@@ -914,12 +916,15 @@ sealed class StreamCoordinator : IDisposable {
             await EndCoreAsync(s,"播放器启动失败，已退出边看并继续普通下载");
         }
     }
+    internal event Action<string,string>? Ended;
     async Task EndCoreAsync(StreamSession s,string reason){
         sessions.TryRemove(s.Hash,out _);
         s.Close();
         bool needed=s.Policy is{SeqChanged:true} or{FirstChanged:true};
         bool restored=await RestoreFlagsAsync(s);
-        note(reason+(needed&&!restored?" · 下载策略未恢复，请在内置下载器中检查":""));
+        string message=reason+(needed&&!restored?" · 下载策略未恢复，请在内置下载器中检查":"");
+        note(message);
+        Ended?.Invoke(s.Hash,message);
     }
     internal async Task<bool> Leave(string hash,string? message=null){
         hash=hash.ToLowerInvariant();

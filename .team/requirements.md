@@ -890,7 +890,16 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 2026-12-31 用户反馈，关联 REQ-042、REQ-024。P2，已有入口受阻，下载列表可绕行。pc-b Windows，Wizard 卸载项显示 0.4.12+b547800。追番同步后内置任务正在下载，从「我的番剧」打开选集，对应集为灰色，无法点进去看。代码核对 Dialogs.cs 的 ready 条件和列表 Pick 都限制未完成剧集，Actions.cs 的 Play 支持部分未完成任务。具体用户任务是否符合条件待隔离复现。现可在下载列表只选该任务按 Enter 或双击，使用已安装的 PotPlayer 或 VLC。
 
 - 期望符合条件的剧集在选集窗口可直接启动边看，缓冲、等待、失败原因可见。暂停、外部任务、换源、补充片段、播放器不支持及任务未载入等状态给出原因和可用下一步。完成后仍走普通播放。
-- 验收用同一内置任务对照单集、多集和下载列表，检查同步后进度更新、重复点击、关闭重开、缓冲中完成和退出恢复。不得重下、读取未校验分片、覆盖暂停意图或影响其他任务。已排在下载与追番阻断项后，未修复。
+- 验收用同一内置任务对照单集、多集和下载列表，检查同步后进度更新、重复点击、关闭重开、缓冲中完成和退出恢复。不得重下、读取未校验分片、覆盖暂停意图或影响其他任务。已排在下载与追番阻断项后，已修复，合并状态见 PR。
+- 2026-12-31 pc-b Codex，Windows .NET 10，[PR #130](https://github.com/KagaMiku39/miku-bangumi/pull/130)。基线 a79a807，旧版单番按钮不可点击，多番也仅放行已完成项且窗口阻止常规刷新。复用下载列表 Play、StreamCoordinator 和已校验分片的本机地址。单番状态与详情、跨番单选和下载进度原位更新。前置条件失败显示下一步，下载器最新状态为暂停时不切策略。关闭选集保留边看，退出边看仍在下载列表操作。
+- 按 [libtorrent RC_2_0 顺序与部分分片测试](https://github.com/arvidn/libtorrent/blob/RC_2_0/test/test_piece_picker.cpp)、[qB #10420 两项独立策略](https://github.com/qbittorrent/qBittorrent/issues/10420)、[qB 5.0 分片状态接口](https://github.com/qbittorrent/qBittorrent/blob/release-5.0.0/src/webui/api/torrentscontroller.cpp) 验证仅放行已校验范围、独立恢复策略。沿用当前网络，[蜜柑](https://mikanani.me/) 及 [Classic RSS](https://mikanani.me/RSS/Classic) HTTP 200，解析 100 条含 enclosure 的元数据，无公网媒体下载。
+- 任务树 .dsh/red.log 旧版失败，picker.log 和 desktop3.log 覆盖同一任务三入口、暂停竞争、连点、重开、缓冲中完成、状态原因及退出，桌面使用隔离假 qB 和播放器回调。build3.log Release 0 警告错误。lab531.log、lab2.log 为真实内置 5.3.1 副本、5.3.2 独立 profile，各 135 项通过。回环限速种源 16+8 MiB 合成 MKV，分别在 10.278/10.261 秒开始供流，13.329/13.233 秒完成，HTTP 读取零停顿，双文件完整且策略恢复。未触碰用户任务、未部署，未测个人片源及 PotPlayer/VLC 解码首帧。
+- MCode CLI 0.9.3 订阅未列 M4，官方 API MiniMax-M4 high。设计 0 图 128/4989 tokens，采用两行状态、焦点提示和原位刷新。168 DPI 初审、复审、终审各 3 图，输入/输出 4916/4909、4938/3540、5032/5333，余额未知。采纳当前项描边和下载进度列名，列表与网格独立处理 Enter，键盘实测覆盖四类受阻项。终审未见裁剪遮挡，保留列表整数与详情一位小数。日志 design.log、visual.log、visual2.log、visual3.log。DSH 按最终提交分三包独立只读复核选集、播放逻辑及绘制与测试，日志 dsh0.log 至 dsh2.log，实际回包及合并以 PR 为准。
+- DSH 首轮 1920e43 的任务错误提示丢失在 red2.log 复现，改为按任务保留原因和下一步，补回切、错误集记录和进度 100% 但文件缺失用例。暂停保持拒绝新开播，已有会话仍可等数据。分包未含的状态赋值在 Dialogs.cs，已用窗口断言复验。修订后截图与终审哈希一致。最终构建、桌面和只读复审见 build4.log、desktop4.log、final*.log 及 PR。
+- c1e1959 复审发现恢复或切集时按钮颜色滞后，red5.log 复现。颜色随实际状态刷新。保留补下附加文件时已校验的正片入口，全局暂停仅可复用既有边看会话，锁内再查，不能新建。修订验证见 picker5.log、desktop5.log、build5.log、stream5.log、review5-*.log 和 PR。
+- ee06f5f 桌面 1824 项通过。DSH 复审指出同哈希多记录时可能串播，red6.log 复现。选集按当前记录键、哈希和目录核对，避免借用另一记录的正片。无已校验正片记录时仍拒绝仅凭异常任务的 100% 进度开播。修订验证见 picker6.log、desktop6.log、build6.log、review6-*.log 和 PR。
+- f96c027 桌面 1825 项通过。按复核补充列表重入保护、分集失败提示、错误快照拒绝和开播前计数、流地址断言。picker7.log 通过，三张截图与 M4 终审一致。最终结果见 desktop7.log、build7.log、review7-*.log 和 PR。
+- f64e7d7 桌面 1826 项通过，非增量重建测试项目无警告错误。分包所疑调用和赋值见 Actions.cs、Dialogs.cs 及窗口断言。采纳复核建议，弹窗退出时立即停止计时器，避免选集下载期间刷新旧窗口。播放校验期间保留被点击集的反馈。最终验证见 desktop8.log、build8.log、review8*.log 及 PR。
 
 ## REQ-061 加载和搜索响应速度
 
