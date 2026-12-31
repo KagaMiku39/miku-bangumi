@@ -19,7 +19,7 @@ partial class Desk {
     }
     static bool IsBatch(string title){
         var rest=SeasonMarker.Replace(title," ");
-        rest=Regex.Replace(rest,@"(?<![\da-zA-Z])\d{3,4}\s*[xX×]\s*(?:360|480|540|576|720|900|1080|1440|2160|4320)(?!\d)"," ");
+        rest=Regex.Replace(rest,@"(?<![\da-zA-Z])\d{3,4}\s*[xX×]\s*(?!26[456](?!\d))\d{3,4}(?!\d)"," ");
         if(BatchMarker.IsMatch(rest))return true;
         if(!SeasonMarker.IsMatch(title))return false;
         // Explicit episode labels disambiguate E1080. Bare four-digit numbers can be years or resolution tags.
