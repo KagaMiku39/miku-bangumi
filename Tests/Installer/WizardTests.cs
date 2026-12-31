@@ -40,8 +40,22 @@ class WizardTests {
         Check(Field<Label>("title").Text==title,title);
     }
     [STAThread] static int Main(){
+        Application.EnableVisualStyles();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        Control.CheckForIllegalCrossThreadCalls=true;
+        int code=1;
+        using(var timer=new Timer{Interval=1}){
+            timer.Tick+=delegate{
+                timer.Stop();
+                try{code=Run();}finally{Application.ExitThread();}
+            };
+            timer.Start();Application.Run();
+        }
+        return code;
+    }
+    static int Run(){
         try{
-            Application.EnableVisualStyles();System.Threading.SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+
             Directory.CreateDirectory(Setup.DefaultTarget);
             Directory.CreateDirectory(Setup.DefaultAnimeTarget);
             File.WriteAllText(Path.Combine(Setup.DefaultTarget,"library.path"),Setup.DefaultAnimeTarget);
@@ -74,6 +88,8 @@ class WizardTests {
                 Field<Button>("uninstall").PerformClick();Shot("remove");
                 Console.WriteLine("Focus "+(w.ActiveControl==null?"none":w.ActiveControl.Text));
                 Check(w.Text.Contains("卸载")&&w.AcceptButton==Field<Button>("cancel")&&w.ActiveControl==Field<Button>("cancel")&&!Field<CheckBox>("uninstallAnime").Checked,"safe uninstall");
+                var warning=Field<Label>("note").Text;
+                Check(warning.Contains("永久删除")&&warning.Contains("整个番剧目录")&&warning.Contains("其他文件"),"uninstall scope and residual files");
                 var cancel=Field<Button>("cancel");
                 Check(cancel.FlatAppearance.BorderSize==2,"cancel focus indicator");
                 w.ActiveControl=Field<Button>("next");
@@ -81,6 +97,7 @@ class WizardTests {
                 w.ActiveControl=cancel;
                 Setup.Update=false;
                 Field<Button>("next").PerformClick();Wait("卸载完成");Shot("removed");
+                Check(Field<Label>("result").Text.Contains(Setup.DefaultTarget)&&Field<Label>("note").Text.Contains("程序目录"),"remaining program directory is identified");
                 Check(!Field<Button>("cancel").Visible&&File.Exists(Path.Combine(Setup.DefaultAnimeTarget,"keep.txt")),"single close and retained fixture");
             }
             return 0;

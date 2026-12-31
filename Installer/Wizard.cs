@@ -98,6 +98,7 @@ internal sealed class Window:Form {
 
         CancelButton=cancel;AcceptButton=next;
         var loc=pages[0];
+        if(registered!=null)Say(loc,"更新前请先退出米库追番。",0,307,448,27,9,Color.SaddleBrown,true);
         var programSpace=Say(loc,"",0,0,448,30,10,ink,true);
         path.BorderStyle=BorderStyle.None;path.ReadOnly=registered!=null;path.BackColor=pale;path.ForeColor=ink;
         var pathFrame=Put(loc,new Panel{BackColor=pale},"",0,36,353,38);
@@ -196,7 +197,7 @@ internal sealed class Window:Form {
         animeInfo.Text=hasAnime?"番剧目录\r\n"+anime:"";
         title.Text="卸载米库追番";
         note.ForeColor=Color.Firebrick;
-        note.Text="卸载会删除订阅、设置、缓存和下载记录，无法恢复。\r\n默认保留番剧文件和独立组件。";
+        note.Text="订阅、设置、缓存和下载记录将永久删除。程序目录可能留有其他文件。\r\n默认保留整个番剧目录和独立组件。";
         back.Visible=false;uninstall.Visible=false;next.Text="开始卸载";next.Enabled=true;cancel.Text="取消";
         cancel.FlatAppearance.BorderColor=teal;
         cancel.Enter+=delegate{cancel.FlatAppearance.BorderSize=2;};
@@ -225,8 +226,8 @@ internal sealed class Window:Form {
             if(Setup.Registered()!=null||File.Exists(Path.Combine(registered,".miku-owned-v1")))
                 throw new InvalidOperationException("卸载未完成，安装记录仍存在。");
             uninstalled=true;uninstallProgress.Visible=false;
-            Finish("卸载","已移除米库追番及程序数据。\r\n\r\n"+(clearAnime?"已清空番剧目录。":"已保留番剧目录中的文件。")+"\r\n"+
-                (removeComponents?"已执行组件卸载流程。":"未卸载独立组件。"));
+            Finish("卸载","已移除米库追番及程序数据。\r\n\r\n"+(clearAnime?"已清空番剧目录。":"未清空番剧目录。")+"\r\n"+
+                (removeComponents?"已执行组件卸载流程。":"未卸载独立组件。")+"\r\n\r\n程序目录\r\n"+registered);
             note.ForeColor=Color.FromArgb(0,128,84);
             note.Text=Directory.Exists(registered)?"程序目录仍有文件，请按需检查。":"";
             next.Text="关闭";cancel.Visible=false;CancelButton=next;next.Focus();return;
@@ -249,7 +250,7 @@ internal sealed class Window:Form {
         back.Visible=n>0;next.Text=n==2?(update?"保留数据更新":"安装"):"下一步";
         title.Text=update?new[]{"更新米库追番","选择组件","确认更新"}[n]:new[]{"安装位置","选择组件","确认安装"}[n];
         note.ForeColor=muted;
-        note.Text=n==0?(update?"请先退出米库追番。\r\n更新保留追番、设置、下载进度和番剧文件。":"仅为当前用户安装。"):
+        note.Text=n==0?(update?"更新保留追番、设置、下载进度和番剧文件。":"仅为当前用户安装。"):
                 n==1?"已安装的组件会保留，无需重复选择。":update?"保留追番、设置、下载进度和番剧文件。":"仅为当前用户安装。";
         if(n==2){
             place.Text=Setup.Target;library.Text=Setup.AnimeTarget;
