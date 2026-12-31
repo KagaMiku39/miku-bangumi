@@ -203,8 +203,24 @@ try {
 }
 
 function Invoke-ReviewWithRecovery([string]$packet) {
+    # One shared format budget, including any compact timeout recovery.
+    $budget = @{Remaining=2}
+    function Invoke-CheckedAttempt([bool]$direct,[string]$packet) {
+        while ($true) {
+            try { return Invoke-IsolatedReview $direct $packet }
+            catch [FormatException] {
+                if ($Probe -or $CheckConfig -or !$budget.Remaining -or
+                    $_.Exception.Message -cne '审查版本或材料不匹配（首行格式）') { throw }
+                Assert-ReviewRevision
+                $fresh = & $generator @Scope -Compact:$direct
+                if (!$packet.Equals($fresh,[StringComparison]::Ordinal)) { throw '重试材料与核准版本不符' }
+                $budget.Remaining--
+                Write-Warning "DSH 首行格式异常，已丢弃回包，同版重试 $((2-$budget.Remaining))/2"
+            }
+        }
+    }
     try {
-        $result = Invoke-IsolatedReview $false $packet
+        $result = Invoke-CheckedAttempt $false $packet
         if ($RecoveryProbe) { throw '未触发超时，恢复探针无效' }
         $result
     } catch [TimeoutException] {
@@ -217,7 +233,7 @@ function Invoke-ReviewWithRecovery([string]$packet) {
             if ($payload.fullId -cne $ApprovedId) { throw '重试材料与核准版本不符' }
             $packet = $compact
         }
-        $result = Invoke-IsolatedReview $true $packet
+        $result = Invoke-CheckedAttempt $true $packet
         Write-Warning '备用会话回包已校验；复验请使用 review-packet.ps1 -Compact'
         $result
     }
