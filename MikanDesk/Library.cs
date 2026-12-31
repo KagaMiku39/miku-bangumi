@@ -609,7 +609,7 @@ partial class Desk{
             var pickedTasks=Selected().Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToArray();
             bool retry=count==1&&pickedTasks is [var task]&&Retryable(task);
             jobActions[1].Text=retry?"重试":"开始";
-            jobActions[1].Enabled=!busy&&!working&&!PausedQueue&&!changingPause&&!proxyConflict&&
+            jobActions[1].Enabled=!waitingRetry&&!busy&&!working&&!PausedQueue&&!changingPause&&!proxyConflict&&
                 (retry||pickedTasks.Any(t=>t.progress<1&&Stopped(t)));
             jobActions[2].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(Active);
         }

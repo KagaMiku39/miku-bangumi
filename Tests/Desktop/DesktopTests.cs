@@ -684,6 +684,7 @@ static partial class DesktopTests {
     }
 }
 sealed class PlanPoll:HttpMessageHandler{
+    internal TaskCompletionSource? WaitList;
     internal bool IgnoreStart;
     internal int StartCalls;
     internal TaskCompletionSource<Transfer> Reply=null!;
@@ -726,6 +727,7 @@ sealed class PlanPoll:HttpMessageHandler{
         }
         if(Queue!=null){
             if(path=="/torrents/info"){
+                if(WaitList!=null)await WaitList.Task;
                 var snapshot=previous!=null&&DelayedReads>0?previous:Queue.ToArray();
                 if(previous!=null&&DelayedReads>0)DelayedReads--;
                 return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(snapshot),Encoding.UTF8,"application/json")};

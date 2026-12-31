@@ -46,6 +46,11 @@ partial class Desk {
                 d.DrawToBitmap(shot,new Rectangle(Point.Empty,d.Size));
                 shot.Save($"retry-{dark}.png",System.Drawing.Imaging.ImageFormat.Png);
             }
+            poll.WaitList=new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var interrupted=d.StartSelectedDownloads();
+            d.state.DownloadsPaused=true;poll.WaitList.SetResult();Await(interrupted);
+            DesktopTests.Check(d.status.Text==PausedHint&&poll.StartCalls==0,"pause during list replaces pending retry feedback");
+            d.state.DownloadsPaused=false;poll.WaitList=null;d.Render();Pick(failed.hash);
             poll.IgnoreStart=true;
             var pendingRetry=d.StartSelectedDownloads();
             DesktopTests.Check(!d.jobActions[1].Enabled,"retry disables immediately while awaiting readback");
@@ -56,7 +61,10 @@ partial class Desk {
             Await(d.StartSelectedDownloads());
             DesktopTests.Check(poll.StartCalls==1,"changed ownership refuses stale retry");
             poll.Queue[3]=failed;d.tasks[failed.hash]=failed;d.Render();Pick(failed.hash);
-            var retry=d.StartSelectedDownloads();Await(d.StartSelectedDownloads());Await(retry);Await(d.StartSelectedDownloads());
+            d.directWorking=true;
+            var retry=d.StartSelectedDownloads();
+            DesktopTests.Check(!retry.IsCompleted&&!d.jobActions[1].Enabled,"retry waits for background work and prevents duplicate clicks");
+            Await(d.StartSelectedDownloads());d.directWorking=false;Await(retry);Await(d.StartSelectedDownloads());
             DesktopTests.Check(poll.StartCalls==2&&poll.Queue[3]==(failed with{state="downloading"})&&
                 poll.Queue.Where(t=>t.hash!=failed.hash).SequenceEqual(original.Where(t=>t.hash!=failed.hash))&&poll.Submitted.Count==0,
                 "retry starts only the original hash once and preserves progress");
