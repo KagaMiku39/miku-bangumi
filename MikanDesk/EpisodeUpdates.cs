@@ -28,7 +28,7 @@ partial class Desk {
         if(job.Origin!=JobOrigin.ManualMagnet)return job.Name;
         // Keep the original release in Title and never rename the save folder.
         var rest=job.Name;
-        var suffix=System.Text.RegularExpressions.Regex.Match(rest,@"\s+-\s+(?<n>[0-9]{1,4}(?:[.．]5)?)(?:v\d)?(?:\s*[\[(【].*)?$");
+        var suffix=System.Text.RegularExpressions.Regex.Match(rest,@"\s+-\s+(?<n>[0-9]{1,4}(?:[.．]5)?)(?:v\d)?(?:话|話|集|回)?(?:\s*[\[(【（].*)?$");
         if(suffix.Success&&suffix.Index>0&&suffix.Groups["n"].Value.Replace('．','.').TrimStart('0')==EpisodeNumber(job).TrimStart('0'))
             rest=rest[..suffix.Index];
         // Strip a leading publisher only if a title remains, including quoted names.

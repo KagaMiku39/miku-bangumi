@@ -23,7 +23,8 @@ partial class Desk {
             if(!StreamFiles.SafeRelative(job.FileName,out var old))return null;
             if(single.Length>0){
                 if(!old.Equals(single,StringComparison.OrdinalIgnoreCase)&&
-                    !old.Equals(Path.GetFileName(single),StringComparison.OrdinalIgnoreCase))return null;
+                    !old.Equals(Path.GetFileName(single),StringComparison.OrdinalIgnoreCase)&&
+                    !single.StartsWith(old+"/",StringComparison.OrdinalIgnoreCase))return null;
             }else if(!paths.All(p=>p.StartsWith(old+"/",StringComparison.OrdinalIgnoreCase)))return null;
         }
         // Size may have included unselected files or sidecars. Use only the

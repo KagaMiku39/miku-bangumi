@@ -99,7 +99,7 @@ partial class Desk {
                 return new CollectionFile(r.Text,r.Tag,"手选",false);
             if(r.Tag=="手选"&&HalfNumber(r.Text) is {} half)return new CollectionFile(r.Text,half,"手选",false);
             if(r.Tag=="特典"){
-                var kind=Regex.Match(r.Text,@"(?i)(?<![a-z])(?:OVA|OAD|NCOP|NCED|SP)(?![a-z])");
+                var kind=Regex.Match(Path.GetFileName(r.Text),@"(?i)(?<![a-z])(?:OVA|OAD|NCOP|NCED|SP)(?![a-z])");
                 if(kind.Success)return new CollectionFile(r.Text,kind.Value.ToUpperInvariant(),"特典",false);
             }
             bool duplicate=r.Key is {} key&&counts[key]>1;

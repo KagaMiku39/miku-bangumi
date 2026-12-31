@@ -973,6 +973,8 @@ MCode 0.9.3 订阅未列 M4，额度未知。官方 API MiniMax-M4 high 设计 0
 
 DSH 三轮 B 指出文件名与大小齐全的旧记录未补清单。red8.log 复现，单文件也持久化 ManualVideos，避免每轮重复读取。notice-check8.log 验证旧记录补齐及重启跳过，collection-check8.log 177 通过，四张复测图与 M4 同版。三轮 A 的列表调用见 Program.cs，— 为未知占位，显式标签仍保留。
 
+四轮 DSH 采纳嵌套 OVA 目录干扰特典标签、话数与全角括号标题、旧合集仅选一集的补录。ExerciseManualRecord 定义在 NoticeHistoryTests.cs，与 DesktopTests.cs 同一程序集。red9.log 复现，collection-check9.log 181、notice-check9.log、collection-ui9.log 通过。
+
 ## REQ-069 重复添加与预览已有状态
 
 2026-12-31 REQ-052 实测反馈，待复验。P2。相同资源再次添加时标明已有、缺失及选择范围，覆盖跨来源同 hash、多版本和重复点击，不能重复下载或误改旧任务。

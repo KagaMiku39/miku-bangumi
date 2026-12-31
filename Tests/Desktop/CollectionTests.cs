@@ -6,6 +6,10 @@ static partial class DesktopTests {
         var manual=new Job("2000000000-1","[风铃] 示例番剧",1,"原发布标题",new string('b',40),"folder",Origin:JobOrigin.ManualMagnet);
         var selected=new TorrentFile(1,"片名/示例番剧 - 24.mkv",100,1,1);
         var extra=new TorrentFile(2,"片名/示例番剧 - 12.5.mkv",125,1,1);
+        Check(Desk.CollectionFiles(["Show/OVA/示例 特典.mkv"],[])[0] is {Episode:"—",Status:"特典",Missing:false},"parent OVA cannot override generic special");
+        Check(Desk.DisplaySeries(manual with{Name="示例番剧 - 12.5话",SelectedEpisode="12.5"})=="示例番剧","half episode with unit");
+        Check(Desk.DisplaySeries(manual with{Name="示例番剧 - 24（1080p）",SelectedEpisode="24"})=="示例番剧","fullwidth suffix");
+        Check(Desk.WithManualFiles(manual with{Size=100,FileName="片名"},[selected,extra with{priority=0}]) is {ManualVideos:{Length:1},Size:100},"legacy batch folder with one selection");
         Check(Desk.DisplaySeries(manual)=="示例番剧"&&Desk.DisplaySeries(manual with{Name="[原名]"})=="[原名]","display group removed without empty title");
         Check(Desk.WithManualFiles(manual,[selected,extra with{priority=0}]) is {Size:100,SelectedEpisode:"24"} one&&
             one.FileName==selected.name&&one.Folder==manual.Folder&&one.Title==manual.Title&&one.Key==manual.Key,"selected completed file keeps old identity");
