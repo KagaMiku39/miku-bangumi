@@ -32,6 +32,34 @@ partial class Desk {
             }
             var original=poll.Queue.ToArray();
             d.tasks=poll.Queue.ToDictionary(t=>t.hash);d.Switch(false);d.Render();
+            void Pick(string hash){
+                d.jobPicked.Clear();d.jobPicked.Add(hash);d.ApplyJobSelection();
+            }
+            var failed=original[3];
+            Pick(original[4].hash);
+            DesktopTests.Check(!d.jobActions[1].Enabled,"missing files cannot be retried");
+            Pick(failed.hash);
+            DesktopTests.Check(d.jobActions[1].Enabled&&d.jobActions[1].Text=="重试"&&!Stopped(failed),"owned error can retry without becoming stopped");
+            foreach(bool dark in new[]{false,true}){
+                d.SetTheme(dark);d.ArrangeWindow();d.Render();Application.DoEvents();
+                using var shot=new Bitmap(d.Width,d.Height);
+                d.DrawToBitmap(shot,new Rectangle(Point.Empty,d.Size));
+                shot.Save($"retry-{dark}.png",System.Drawing.Imaging.ImageFormat.Png);
+            }
+            poll.IgnoreStart=true;
+            Await(d.StartSelectedDownloads());
+            DesktopTests.Check(poll.StartCalls==1&&d.status.Text.Contains("未确认")&&original.SequenceEqual(poll.Queue),"HTTP success alone cannot confirm retry");
+            poll.IgnoreStart=false;
+            poll.Queue[3]=failed with{save_path=Host.Root};
+            Await(d.StartSelectedDownloads());
+            DesktopTests.Check(poll.StartCalls==1,"changed ownership refuses stale retry");
+            poll.Queue[3]=failed;d.tasks[failed.hash]=failed;d.Render();Pick(failed.hash);
+            var retry=d.StartSelectedDownloads();Await(d.StartSelectedDownloads());Await(retry);Await(d.StartSelectedDownloads());
+            DesktopTests.Check(poll.StartCalls==2&&poll.Queue[3]==(failed with{state="downloading"})&&
+                poll.Queue.Where(t=>t.hash!=failed.hash).SequenceEqual(original.Where(t=>t.hash!=failed.hash))&&poll.Submitted.Count==0,
+                "retry starts only the original hash once and preserves progress");
+            poll.Queue[3]=failed;d.tasks[failed.hash]=failed;d.Render();d.SelectJobs(true);
+            DesktopTests.Check(d.jobActions[1].Text=="开始","multi-selection retains normal start");
             poll.WaitSession=new(TaskCreationOptions.RunContinuationsAsynchronously);
             var first=d.ToggleDownloads();
             Await(d.ToggleDownloads());
@@ -43,6 +71,8 @@ partial class Desk {
             try{Await(d.client.AddMagnet("unused",Host.Root,new string('a',40),false));}
             catch(OperationCanceledException){blocked=true;}
             DesktopTests.Check(blocked&&poll.Submitted.Count==0,"bound downloader gate refuses an add before sending HTTP");
+            Pick(failed.hash);Await(d.StartSelectedDownloads());
+            DesktopTests.Check(!d.jobActions[1].Enabled&&poll.StartCalls==2,"global pause blocks single retry");
             d.SelectJobs(true);Await(d.SetSelectedPaused(true));Await(d.Act("resume"));Await(d.Act("stop"));
             d.AddDownloadDialog();
             Await(d.StartDirectPlan([],"waves",false,[],new()));

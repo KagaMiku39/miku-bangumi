@@ -607,7 +607,10 @@ partial class Desk{
             selectJobs.Text=count>0&&count==visibleJobCount?"取消全选":"全选";
             jobActions[0].Text=count>0?"删除所选":"清空列表";
             var pickedTasks=Selected().Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToArray();
-            jobActions[1].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(t=>t.progress<1&&Stopped(t));
+            bool retry=count==1&&pickedTasks is [var task]&&Retryable(task);
+            jobActions[1].Text=retry?"重试":"开始";
+            jobActions[1].Enabled=!busy&&!working&&!PausedQueue&&!changingPause&&!proxyConflict&&
+                (retry||pickedTasks.Any(t=>t.progress<1&&Stopped(t)));
             jobActions[2].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(Active);
         }
         hints.Text=managing?$"批量管理 · 已选 {picked.Count} 部":"";

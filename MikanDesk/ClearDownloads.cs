@@ -35,16 +35,41 @@ partial class Desk {
     }
     Task PauseSelectedDownloads()=>SetSelectedPaused(true);
     Task StartSelectedDownloads()=>SetSelectedPaused(false);
+    static bool Retryable(Transfer t)=>t.progress<1&&t.state=="error";
     async Task SetSelectedPaused(bool stop){
         if(BlockedByPause())return;
         var selected=MarkedJobs();
         if(selected.Length==0){status.Text="请先选择下载任务。";return;}
+        bool retry=!stop&&Selected().Length==1&&selected is [var job]&&!job.Local&&
+            tasks.TryGetValue(job.Hash,out var before)&&Own(job,before)&&Retryable(before);
+        if(retry&&(working||busy||directWorking||directPlanning||switchRunning||upgrading)){
+            status.Text="正在处理其他任务，请稍后重试。";return;
+        }
         if(!await WaitForClearSlot())return;
         if(BlockedByPause())return;
         working=true;UpdateHead();
         try{
             await client.Connect();
             tasks=(await client.List()).ToDictionary(t=>t.hash);
+            if(BlockedByPause())return;
+            if(retry){
+                var target=selected[0];
+                if(Selected() is not [var current]||current!=target||state.Jobs.GetValueOrDefault(target.Key)!=target||
+                    !tasks.TryGetValue(target.Hash,out var fresh)||!Own(target,fresh)||!Retryable(fresh)){
+                    status.Text="任务状态已变化，请重新选择。";return;
+                }
+                await client.Start(target.Hash);
+                // qB may briefly report downloading before a persistent write error returns.
+                // Acknowledgement only means the command was submitted.
+                for(int i=0;i<4;i++){
+                    await Task.Delay(300);
+                    tasks=(await client.List()).ToDictionary(t=>t.hash);
+                    if(!tasks.TryGetValue(target.Hash,out var after)||!Own(target,after))break;
+                    if(after.state is "error" or "missingFiles"||Stopped(after))continue;
+                    status.Text="已提交重试，请留意下载状态。";return;
+                }
+                status.Text="重试未确认，请检查保存目录权限和磁盘空间。";return;
+            }
             var hashes=selected.Where(j=>!j.Local&&state.Jobs.GetValueOrDefault(j.Key)==j&&tasks.TryGetValue(j.Hash,out var t)
                 &&Own(j,t)&&t.progress<1&&(stop?Active(t)||Stopped(t):Stopped(t)))
                 .Select(j=>j.Hash).Distinct().ToArray();
