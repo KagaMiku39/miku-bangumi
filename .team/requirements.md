@@ -254,6 +254,8 @@ pc-b 冻结提交 Release 构建零警告零错误。Verify.ps1 的 ASS、SRT �
 
 **阶段三 #125** Downloader 增加单任务 addPeers 与端口读取，私有或元数据未知、代理、严格暂停保护。Tests/Downloader 48 通过（模拟接口），尚未联动。8209fd0 桌面构建零警告错误，Desktop 1785、Streaming 150、Downloader 48 项通过。已核对 qB [5.3.1](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.1/src/webui/api/torrentscontroller.cpp) 与 [5.3.2](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.2/src/webui/api/torrentscontroller.cpp) 的 private 和 added 字段，实际接口返回和分片交换仍待实测。
 
+**阶段四 #125** pc-b Windows qB 5.3.2，dotnet run --project Tests/Streaming -- --watch-lab "C:/Program Files/qBittorrent/qbittorrent.exe"。借鉴 [libtorrent RC_2_0 transfer](https://github.com/arvidn/libtorrent/blob/RC_2_0/test/test_transfer.cpp) 直连验证。三个独立 profile 绑定回环，禁用 DHT/PeX/LSD，无 tracker/webseed，8 MiB 合成 MKV 互补半片，TLS 配对后双方 addPeers 实际接受，各补 4194304 字节，SHA256 一致，第三端零片。两轮 7076/6360 ms，合计 1.13/1.26 MiB/s（含建连）。日志 .dsh/req028-start-qiu/watchlab.log。仅验证传完后控制退出，传输中退出、播放器、局域网及公网仍待测。尚未接入产品入口。
+
 原始设想（以本期范围为准）：
 单端边下边看已拆至 REQ-042。先完善单端体验，之后再评估多端同步观看，聊天室更晚。以下为原始设想。D2:1，D5:1，D6:1，A01–03、A05。先把单机检索和下载分层，研究边下边播、可复用的候选与字幕对齐结果、朋友房间和同步播放。先验证双人方案再考虑多人，区分共享元数据、聊天和文件传输。优先现有方案，明确版权、隐私、带宽与撤销授权边界。保持仓库私有。
 
