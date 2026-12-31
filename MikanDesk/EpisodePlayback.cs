@@ -10,7 +10,7 @@ partial class Desk {
     PlayOption EpisodeOption(Episode ep,bool playerReady){
         if(!state.Jobs.TryGetValue(ep.Key,out var job))
             return new("待下载","请先在「选集下载」中选择这集。");
-        if(job.Hash!=ep.Hash||ep.Job==null||!Same(job.Folder,ep.Job.Folder))
+        if(job.Hash!=ep.Hash||ep.Job==null||ep.Job.Hash!=ep.Hash||ep.Job.Key!=ep.Key||!Same(job.Folder,ep.Job.Folder))
             return new("已更新","任务已更新，请重新打开选集。");
         var t=tasks.GetValueOrDefault(ep.Hash);
         var video=ep.Job.MainVideo==null?job:ep.Job;

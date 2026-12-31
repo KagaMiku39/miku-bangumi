@@ -3,9 +3,12 @@ partial class Desk {
         var other=episode.Job! with{Key="960300002-1",MainVideo="other.mkv"};
         File.WriteAllBytes(Path.Combine(other.Folder,other.MainVideo!),Fixtures.Mkv(8<<20,256<<10,false));
         state.Jobs[other.Key]=other;
+        DesktopTests.Check(!EpisodeOption(episode with{Job=other},true).Allowed,"REQ-060 reject mismatched snapshot");
         button.PerformClick();
+        StreamPump(Task.Delay(100));
+        bool selected=Streams.UrlForTest(episode.Hash)?.EndsWith("/video.mkv")==true;
         state.Jobs.Remove(other.Key);
-        DesktopTests.Check(Streams.Has(episode.Hash),"REQ-060 selected episode does not launch another record's main video for the same hash");
+        DesktopTests.Check(selected,"REQ-060 selected episode does not launch another record's main video for the same hash");
     }
     void CheckPickerRefresh(StreamingDeskQb qb,SoftButton[] buttons,Episode a,Episode b){
         var active=buttons[0];

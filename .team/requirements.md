@@ -898,6 +898,7 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - DSH 首轮 1920e43 的任务错误提示丢失在 red2.log 复现，改为按任务保留原因和下一步，补回切、错误集记录和进度 100% 但文件缺失用例。暂停保持拒绝新开播，已有会话仍可等数据。分包未含的状态赋值在 Dialogs.cs，已用窗口断言复验。修订后截图与终审哈希一致。最终构建、桌面和只读复审见 build4.log、desktop4.log、final*.log 及 PR。
 - c1e1959 复审发现恢复或切集时按钮颜色滞后，red5.log 复现。颜色随实际状态刷新。保留补下附加文件时已校验的正片入口，全局暂停仅可复用既有边看会话，锁内再查，不能新建。修订验证见 picker5.log、desktop5.log、build5.log、stream5.log、review5-*.log 和 PR。
 - ee06f5f 桌面 1824 项通过。DSH 复审指出同哈希多记录时可能串播，red6.log 复现。选集按当前记录键、哈希和目录核对，避免借用另一记录的正片。无已校验正片记录时仍拒绝仅凭异常任务的 100% 进度开播。修订验证见 picker6.log、desktop6.log、build6.log、review6-*.log 和 PR。
+- f96c027 桌面 1825 项通过。按复核补充列表重入保护、分集失败提示、错误快照拒绝和开播前计数、流地址断言。picker7.log 通过，三张截图与 M4 终审一致。最终结果见 desktop7.log、build7.log、review7-*.log 和 PR。
 
 ## REQ-061 加载和搜索响应速度
 

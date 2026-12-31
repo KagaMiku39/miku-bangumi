@@ -185,6 +185,7 @@ partial class Desk {
                 b.Focus();
                 enabled=b.Enabled;
                 desk.CheckSharedHash(ep,b);b.PerformClick();
+                DesktopTests.Check(qb.ToggleSeq==before+1&&launches==0,"REQ-060 repeat click reuses one session without early launch");
                 Capture(f,"grid");
                 desk.CheckPickerRefresh(qb,buttons,ep,siblings[0]);
                 launches=0;
@@ -192,7 +193,6 @@ partial class Desk {
             }));
             desk.Playback([ep,..siblings]);
             DesktopTests.Check(enabled&&desk.Streams.Has(hash),"REQ-060 downloading episode starts from the grid");
-            DesktopTests.Check(qb.ToggleSeq==before+1&&launches==0,"REQ-060 repeat click reuses one session");
             desk.BeginInvoke((Action)(()=>{
                 var f=desk.OwnedForms.Single(d=>d.Text=="选集播放");
                 var b=f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().Single();

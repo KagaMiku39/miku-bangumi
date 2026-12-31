@@ -62,7 +62,9 @@ partial class Desk{
         Command(d,"恢复追踪",312,154,140,()=>{var id=ids[c.SelectedIndex];state.Blocked.Remove(id);prefs.Unsubscribed.Remove(id);state.Save();prefs.Save();d.Close();},true);
         ScaleDialog(d);d.ShowDialog();
     }
+    bool pickingPlayback;
     void OpenSelection(bool play,bool whole=false,string? singleId=null){
+        if(pickingPlayback)return;
         string[] ids=singleId!=null?[singleId]:library?(whole||!managing||picked.Count==0?shelf.Controls.OfType<Poster>().Select(p=>p.Id).ToArray():picked.ToArray())
             :Selected().Select(j=>IdOf(j.Key)).Distinct().ToArray();
         if(!library&&ids.Length==0)ids=Shows().Keys.ToArray();
@@ -84,8 +86,9 @@ partial class Desk{
         if(working)return;
         if(!play&&busy){status.Text="正在同步，结束后可选择下载。播放不受影响。";return;}
         if(play&&ids.Length==1){Playback(eps);return;}
-        bool wasWorking=working;working=!play;
-        try{SelectEpisodes(play,whole,ids,eps);}finally{working=wasWorking;}
+        if(play)pickingPlayback=true;else working=true;
+        try{SelectEpisodes(play,whole,ids,eps);}
+        finally{if(play)pickingPlayback=false;else working=false;}
     }
     void SelectEpisodes(bool play,bool whole,string[] ids,List<Episode> eps){
         using var f=Dialog(play?"播放":"选集下载",780,play?508:548);
@@ -208,17 +211,19 @@ partial class Desk{
         var detail=Say(f,"",222,332,500,30);
         var hint=Say(f,"",222,364,500,36);
         Episode current=first;
-        var failures=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        var failures=new Dictionary<Episode,string>();
+        var owners=new Dictionary<string,Episode>(StringComparer.OrdinalIgnoreCase);
         string Hint(Episode ep,PlayOption option){
-            if(!failures.TryGetValue(ep.Hash,out var reason))return option.Hint;
+            if(!failures.TryGetValue(ep,out var reason))return option.Hint;
             return option.Allowed?reason:reason+" · "+option.Hint;
         }
         void StreamEnded(string hash,string reason){
-            if(!f.IsDisposed)failures[hash]=reason;
+            if(!f.IsDisposed&&owners.Remove(hash,out var ep))failures[ep]=reason;
         }
         bool opening=false;
         spec.AutoEllipsis=detail.AutoEllipsis=true;
         void Describe(Episode ep){
+            if(opening)return;
             current=ep;
             foreach(SoftButton b in grid.Controls){
                 bool show=ReferenceEquals(b.Tag,ep);
@@ -238,14 +243,15 @@ partial class Desk{
                 if(opening)return;
                 Describe(ep);
                 if(!EpisodeOption(ep,playerReady).Allowed)return;
-                failures.Remove(ep.Hash);
+                failures.Remove(ep);
+                owners[ep.Hash]=ep;
                 opening=true;
                 hint.Text="正在检查播放条件…";
                 try{
                     if(await Play(ep.Hash,ep.Job)&&!f.IsDisposed){
                         f.Tag=btn;
                     }
-                    else if(!f.IsDisposed)failures[ep.Hash]=status.Text;
+                    else if(!f.IsDisposed)failures[ep]=status.Text;
                 }finally{opening=false;if(!f.IsDisposed)RefreshPlayback();}
             };
             grid.Controls.Add(btn);
@@ -254,11 +260,13 @@ partial class Desk{
         void RefreshPlayback(){
             int done=0,streamable=0;
             foreach(SoftButton b in grid.Controls){
-                var option=EpisodeOption((Episode)b.Tag!,playerReady);
+                var ep=(Episode)b.Tag!;
+                var option=EpisodeOption(ep,playerReady);
+                if(!option.Complete&&streams?.Has(ep.Hash)==true)owners.TryAdd(ep.Hash,ep);
                 if(option.Complete)done++;
                 else if(option.Allowed)streamable++;
-                if(option.Complete&&b.EpisodeStatus!="可播放")failures.Remove(((Episode)b.Tag!).Hash);
-                b.AccessibleDescription=Hint((Episode)b.Tag!,option);
+                if(option.Complete&&b.EpisodeStatus!="可播放")failures.Remove(ep);
+                b.AccessibleDescription=Hint(ep,option);
                 bool selected=option.Allowed&&f.Tag==b;
                 b.BackColor=selected?aqua:option.Allowed?mint:soft;
                 b.ForeColor=selected?Color.White:option.Allowed?accent:muted;
