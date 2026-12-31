@@ -6,9 +6,11 @@ static partial class DesktopTests {
     static void RunAbsoluteSeasonCases(){
         const string calendar="野生的最终BOSS出现了 第2期";
         const string heading="[LoliHouse] 野生的大魔王出现了！ / 野生的最终BOSS出现了！ / Yasei no Last Boss ga Arawareta!";
-        string Single(int ep)=>$"{heading} - {ep} [WebRip 1080p HEVC-10bit AAC][简繁内封字幕]";
+        string Single(int ep)=>$"{heading} - {ep} [WebRip 1080p HEVC-10bit AAC][简繁内封字幕]"+(ep==24?"[END]":"");
         var index=new AliasIndex("804523001",calendar);
-        string last=Single(24)+"[END]";
+        string last=Single(24);
+        Check(index.AnalyzeCandidate(Single(13)+"[END]").episode==0&&index.AnalyzeCandidate(last[..^5]).episode==0,
+            "only the verified final episode carries the end tag");
         Check(index.AnalyzeCandidate(Single(13)).episode==13&&index.AnalyzeCandidate(last).episode==24,
             "calendar season two accepts verified absolute endpoints without a metadata lookup");
         Check(index.Analyze(last).episode==0&&!index.MatchesStem(heading)&&

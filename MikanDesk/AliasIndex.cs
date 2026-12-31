@@ -305,8 +305,8 @@ sealed class AliasIndex {
         // so an unrelated alias, batch or conflicting suffix cannot inherit its season.
         if(candidate&&season==2&&a.episode is >=13 and <=24&&
             Normalize(names[0])=="野生的最终boss出现了 第2期"&&
-            (full.EndsWith("[end]",StringComparison.Ordinal)?full[..^5]:full)==
-                $"[lolihouse] 野生的大魔王出现了! / 野生的最终boss出现了! / yasei no last boss ga arawareta! - {a.episode} [webrip 1080p hevc-10bit aac][简繁内封字幕]")
+            full==$"[lolihouse] 野生的大魔王出现了! / 野生的最终boss出现了! / yasei no last boss ga arawareta! - {a.episode} [webrip 1080p hevc-10bit aac][简繁内封字幕]"+
+                (a.episode==24?"[end]":""))
             return (a.episode,a.score);
         if(!candidate||season!=1||a.score/100 is not (1 or 3)||SeasonOf(full)!=0||Sequel.IsMatch(full))return default;
         return JoinedEdition(stem)?(a.episode,a.score):default;

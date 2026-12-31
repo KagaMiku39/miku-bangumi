@@ -910,9 +910,9 @@ P1，REQ-052 test.2 pc-a T10 实测。写入失败后 qB 状态 error，权限�
 
 ## REQ-063 日历追番标题带第2期时可能漏集
 
-P1 已复现并修复，REQ-052 pc-b T09，[PR #129](https://github.com/KagaMiku39/miku-bangumi/pull/129) 跟踪独立审查和合并，未部署。2026-12-31 pc-b Codex，基线 6c18e3a，代码 7ab23f1。Yuc 202610「野生的最终BOSS出现了 第2期」和去季标对照的 DirectQuery 相同。[蜜柑 RSS](https://mikanani.me/RSS/Search?searchstr=野生的最终BOSS出现了)、[AnimeGarden](https://api.animes.garden/resources?page=1&pageSize=80&search=野生的最终BOSS出现了) 均有同名第 24 集。原题各 0 条，对照各 24 条。原因是无季标按第一季匹配。按[动画官网第二期及第 13–24 话](https://www.lastboss-anime.com/news/)和两站完整 LoliHouse 发布格式，仅在新集发现时接受该作品这版连续编号。其他版本无可靠证据继续拒绝，不放宽替换和升级。
+P1 已复现并修复，REQ-052 pc-b T09，[PR #129](https://github.com/KagaMiku39/miku-bangumi/pull/129) 跟踪独立审查和合并，未部署。2026-12-31 pc-b Codex，基线 6c18e3a，初版 7ab23f1。DSH 首轮指出非终集误收 END，隔离回放确认第 13 集附 END 从 13 改为拒绝，终集须带 END，修订后两轮回放仍只提交一次。Yuc 202610「野生的最终BOSS出现了 第2期」和去季标对照的 DirectQuery 相同。[蜜柑 RSS](https://mikanani.me/RSS/Search?searchstr=野生的最终BOSS出现了)、[AnimeGarden](https://api.animes.garden/resources?page=1&pageSize=80&search=野生的最终BOSS出现了) 均有同名第 24 集。原题各 0 条，对照各 24 条。原因是无季标按第一季匹配。按[动画官网第二期及第 13–24 话](https://www.lastboss-anime.com/news/)和两站完整 LoliHouse 发布格式，仅在新集发现时接受该作品这版连续编号。其他版本无可靠证据继续拒绝，不放宽替换和升级。
 
-参照 [Anitomy 2dc1435 分季样例](https://github.com/erengy/anitomy/blob/2dc14354a351016d105ac82ae8ecf6bd9e8cf435/test/data.json) 与两站真实单集、合集结构，覆盖错季、异名、12/13/24/25 边界、重复、忽略、已有任务和清晰度。Windows .NET 10 隔离运行 dotnet run --project Tests/Desktop 通过 1801 项。两站实网元数据经原解析器各得 13–24 集，合并 12 条。独立桌面副本 + 模拟下载端 PlanPoll，基线 22 忽略 23，注入部分源失败，SyncDirect 两轮累计一次提交 804523001-24（8b74e46c…），基线与重试错误保留。本机 D:/MikuTmp063-pgxao0o 下 probe.log、replay.log、desktop.log。未下载媒体，未改变网络。
+参照 [Anitomy 2dc1435 分季样例](https://github.com/erengy/anitomy/blob/2dc14354a351016d105ac82ae8ecf6bd9e8cf435/test/data.json) 与两站真实单集、合集结构，覆盖错季、异名、12/13/24/25 边界、重复、忽略、已有任务和清晰度。Windows .NET 10 隔离运行 dotnet run --project Tests/Desktop 初版通过 1801 项，修订版见 PR。两站实网元数据经原解析器各得 13–24 集，合并 12 条。独立桌面副本 + 模拟下载端 PlanPoll，基线 22 忽略 23，注入部分源失败，SyncDirect 两轮累计一次提交 804523001-24（8b74e46c…），基线与重试错误保留。本机 D:/MikuTmp063-pgxao0o 下 probe.log、replay.log、desktop.log。未下载媒体，未改变网络。
 
 ## REQ-064 四位集号单集被当成合集
 
