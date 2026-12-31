@@ -16,6 +16,13 @@ partial class Desk {
         var saved=State.Read().Jobs[old.Key];
         DesktopTests.Check(saved.FileName==qb.Name&&saved.Size==qb.FileSize&&saved.SelectedEpisode=="24"&&
             saved.Folder==folder&&saved.Name==old.Name&&qb.Starts+qb.Adds+qb.Stops==0,"manual metadata persists across restart without mutations");
+        desk.state.Jobs[old.Key]=old with{Size=100,FileName=qb.Name};
+        StreamPump(desk.RecordManualCompletion());
+        var repaired=State.Read().Jobs[old.Key];
+        DesktopTests.Check(repaired.ManualVideos is [var path]&&path==qb.Name&&repaired.Size==qb.FileSize,"legacy populated manual record gets manifest");
+        desk.state.Jobs[old.Key]=repaired;
+        StreamPump(desk.RecordManualCompletion());
+        DesktopTests.Check(ReferenceEquals(repaired,desk.state.Jobs[old.Key]),"completed manifest skips repeat repair after restart");
     }
     internal void ExerciseNotices(){
         ShowInTaskbar=false;Opacity=0;Show();

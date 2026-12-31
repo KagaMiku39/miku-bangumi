@@ -30,14 +30,14 @@ partial class Desk {
         // selected videos. Never replace an explicit label with a filename guess.
         var number=job.SelectedEpisode is null or "—"?SelectionNumber(paths.ToArray()):job.SelectedEpisode;
         return job with{FileName=single,Size=size,SelectedEpisode=number,
-            ManualVideos=paths.Count>1?paths.ToArray():null};
+            ManualVideos=paths.ToArray()};
     }
     async Task RecordManualCompletion(){
         if(recordingManual||IsDisposed||quit||busy||working)return;
         long now=Environment.TickCount64;
         foreach(var expired in manualRetry.Where(pair=>pair.Value<=now).Select(pair=>pair.Key).ToArray())manualRetry.Remove(expired);
         var job=state.Jobs.Values.FirstOrDefault(j=>CompletedManual(j)&&
-            (j.Size<=0||j.FileName.Length==0&&j.ManualVideos==null)&&!manualRetry.ContainsKey(j.Hash));
+            (j.Size<=0||j.ManualVideos is null or {Length:0})&&!manualRetry.ContainsKey(j.Hash));
         if(job==null)return;
         recordingManual=true;
         manualRetry[job.Hash]=now+60000;
