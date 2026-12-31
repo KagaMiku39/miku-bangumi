@@ -915,12 +915,15 @@ sealed class StreamCoordinator : IDisposable {
             await EndCoreAsync(s,"播放器启动失败，已退出边看并继续普通下载");
         }
     }
+    internal event Action<string,string>? Ended;
     async Task EndCoreAsync(StreamSession s,string reason){
         sessions.TryRemove(s.Hash,out _);
         s.Close();
         bool needed=s.Policy is{SeqChanged:true} or{FirstChanged:true};
         bool restored=await RestoreFlagsAsync(s);
-        note(reason+(needed&&!restored?" · 下载策略未恢复，请在内置下载器中检查":""));
+        string message=reason+(needed&&!restored?" · 下载策略未恢复，请在内置下载器中检查":"");
+        note(message);
+        Ended?.Invoke(s.Hash,message);
     }
     internal async Task<bool> Leave(string hash,string? message=null){
         hash=hash.ToLowerInvariant();

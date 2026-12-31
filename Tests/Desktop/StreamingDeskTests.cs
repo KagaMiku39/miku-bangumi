@@ -154,20 +154,54 @@ partial class Desk {
             desk.state.Jobs[other.Key]=other;
             desk.tasks[other.Hash]=qb.Row() with{hash=other.Hash,state="stoppedDL",progress=0.42};
             var second=desk.Episodes().Single(e=>e.Key==other.Key);
+            var siblings=Enumerable.Range(2,5).Select(n=>{
+                var j=baseJob with{Key="960300000-"+n,Hash=n.ToString("x40"),Episode=n};
+                desk.state.Jobs[j.Key]=j;
+                if(n!=5)desk.tasks[j.Hash]=qb.Row() with{hash=j.Hash,state=n==3?"pausedDL":"downloading",progress=n==2?1:0.38};
+                if(n==4)desk.state.ExternalJobs[j.Hash]="fixture";
+                if(n==6)desk.state.Replaced[j.Key]=j;
+                return desk.Episodes().Single(e=>e.Key==j.Key);
+            }).ToArray();
+            qb.State="stoppedDL";
+            var stale=desk.Play(hash);StreamPump(stale);
+            DesktopTests.Check(!stale.Result&&!qb.Seq&&!qb.First,"REQ-060 live pause beats a stale downloading row");
+            qb.State="downloading";
+            int launches=0;
+            desk.PreviewPlayback=url=>{played=url;launches++;};
             bool enabled=false;
             int before=qb.ToggleSeq;
             desk.BeginInvoke((Action)(()=>{
                 var f=desk.OwnedForms.Single(d=>d.Text=="选集播放");
-                var b=f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().Single();
+                var buttons=f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().ToArray();
+                var b=buttons[0];
+                DesktopTests.Check(buttons.Select(x=>x.EpisodeStatus).SequenceEqual(["边下边看","可播放","已暂停","外部任务","待载入","换源中"]),"REQ-060 grid distinguishes eligibility and explains unavailable episodes");
+                buttons[2].PerformClick();Capture(f,"paused");
                 enabled=b.Enabled;
                 b.PerformClick();b.PerformClick();
                 Capture(f,"grid");
                 f.Close();
             }));
-            desk.Playback([ep]);
+            desk.Playback([ep,..siblings]);
             DesktopTests.Check(enabled&&desk.Streams.Has(hash),"REQ-060 downloading episode starts from the grid");
-            DesktopTests.Check(qb.ToggleSeq==before+1&&played.StartsWith("http://127.0.0.1:"),"REQ-060 repeat click reuses one session");
+            DesktopTests.Check(qb.ToggleSeq==before+1&&launches==0,"REQ-060 repeat click reuses one session");
+            desk.BeginInvoke((Action)(()=>{
+                var f=desk.OwnedForms.Single(d=>d.Text=="选集播放");
+                var b=f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().Single();
+                DesktopTests.Check(b.EpisodeStatus=="正在缓冲","REQ-060 reopen retains buffering state");
+                qb.Progress=1;qb.State="uploading";
+                qb.States=Fixtures.States(32,Enumerable.Range(0,32).ToArray());
+                File.Move(Path.Combine(folder,"video.mkv.!qB"),Path.Combine(folder,"video.mkv"));
+                desk.tasks[hash]=qb.Row();
+                StreamPump(desk.Streams.TickAsync(desk.tasks));
+                StreamPump(Task.Delay(1200));
+                DesktopTests.Check(b.EpisodeStatus=="可播放"&&launches==1&&played.StartsWith("http://127.0.0.1:")&&!qb.Seq&&!qb.First,"REQ-060 completion during buffering refreshes in place and launches once");
+                f.Close();
+            }));
+            desk.Playback([ep]);
             StreamPump(desk.Streams.Leave(hash,"已退出边看"));
+            File.Move(Path.Combine(folder,"video.mkv"),Path.Combine(folder,"video.mkv.!qB"));
+            qb.Progress=0;qb.State="downloading";qb.States=Fixtures.States(32,0,1,2,3);
+            desk.tasks[hash]=qb.Row();
             desk.BeginInvoke((Action)(()=>{
                 var f=desk.OwnedForms.Single(d=>d.Text=="播放");
                 var list=f.Controls.OfType<ListView>().Single();

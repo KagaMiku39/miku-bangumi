@@ -68,9 +68,9 @@ partial class Desk{
         if(Stopped(t))return new("已暂停","请先在下载列表继续该任务。");
         if(t.state is "error" or "missingFiles")return new("任务异常","请在下载列表检查文件和任务状态。");
         if(t.state is "metaDL" or "forcedMetaDL")return new("等元数据","正在获取文件信息，请稍后再试。");
-        if(!playerReady)return new("播放器","当前播放器不能可靠播放本机地址，请安装并选择 PotPlayer 或 VLC。");
+        if(!playerReady)return new("需换播放器","当前播放器不能可靠播放本机地址，请安装并选择 PotPlayer 或 VLC。");
         var label=streams?.Label(job.Hash)??"边下边看";
-        return new(label,$"{label} · 已下载 {t.progress:P1} · "+(label=="边下边看"?"点击检查分片并缓冲":"可在下载列表退出边看"),true);
+        return new(label,$"{label} · 已下载 {t.progress:P1} · "+(label=="边下边看"?"选择播放后检查分片并缓冲":"可在下载列表退出边看"),true);
     }
     bool StreamPlayerReady()=>prefs.Player!="System"&&(testing||Host.CanStream(prefs.Player));
     internal Action<string>? PreviewPlayback=null;
@@ -89,12 +89,14 @@ partial class Desk{
                 Launch(file);return true;
             }
             var main=clip?.Hash==hash&&clip.MainVideo!=null?clip:state.Jobs.Values.FirstOrDefault(j=>j.Hash==hash&&j.MainVideo!=null);
-            if(main!=null&&MainReady(main)){Launch(Path.GetFullPath(Path.Combine(main.Folder,main.MainVideo!)));return true;}
-            if(!tasks.TryGetValue(hash,out var t)||t.progress<1){
+            tasks.TryGetValue(hash,out var t);
+            if(main!=null&&(t==null||t.progress>=1)&&MainReady(main)){Launch(Path.GetFullPath(Path.Combine(main.Folder,main.MainVideo!)));return true;}
+            if(t==null||t.progress<1){
                 // REQ-042: an unfinished owned qB task may enter same-machine
                 // streaming; the player receives a loopback URL, never the
                 // preallocated file itself.
-                var job=state.Jobs.Values.FirstOrDefault(j=>j.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
+                if(clip?.MainVideo!=null){status.Text="补充片段需等待下载完成后再播放。";return false;}
+                var job=clip??state.Jobs.Values.FirstOrDefault(j=>j.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
                 var option=StreamOption(job,t,StreamPlayerReady());
                 if(!option.Allowed){status.Text=option.Hint;return false;}
                 var started=await Streams.Begin(hash,job!.Folder);

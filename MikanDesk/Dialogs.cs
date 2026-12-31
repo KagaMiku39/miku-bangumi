@@ -87,15 +87,6 @@ partial class Desk{
         bool wasWorking=working;working=!play;
         try{SelectEpisodes(play,whole,ids,eps);}finally{working=wasWorking;}
     }
-    PlayOption EpisodeOption(Episode ep,bool playerReady){
-        if(!state.Jobs.TryGetValue(ep.Key,out var job))
-            return new("待下载","请先在「选集下载」中选择这集。");
-        if(job.Hash!=ep.Hash||ep.Job==null)return new("已更新","任务已更新，请重新打开选集。");
-        var t=tasks.GetValueOrDefault(ep.Hash);
-        if(job.Local||t?.progress>=1||t==null&&MainReady(ep.Job))
-            return new("可播放","点击播放已下载的视频。",true,true);
-        return StreamOption(job,t,playerReady);
-    }
     void SelectEpisodes(bool play,bool whole,string[] ids,List<Episode> eps){
         using var f=Dialog(play?"播放":"选集下载",780,play?508:548);
         Say(f,ids.Length==1?eps[0].Name:$"共 {ids.Length} 部番剧  ·  {eps.Count} 集",23,14,520,35,true);
@@ -133,31 +124,7 @@ partial class Desk{
         // Scope changes only the rules being edited. Other titles keep their own values.
         using var refresh=new System.Windows.Forms.Timer{Interval=1000};
         if(play){
-            list.MultiSelect=false;
-            bool playerReady=StreamPlayerReady();
-            var hint=Say(f,"选择一集查看播放条件。",24,409,732,32);
-            Episode? SelectedEpisode()=>list.SelectedItems.Count==1?list.SelectedItems[0].Tag as Episode:null;
-            void UpdateRows(){
-                foreach(ListViewItem row in list.Items){
-                    var ep=(Episode)row.Tag!;
-                    var option=EpisodeOption(ep,playerReady);
-                    string value=option.Label;
-                    if(!option.Complete&&tasks.TryGetValue(ep.Hash,out var task))value+=$" {task.progress:P0}";
-                    if(row.SubItems[2].Text!=value)row.SubItems[2].Text=value;
-                }
-                if(SelectedEpisode() is {} selected)hint.Text=EpisodeOption(selected,playerReady).Hint;
-            }
-            void Pick(){
-                if(SelectedEpisode() is not {} x)return;
-                var option=EpisodeOption(x,playerReady);
-                if(!option.Allowed){hint.Text=option.Hint;return;}
-                f.Tag=x;f.DialogResult=DialogResult.OK;
-            }
-            list.SelectedIndexChanged+=(_,_)=>hint.Text=SelectedEpisode() is {} ep?EpisodeOption(ep,playerReady).Hint:"请选择一集。";
-            list.KeyDown+=(_,e)=>{if(e.KeyCode is Keys.Enter or Keys.Space){e.SuppressKeyPress=true;Pick();}};
-            refresh.Tick+=(_,_)=>UpdateRows();
-            UpdateRows();refresh.Start();
-            list.DoubleClick+=(_,_)=>Pick();Command(f,"播放所选",598,450,157,Pick,true);
+            BindPlaybackList(f,list,refresh);
         }else{
             var scope=Put(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="追更设置适用番剧"},24,412,296,32);
             var groups=eps.DistinctBy(e=>e.Id).ToArray();
@@ -242,6 +209,9 @@ partial class Desk{
         var hint=Say(f,"",222,364,500,36);
         Episode current=first;
         string? failure=null;
+        void StreamEnded(string hash,string reason){
+            if(!f.IsDisposed&&current.Hash==hash)failure=reason;
+        }
         bool opening=false;
         spec.AutoEllipsis=detail.AutoEllipsis=true;
         void Describe(Episode ep){
@@ -271,7 +241,6 @@ partial class Desk{
                     }
                     else if(!f.IsDisposed&&current==ep)failure=status.Text;
                 }finally{opening=false;if(!f.IsDisposed)RefreshPlayback();}
-
             };
             grid.Controls.Add(btn);
         }
@@ -281,10 +250,10 @@ partial class Desk{
                 var option=EpisodeOption((Episode)b.Tag!,playerReady);
                 if(option.Complete)done++;
                 else if(option.Allowed)streamable++;
+                b.AccessibleDescription=option.Hint;
                 if(b.EpisodeStatus==option.Label)continue;
                 b.EpisodeStatus=option.Label;
                 b.AccessibleName=b.Text+" "+option.Label;
-                b.AccessibleDescription=option.Hint;
                 if(!option.Allowed||f.Tag!=b){
                     b.BackColor=option.Allowed?mint:soft;
                     b.ForeColor=option.Allowed?accent:muted;
@@ -293,7 +262,7 @@ partial class Desk{
             }
             summary.Text=$"共 {eps.Count} 项  ·  可播放 {done}  ·  边下边看 {streamable}";
             var selected=EpisodeOption(current,playerReady);
-            if(!selected.Allowed||selected.Complete)failure=null;
+            if(!selected.Allowed)failure=null;
             if(!opening)hint.Text=failure??selected.Hint;
         }
         using var refresh=new System.Windows.Forms.Timer{Interval=1000};
@@ -306,7 +275,9 @@ partial class Desk{
         ScaleDialog(f);
         f.Shown+=(_,_)=>{foreach(Control b in grid.Controls){b.Size=new(f.LogicalToDeviceUnits(86),f.LogicalToDeviceUnits(48));b.Margin=new Padding(f.LogicalToDeviceUnits(4));}};
         if(testing)f.Opacity=0;
-        var r=f.ShowDialog(this);
+        DialogResult r;
+        Streams.Ended+=StreamEnded;
+        try{r=f.ShowDialog(this);}finally{Streams.Ended-=StreamEnded;}
         if(r==DialogResult.Retry){
             if(DirectStore.All.ContainsKey(first.Id))_=DownloadDirectAvailable([first.Id],false,choose:true);
             else OpenSelection(false,singleId:library?first.Id:null);
