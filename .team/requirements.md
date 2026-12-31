@@ -1019,3 +1019,10 @@ DSH 三轮 B 指出文件名与大小齐全的旧记录未补清单。red8.log �
 - [Sonarr 季面板](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/frontend/src/Series/Details/SeriesDetailsSeason.tsx) 以剧集标识和季号获取内容并单独控制展开，参考[跨季匹配测试](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/src/NzbDrone.Core.Test/DecisionEngineTests/Search/SeasonMatchSpecificationTests/SeasonMatchSpecificationFixture.cs)验证错季、跨季合集。参照 [qB 列表](https://github.com/qbittorrent/qBittorrent/blob/master/src/gui/transferlistwidget.cpp) 在排序或筛选发生变化前锁定目标任务标识。仅参考交互与测试，未复制代码。
 - 初步布局调研。MCode 0.9.3 OAuth 未列 M4，额度未知，官方 API MiniMax-M4 high 0 图 302/1353，规范根 .dsh/req078/research.log。M4 建议双下拉或另起一行，考虑用户一个入口及最小宽度，建议同一菜单两个独立选区。现有最小宽 930，最后一个筛选结束于 535，添加磁链始于 802，已选提示占 110，原型需验证余宽与大计数。采纳键盘焦点、组头已选数、隐藏选择安全提示。正式实现仍需同版截图复审。
 - 验收多番多季、跨年、未知季度、批量同秒添加、部分暂停及完成切换。进度刷新保留展开状态、选中任务与滚动锚点。折叠不能误选整组，批量操作含隐藏项须明确范围，删除前确认。逐集操作核对原任务，视图排序不得更改 qB 队列或触发下载。验收亮暗、键盘、读屏、最小窗口及高 DPI。
+
+## REQ-079 按番剧更新时间定时追更与站点降负载
+
+2026-12-31 用户提出，P3 调度优化。已调研，待排期和实现。关联 REQ-009、050、054、061、075，详见[更新时段方案与回放算例](workbench/docs/req079-release-window.md)。
+
+- 有可信排期时，到每部番预计更新点开始定时查一段时间，找到目标集后提前收尾，未找到则逐级降频并持续补漏。考虑字幕组延迟、改档、跨日、连播和休眠恢复。时间不可靠时保持常规检查。手动同步、首次追番和选集无需等窗口，遵守暂停、站点限制和失败恢复。
+- 复用共享 RSS 与缓存，同站错峰限流并尊重 Retry-After。按站对照请求量、峰值、限流和拒绝响应，同时测新集可用到发现的延迟、漏集和重复入队。不得以减少检查为由漏追，也不承诺降低封禁概率。未改队列或运行参数。
