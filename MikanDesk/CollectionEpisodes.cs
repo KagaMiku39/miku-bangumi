@@ -60,11 +60,11 @@ partial class Desk {
             var root=AliasIndex.CollectionSeries(path.Split('/')[0]);
             if(root.Name.Length<3||root.Name is "合集下载" or "下载合集" or "BATCH" or "COMPLETE")return null;
             int number=int.Parse(bare.Groups["ep"].Value);
-            return number==0?null:new(root.Name,season==0?1:season,number);
+            return number==0?null:new(root.Name,season,number);
         }
         var parsed=SubtitleCatalog.Key(NameSeason.Replace(clean," "));
         if(parsed is not {} ep||season>0&&ep.Season>1&&season!=ep.Season)return null;
-        return new(ep.Name,season==0?ep.Season:season,ep.Number);
+        return new(ep.Name,season,ep.Number);
     }
     internal static CollectionFile[] CollectionFiles(string[] paths,IEnumerable<Job> jobs){
         var known=jobs.Where(j=>j.Episode>0&&j.ExtraLabel==null&&j.Origin is not (JobOrigin.ManualMagnet or JobOrigin.Supplement))
@@ -81,10 +81,17 @@ partial class Desk {
             if(FileEpisode(path) is not {} key){
                 rows.Add((text,"手选",false,null));continue;
             }
-            rows.Add((text,$"第{key.Season}季 · {key.Episode:00}",known.Contains(key),key));
+            string season=key.Season==0?"季未知":$"第{key.Season}季";
+            rows.Add((text,$"{season} · {key.Episode:00}",known.Contains(key),key));
         }
         var counts=rows.Where(r=>r.Key.HasValue).GroupBy(r=>r.Key!.Value).ToDictionary(g=>g.Key,g=>g.Count());
+        // Unknown seasons can overlap any explicit season of the same series and number.
+        var uncertain=counts.Keys.Concat(known).GroupBy(k=>(k.Name,k.Episode))
+            .Where(g=>g.Any(k=>k.Season==0)&&g.Any(k=>k.Season!=0)).Select(g=>g.Key).ToHashSet();
         return rows.Select(r=>{
+            if(r.Key is {} candidate&&uncertain.Contains((candidate.Name,candidate.Episode))&&
+                (candidate.Season==0||!r.Existing))
+                return new CollectionFile(r.Text,r.Tag,"手选",false);
             bool duplicate=r.Key is {} key&&counts[key]>1;
             string status=r.Existing?"已有":duplicate?"多版":r.Key.HasValue?"缺集":r.Tag;
             return new CollectionFile(r.Text,r.Key.HasValue?r.Tag:"—",status,r.Key.HasValue&&!r.Existing&&!duplicate);

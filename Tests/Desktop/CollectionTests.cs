@@ -49,13 +49,23 @@ static partial class DesktopTests {
         Check(dotted[0].Label.Contains("第2季")&&dotted[0].Missing,"dot separated resolution keeps season and episode");
         Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY.S02E02.720p.mkv"],[])[0].Missing,"720p separator is not a fractional episode");
         Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY.S02E03.1080p.WEB-DL.x265.mkv"],[])[0].Label.Contains("第2季"),"release metadata chain after episode is ignored");
-        Check(Desk.CollectionFiles(["Show/Show E01.10bit.mkv"],[])[0] is {Missing:true} ten&&ten.Label.Contains("第1季"),"bit depth after a dot is not a half episode");
-        Check(Desk.CollectionFiles(["Show/Show E01.4K.mkv"],[])[0] is {Missing:true} uhd&&uhd.Label.Contains("第1季"),"4K after a dot is not a half episode");
-        Check(Desk.CollectionFiles(["Show/01.1080p.mkv"],[])[0] is {Missing:true} bare&&bare.Label.Contains("第1季"),"bare episode with resolution uses the root folder");
-        Check(Desk.CollectionFiles(["Show/E01.720p.mkv"],[])[0] is {Missing:true} bareEp&&bareEp.Label.Contains("第1季"),"bare E episode with resolution uses the root folder");
+        Check(Desk.CollectionFiles(["Show/Show E01.10bit.mkv"],[])[0] is {Missing:true} ten&&ten.Episode=="季未知 · 01","bit depth after a dot is not a half episode");
+        Check(Desk.CollectionFiles(["Show/Show E01.4K.mkv"],[])[0] is {Missing:true} uhd&&uhd.Episode=="季未知 · 01","4K after a dot is not a half episode");
+        Check(Desk.CollectionFiles(["Show/01.1080p.mkv"],[])[0] is {Missing:true} bare&&bare.Episode=="季未知 · 01","bare episode with resolution uses the root folder");
+        Check(Desk.CollectionFiles(["Show/E01.720p.mkv"],[])[0] is {Missing:true} bareEp&&bareEp.Episode=="季未知 · 01","bare E episode with resolution uses the root folder");
         Check(!Desk.CollectionFiles(["Show/Show 12.5.mkv"],[])[0].Missing,"half episode stays manual");
         Job plain=new("5-1","SPY×FAMILY",1,"旧集","hash","folder");
-        Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY - 01.mkv"],[plain])[0].Label.Contains("已有"),"seasonless job matches default season one");
+        Check(Desk.CollectionFiles(["SPY×FAMILY/SPY×FAMILY - 01.mkv"],[plain])[0].Label.Contains("已有"),"matching seasonless identifiers");
+        var absolute=Desk.CollectionFiles(Enumerable.Range(13,12).Select(n=>$"Batch/[LoliHouse] Yasei no Last Boss ga Arawareta! - {n} [WebRip 1080p HEVC-10bit AAC SRTx2].mkv").ToArray(),[]);
+        Check(absolute.Select(f=>f.Episode).SequenceEqual(Enumerable.Range(13,12).Select(n=>$"季未知 · {n}")),"absolute numbering never implies a season");
+        foreach(string path in new[]{"示例番剧/13.mkv","Batch/示例番剧 - 13.mkv"}){
+            foreach(string season in new[]{"第一季","第二季"}){
+                var job=plain with{Name="示例番剧 "+season,Episode=13};
+                Check(Desk.CollectionFiles([path],[job])[0] is {Status:"手选",Missing:false,Episode:"季未知 · 13"},"ambiguous season collision");
+            }
+        }
+        Check(Desk.CollectionFiles(["示例番剧/S02/13.mkv"],[plain with{Name="示例番剧",Episode=13}])[0].Status=="手选","unknown job cannot prove season");
+        Check(Desk.CollectionFiles(["示例番剧/S01/13.mkv"],[])[0].Episode=="第1季 · 13","long first season");
         foreach(var namedSeason in new[]{"2nd Season","3rd Season","The Final Season","Season 2 Part 2","S02 Part 2"}){
             Check(Desk.Collections(Feed("[组] 月光旅人 "+namedSeason)).Length==1,namedSeason+" is a batch");
         }
@@ -81,12 +91,12 @@ partial class Desk {
         ShowInTaskbar=false;Opacity=0;Show();
         ClientSize=LogicalToDeviceUnits(new Size(930,620));
         CalendarView();Application.DoEvents();
-        string[] names=["示例番剧 S01E01.mkv","示例番剧 S01E02.mkv","示例番剧 S02E01.mkv","示例番剧 OVA 01.mkv","未标号-"+new string('长',62)+".mkv"];
+        string[] names=["示例番剧 S01E01.mkv","示例番剧 - 13.mkv","示例番剧 S02E01.mkv","示例番剧 OVA 01.mkv","未标号-"+new string('长',62)+".mkv"];
         string files=string.Concat(names.Select(n=>$"d6:lengthi100e4:pathl{Encoding.UTF8.GetByteCount(n)}:{n}ee"));
         var seed=Encoding.UTF8.GetBytes($"d4:infod5:filesl{files}e4:name6:sample12:piece lengthi100e6:pieces100:{new string('x',100)}ee");
         string hash=TorrentGuard.Local(seed).Hash;
         File.WriteAllBytes("sample.torrent",seed);
-        state.Jobs["1-1"]=new("1-1","示例番剧",1,"示例","hash","folder");
+        state.Jobs["1-1"]=new("1-1","示例番剧 第一季",1,"示例","hash","folder");
         foreach(bool dark in new[]{false,true}){
             SetTheme(dark);
             Application.DoEvents();
