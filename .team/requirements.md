@@ -1018,7 +1018,10 @@ MCode 0.9.3 订阅未列 M4，额度未知，官方 API MiniMax-M4 high 设计 0
 
 ## REQ-073 安装更新卸载的动作与保留边界
 
-2026-12-31 REQ-052 实测反馈，待复验。P2。核对已安装组件的选择标题、确认页组件和空间信息、BT 提示、保留数据范围、卸载不可逆警告、危险按钮层级、完成页残留取消与待执行措辞。只调整已证实问题，不改变安装路径、选择语义或发布安装版。
+2027-01-01 pc-b Codex，P2，[#146](https://github.com/KagaMiku39/miku-bangumi/pull/146)。[验收 #106](https://github.com/KagaMiku39/miku-bangumi/issues/106) 与基线更新页标题断言复现。参考 [WiX main VerifyReadyDlg](https://github.com/wixtoolset/wix/blob/main/src/ext/UI/wixlib/VerifyReadyDlg.wxs) 区分操作及 [Inno Setup main WizardForm](https://github.com/jrsoftware/issrc/blob/main/Projects/Src/Setup.WizardForm.pas) 的向导分步。位置与确认显示磁盘可用空间，组件区分已装和勾选，BT 提示独立，更新列保留范围。卸载入口与更新分开，确认默认取消，列永久删除内容、保留整个番剧目录及可能残留，完成页只写结果。未改安装路径、选项或卸载脚本。
+
+- Windows 175% 隔离实窗，Framework64 v4 csc /platform:x64 /codepage:65001 /win32manifest:Installer\Setup.manifest，将 Installer\Wizard.cs 和 Tests\Installer\WizardTests.cs 单独编译到全新专用目录运行。用真实消息循环避免无消息泵时结果页绘制空白。全选选装、已装 PotPlayer、更新确认、卸载焦点与保留、程序目录残留等 19 项通过。模拟安装及卸载回执，未执行真实安装或卸载。Tests/Installer/Isolated.ps1 事务 22 项、更新原型 126 项、卸载媒体及启动项检查通过。蜜柑公开首页 HTTP 200，仅元数据。未部署、不改网络，REQ-043 整包门槛未达。
+- 本机 .dsh/req073/ 下 r8ui.log、isolated8.log。MCode 0.9.3 订阅 OAuth 未列 M4，官方 API api.minimax.cn/anthropic MiniMax-M4 high 余额未知。设计 0 图 design.log 304/4400 截断，design2.log 112/7538，采纳独立完成区，未改卸载数据选择语义。各轮 4 图 175% 输入/输出 tokens，pages.log 7105/4893、pages3.log 7114/1537、finish3.log 7112/2892、pages4.log 6922/2980、finish4.log 7119/2919、pages5.log 7114/3490。修正组件截图时机、空间和保留提示、退出与 BT 警示、焦点描边与目录回显。同版 pages7.log 6641/3682、finish7.log 6916/3804，安装更新及卸载结果均无阻断。规则 #149 同步前后产品和测试无差异。DSH 分包复核及合并状态见 PR。
 
 ## REQ-074 合集预览布局与选择状态
 
