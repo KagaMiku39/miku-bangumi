@@ -47,8 +47,10 @@ partial class Desk {
                 shot.Save($"retry-{dark}.png",System.Drawing.Imaging.ImageFormat.Png);
             }
             poll.IgnoreStart=true;
-            Await(d.StartSelectedDownloads());
-            DesktopTests.Check(poll.StartCalls==1&&d.status.Text.Contains("未确认")&&original.SequenceEqual(poll.Queue),"HTTP success alone cannot confirm retry");
+            var pendingRetry=d.StartSelectedDownloads();
+            DesktopTests.Check(!d.jobActions[1].Enabled,"retry disables immediately while awaiting readback");
+            Await(pendingRetry);
+            DesktopTests.Check(d.jobActions[1].Enabled&&poll.StartCalls==1&&d.status.Text.Contains("未确认")&&original.SequenceEqual(poll.Queue),"HTTP success alone cannot confirm retry");
             poll.IgnoreStart=false;
             poll.Queue[3]=failed with{save_path=Host.Root};
             Await(d.StartSelectedDownloads());

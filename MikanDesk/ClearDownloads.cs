@@ -49,6 +49,7 @@ partial class Desk {
         if(BlockedByPause())return;
         working=true;UpdateHead();
         try{
+            if(retry){UpdateSelection();status.Text="正在重试…";}
             await client.Connect();
             tasks=(await client.List()).ToDictionary(t=>t.hash);
             if(BlockedByPause())return;
