@@ -7,15 +7,24 @@ partial class Desk {
     static string SelectionNumber(string[] paths){
         if(paths.Length!=1)return "合集";
         var row=CollectionFiles(paths,[])[0];
+        if(row.Status is "手选" or "特典"&&row.Episode!="—")return row.Episode;
         return row.Missing&&FileEpisode(paths[0]) is {} episode?episode.Episode.ToString("00"):
             row.Status=="特典"?"特典":"—";
     }
     static string EpisodeNumber(Job job){
         if(job.ExtraLabel!=null)return job.ExtraLabel;
         if(job.Origin!=JobOrigin.ManualMagnet)return job.Episode.ToString("00");
-        if(job.SelectedEpisode!=null)return job.SelectedEpisode;
+        if(job.SelectedEpisode is not (null or "—" or "特典"))return job.SelectedEpisode;
+        if(job.FileName.Length>0)return SelectionNumber([job.FileName]);
+        if(job.SelectedEpisode=="特典")return "特典";
         if(!job.Title.EndsWith(" · 1 集",StringComparison.Ordinal))return "合集";
         return SelectionNumber([job.Name+".mkv"]);
+    }
+    internal static string DisplaySeries(Job job){
+        if(job.Origin!=JobOrigin.ManualMagnet)return job.Name;
+        // Keep the original release in Title and never rename the save folder.
+        var rest=System.Text.RegularExpressions.Regex.Replace(job.Name,@"^\s*[\[【][^\]】]{1,72}[\]】][\s_]*","");
+        return rest.Length>0&&char.IsLetterOrDigit(rest[0])?rest:job.Name;
     }
     static string EpisodeCaption(Job job){
         string number=EpisodeNumber(job);
@@ -35,7 +44,7 @@ partial class Desk {
     }
     void Record(Job job,string status,string detail,bool alert=false){
         if(quit||IsDisposed)return;
-        var item=new EpisodeNotice(job.Key,job.Hash,job.Name,EpisodeCaption(job),status,detail,DateTime.Now);
+        var item=new EpisodeNotice(job.Key,job.Hash,DisplaySeries(job),EpisodeCaption(job),status,detail,DateTime.Now);
         history.Insert(0,item);
         if(history.Count>200)history.RemoveAt(history.Count-1);
         if(alert&&prefs.DesktopNotices){

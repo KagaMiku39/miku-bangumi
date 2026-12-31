@@ -6,7 +6,7 @@ partial class Desk {
         SelectPage(Page.Downloads);
         DesktopTests.Check(jobs.Items[0].SubItems[1].Text=="24","manual magnet - 24 must not display 01");
         DesktopTests.Check(SelectionNumber(["示例 S01E03.mkv","示例 S01E04.mkv"])=="合集"&&
-            SelectionNumber(["示例 - 02.5.mkv"])=="—"&&SelectionNumber(["示例番剧 - 24 [1080p].mkv"])=="24","batch, half episode and release suffix");
+            SelectionNumber(["示例 - 02.5.mkv"])=="2.5"&&SelectionNumber(["示例番剧 - 24 [1080p].mkv"])=="24","batch, half episode and release suffix");
         var first=new Job("101-5","星空列车",5,"[纸飞机] 星空列车 - 05 [简中]","a","folder",Origin:JobOrigin.AutoFollow);
         var second=new Job("102-7","四月的风",7,"[风铃] 四月的风 - 07 [简日双语]","b","folder",Origin:JobOrigin.AutoFollow);
         foreach(var j in new[]{first,second}){
