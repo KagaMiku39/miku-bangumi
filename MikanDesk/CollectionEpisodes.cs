@@ -5,13 +5,13 @@ partial class Desk {
     const string BareRangeNumber=@"(?:\d{1,3}|1[0-8]\d{2})";
     const string NumberWithUnit=@"\d{1,4}(?:v\d)?\s*[話话集回]";
     const string LabeledEpisode=@"(?:(?:\b|(?<=_))(?:ep?|episode)|第)\s*\d{1,4}";
-    const string ExplicitRangeStart=@"(?:"+LabeledEpisode+@"(?:v\d)?(?:\s*[話话集回])?|(?<!\d)"+NumberWithUnit+@")";
-    const string RangeStart=@"(?:"+ExplicitRangeStart+@"|(?<!\d)(?!1080(?:\s+[-–]|[-–]\s+))"+BareRangeNumber+@"(?:v\d)?)";
-    const string FourDigitListItem=@"(?:\b(?:ep?|episode)\s*|第\s*|(?<!\d)(?!1080))1[0-8]\d{2}(?:v\d)?[話话集回]?";
+    const string ExplicitEpisode=@"(?:"+LabeledEpisode+@"(?:v\d)?(?:\s*[話话集回])?|(?<!\d)"+NumberWithUnit+@")";
+    const string RangeStart=@"(?:"+ExplicitEpisode+@"|(?<!\d)(?!1080(?:\s+[-–]|[-–]\s+))"+BareRangeNumber+@"(?:v\d)?)";
+    const string ListEpisode=@"(?:"+ExplicitEpisode+@"|(?<!\d)(?!1080)1[0-8]\d{2}(?:v\d)?)";
     const string EpisodeEnd=@"(?!\d|[pi]|\.\d|[kmg]b\b|[\s._-]*(?:fps|bit|[km]?hz|(?-i:ch)(?![st])|[kmg]bps|[kpi]\b))";
     static readonly Regex BatchMarker=new(@"(?i)(?<![a-z])(?:batch|complete)(?![a-z])|合[集輯]|全集|(?:全|共|合[计計]|[总總][计計]?)\s*\d+\s*[話话集回]|"+
         @"(?<!\d)\d{1,3}\s*[-~～–至]\s*\d{1,3}(?!\d|[pi])|"+
-        FourDigitListItem+@"(?:\s*[,，+、&]\s*|\s+)"+FourDigitListItem+EpisodeEnd+"|"+
+        ListEpisode+@"(?:\s*[,，+、&]\s*|\s+)"+ListEpisode+EpisodeEnd+"|"+
         RangeStart+
         @"\s*[-~～–至]\s*(?:(?:ep?|episode|第)\s*\d{1,4}(?!\d|[pi])|"+NumberWithUnit+@")|"+
         // A spaced dash can introduce a resolution or year. Keep compact ranges like 1079-1080.

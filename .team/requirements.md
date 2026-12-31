@@ -929,7 +929,7 @@ P2，REQ-052 test.2 的 S01E1225 等 7 项中 5 项误判，影响选集，暂�
 
 [PR #131](https://github.com/KagaMiku39/miku-bangumi/pull/131) · 2026-12-31 pc-b Windows .NET 10。去季标后原规则仅认 1–3 位。显式 E/EP/Episode/第 支持四位，裸四位按正片常见范围 1000–1899 排除 1080，保留合集优先。参照 [Anitomy 2dc1435](https://github.com/erengy/anitomy/blob/2dc14354a351016d105ac82ae8ecf6bd9e8cf435/test/data.json) 的 S01E06v2 与 WEB 1080p 样例和 [Nyaa 实际标题](https://nyaa.si/?page=rss&q=Detective%20Conan&c=1_0&f=0)，覆盖年份、分辨率、跨千范围、特典和简中单集。未改正片语言、大小或清晰度策略。
 
-隔离 DesktopTests --collection-check 先在 S01E1225 失败，修后 69 项通过，全量 1842 项通过。实网同份 RSS 经本机桌面程序集 Desk.Collections 从 7 条降至 2 条，排除 1222–1225 共 5 条，保留 309-310-311 两版。仅元数据，无下载、部署或 UI 变动。D:/MikuTmp064-puxlkqx 下 red.log、green.log、conan.xml。DSH 复核与 owner 逐轮复验见 PR 和同目录 review.log、review2.log 至 review19.log。已修正年份和宽高、技术参数和字幕标记、显式/混合范围、总集数、并列集号及分隔符。带空格横线的裸 1080 和右侧 18xx 优先作元数据，紧凑数字连字符优先作范围，显式集号和单位优先。下划线与 1080話 组合复现修正后，专项 141 项通过，同源保留两条。最终全量 green19.log 及合并结果见 PR。
+隔离 DesktopTests --collection-check 先在 S01E1225 失败，修后 69 项通过，全量 1842 项通过。实网同份 RSS 经本机桌面程序集 Desk.Collections 从 7 条降至 2 条，排除 1222–1225 共 5 条，保留 309-310-311 两版。仅元数据，无下载、部署或 UI 变动。D:/MikuTmp064-puxlkqx 下 red.log、green.log、conan.xml。DSH 复核与 owner 逐轮复验见 PR 和同目录 review.log、review2.log 至 review20.log。已修正年份和宽高、技术参数和字幕标记、显式/混合范围、总集数、并列集号及分隔符。带空格横线的裸 1080 和右侧 18xx 优先作元数据，紧凑数字连字符优先作范围，显式集号和单位优先。下划线与 1080話 组合、显式并列集号复现修正后，专项 145 项通过，同源保留两条。最终全量 green20.log 及合并结果见 PR。
 
 ## REQ-065 绝对集号预览误标第一季
 
