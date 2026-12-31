@@ -52,6 +52,11 @@ partial class Desk {
             DesktopTests.Check(d.status.Text==PausedHint&&poll.StartCalls==0,"pause during list replaces pending retry feedback");
             d.state.DownloadsPaused=false;poll.WaitList=null;d.Render();Pick(failed.hash);
             poll.IgnoreStart=true;
+            var confirming=d.StartSelectedDownloads();
+            DesktopTests.Check(poll.StartCalls==1&&!confirming.IsCompleted,"retry submitted before pause");
+            d.state.DownloadsPaused=true;Await(confirming);
+            DesktopTests.Check(d.status.Text==PausedHint&&poll.StartCalls==1,"pause during retry confirmation keeps pause feedback");
+            d.state.DownloadsPaused=false;poll.StartCalls=0;d.Render();Pick(failed.hash);
             var pendingRetry=d.StartSelectedDownloads();
             DesktopTests.Check(!d.jobActions[1].Enabled,"retry disables immediately while awaiting readback");
             Await(pendingRetry);

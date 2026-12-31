@@ -73,7 +73,9 @@ partial class Desk {
                 // Acknowledgement only means the command was submitted.
                 for(int i=0;i<4;i++){
                     await Task.Delay(300);
+                    if(BlockedByPause()||revision!=pauseRevision)return;
                     tasks=(await client.List()).ToDictionary(t=>t.hash);
+                    if(BlockedByPause()||revision!=pauseRevision)return;
                     if(!tasks.TryGetValue(target.Hash,out var after)||!Own(target,after))break;
                     if(after.state is "error" or "missingFiles"||Stopped(after))continue;
                     status.Text="已提交重试，请留意下载状态。";return;
@@ -88,7 +90,9 @@ partial class Desk {
             if(!Paused){prefs.Resume.ExceptWith(hashes);prefs.Save();}
             await RefreshControlsAfterChange(hashes,stop);
             status.Text=$"已{(stop?"暂停":"开始")} {hashes.Length} 项下载";
-        }catch(Exception ex)when(CleanupError(ex)){status.Text="任务操作失败 · "+Sync.Explain(ex);}
+        }catch(Exception ex)when(CleanupError(ex)){
+            if(!retry||!BlockedByPause()&&revision==pauseRevision)status.Text="任务操作失败 · "+Sync.Explain(ex);
+        }
         finally{working=false;UpdateHead();nextView=DateTime.MinValue;Render();}
     }
     async Task<bool> WaitForClearSlot(){
