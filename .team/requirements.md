@@ -935,6 +935,10 @@ P2，REQ-052 test.2 的 S01E1225 等 7 项中 5 项误判，影响选集，暂�
 
 P2，REQ-052 双机第二季 13–24 预览显示第 1 季。暂须核对文件名。按证据区分显式季、绝对集号及未知季，核对已有判断，不能把所有 13 起的条目定为第二季。
 
+pc-b Codex，基线 bd5d5c1，修复 f5671f3，[PR #132](https://github.com/KagaMiku39/miku-bangumi/pull/132) 跟踪独立审查、检查与合并，未部署。去除集合文件及任务默认第一季。同名同集明确季与未知季冲突转手选，明确季精确命中保留已有，双方均无季标沿用同名同集匹配。只比较现有系列键，不换算季内集号或推导跨语言别名。参考 [Anitomy 2dc1435](https://github.com/erengy/anitomy/blob/2dc14354a351016d105ac82ae8ecf6bd9e8cf435/test/data.json) 显式季和集号分离，[Nyaa 原合集](https://nyaa.si/view/2200657) 实网取 12 个文件名调用 CollectionFiles，均显示季未知 · 13 至 24。旧版无季标断言失败，修复后 .NET 10 隔离 DesktopTests 1931、--collection-check 158、--collection-ui 亮暗预览只选缺集及提交路径通过。
+
+MCode CLI 0.9.3 provider list 订阅 OAuth 未列 M4，额度未知。官方 API https://api.minimax.cn/anthropic/v1/messages MiniMax-M4 high 设计 0 图 280/4097、视觉 168 DPI 亮暗 2 图 3146/629 输入/输出 tokens。采纳季未知及冲突手选，无冲突仍支持缺集选择。截图确认无误裁，取消和返回对应本地与搜索不同入口，保留。日志在规范根 .dsh/req065/ 的 design.log、visual.log、real.log、check.log、ui.log、full.log。
+
 ## REQ-066 目录权限不足被误报为已有内容
 
 P2，REQ-052 双机 T10。无法枚举目录时 EmptyTarget 提示已有内容，恢复权限或换可写目录可绕行。区分空、非空、不可访问和链接，保持拒绝覆盖，验证可写后重试和原文件完整性。

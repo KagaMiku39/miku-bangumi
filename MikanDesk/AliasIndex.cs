@@ -91,11 +91,14 @@ sealed class AliasIndex {
 
     static string Normalize(string s)=>s.Normalize(NormalizationForm.FormKC).ToLowerInvariant().Replace('_',' ');
     static string Key(string s)=>new(Season.Replace(s,"").Where(char.IsLetterOrDigit).ToArray());
-    internal static int CollectionSeason(string path)=>SeasonOf(Normalize(path));
+    internal static int CollectionSeason(string path){
+        // In "The Final Season - 01" the number is the episode.
+        return SeasonOf(Regex.Replace(Normalize(path),@"\b(?:final|last)\s+season\b"," "));
+    }
     internal static (string Name,int Season) CollectionSeries(string title){
         string normalized=Normalize(title);
         int number=SeasonOf(normalized);
-        return (Key(normalized).ToUpperInvariant(),number==0?1:number);
+        return (Key(normalized).ToUpperInvariant(),number);
     }
     static int SeasonOf(string s){
         int number=0;
