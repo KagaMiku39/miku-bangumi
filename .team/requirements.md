@@ -959,7 +959,13 @@ MCode 0.9.3 OAuth 无 M4，额度未知，官方 API MiniMax-M4 high 设计 0 �
 
 ## REQ-068 手动磁链集号、标题和完成记录
 
-2026-12-31 REQ-052 实测反馈，待复验。P2。复验 #121 后单集 24、合集、12.5、OVA、特典与旧记录，校正仍存在的 01、手选、发布组混入番名及完成后 FileName/Size 为空问题。保护原路径，不迁移已有文件。
+2026-12-31 REQ-052 实测反馈，已复验。P2。复验 #121 后单集 24、合集、12.5、OVA、特典与旧记录，校正仍存在的 01、手选、发布组混入番名及完成后 FileName/Size 为空问题。保护原路径，不迁移已有文件。
+
+2026-12-31 pc-b Windows .NET 10 [PR #136](https://github.com/KagaMiku39/miku-bangumi/pull/136)。单集 24 旧记录原有逻辑已正确。新增半集编号、OVA 等标签，保持手选。列表、悬浮窗与通知去除番名前的发布组，原发布标题和保存目录不变。内置已完成手动任务从 qB 只读补全，归属和选中文件不可靠则跳过。单文件记录相对名与大小，多文件保留 ManualVideos 清单及合计大小，不虚设主文件。离线或已移除的旧任务无法补读。不迁移媒体，未部署。
+
+参考 [Anitomy 测试](https://github.com/erengy/anitomy/blob/2dc14354a351016d105ac82ae8ecf6bd9e8cf435/test/data.json) OVA、发布组及[公开 Nyaa 元数据](https://nyaa.si/?page=rss&q=12.5+1080p&c=1_2&f=0) SubsPlease 12.5。旧半集断言失败，修复后 DesktopTests 1951、合集 169、亮暗选集及通知专项通过。并发窗口测试一次被动卡片焦点断言失败，串行复跑通过。独立 profile 内置 qB 5.3.1 自建 4 MiB WebSeed 完成与重启均为 Sample-24.mkv、4194304 字节、选中且进度 1，文件逐字节相同。桌面持久化用模拟 WebAPI 复验路径不符拒写、读回、未选及重复文件。
+
+MCode 0.9.3 订阅未列 M4，额度未知。官方 API MiniMax-M4 high 设计 0 图 284/1631，采纳保留模态预览和勾选语义，依需求单列半集与发布组。视觉 4 图 9133/1938 无阻断，最终复测图片 SHA256 一致。规范根 .dsh/req068/ 下 design.log、visual.log、real.log、real.txt、red.log、check3.log、collection-ui3.log、notice-check3.log、notice4.log、full.log。
 
 ## REQ-069 重复添加与预览已有状态
 
