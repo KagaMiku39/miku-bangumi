@@ -4,7 +4,7 @@ partial class Desk {
     // A season number is not the beginning of an episode range.
     const string BareRangeNumber=@"(?:\d{1,3}|1[0-8]\d{2})";
     static readonly Regex BatchMarker=new(@"(?i)(?<![a-z])(?:batch|complete)(?![a-z])|合[集輯]|全集|全\s*\d+\s*[話话集]|"+
-        @"\b(?:ep?|episode)\s*\d{1,4}\s*[-~～–至]\s*ep?\d{1,4}(?!\d|[pi])|"+
+        @"(?:\b(?:ep?|episode)\s*\d{1,4}|(?<!\d)(?!1080)"+BareRangeNumber+@")\s*[-~～–至]\s*(?:ep?|episode)\s*\d{1,4}(?!\d|[pi])|"+
         // A spaced dash can introduce a resolution or year. Keep compact ranges like 1079-1080.
         @"(?<!\d)"+BareRangeNumber+@"(?:[-–]|\s*[~～至]\s*|\s*[-–]\s*(?!\s*(?:1080|18\d{2})))"+BareRangeNumber+@"(?!\d|[pi])");
     static readonly Regex SeasonMarker=new(@"(?i)(?<![a-z])(?<!final )(?<!last )(?:season[ ._-]?|s)\d{1,2}(?!\d)|(?<!\d)\d{1,2}(?:st|nd|rd|th)\s+season\b|(?<![a-z])(?:the\s+)?(?:final|last)\s+season\b|(?<![a-z])part\s*\d{1,2}(?!\d)|第\s*[一二三四五六七八九十兩两\d]+\s*[季期]");
