@@ -6,9 +6,9 @@ static partial class DesktopTests {
         var first=new AliasIndex("1",title);
         var second=new AliasIndex("2",title+" 第二季");
         byte[] Feed(string name)=>Encoding.UTF8.GetBytes($"<rss><channel><item><title>{name} [1080p]</title><infoHash>{new string('a',40)}</infoHash><link>https://nyaa.si/download/777.torrent</link><size>3.1 GiB</size></item></channel></rss>");
-        foreach(string single in new[]{"S01E1225","S01E1222v2","Season 1 Episode 1000","S01 - 1225","S01 [1225]","S01 第1225話","S01E1080","S01 SP1225"})
+        foreach(string single in new[]{"S01E1225","S01E1222v2","Season 1 Episode 1000","S01 - 1225","S01 [1225]","S01 第1225話","S01E1080","S01 SP1225","S01E12 - 2026","S01E1225 - 1080p"})
             Check(Desk.Collections(Feed("Detective Conan "+single)).Length==0,single+" stays out of batches");
-        foreach(string pack in new[]{"S01 [2026]","S01 [1080]","S01 1920x1080","S01E1222-1225","S01 E999～1001","S01E1222-E1225","S01E1225 Complete"})
+        foreach(string pack in new[]{"S01 [2026]","S01 [1080]","S01 1920x1080","S01 1280x720","S01 1280 × 720","S01E1222-1225","S01 E999～1001","S01E1222-E1225","S01E1225 Complete"})
             Check(Desk.Collections(Feed("Detective Conan "+pack)).Length==1,pack+" remains a batch");
         Check(global::Feed.Analyze("Detective Conan S01E1225 [1080p CHS]").episode==1225,"eligible four-digit release remains a single");
         Check(Desk.Collections(Feed("约会大作战 Season 2 - 03")).Length==0,"a named season plus one episode is not a batch");
