@@ -901,7 +901,12 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 
 ## REQ-062 下载任务报错后无法原地重试
 
-P1，REQ-052 test.2 pc-a T10 实测。写入失败后 qB 状态 error，权限恢复后列表仍无可用开始操作，原先只能移除重加。优先验证当前版本的单项手动恢复。保留原任务、文件、已校验进度与全局暂停，不得通过改全局 Stopped 影响换源或删除。验证持续失败、重复操作、重启、其他任务及 missingFiles 边界。待修复。
+P1，REQ-052 test.2 pc-a T10 实测。写入失败后 qB 状态 error，权限恢复后列表仍无可用开始操作，原先只能移除重加。优先验证当前版本的单项手动恢复。保留原任务、文件、已校验进度与全局暂停，不得通过改全局 Stopped 影响换源或删除。验证持续失败、重复操作、重启、其他任务及 missingFiles 边界。已修复，合并状态见 PR。
+
+- 2026-12-31 pc-b Windows、.NET 10，[PR #128](https://github.com/KagaMiku39/miku-bangumi/pull/128)。按 [T10](https://github.com/KagaMiku39/miku-bangumi/pull/114#issuecomment-8225995364)、[qB 写入权限诊断](https://github.com/qbittorrent/qBittorrent/wiki/How-to-diagnose-IO-errors) 和 [5.3.2 TorrentImpl::start](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.2/src/base/bittorrent/torrentimpl.cpp) 验证原地清错。下载列表仅单选自有未完成 error 时将开始改为重试。连接后再查选择、归属、暂停及状态，只对原 hash 发 start。保持批量、换源和删除语义，不重加、不改文件。若持续报错仍可再次手动尝试。回退仅需撤销入口改动，无状态迁移。
+- 独立 profile，127.0.0.1 自建 HTTP 种源，4 MiB 随机样片预置前 1 MiB。内置 qB 5.3.1 和独立 5.3.2 文件只读均停在 25%，另用 5.3.2 对临时样片拒绝 WD/AD/WA。未恢复时 start 返回成功却约 2 秒后再报错，故只提示已提交或未确认。恢复权限后同一 hash 完成，重启后仍为 100%，内容逐字节一致。真机验证使用 WebAPI，桌面交互用隔离模拟下载器。另取 [蜜柑 RSS](https://mikanani.me/RSS/Classic) HTTP 200、100 条 enclosure 元数据。未改网络、安装版或用户任务。
+- 任务树 .dsh/req062 下 red.log 记录旧版按钮失败，pause.log 38 项、full2.log 桌面 1793 项、downloader.log 下载器 42 项通过，含连点、暂停、文件缺失、归属变化和其他任务。build2.log Release 零警告错误。lab2.log、lab532.log、acl.log 留存实测。DSH 首审 72a1bef 未发现缺陷，已复查暂停、占用、归属、刷新并向终审补充这些条件，943dce4 复审发现后台占用时立即返回，red3.log 已复现。改为等待期间禁用并在提交前核对暂停代次，暂停提示残留未复现，挂起列表后暂停确认零提交。pause3.log 40 项、build3.log 零警告错误，06e7bbd 复审提出启动后回读覆盖暂停反馈，red4.log 已复现。回读前后及异常时复核暂停，pause4.log 42 项、build4.log 零警告错误。最终全量、SHA 和结论见 #128。REQ-043 同包全流程、回退和其他 P1 尚未完成，暂不外测。
+- MCode CLI 0.9.3 订阅未列 M4，官方 API https://api.minimax.cn/anthropic/v1/messages MiniMax-M4 high 设计 0 图 82/2753、视觉 168 DPI 明暗 2 图 5775/5404 输入/输出 tokens，余额未知。没有裁剪或可读性阻塞。采用原位重试和提交期间禁用，保留工具栏主次与原图标规则。补禁用后两张截图与送审版哈希一致。日志同目录 provider.log、design.log、visual.log。
 
 ## REQ-063 日历追番标题带第2期时可能漏集
 

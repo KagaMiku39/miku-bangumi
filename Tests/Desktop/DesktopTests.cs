@@ -684,6 +684,9 @@ static partial class DesktopTests {
     }
 }
 sealed class PlanPoll:HttpMessageHandler{
+    internal TaskCompletionSource? WaitList;
+    internal bool IgnoreStart;
+    internal int StartCalls;
     internal TaskCompletionSource<Transfer> Reply=null!;
     internal List<Transfer>? Queue;
     internal readonly List<string> Submitted=[];
@@ -724,6 +727,7 @@ sealed class PlanPoll:HttpMessageHandler{
         }
         if(Queue!=null){
             if(path=="/torrents/info"){
+                if(WaitList!=null)await WaitList.Task;
                 var snapshot=previous!=null&&DelayedReads>0?previous:Queue.ToArray();
                 if(previous!=null&&DelayedReads>0)DelayedReads--;
                 return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(snapshot),Encoding.UTF8,"application/json")};
@@ -738,6 +742,7 @@ sealed class PlanPoll:HttpMessageHandler{
                 return new(){Content=new StringContent("Ok.")};
             }
             if(path is "/torrents/start" or "/torrents/stop"){
+                if(path=="/torrents/start"){StartCalls++;if(IgnoreStart)return new();}
                 var hashes=System.Net.WebUtility.UrlDecode(body).Substring("hashes=".Length).Split('|');
                 for(int n=0;n<Queue.Count;n++)if(hashes.Contains(Queue[n].hash))
                     Queue[n]=Queue[n] with{state=path=="/torrents/start"?"downloading":"stoppedDL"};
