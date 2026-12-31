@@ -84,13 +84,18 @@ partial class Desk{
             });
         }
         try{
-            if(state.Jobs.Values.FirstOrDefault(j=>j.Local&&string.Equals(j.Hash,hash,StringComparison.OrdinalIgnoreCase)) is {} local){
+            if(clip?.Hash!=hash)clip=null;
+            var selected=clip==null?null:state.Jobs.GetValueOrDefault(clip.Key);
+            if(clip!=null&&(selected?.Hash!=hash||!Same(selected.Folder,clip.Folder))){
+                status.Text="任务已更新，请重新打开选集。";return false;
+            }
+            var local=selected??state.Jobs.Values.FirstOrDefault(j=>j.Local&&string.Equals(j.Hash,hash,StringComparison.OrdinalIgnoreCase));
+            if(local?.Local==true){
                 string file=Path.Combine(local.Folder,local.FileName);
                 if(!File.Exists(file)){status.Text="本地视频文件已不存在，请重新扫描下载目录。";return false;}
                 Launch(file);return true;
             }
-            if(clip?.Hash!=hash)clip=null;
-            var main=clip?.Hash==hash&&clip.MainVideo!=null?clip:state.Jobs.Values.FirstOrDefault(j=>j.Hash==hash&&j.MainVideo!=null);
+            var main=clip?.MainVideo!=null?clip:selected??state.Jobs.Values.FirstOrDefault(j=>j.Hash==hash&&j.MainVideo!=null);
             tasks.TryGetValue(hash,out var t);
             if(main!=null&&ReadyVideo(main,t)){Launch(Path.GetFullPath(Path.Combine(main.Folder,main.MainVideo!)));return true;}
             if(t?.state is "error" or "missingFiles"){status.Text="任务异常，请在下载列表检查文件和任务状态。";return false;}
@@ -99,7 +104,7 @@ partial class Desk{
                 // streaming; the player receives a loopback URL, never the
                 // preallocated file itself.
                 if(clip?.MainVideo!=null){status.Text="补充片段需等待下载完成后再播放。";return false;}
-                var job=clip==null?state.Jobs.Values.FirstOrDefault(j=>j.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase)):state.Jobs.GetValueOrDefault(clip.Key);
+                var job=selected??state.Jobs.Values.FirstOrDefault(j=>j.Hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
                 var option=StreamOption(job,t,StreamPlayerReady());
                 if(!option.Allowed){status.Text=option.Hint;return false;}
                 var started=await Streams.Begin(hash,job!.Folder,existingOnly:Paused);

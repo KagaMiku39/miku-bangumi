@@ -184,7 +184,7 @@ partial class Desk {
                 buttons[2].Focus();buttons[2].PerformClick();Capture(f,"paused");
                 b.Focus();
                 enabled=b.Enabled;
-                b.PerformClick();b.PerformClick();
+                desk.CheckSharedHash(ep,b);b.PerformClick();
                 Capture(f,"grid");
                 desk.CheckPickerRefresh(qb,buttons,ep,siblings[0]);
                 launches=0;
