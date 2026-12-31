@@ -21,6 +21,7 @@ function Assert-ReviewRevision {
 
 if ($PSCmdlet.ParameterSetName -eq 'Review') {
     $keys = 'Req','Base','Head','Files','Acceptance','Evidence'
+    if ($Scope.ContainsKey('Hunks')) { $keys += 'Hunks' }
     if ($Scope.Count -ne $keys.Count -or $keys.Where({!$Scope.ContainsKey($_)}).Count) {
         throw '审查参数范围错误'
     }
