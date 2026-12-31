@@ -156,7 +156,10 @@ partial class Desk {
                         "invalid folder leaves preview open for retry");
                     dialog.DrawToBitmap(shot,dialog.ClientRectangle);
                     shot.Save(dark?"error-dark.png":"error-light.png",System.Drawing.Imaging.ImageFormat.Png);
-                    field.Edit.Text=dark?"示例番剧":"亮色示例";
+                    field.Edit.Text="示例番剧";
+                    dialog.DrawToBitmap(shot,dialog.ClientRectangle);
+                    shot.Save(dark?"before-dark.png":"before-light.png",System.Drawing.Imaging.ImageFormat.Png);
+                    DesktopTests.Check(CheckTarget(Path.Combine(Host.Root,"新目录"))==TargetState.Available,"missing leaf under writable root");
                     var target=Directory.CreateDirectory(Path.Combine(Host.Root,field.Edit.Text));
                     using var identity=System.Security.Principal.WindowsIdentity.GetCurrent();
                     foreach(var denied in new[]{FileSystemRights.ListDirectory,FileSystemRights.CreateFiles}){
@@ -180,8 +183,11 @@ partial class Desk {
                         checkedPreview=true;
                         return;
                     }
+                    field.Edit.Text="已有内容";
+                    target=Directory.CreateDirectory(Path.Combine(Host.Root,field.Edit.Text));
                     var marker=Path.Combine(target.FullName,"原文件.mkv");
                     File.WriteAllText(marker,"keep");
+                    DesktopTests.Check(CheckTarget(marker)==TargetState.Occupied,"regular file is occupied");
                     Button("添加下载  ·  2 集").PerformClick();
                     DesktopTests.Check(dialog.Visible&&dialog.Controls.OfType<Label>().Any(c=>c.Text.Contains("已有内容"))&&
                         File.ReadAllText(marker)=="keep","occupied directory preserves original file");
