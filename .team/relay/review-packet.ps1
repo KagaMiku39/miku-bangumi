@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][ValidateCount(1,8)][string[]]$Files,
     [Parameter(Mandatory)][ValidateLength(1,500)][string]$Acceptance,
     [Parameter(Mandatory)][ValidateLength(1,500)][string]$Evidence,
+    [ValidatePattern('\A[1-9][0-9]{0,5}-[1-9][0-9]{0,5}\z')][string]$Hunks,
     [string]$Reply,
     [switch]$Compact
 )
@@ -17,7 +18,9 @@ function Read-ReviewGit([string[]]$GitArgs) {
     if ($LASTEXITCODE) { throw '无法读取提交' }
     $lines
 }
+if ($Hunks -and $Files.Count -ne 1) { throw '差异块分包仅支持单文件' }
 foreach ($file in $Files) {
+    if ([string]::Equals($file,'Installer/Wizard.cs',[StringComparison]::Ordinal)) { continue }
     if ($file -notmatch '^(MikanDesk|Tests|\.team/relay)/.+\.(cs|ps1|md)$' -or
         $file -match '[:\\*?\[\]\x00-\x1f]|(^|/)\.{1,2}/|//') { throw "路径不在审查范围：$file" }
 }
@@ -36,7 +39,17 @@ $patch = (Read-ReviewGit ($opts + '--unified=3' + $range)) -join [char]10
 if ($patch -match '(?m)^(old mode|new mode|new file mode|deleted file mode) (120000|160000)') {
     throw '拒绝符号链接与子模块'
 }
-$data = [ordered]@{req=$Req;base=$Base;head=$Head;mergeBase=$start;files=$Files;acceptance=$Acceptance;evidence=$Evidence;diff=$patch} | ConvertTo-Json -Compress
+if ($Hunks) {
+    # Keep the original file header. Only real unified hunk headers start in column one.
+    $blocks = $patch -csplit '(?m)\n(?=@@ -[0-9])'
+    $count = $blocks.Count - 1
+    [int]$lo,[int]$hi = $Hunks.Split('-')
+    if ($lo -gt $hi -or $hi -gt $count) { throw "差异块范围无效，共 $count 块" }
+    $patch = (@($blocks[0]) + $blocks[$lo..$hi]) -join [char]10
+}
+$material = [ordered]@{req=$Req;base=$Base;head=$Head;mergeBase=$start;files=$Files;acceptance=$Acceptance;evidence=$Evidence;diff=$patch}
+if ($Hunks) { $material.hunks = "$Hunks/$count" }
+$data = $material | ConvertTo-Json -Compress
 # 仅用于关联材料，不能证明来源或审查质量。
 $bytes = [Text.Encoding]::UTF8.GetBytes($data)
 $hash = [Security.Cryptography.SHA256]::Create()

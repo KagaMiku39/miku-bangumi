@@ -29,6 +29,30 @@ Test-Rejection @{Base=(git rev-parse '1db9d72da01450925e71b9fc29f3b80a1c6ed0c7^'
     Files=@('.team/relay/README.md','.team/relay/design.md','.team/relay/check.ps1','.team/relay/test.ps1','.team/relay/validate.ps1')} '12000'
 'PASS review packet: stable scoped output + 7 rejected cases'
 
+# Historical wizard change: four hunks. Neither the current PR nor a working file is needed.
+$wiz=@{Head='acb7c485e3e7a45717872fe18fe40a0e31fcd88c';Files=@('Installer/Wizard.cs')}
+$wiz.Base=git rev-parse "$($wiz.Head)^"
+$caseWizard=$p.Clone()
+foreach($key in $wiz.Keys){$caseWizard[$key]=$wiz[$key]}
+foreach($file in 'Installer/Setup.cs','installer/Wizard.cs','Installer/Wizard.cs.bak',"Installer/Wizard`u{200b}.cs"){
+    Test-Rejection @{Files=@($file)} '路径'
+}
+foreach($span in '3-1','1-5','0-2','1','1-2x'){
+    Test-Rejection ($wiz+@{Hunks=$span}) '差异块|ParameterArgumentValidation'
+}
+Test-Rejection @{Files=@('Installer/Wizard.cs','Tests/a.cs');Hunks='1-1'} '单文件'
+function Read-WizardPatch($packet){(($packet -split [char]10)[-1] | ConvertFrom-Json).diff}
+$whole=Read-WizardPatch (& $scriptPath @caseWizard)
+$first=& $scriptPath @caseWizard -Hunks '1-2'
+$second=& $scriptPath @caseWizard -Hunks '3-4'
+$tail=Read-WizardPatch $second
+if(((Read-WizardPatch $first)+"`n"+$tail.Substring($tail.IndexOf("@@ "))) -cne $whole){throw '差异块拼接不完整'}
+$oneReply=($first -split '\r?\n')[2]+"`n所给范围未发现"
+Test-Rejection ($wiz+@{Hunks='3-4';Reply=$oneReply}) '材料不匹配'
+$shortWizard=& $scriptPath @caseWizard -Hunks '1-2' -Compact
+if((($shortWizard -split [char]10)[-1]|ConvertFrom-Json).fullId -cne (($first -split '\r?\n')[2].Split(' ')[-1])){throw '缩包关联失败'}
+'PASS exact wizard path, hunk coverage, boundaries, reply and compact binding'
+
 $header = ($a -split '\r?\n')[2]
 if (!$header.StartsWith("$($p.Req) $($p.Base) $($p.Head) ") -or $header -cnotmatch ' [A-F0-9]{64}$') { throw '回包标识错误' }
 $reply = "$header`r`n所给范围未发现"
@@ -66,6 +90,8 @@ $originalLocal = $env:LOCALAPPDATA
 $empty = [IO.Directory]::CreateTempSubdirectory('MikuOffline-')
 try {
     $env:LOCALAPPDATA = $empty.FullName
+    $wizardPreview=& $runner -Scope ($caseWizard+@{Hunks='1-2'})
+    if($wizardPreview.Packet -cne $first){throw '分包预览不一致'}
     $preview = & $runner -Scope $p
     if ($preview.Packet -cne $a -or $preview.Id -cne ($header -split ' ')[-1]) { throw '预览与原材料不同' }
     function Test-RunnerRejection($scope, $id, $pattern) {
