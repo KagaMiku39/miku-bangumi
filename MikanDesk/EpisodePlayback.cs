@@ -12,7 +12,7 @@ partial class Desk {
 
     void BindPlaybackList(Form f,ListView list,System.Windows.Forms.Timer refresh){
         list.MultiSelect=false;
-        list.Columns[2].Text="播放状态 / 进度";
+        list.Columns[2].Text="状态 / 下载进度";
         bool playerReady=StreamPlayerReady();
         var hint=Say(f,"选择一集查看播放条件。",24,409,732,32);
         Episode? SelectedEpisode()=>list.SelectedItems.Count==1?list.SelectedItems[0].Tag as Episode:null;
