@@ -45,10 +45,13 @@ partial class Desk {
             partialTimer.Tick+=(_,_)=>{
                 partialTimer.Stop();
                 var picker=Application.OpenForms.Cast<Form>().Single(x=>x.Text=="选集下载");
-                var banner=picker.Controls.OfType<Label>().Single(c=>c.Text.Contains("部分来源"));
+                var banner=picker.Controls.OfType<Label>().Single(c=>c.Text.Contains(dark?"部分来源超时":"蜜柑计划"));
                 var panel=picker.Controls.OfType<FlowLayoutPanel>().Single();
                 DesktopTests.Check(banner.Visible&&banner.Bottom<=panel.Top,"partial search shows warning above usable results");
+                var retry=picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重试");
+                DesktopTests.Check(retry.Enabled,"partial search can retry");
                 panel.Controls.OfType<SoftButton>().First().PerformClick();
+                DesktopTests.Check(!retry.Enabled,"retry cannot discard a pending selection");
                 using var shot=new Bitmap(picker.Width,picker.Height);
                 picker.DrawToBitmap(shot,picker.ClientRectangle);
                 shot.Save(dark?"partial-dark.png":"partial-light.png",System.Drawing.Imaging.ImageFormat.Png);
@@ -56,8 +59,33 @@ partial class Desk {
             };
             partialTimer.Start();
             var rows=PickDirectEpisodes(new DirectSubscription{Id="123",Title="示例番剧"},
-                [new DirectRelease("测试","示例",new string('b',40),"","",3,300,400000000)],true);
-            DesktopTests.Check(rows is [{Episode:3}],"partial search keeps available episode");
+                [new DirectRelease("测试","示例",new string('b',40),"","",3,300,400000000)],dark?"部分来源超时":"蜜柑计划 暂时不可用",out bool retry);
+            DesktopTests.Check(!retry&&rows is [{Episode:3}],"partial search keeps available episode");
         }
+        var original=LookupEpisodes;
+        int calls=0,dialogs=0;
+        using var retryTimer=new System.Windows.Forms.Timer{Interval=120};
+        retryTimer.Tick+=(_,_)=>{
+            var picker=Application.OpenForms.Cast<Form>().SingleOrDefault(x=>x.Text=="选集下载");
+            if(picker==null)return;
+            var panel=picker.Controls.OfType<FlowLayoutPanel>().Single();
+            DesktopTests.Check(panel.Controls.OfType<SoftButton>().Any(b=>b.Text=="第 3 集"),"retry preserves old row");
+            if(++dialogs<=2)picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重试").PerformClick();
+            else{
+                DesktopTests.Check(panel.Controls.Count==2&&!picker.Controls.OfType<SoftButton>().Any(b=>b.Text=="重试"),"successful retry merges and clears warning");
+                picker.Close();
+            }
+        };
+        try{
+            var sub=new DirectSubscription{Id="123",Title="示例番剧"};
+            LookupEpisodes=(_,_,_)=>++calls switch{
+                1=>Task.FromResult(new SearchResult([new DirectRelease("测试","示例",new string('b',40),"","",3,300,400000000)],"部分来源超时")),
+                2=>throw new TimeoutException(),
+                _=>Task.FromResult(new SearchResult([new DirectRelease("测试","示例",new string('c',40),"","",4,300,400000000)],""))
+            };
+            retryTimer.Start();
+            P54PumpTask(DownloadDirectAvailable([sub.Id],false,choose:true,single:sub),"retry selection");
+            DesktopTests.Check(calls==3&&dialogs==3,"failed retry then successful retry");
+        }finally{retryTimer.Stop();LookupEpisodes=original;}
     }
 }
