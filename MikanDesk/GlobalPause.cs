@@ -80,7 +80,7 @@ partial class Desk {
                         try{prefs.Save();}catch(Exception ex){Sync.Note("清理恢复记录失败 · "+Sync.Explain(ex));}
                     }
                     if(prefs.AutoSync){next=DateTime.MinValue;initialFollowCheck=true;}
-                    status.Text=prefs.AutoSync?"已继续 · 将补查更新":"已继续 · 自动同步已关闭";
+                    status.Text="已解除全部暂停 · 保留单独暂停"+(prefs.AutoSync?" · 将补查更新":" · 自动同步已关闭");
                 }else if(pausePending||requestStop==null)status.Text="已全部暂停 · 外部任务请在对应客户端暂停";
                 pausePending=false;
             }finally{directSubmission.Release();}

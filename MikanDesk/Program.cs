@@ -92,7 +92,7 @@ partial class Desk:Form{
         pause.Enabled=!strict&&!changingPause&&(Paused?!working:canPause);
         pause.AccessibleName=pause.Text;
         pause.AccessibleDescription=strict?StrictHint:changingPause||Paused&&working?"正在处理任务，请稍候。":
-            Paused?"恢复内置下载和计划，按原开关恢复自动同步。":!canPause?"没有正在进行的下载或自动同步。":
+            Paused?"恢复内置下载和计划，保留单独暂停的任务，按原开关恢复自动同步。":!canPause?"没有正在进行的下载或自动同步。":
             "暂停内置传输、下载计划和同步。外部任务请在对应客户端暂停。";
         refresh.Enabled=!strict&&!Paused&&!changingPause&&!working&&!busy&&!directWorking&&!directPlanning;
         refresh.AccessibleName=refresh.Text;
@@ -166,7 +166,10 @@ partial class Desk:Form{
         ArrangeWindow();
         DpiChanged+=(_,_)=>BeginInvoke(FitWindow);
         jobs.HandleCreated+=(_,_)=>Glass.ScrollColors(this);
-        jobs.ClientSizeChanged+=(_,_)=>FitColumns();
+        // Fit after the native ListView finishes WM_SIZE or its old scrollbar can survive a shrink.
+        jobs.ClientSizeChanged+=(_,_)=>{
+            if(jobs.IsHandleCreated)jobs.BeginInvoke(()=>{if(!jobs.IsDisposed)FitColumns();});
+        };
         tray.DoubleClick+=(_,_)=>Display();
         Disposed+=(_,_)=>quietUpdate?.Dispose();
         tray.ContextMenuStrip=CreateTrayMenu();
@@ -362,7 +365,7 @@ partial class Desk:Form{
             // The streaming phase is part of the paint stamp: without it a label
             // change (正在缓冲/可播放/等待数据) would keep the cached row text.
             var streamLabel=!j.Local&&snapshot!=null&&snapshot.progress<1&&streams?.Has(j.Hash)==true?streams.Label(j.Hash):null;
-            if(Paused&&!pausePending&&!changingPause&&!j.Local&&snapshot!=null&&Own(j,snapshot)&&Active(snapshot))
+            if(Paused&&!pausePending&&!changingPause&&!j.Local&&snapshot!=null&&Own(j,snapshot)&&(Active(snapshot)||Stopped(snapshot)&&prefs.Resume.Contains(j.Hash)))
                 streamLabel="全部暂停 · "+snapshot.progress.ToString("P1");
             var stamp=new PaintedJob(j,shownName,mismatch?"different-folder":streamLabel??snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
                 snapshot==null?0:DisplayRate(snapshot),snapshot?.progress??0,movable.Contains(j.Hash)?DisplayPriority(j.Hash):0,snapshot?.num_seeds??0,snapshot?.num_leechs??0,
@@ -379,7 +382,7 @@ partial class Desk:Form{
                 msg=t.state switch{
                 "metaDL" or "forcedMetaDL"=>"读取磁链 · "+t.num_seeds+" 做种",
                     _=>TransferLabel(t) is "" or "下载中"?$"{t.progress:P1} · {rate}":TransferLabel(t)};
-                if(msg=="已暂停"&&PackHoldStore.Held.Contains(j.Hash))msg="等待前一组";
+                if(msg=="已暂停")msg=PackHoldStore.Held.Contains(j.Hash)?"等待前一组":"单独暂停";
             }else if(busy || !viewChecked)msg="获取状态中";
             if(mismatch)msg="目录不符 · 未接管";
             if(!j.Local&&state.ExternalJobs.ContainsKey(j.Hash))msg=tasks.GetValueOrDefault(j.Hash) is {progress:>0} ext?$"备份 {ext.progress:P1} · 外部":"已交给扩展";

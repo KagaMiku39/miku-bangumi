@@ -238,6 +238,7 @@ partial class Desk {
             int n=i;
             modes.Add(Btn(names[i],14+56*i,457,53,()=>Change(config with{Choice=(Choice)n})));
             modes[i].Font=small;modes[i].Quiet=true;
+            modes[i].AccessibleName="速度档位 · "+names[i];
         }
         var help=Btn("帮助",15,603,49,()=>Open(Path.GetFullPath("使用说明.txt")),icon:"\uE897");
         var log=Btn("记录",71,603,49,()=>{if(!File.Exists("同步记录.txt"))Sync.Note("暂无记录");Open(Path.GetFullPath("同步记录.txt"));},icon:"\uE81C");

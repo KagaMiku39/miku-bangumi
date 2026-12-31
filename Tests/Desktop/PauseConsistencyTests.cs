@@ -105,6 +105,7 @@ partial class Desk {
                     $"pause controls fit {d.DeviceDpi} DPI dark={night}");
                 DesktopTests.Check(d.jobs.Columns.Cast<ColumnHeader>().Sum(c=>c.Width)<=d.jobs.ClientSize.Width,
                     $"download columns fit at minimum width dark={night}");
+                DesktopTests.Check((GetWindowLong(d.jobs.Handle,-16)&0x100000)==0,$"no native horizontal scrollbar at minimum width dark={night}");
                 using var image=new Bitmap(d.Width,d.Height);
                 d.DrawToBitmap(image,new Rectangle(Point.Empty,d.Size));
                 image.Save($"pause-{night}.png",System.Drawing.Imaging.ImageFormat.Png);
@@ -120,6 +121,8 @@ partial class Desk {
             poll.IgnoreSession=false;Await(d.ToggleDownloads());
             DesktopTests.Check(!poll.SessionPaused&&!d.Paused&&d.initialFollowCheck&&d.AutoSyncDue&&d.DirectSyncDue&&original.SequenceEqual(poll.Queue),"continue schedules catch-up and preserves stopped and failed torrents");
             DesktopTests.Check(d.speed.Text=="—"&&d.activityLabel.Text=="等待数据"&&d.jobs.Items[original[0].hash]!.SubItems[2].Text.Contains("等待数据"),"resume does not replay pre-pause speed");
+            DesktopTests.Check(d.status.Text.Contains("保留单独暂停")&&d.jobs.Items[original[2].hash]!.SubItems[2].Text=="单独暂停",
+                "resume distinguishes individually stopped tasks");
             var current=original[0];
             foreach(bool dark in new[]{false,true}){
                 d.SetTheme(dark);d.ArrangeWindow();d.Render();Application.DoEvents();
