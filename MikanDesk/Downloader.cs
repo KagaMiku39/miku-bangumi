@@ -115,7 +115,7 @@ class Downloader {
     }
     // Ask qB to stop at metadata. A preview never starts the payload. Only
     // remove the record if both the hash and our random preview directory match.
-    internal async Task<byte[]> PreviewMagnet(string hash,string root,CancellationToken token){
+    internal static async Task<byte[]?> CachedPreview(string hash,CancellationToken token){
         if(Hashes([hash])!=hash.ToLowerInvariant())throw new InvalidDataException();
         var file=Cache(hash);
         if(File.Exists(file)&&new FileInfo(file).Length<6<<20&&!File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint)){
@@ -123,6 +123,10 @@ class Downloader {
             TorrentGuard.Validate(cached,hash);
             return cached;
         }
+        return null;
+    }
+    internal async Task<byte[]> PreviewMagnet(string hash,string root,CancellationToken token){
+        if(await CachedPreview(hash,token) is {} cached)return cached;
         await Connect();
         async Task<Transfer?> Current()=> (await List()).SingleOrDefault(t=>t.hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
         if(await Current()!=null)throw new InvalidOperationException("该任务已在下载列表中");
