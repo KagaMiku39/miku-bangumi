@@ -18,10 +18,18 @@ partial class Desk {
         }
         if(paths.Count==0)return null;
         string single=paths.Count==1?paths[0]:"";
-        if(job.FileName.Length>0&&!job.FileName.Replace('\\','/').Equals(single,StringComparison.OrdinalIgnoreCase))return null;
-        if(job.Size>0&&job.Size!=size)return null;
-        var number=SelectionNumber(paths.ToArray());
-        return job with{FileName=single,Size=size,SelectedEpisode=number=="—"?job.SelectedEpisode??number:number,
+        // Older records may only have a basename or the top-level batch folder.
+        if(job.FileName.Length>0){
+            if(!StreamFiles.SafeRelative(job.FileName,out var old))return null;
+            if(single.Length>0){
+                if(!old.Equals(single,StringComparison.OrdinalIgnoreCase)&&
+                    !old.Equals(Path.GetFileName(single),StringComparison.OrdinalIgnoreCase))return null;
+            }else if(!paths.All(p=>p.StartsWith(old+"/",StringComparison.OrdinalIgnoreCase)))return null;
+        }
+        // Size may have included unselected files or sidecars. Use only the
+        // selected videos. Never replace an explicit label with a filename guess.
+        var number=job.SelectedEpisode is null or "—"?SelectionNumber(paths.ToArray()):job.SelectedEpisode;
+        return job with{FileName=single,Size=size,SelectedEpisode=number,
             ManualVideos=paths.Count>1?paths.ToArray():null};
     }
     async Task RecordManualCompletion(){

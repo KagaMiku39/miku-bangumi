@@ -68,7 +68,7 @@ partial class Desk {
     }
     static string? HalfNumber(string path){
         var name=Path.GetFileNameWithoutExtension(path);
-        var half=Regex.Match(name,@"(?i)(?:^|[\s\[【_(（-]|S\d{1,2})(?:EP?|第)?(?<n>[0-9]{1,3})[.．]5(?:v\d)?(?:话|話|集|回)?(?=$|[\s\]】)）_[(【])");
+        var half=Regex.Match(name,@"(?i)(?:第|(?:^|[\s\[【_(（-]|S\d{1,2})(?:EP?)?)(?<n>[0-9]{1,3})[.．]5(?:v\d)?(?:话|話|集|回)?(?=$|[\s\]】)）_[(【])");
         return half.Success?int.Parse(half.Groups["n"].Value)+".5":null;
     }
     internal static CollectionFile[] CollectionFiles(string[] paths,IEnumerable<Job> jobs){

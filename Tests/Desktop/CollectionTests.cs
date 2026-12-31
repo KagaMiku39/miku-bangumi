@@ -13,6 +13,11 @@ static partial class DesktopTests {
         foreach(var bad in new[]{selected with{progress=.99},selected with{size=0},selected with{name="../fake.mkv"},selected with{name="C:/a.mp4"}})
             Check(Desk.WithManualFiles(manual,[bad])==null,"ignore incomplete or unsafe completion "+bad.name);
         Check(Desk.WithManualFiles(manual,[selected,selected])==null&&Desk.WithManualFiles(manual with{FileName="other.mkv"},[selected])==null,"no duplicate or conflicting completion");
+        Check(Desk.DisplaySeries(manual with{Name="[风铃] 【示例番剧】 - 24",SelectedEpisode="24"})=="【示例番剧】","keep bracketed title without publisher");
+        Check(Desk.CollectionFiles(["示例番剧第12.5话.mkv"],[])[0] is {Episode:"12.5",Missing:false},"attached half episode");
+        Check(Desk.WithManualFiles(manual with{FileName="片名"},[selected,extra]) is {ManualVideos:{Length:2},Size:225},"legacy batch folder");
+        Check(Desk.WithManualFiles(manual with{FileName="示例番剧 - 24.mkv",SelectedEpisode="12.5"},[selected]) is {SelectedEpisode:"12.5",Size:100},"legacy basename preserves explicit selection");
+        Check(Desk.WithManualFiles(manual with{Size=225,SelectedEpisode="特典"},[selected,extra with{name="字幕.ass"}]) is {SelectedEpisode:"特典",Size:100},"legacy total excludes subtitles and retains special");
         const string title="约会大作战";
         var first=new AliasIndex("1",title);
         var second=new AliasIndex("2",title+" 第二季");
