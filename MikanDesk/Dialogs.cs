@@ -102,7 +102,7 @@ partial class Desk{
         var rules=eps.GroupBy(x=>x.Id).ToDictionary(g=>g.Key,g=>new EpisodeRule(g.Max(x=>x.Number),prefs.LatestOnly.Contains(g.Key),prefs.Follow(g.Key)));
         bool Locked(Episode e)=>e.Job!=null?(Paused||rules[e.Id].Latest):rules[e.Id].Latest&&e.Number<rules[e.Id].Last;
         bool batch=false;
-        void Count(){if(!batch)tally.Text=play?"双击或按 Enter 播放":$"已勾选 {list.CheckedItems.Count} / {eps.Count} 集";}
+        void Count(){if(!batch)tally.Text=play?"列表内双击或按 Enter 播放":$"已勾选 {list.CheckedItems.Count} / {eps.Count} 集";}
         void Mark(bool value){
             batch=true;list.BeginUpdate();
             foreach(ListViewItem row in list.Items)if(!Locked((Episode)row.Tag!))row.Checked=value;
@@ -217,12 +217,16 @@ partial class Desk{
         void Describe(Episode ep){
             if(current!=ep)failure=null;
             current=ep;
+            foreach(SoftButton b in grid.Controls){
+                bool show=ReferenceEquals(b.Tag,ep);
+                if(b.ShowingDetails==show)continue;
+                b.ShowingDetails=show;b.Invalidate();
+            }
             hint.Text=failure??EpisodeOption(ep,playerReady).Hint;
             var source=tasks.GetValueOrDefault(ep.Hash)?.name;
             var labels=PlaybackInfo(ep,source);
             spec.Text=labels.Main;detail.Text=labels.Detail;
         }
-        Describe(eps.LastOrDefault(e=>e.Job?.Local==true||tasks.GetValueOrDefault(e.Hash)?.progress>=1)??first);
         foreach(var ep in eps){
             var btn=new SoftButton{Text=ep.Job?.ExtraLabel??$"第 {ep.Number:00} 集",Tag=ep,Size=new(86,48),Margin=new Padding(4),BackColor=mint,ForeColor=accent};
             btn.MouseEnter+=(_,_)=>Describe(ep);
@@ -244,6 +248,7 @@ partial class Desk{
             };
             grid.Controls.Add(btn);
         }
+        Describe(eps.LastOrDefault(e=>e.Job?.Local==true||tasks.GetValueOrDefault(e.Hash)?.progress>=1)??first);
         void RefreshPlayback(){
             int done=0,streamable=0;
             foreach(SoftButton b in grid.Controls){

@@ -175,7 +175,12 @@ partial class Desk {
                 var buttons=f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().ToArray();
                 var b=buttons[0];
                 DesktopTests.Check(buttons.Select(x=>x.EpisodeStatus).SequenceEqual(["边下边看","可播放","已暂停","外部任务","待载入","换源中"]),"REQ-060 grid distinguishes eligibility and explains unavailable episodes");
-                buttons[2].PerformClick();Capture(f,"paused");
+                foreach(var item in buttons.Skip(2)){
+                    item.Focus();item.PerformClick();
+                    DesktopTests.Check(item.Focused&&buttons.Single(x=>x.ShowingDetails)==item&&f.Controls.OfType<Label>().Any(l=>l.Text==item.AccessibleDescription),"REQ-060 focus and recovery hint for "+item.EpisodeStatus);
+                }
+                buttons[2].Focus();buttons[2].PerformClick();Capture(f,"paused");
+                b.Focus();
                 enabled=b.Enabled;
                 b.PerformClick();b.PerformClick();
                 Capture(f,"grid");
