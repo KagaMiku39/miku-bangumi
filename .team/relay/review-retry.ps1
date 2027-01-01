@@ -4,7 +4,7 @@ function Get-ReviewFailureCategory([string]$Diagnostic) {
     $codes = @([regex]::Matches($Diagnostic,$pattern) | ForEach-Object { $_.Groups[1].Value })
     $codes+=@([regex]::Matches($Diagnostic,'(?m)^\s*([45]\d\d)\b')|ForEach-Object { $_.Groups[1].Value })
     if ($Diagnostic -match 'MISSING[ _-]CREDENTIAL|missing api key|not logged in|未登录|缺少凭据') { return 'credential' }
-    if ($codes -contains '402' -or $Diagnostic -match 'INSUFFICIENT[ _-](BALANCE|CREDIT|FUNDS)|余额不足|balance insufficient|insufficient[ _-]quota|quota[ _-](exceeded|exhausted)|配额不足|\bbalance\b(?!\s*[:=]\s*\d)') { return 'balance' }
+    if ($codes -contains '402' -or $Diagnostic -match 'INSUFFICIENT[ _-](BALANCE|CREDIT|FUNDS)|余额不足|balance insufficient|insufficient[ _-]quota|quota[ _-](exceeded|exhausted)|配额不足|(?<!load[ _-])\bbalance\b(?!\s*[:=]\s*\d)') { return 'balance' }
     if ($codes -match '^40[13]$' -or $Diagnostic -match 'UNAUTHORIZED|FORBIDDEN|\bauthorization\b|INVALID[ _-]API[ _-]KEY|authentication_error|permission_error') { return 'authorization' }
     if ($Diagnostic -match 'ptcRuntime|startup failed|required plugin') { return 'startup' }
     if ($codes.Count) {
@@ -14,7 +14,7 @@ function Get-ReviewFailureCategory([string]$Diagnostic) {
         return 'service'
     }
     if ($Diagnostic -match 'rate[ _-]limit|too many requests') { return 'rate-limit' }
-    if ($Diagnostic -match 'ECONN(RESET|REFUSED|ABORTED)|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|connection reset|name resolution|DNS lookup|DNS failure|TLS handshake|TLS error|SSL connection could not be established|timed? ?out|no response|网络超时|连接重置') { return 'network' }
+    if ($Diagnostic -match 'ECONN(RESET|REFUSED|ABORTED)|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|connection (?:reset|refused)|actively refused|name resolution|DNS lookup|DNS failure|TLS handshake|TLS error|SSL connection could not be established|timed? ?out|no response|网络超时|连接重置') { return 'network' }
     'unknown'
 }
 function Get-ReviewWait([string]$Diagnostic) {

@@ -131,6 +131,8 @@ $examples = @{
     '402 timeout'='balance'
     '403 TLS handshake'='authorization'
     "429`n401"='authorization'
+    'HTTP 503 load balance backend down'='service'
+    'Connection refused'='network'
     'HTTP 429 quota exceeded'='balance'
     'HTTP 503 Invalid API Key'='authorization'
     'HTTP 500 status 403'='authorization'
@@ -416,7 +418,7 @@ if ($IsWindows) {
         try { Invoke-ReviewRetry 'rate' $stats { Stop-ReviewCall 'rate-limit' (Get-ReviewWait "Retry-After: $wait") } }
         catch { if ($_.Exception.Data['ReviewFailure'] -notin 'retry-after-limit','rate-limit') { throw } }
         if (($wait -eq 12 -and ($delays.Count -ne 3 -or ($delays|Where-Object {$_ -ne 12000}))) -or
-            ($wait -eq 31 -and $stats.Attempt -ne 1)) { throw 'rate cap' }
+            ($wait -eq 31 -and ($stats.Attempt -ne 1 -or $delays.Count))) { throw 'rate cap' }
     }
     function Invoke-RestMethod {
         $statsTest.Calls++
@@ -466,7 +468,7 @@ if ($IsWindows) {
         $continued=$false
         try { Confirm-NewReviewPackage; $continued=$true }
         catch { if (!$reject -or $_.Exception.Message -ne 'failed zero tool probe') { throw } }
-        if ($continued -eq $reject -or $calls[0] -or (!$reject -and !$calls[1])) { throw 'candidate gate' }
+        if ($calls.Count -ne (2-[int]$reject) -or $continued -eq $reject -or $calls[0] -or (!$reject -and !$calls[1])) { throw 'candidate gate' }
     }
     'PASS failed version probe stops; signed candidate continues only after both probes'
 }

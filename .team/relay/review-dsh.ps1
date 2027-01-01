@@ -106,10 +106,12 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
         $hostScript = Join-Path $desktop 'resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js'
         $start.Arguments = "--expose-internals `"$hostScript`" headless --patch `"$templates\flash-review.yml`" --patch `"$templates\review-isolation.yml`" $Options"
     }
+    if ($transport.Clock.ElapsedMilliseconds -ge $transport.Limit) { throw 'Review deadline reached' }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $output = $process.StandardOutput.ReadToEndAsync()
         $errors = $process.StandardError.ReadToEndAsync()
+        if ($transport.Clock.ElapsedMilliseconds -ge $transport.Limit) { throw 'Review deadline reached' }
         if (!$process.StandardInput.WriteAsync($InputText).Wait(10000)) { throw 'DSH 输入超时' }
         $process.StandardInput.Close()
         $limit = if ($dump) { 90000 }
@@ -253,6 +255,8 @@ function Invoke-ReviewWithRecovery([string]$packet) {
             if ($payload.fullId -cne $ApprovedId) { throw '重试材料与核准版本不符' }
             $packet = $compact
         }
+        # The independent recovery retains its own 90s dump + 600s process window.
+        # Never reset the shared retry counters, delay totals or format allowance.
         $transport.Limit=$transport.Clock.ElapsedMilliseconds+690000
         $result = Invoke-CheckedAttempt $true $packet
         Write-Warning '备用会话回包已校验；复验请使用 review-packet.ps1 -Compact'

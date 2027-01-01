@@ -27,7 +27,9 @@ function Invoke-MCodeTransport($Runtime,[string[]]$Options,[string]$Text,[int]$W
             } catch {
                 if ($proc.HasExited) {
                     $failure=Get-ReviewFailureCategory $err.Result
-                    if ($failure -in 'balance','credential','authorization') { Stop-ReviewCall $failure }
+                    if (!$out.Result.Trim() -or $failure -in 'balance','credential','authorization') {
+                        Stop-ReviewCall $failure (Get-ReviewWait $err.Result)
+                    }
                 }
                 Stop-ReviewCall 'input'
             }
@@ -73,6 +75,7 @@ function Get-M4Channel($Runtime,[bool]$Images,[bool]$Exhausted=$false) {
 }
 function Invoke-M4Plan($Runtime,$Model,$Text,$Files,$Effort,$TimeoutSeconds,$Stats=(New-ReviewBudget (1000L*$TimeoutSeconds))) {
     if ($Model -cnotmatch '^[a-zA-Z0-9_-]+/MiniMax-M4$') { Stop-ReviewCall 'version' }
+    # Official lightweight mode supplies no tool schemas; smart is the original CLI policy.
     $options=@('exec','--input','-','--model',$Model,'--effort',$Effort,'--advisor','off','--no-ptc','--mode','lightweight',
         '--permission','smart','--timeout',"$($TimeoutSeconds)s",'--max-steps','1','--output-format','text')
     foreach ($p in $Files.Keys) { $options+=@('--file',$p) }

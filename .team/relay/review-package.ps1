@@ -94,7 +94,7 @@ function Test-ReviewAsar([string]$Exe,[string]$Archive,[hashtable]$Pin) {
 }
 function Get-VerifiedDshArchive([string]$Directory,[string]$ExeHash,[hashtable]$Pin) {
     $path=Join-Path $Directory 'DeepSeek Harness.exe'
-    $archive=Join-Path $Directory 'resources/app.asar'
+    $archive=[IO.Path]::Combine($Directory,'resources','app.asar')
     Assert-ReviewPublisher $path 'Hangzhou DeepSeek Artificial Intelligence Co., Ltd.' '91330105MACPN4X08Y'
     $v=(Get-Item -LiteralPath $path).VersionInfo
     if ([version]$v.ProductVersion -lt [version]'0.4.1.0') { throw 'version: unsupported downgrade' }
@@ -123,6 +123,8 @@ function Assert-UnpackedPin([string]$Directory,[hashtable]$Pin) {
 
 function Write-VerifiedProfile($Pin,$Desktop,$Cli,$Stamp) {
     $root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'MikuBangumi-Tools'
+    Assert-ReviewPath ([IO.Path]::GetDirectoryName($root))
+    if (![IO.Directory]::Exists($root)) { $null=[IO.Directory]::CreateDirectory($root) }
     Assert-ReviewPath $root
     $dir=[IO.Directory]::CreateDirectory((Join-Path $root 'review-dsh'))
     Assert-ReviewPath $dir.FullName

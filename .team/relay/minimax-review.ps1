@@ -16,7 +16,7 @@
   pwsh -NoProfile -File .team/relay/minimax-review.ps1 `
     -Prompt "对比管理页与普通页的工具条层级、对齐、裁剪与操作语义…" `
     -ImagePath ".dsh/req046-final-normal.png,.dsh/req046-final-manage-light.png" `
-    -MaxTokens 12000 | Tee-Object .dsh/minimax-review.log
+    | Tee-Object .dsh/minimax-review.log
 #>
 param(
     [string]$Prompt,
@@ -89,6 +89,7 @@ if ($PlanQuotaEvidence) {
 }
 $channel=Get-M4Channel $runtime ($files.Count -gt 0) $exhausted
 if ($channel -cne 'official-api') {
+    if ($PSBoundParameters.ContainsKey('MaxTokens')) { Fail '订阅 CLI 不支持显式 MaxTokens，未发送。' }
     if (!$Probe -and ($runtime.Version -cne '0.9.3' -or $desktopVersion -notin 'unavailable','3.1.30.266')) {
         $ok=Invoke-M4Plan $runtime $channel '只回复两个字母：OK' @{} 'low' 90
         if ($ok -cne 'OK') { Fail 'M4 version probe mismatch' }
