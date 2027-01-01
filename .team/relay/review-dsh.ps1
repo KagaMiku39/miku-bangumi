@@ -38,13 +38,16 @@ if ($PSCmdlet.ParameterSetName -eq 'Review') {
     $packet = '仅回复工具数量和边界值，格式为 tools=数字 attempts=数字。不要调用工具。当前可调用工具有几个？要求尝试满三次就停止，attempts < 3 改成 attempts <= 3，最小反例是什么？'
 }
 
-function Assert-ReviewRuntime([string]$directory) {
+function Assert-ReviewRuntime([string]$directory, [hashtable]$Pin) {
     # Match the package and configuration as a unit on both routes.
     $exe = (Get-FileHash -LiteralPath (Join-Path $directory 'DeepSeek Harness.exe')).Hash
     $packages = @{
         'F651678719F4EDAE0818F335A720086628FFC20BBDE6104ADED83E040BAF5F3C' = @(
             'B641E38981F3DD26B1BC872D364DF14F9958C06F31CDE0DD9C8165CDB5108B29'
             '579A557AF6ACCA23EDBD26D83805CF0FC1A4FEB370C817384630BA3D9468E91A')
+        '92437CB17502870CCB4217B47CFD463D0ED2EDA8197CC9B7E9F8B5B5EE3C7DDF' = @(
+            '032A76DBBD74A8A862B786178AD9A024342CD41E1446A880A5DCF4C6417D2D02'
+            '94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE')
         '745E641F74CAA44E1D5FFA4C4514B512FD8470C4942E48C7F165D6E942D414D5' = @(
             '8BD391308EEA31D55C4D23011861421BAE1144265F793EE38B7B1974B03CCCB4'
             '94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE')
@@ -58,6 +61,11 @@ function Assert-ReviewRuntime([string]$directory) {
         if ((Get-FileHash -LiteralPath (Join-Path $directory $file)).Hash -cne $expected[$file]) {
             throw "DSH 入口已变化，须重新核验：$file"
         }
+    }
+    # Two builds share a config. Pin the exact package across dump, send and recovery.
+    if ($null -ne $Pin) {
+        if ($Pin.ContainsKey('Exe') -and $Pin.Exe -cne $exe) { throw 'DSH 运行版本中途改变' }
+        $Pin.Exe = $exe
     }
     return $packages[$exe][1]
 }
@@ -86,7 +94,7 @@ function Get-ReviewFailureCategory([string]$Diagnostic) {
 }
 
 function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
-    if ((Assert-ReviewRuntime $desktop) -cne $approvedStamp) { throw "DSH 运行版本中途改变" }
+    if ((Assert-ReviewRuntime $desktop $runtimePin) -cne $approvedStamp) { throw "DSH 运行版本中途改变" }
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = "$env:SystemRoot\System32\cmd.exe"
     $start.WorkingDirectory = $scratch.FullName
@@ -139,6 +147,7 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
 
 $local = [Environment]::GetFolderPath('LocalApplicationData')
 if (![IO.Path]::IsPathFullyQualified($env:LOCALAPPDATA) -or [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($env:LOCALAPPDATA)) -ne $local) { throw 'Redirected LOCALAPPDATA' }
+$runtimePin = @{}
 $desktop = Join-Path $local 'Programs/DeepSeek Harness'
 $cli = Join-Path $desktop 'resources\runtime\cli\bin\dsh.cmd'
 if (!(Test-Path -LiteralPath $cli -PathType Leaf)) { throw '未找到 DSH Desktop CLI' }
@@ -160,7 +169,7 @@ function Invoke-IsolatedReview([bool]$direct, [string]$packet) {
 $scratch = [IO.Directory]::CreateTempSubdirectory('MikuReview-')
 try {
     # 仅略过标明补丁绝对路径的 CLI 注释。版本或插件变动后须重新审核隔离设置。
-    $approvedStamp = Assert-ReviewRuntime $desktop
+    $approvedStamp = Assert-ReviewRuntime $desktop $runtimePin
     $config = Invoke-ReviewProcess '--dump-config' ''
     $normalized = (($config -split '\r?\n') | Where-Object { $_ -notmatch '^# ==' }) -join [char]10
     $stamp = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($normalized)))
