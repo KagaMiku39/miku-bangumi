@@ -76,7 +76,7 @@ partial class Desk {
                 item.AutoSize=false;
                 item.Margin=new Padding(0,item==Items[0]?U(7):0,0,item==Items[Items.Count-1]?U(7):0);
                 item.Size=new Size(width,item is ToolStripSeparator?U(11):Math.Max(U(35),Font.Height+U(6)));
-                height+=item.Height+item.Margin.Vertical;
+                if(item.Available)height+=item.Height+item.Margin.Vertical;
             }
             Size=new Size(width,height+Padding.Vertical);
             ResumeLayout(true);
@@ -147,8 +147,13 @@ partial class Desk {
                 "动漫花园"=>new("\uE774",Tone.Violet),
                 "设置"=>new("\uE713",Tone.Accent),
                 "退出米库追番" or "退出"=>new("\uE7E8",Tone.Rose),
+                _ when key.StartsWith("已选 ",StringComparison.Ordinal)=>new("\uE73A",Tone.Accent),
                 "播放 Enter"=>new("\uE768",Tone.Accent),
-                "退出边看"=>new("\uE71A",Tone.Quiet),
+                "边下边看 Enter"=>new("\uE768",Tone.Sky),
+                "选集播放… Enter"=>new("\uE8FD",Tone.Accent),
+                "移除任务…"=>new("\uE738",Tone.Quiet),
+                "移除并删除文件…"=>new("\uE74D",Tone.Rose),
+                "停止边看（恢复普通下载）"=>new("\uE71A",Tone.Quiet),
                 "继续所选"=>new("\uE761",Tone.Green),
                 "暂停所选"=>new("\uE769",Tone.Quiet),
                 "换下载器…"=>new("\uE8AB",Tone.Sky),

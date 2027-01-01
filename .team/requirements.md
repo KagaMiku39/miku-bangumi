@@ -1210,6 +1210,15 @@ MCode 0.9.3 订阅未列 M4，额度未知，官方 API MiniMax-M4 high 设计 0
 - 开源依据：qBittorrent `transferlistwidget.cpp`（2026 抓取）`selectedRows()` 菜单、`Stop`/`Remove`/`Delete files` 分离、删除确认的可选文件勾选、Delete/Return 快捷键；JDownloader 链接/包右键菜单；Sonarr Activity 的单行队列移除/移除下载客户端/Blocklist；NN/g 批量操作（已选数量、作用范围、反馈）与 WCAG 2.1.1 键盘可达（右键不作为唯一入口）。
 - 验收：右键未选行/已选多行/右键已选行/多选中右键未选行、无选中、筛选外隐藏项、保留文件与回收文件、取消、暂停/继续、按 Delete、外部任务、边看中/已完成/错误状态、误清空防护、文件/目录安全边界与全量桌面回归；UI/菜单/确认框按 REQ-001 做 MiniMax-M4 与 DSH 审查；不改变既有回收核对与确认默认值。
 
+2027-01-01 #153 pc-b Codex（隔离验证，未部署）：右键未选行单选、已选保留多选，空白不动。菜单显示数量，菜单打开后、等待和确认后核对任务及选区。底栏清空全部列出隐藏数，Delete 仅选中，保留文件与回收分开，回收须主动勾选，默认取消。仅供流中显示停止边看，不关闭播放器。追番同步提示按用户决策，实际清除 Dismissed 与回补顺序留给紧接的 REQ-086，当前不可作为同步已恢复的验收依据。
+
+- 取样依据：[qBittorrent 5.1.4](https://github.com/qbittorrent/qBittorrent/blob/release-5.1.4/src/gui/transferlistwidget.cpp) 选中行取值，[误勾回收反馈](https://github.com/qbittorrent/qBittorrent/issues/20138) 分离文件操作，[WinForms 10.0.0](https://github.com/dotnet/winforms/blob/v10.0.0/src/test/unit/System.Windows.Forms/System/Windows/Forms/ListViewTests.cs) 焦点与选择分别断言。沿用原网络 GET [蜜柑 RSS](https://mikanani.me/RSS/Classic) 100 条公开元数据，仅确认站点结构，未下载媒体。
+- WinForms .NET 10，dotnet run -c Release --project Tests/Desktop 1985 项通过，175% 实际窗口消息覆盖多选换行、菜单键、Shift+F10、Delete、过期菜单、取消与隐藏范围、共享文件保护、模拟 qB 真实回环供流及策略复原。额外 96dpi 隔离副本 100 轮菜单/暂停/切换/过滤通过。未操作安装版、真实用户文件或外部播放器。日志 .dsh/req085/{release,stress}.log。
+
+M Plan/Go Plan 本机官方 CLI OAuth 无 M4，采用官方 API MiniMax-M4 high，未返回剩余额度。设计 0 图 274/10912，采用全宽列表、保留多选、空白不弹菜单。首审 4 图 4448/9562，两个独立场景未发生选区扩大。采纳清空全部标题和按钮、默认取消加 Enter 焦点提示，并补测两种范围按 Enter 取消、回收初始禁用。日志 .dsh/req085/{design,visual}.log。
+
+复审官方 API MiniMax-M4 high 4 图 2077/6285，未返回剩余额度，安全默认值和裁切通过。保留用户要求的“移除并删除文件”，说明及确认框明确回收，未勾选不回收任何文件，勾选后说明未完成文件和共用文件。按复审建议额外隔离复测两项右键两入口均显示所选 2 项，空格取消后仍为两项。最终 Release 全量 1987 项通过。日志 .dsh/req085/{visual2,pair,final}.log。
+
 ## REQ-086 取消追番与删除后的重新同步规则
 
 2026-12-31 用户反馈并拍板，P2。关联 REQ-010、011、046、049、054、072、089。用户：“取消追番后重新同步应该是会忽略这个番剧的，删除是可以同步回来的，然后同步规则同新番就是默认最新先然后就1->n-1”。

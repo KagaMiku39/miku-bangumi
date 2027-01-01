@@ -104,39 +104,53 @@ partial class Desk {
     }
     static bool CleanupError(Exception ex)=>ex is IOException or HttpRequestException or UnauthorizedAccessException
         or InvalidDataException or InvalidOperationException or System.Runtime.InteropServices.COMException or KeyNotFoundException or OperationCanceledException or System.Text.Json.JsonException or ArgumentException;
-    static Form DeleteDialog(int count,bool all,int hidden){
-        var f=Dialog("删除下载",466,211);
-        Say(f,all?$"清空全部 {count} 项下载？":$"删除所选 {count} 项下载？",22,10,422,32,true);
-        Say(f,all&&hidden>0?$"包含筛选外的 {hidden} 项。追番和其他计划保留。":"保留追番和计划中的其他集数。",22,44,422,26);
-        var recycle=Put(f,new SwitchBox{Text="同时将文件移到回收站"},22,80,422,32);
-        var note=Say(f,"只移除任务，保留已下载的文件。",22,113,422,26);
-        recycle.CheckedChanged+=(_,_)=>note.Text=recycle.Checked?"含未完成文件。共用或无法核对的文件保留。":"只移除任务，保留已下载的文件。";
-        var cancel=Command(f,"取消",216,154,104,()=>f.DialogResult=DialogResult.Cancel);
-        var remove=Command(f,"确认删除",330,154,114,()=>f.DialogResult=recycle.Checked?DialogResult.Retry:DialogResult.OK);
+    enum RemovalMode { Choose, Keep, Recycle }
+    static Form DeleteDialog(int count,bool all,int hidden,RemovalMode mode){
+        var f=Dialog(all?"清空全部任务":mode==RemovalMode.Recycle?"移除并删除文件":"移除任务",466,248);
+        Say(f,all?$"清空全部 {count} 项下载？":$"移除所选 {count} 项下载？",22,10,422,32,true);
+        Say(f,all&&hidden>0?$"包含筛选外的 {hidden} 项。其他计划保留。":"保留追番和计划中的其他集数。",22,44,422,26);
+        Say(f,"仍在追番时，下次同步会重新获取，如需停止请取消追番。",22,73,422,28);
+        var recycle=Put(f,new SwitchBox{Text="同时将文件移到回收站"},22,108,422,32);
+        recycle.Visible=mode!=RemovalMode.Keep;
+        var note=Say(f,"只移除任务，保留已下载的文件。",22,142,422,26);
+        var cancel=Command(f,"取消",146,190,144,()=>f.DialogResult=DialogResult.Cancel,true);
+        cancel.GotFocus+=(_,_)=>cancel.Text="取消   Enter";
+        cancel.LostFocus+=(_,_)=>cancel.Text="取消";
+        var remove=Command(f,"移除任务",300,190,144,()=>f.DialogResult=recycle.Checked?DialogResult.Retry:DialogResult.OK);
         remove.BackColor=rose;remove.ForeColor=pink;
+        void UpdateChoice(){
+            remove.Enabled=mode!=RemovalMode.Recycle||recycle.Checked;
+            remove.Text=all?(recycle.Checked?"清空全部并回收":"清空全部任务"):mode==RemovalMode.Recycle||recycle.Checked?"移除并回收文件":"移除任务";
+            note.Text=!remove.Enabled?"请先勾选上方选项，确认回收文件。":recycle.Checked?"含未完成文件。共用或无法核对的文件保留。":"只移除任务，保留已下载的文件。";
+        }
+        recycle.CheckedChanged+=(_,_)=>UpdateChoice();
+        UpdateChoice();
         f.CancelButton=cancel;f.AcceptButton=cancel;f.ActiveControl=cancel;
         ScaleDialog(f);return f;
     }
-    async Task ClearCompletedDownloads(){
+    async Task ClearCompletedDownloads(RemovalMode mode=RemovalMode.Choose,bool requireSelection=false){
         var selected=MarkedJobs();
-        if(selected.Length==0&&jobs.SelectedItems.Count>0){status.Text="所选任务已变化，请重新选择。";return;}
+        if(selected.Length!=jobs.SelectedItems.Count||requireSelection&&selected.Length==0){status.Text="所选任务已变化，请重新选择。";return;}
         bool all=selected.Length==0;
         var targets=all?state.Jobs.Values.ToArray():selected;
-        if(targets.Length==0){status.Text="没有可删除的任务。";return;}
+        if(targets.Length==0){status.Text="没有可移除的任务。";return;}
         if(!await WaitForClearSlot())return;
         working=true;UpdateHead();
         try{
-            if(targets.Any(j=>state.Jobs.GetValueOrDefault(j.Key)!=j)||all&&targets.Length!=state.Jobs.Count){
+            bool Changed()=>selected.Length!=jobs.SelectedItems.Count||!selected.ToHashSet().SetEquals(MarkedJobs())||
+                targets.Any(j=>state.Jobs.GetValueOrDefault(j.Key)!=j)||all&&targets.Length!=state.Jobs.Count;
+            if(Changed()){
                 status.Text="下载列表已变化，请重新选择。";return;
             }
-            using var dialog=DeleteDialog(targets.Length,all,targets.Count(j=>!Match(j)));
+            using var dialog=DeleteDialog(targets.Length,all,targets.Count(j=>!Match(j)),mode);
             if(testing)dialog.Opacity=0;
             var choice=dialog.ShowDialog(this);
             if(choice is not (DialogResult.OK or DialogResult.Retry))return;
+            if(Changed()){status.Text="下载列表已变化，请重新选择。";return;}
             bool recycle=choice==DialogResult.Retry;
             var result=await RemoveDownloads(targets,recycle);
             status.Text=result.Summary();
-        }catch(Exception ex)when(CleanupError(ex)){status.Text="删除未完成 · "+Sync.Explain(ex);}
+        }catch(Exception ex)when(CleanupError(ex)){status.Text="移除未完成 · "+Sync.Explain(ex);}
         finally{working=false;UpdateHead();nextView=DateTime.MinValue;Render();}
     }
     readonly record struct Removal(int Requested,int Removed,int Recycled,int Unverified=0){
