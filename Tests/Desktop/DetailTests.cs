@@ -61,13 +61,18 @@ partial class Desk {
             SyncNow(f).PerformClick();OpenDetails(id,sub.Title);
             Check(calls==1&&Buttons(f).Length==0,"coalesce loading");
             Shot(f,"loading");
-            source.SetResult(new([],"来源超时"));
+            source.SetResult(new([],"NYAA 来源超时"));
             Pump(()=>SyncNow(f).Enabled);
             Check(Says(f,"查询异常")&&Says(f,"来源超时"),"explicit failure");
             Shot(f,"error");
             source=new();source.SetResult(new([],""));
             SyncNow(f).PerformClick();
             Check(calls==2&&Says(f,"等待新集"),"immediate single-show lookup bypasses cooldown");
+            Shot(f,"waiting");
+            sub.Dismissed.Add(5);
+            SyncNow(f).PerformClick();
+            Check(f.Controls.OfType<SoftButton>().Single(b=>b.Text=="选集下载").Enabled,"REQ-086 legacy manual picker reachable without visible sources");
+            sub.Dismissed.Remove(5);
             DetailDates=(_,_)=>Task.FromResult(dates);
             SyncNow(f).PerformClick();
             Check(Buttons(f).Length==5&&Buttons(f)[0].EpisodeStatus=="已播无源","no inferred gaps");
@@ -75,9 +80,14 @@ partial class Desk {
             DetailDates=(_,_)=>Task.FromResult(dates.Select(d=>d with{CompleteSeason=true}).ToList());
             source=new();source.SetResult(new([release,release,release with{Episode=31,Hash=new('c',40)}],""));
             state.DownloadsPaused=true;
+            int previous=calls;
+            SyncNow(f).PerformClick();
+            Check(calls==previous&&Says(f,"已暂停")&&!SyncNow(f).Enabled,"REQ-086 paused refresh does not query or submit");
+            Shot(f,"paused");
             Buttons(f)[0].PerformClick();
             Check(Buttons(f).Length==5&&Buttons(f)[0].EpisodeStatus=="已暂停"&&qb.AddHashes.Count==0,"pause prevents dispatch after refresh");
             state.DownloadsPaused=false;
+            Pump(()=>SyncNow(f).Enabled);
             SyncNow(f).PerformClick();
             Check(Buttons(f).All(b=>b.Text!="第 31 集"),"complete season excludes continuous sequel numbering");
             Check(Buttons(f)[0].EpisodeStatus=="可下载","release becomes actionable");
@@ -90,12 +100,21 @@ partial class Desk {
             button.PerformClick();button.PerformClick();
             Pump(()=>!directWorking&&SyncNow(f).Enabled);
             Check(qb.AddHashes.SequenceEqual([hash])&&state.Jobs.ContainsKey(id+"-1")&&button.EpisodeStatus=="下载中"&&Says(f,"已加入下载")&&Says(f,"VLC"),"retry reconciles without double add or System stream");
-            Check(sub.LastAttemptUtc==last&&sub.LastError=="上次取源超时"&&sub.Baseline==3&&prefs.LatestOnly.Contains(id)&&prefs.ManualThrough[id]==9,"scheduler and manual plan intact");
+            Check(sub.LastAttemptUtc>last&&sub.LastError==""&&sub.Baseline==3&&prefs.LatestOnly.Contains(id)&&prefs.ManualThrough[id]==9,"explicit refresh updates scheduler and preserves manual plan");
             Shot(f,"added");
         });
         source=new();
         Inspect(f=>Check(!request.IsCancellationRequested&&Buttons(f).Length==1,"cached job visible before request completes"));
         Check(request.IsCancellationRequested&&!pickingPlayback,"close cancels, picker released");
+        var previousCatalogue=new Catalogue(sub){SourceError="before",DatesError="retained"};
+        var previousRows=previousCatalogue.Rows;
+        using(var abort=new CancellationTokenSource()){
+            var pending=LoadCatalogue(sub,previousCatalogue,abort.Token);
+            abort.Cancel();
+            StreamPump(pending.ContinueWith(_=>{}));
+            Check(pending.IsCanceled&&previousCatalogue.Rows==previousRows&&previousCatalogue.SourceError=="before"&&
+                previousCatalogue.DatesError=="retained","REQ-086 closing a pending lookup preserves the old catalogue");
+        }
         DirectStore.All.Remove(id);
         CheckCandidateReceipt(qb);
     }

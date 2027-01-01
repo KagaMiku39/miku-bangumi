@@ -23,7 +23,15 @@ class DirectSubscription {
     // Number of consecutive clean-but-empty index replies before accepting a
     // genuinely unreleased show as baseline 0. A transient empty response must
     // not silently turn old episodes into "new" episodes.
-    // Manual plans can still request an episode removed from automatic follow.
+    // A removed episode remains eligible even at/below the original follow boundary.
+    public Dictionary<int,string> RestoreEpisodes {get;set;}=new();
+    public HashSet<int> ExternalDetached {get;set;}=new();
+    // Old dismissals did not record the downloader. The original client may still own the transfer.
+    internal void NormalizeRemovalState(){
+        ExternalDetached??=new();
+        RestoreEpisodes??=new();
+        Dismissed??=new();
+    }
     public HashSet<int> Dismissed {get;set;}=new();
     public int EmptyBaselineChecks {get;set;}
     public DateTime LastEmptyBaselineUtc {get;set;}
@@ -58,7 +66,7 @@ static class DirectStore {
         var data=JsonSerializer.Deserialize<Dictionary<string,DirectSubscription>>(File.ReadAllBytes(path))??throw new InvalidDataException();
         if(data.Any(x=>x.Value==null||x.Value.Id!=x.Key||string.IsNullOrWhiteSpace(x.Value.Title)||
             x.Value.Query is null||x.Value.Cover is null||x.Value.Updated is null||x.Value.LastError is null))throw new InvalidDataException();
-        foreach(var sub in data.Values)sub.Dismissed??=new();
+        foreach(var sub in data.Values)sub.NormalizeRemovalState();
         return data;
     }
     internal static DirectSubscription[] NewestFirst()=>All.Values.Reverse().OrderByDescending(s=>s.FollowedUtc).ToArray();
@@ -119,7 +127,7 @@ partial class Desk {
     static Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token)=>NyaaReleases(index,query,token,false);
     static async Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token,bool extrasOnly){
         string url=NyaaUrl(query);
-        byte[] data=await PublicFeeds.Get(url,token).ConfigureAwait(false);
+        byte[] data=await PublicFeeds.Get(url,token,index.Id).ConfigureAwait(false);
         return ParseNyaa(index,data,extrasOnly:extrasOnly);
     }
     internal static List<DirectRelease> ParseNyaa(AliasIndex index,byte[] data,string[]? foreignNames=null,bool extrasOnly=false){
@@ -233,9 +241,11 @@ partial class Desk {
         var gaps=new HashSet<int>();
         for(int ep=sub.Baseline+1;ep<last;ep++){
             string key=sub.Id+"-"+ep;
-            if(!sub.Dismissed.Contains(ep)&&!state.Jobs.ContainsKey(key)&&!state.Jobs.ContainsKey(EditionKey(key))&&
+            if(!sub.Dismissed.Contains(ep)&&!SyncReserved(sub.Id,ep)&&
                 !state.DirectAddIntents.ContainsKey(key))gaps.Add(ep);
         }
+        foreach(int ep in sub.RestoreEpisodes.Keys)
+            if(ep is >0 and <1900&&!SyncReserved(sub.Id,ep)&&!state.DirectAddIntents.ContainsKey(sub.Id+"-"+ep))gaps.Add(ep);
         return gaps;
     }
     async Task<SearchResult> ReadFollow(DirectSubscription sub,int after){
@@ -290,7 +300,7 @@ partial class Desk {
                 // The normal rolling query only sees recent rows; when episode 1
                 // is missing, use the existing backfill lookup so its older
                 // release can be offered to the automatic sync at all.
-                bool first=entry.Id==FirstEpisodeRepairSubscription&&
+                bool first=entry.Id==FirstEpisodeRepairSubscription&&!prefs.LatestOnly.Contains(entry.Id)&&
                     NeedsFirstEpisode(entry,ep=>state.Jobs.ContainsKey(entry.Id+"-"+ep));
                 try{return first?await LookupEpisodes(entry,0,true):await ReadFollow(entry,known);}
                 catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
@@ -330,34 +340,28 @@ partial class Desk {
                             sub.LastError=error;
                             Sync.Note($"追番检查 · {sub.Title} · {error}，2 分钟后重试");
                         }else sub.LastError="";
-                        var chosen=ChooseEpisodes(rows,g=>FollowRelease(sub,g),sub.Baseline,prefs.LatestOnly.Contains(sub.Id));
+                        var chosen=FollowChoices(sub,rows);
                         // Targeted first-episode repair for the opted-in show
                         // that was followed after episode 1 had already aired.
                         // The other episodes keep their original sync boundary.
-                        bool repairFirst=sub.Id==FirstEpisodeRepairSubscription;
+                        bool repairFirst=sub.Id==FirstEpisodeRepairSubscription&&!prefs.LatestOnly.Contains(sub.Id);
                         if(repairFirst&&state.Jobs.ContainsKey(sub.Id+"-1"))sub.Dismissed.Add(1);
                         var first=FirstEpisodeChoice(rows,sub,BestDirectRelease,
                             ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep),repairFirst);
-                        if(first!=null&&chosen.All(r=>r.Episode!=1))chosen.Add(first);
-                        // Never walk backwards if the index is partial or the latest episode was removed.
-                        if(chosen.Count==0&&sub.IncludeCurrent&&sub.Baseline>0&&
-                            !state.Jobs.Values.Any(j=>IdOf(j.Key)==sub.Id&&j.Episode>=sub.Baseline))
-                            chosen=ManualChoices(sub,rows,g=>FollowRelease(sub,g),true,true,ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep));
-                        chosen.RemoveAll(r=>sub.Dismissed.Contains(r.Episode)||state.Jobs.ContainsKey(sub.Id+"-"+r.Episode));
+                        if(first!=null&&!sub.Dismissed.Contains(1)&&(first.Source!="NYAA"||first.Seeders>0)&&!SyncReserved(sub.Id,1)&&chosen.All(r=>r.Episode!=1))chosen.Add(first);
                         bool added=false;
                         if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
                             await ConnectForQueue();
                             if(Interrupted())return;
                             int before=state.Jobs.Count;
-                            await AddDirectReleases(sub,chosen.OrderByDescending(r=>r.Episode),JobOrigin.AutoFollow,alternatives:rows,reconciled:true);
+                            await AddDirectReleases(sub,SyncOrder(chosen,rows),JobOrigin.AutoFollow,alternatives:rows,reconciled:true);
                             // A successful add must not erase a partial-source error:
                             // it is the 2-minute retry signal for episodes the failed
                             // source did not return in this same check.
                             if(error.Length>0&&sub.LastError.Length==0&&DirectStore.All.GetValueOrDefault(sub.Id)==sub)sub.LastError=error;
                             if(state.Jobs.Count>before)addedHeads.Add(sub.Id+"-"+chosen.Max(r=>r.Episode));
                             added=state.Jobs.Count>before;
-                            // The repair is one-shot: explicit later removal is
-                            // not silently undone by the next timer sync.
+                            // Explicit removal separately records a request to restore this episode.
                             if(repairFirst&&state.Jobs.ContainsKey(sub.Id+"-1"))sub.Dismissed.Add(1);
                         }
                         upgrades.Add((sub,rows));
@@ -411,6 +415,9 @@ partial class Desk {
         // has been reconciled. A later successful episode must not hide an
         // earlier one whose qB outcome is still uncertain.
         if(!state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id))sub.LastError="";
+        sub.RestoreEpisodes.Remove(r.Episode);
+        sub.ExternalDetached.Remove(r.Episode);
+        if(r.Episode>sub.Baseline)sub.Dismissed.Remove(r.Episode);
         YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);_=EnsureDirectCover(sub);
         Sync.Note($"直接订阅新增 · {sub.Title} 第 {r.Episode} 集 · {r.Title}");
     }

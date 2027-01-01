@@ -297,7 +297,9 @@ partial class Desk {
                 BeginInvoke((Action)(()=>{
                     var player=OwnedForms.Single(f=>f.Visible&&f.Text=="选集播放");
                     watch.Start();
-                    player.Controls.OfType<SoftButton>().Single(b=>b.Text=="选集下载").PerformClick();
+                    var pick=player.Controls.OfType<SoftButton>().Single(b=>b.Text=="选集下载");
+                    DesktopTests.Check(pick.Enabled,"REQ-086 Mikan picker does not depend on direct feed availability");
+                    pick.PerformClick();
                 }));
                 Click(Card("9504"));Application.DoEvents();
             }
@@ -427,7 +429,7 @@ partial class Desk {
             bool waitingOpened=false;
             BeginInvoke((Action)(()=>{
                 var dialog=OwnedForms.Single(f=>f.Text=="选集播放");
-                waitingOpened=dialog.Controls.OfType<SoftButton>().Any(b=>b.Text=="立即同步")&&
+                waitingOpened=dialog.Controls.OfType<SoftButton>().Any(b=>b.Name=="detailSync"&&b.Text=="同步本番")&&
                     dialog.Controls.OfType<ShelfPanel>().Single().Controls.Count==0;
                 dialog.Close();
             }));

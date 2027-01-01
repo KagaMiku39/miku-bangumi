@@ -1235,6 +1235,22 @@ M Plan/Go Plan 本机官方 CLI OAuth 无 M4，采用官方 API MiniMax-M4 high�
 - 开源依据：AutoBangumi 明确区分“删除番剧条目”（RSS 未取消会在下周期重建）与“禁用番剧”（不下载、不重新解析），说明取消追番与删除任务必须是两套语义（`docs/feature/rss.md`、`docs/feature/bangumi.md`）；Sonarr FAQ 说明不会自动搜索旧缺失集，`Start search for missing` 需显式触发，队列清理独立；qBittorrent 的 Stop/Remove/Delete files 分离；yuc-wiki-data 的 0 条/条目骤降保护可借鉴为缓存写入保护。Sonarr 的“立即搜索/刷新”与 qB 的 Move up/top 支持“删除后可恢复、最新优先”的设计，但“今天优先”另见 REQ-089。
 - 验收（隔离、临时配置；不触碰真实用户库/下载）：取消追番后立即同步、定时同步、重启、来新集均不再加入该番；删除已有任务后立即同步/下一轮自动同步能按“最新→1→n-1”回补缺失集，已有任务不重复，已有文件/记录不被复制；源失败/零种/部分源/超时退避与恢复；全局暂停、单独暂停、只追最新、手动集序、换源、外部任务、正在播放不被破坏；蜜柑退订与直连边界保持；等待/空/失败状态文案与按钮可用；同时保留数据安全边界与完整回归；实机必须用新构建。
 
+2027-01-01 pc-b Codex，隔离验证，未部署。保留取消追番时清理订阅、待加意图和偏好的原流程。内置正片移除后持久化待回补集与原 hash，旧版来源不明的移除记录由用户手动选集恢复，保留指定番剧首集修复标记。外部记录移除不接管外部客户端。同步尊重原追更边界、手动计划和只追最新集，先最新，再按集数递增，跳过已存在的任务。详情打开只查询，「同步本番」复用本次查询并限定当前订阅。显式刷新使该番命中的搜索和 RSS 缓存失效，保留并发合并、站点限流和失败退避。
+
+- [Sonarr 47a6448 追踪状态测试](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/src/NzbDrone.Core.Test/DecisionEngineTests/MonitoredEpisodeSpecificationFixture.cs) 借鉴按番与按集分开验证，[删除后重下反馈](https://github.com/Sonarr/Sonarr/issues/8784) 用于区分停止跟踪和单次移除。实网 [蜜柑 RSS](https://mikanani.me/RSS/Classic) 100 条。隔离新 Release 构建原网络查《葬送的芙莉莲》88 条候选、31 条播出信息，168 DPI 详情 31 项无重复，19 项可下载。仅元数据，派单和移除用模拟 qB，未触碰安装版、用户库或真实下载。
+- .NET 10 Release --sync-restore 38 项，--detail-ui 31 项。先复现 12 集顺序失败，再验证删除、重载、超时、零种、部分源、暂停、去重与取消追番、单番与全局范围，详情和真实窗口操作由 owner 验证。日志 .dsh/req086/{red,restore4,detail4,build2,live2}.log。构建保留既有 Glass.cs CS0649 警告。
+- M Plan/Go Plan 官方 CLI OAuth 未列出 M4，回退官方 API MiniMax-M4 high，未返回余额。设计 0 图 141/6732，采用卡片保留与详情分层，回补按用户要求。视觉 4+4+4 图 6268/7314、6268/5584、6353/816。采纳范围命名、暂停禁用与恢复提示、来源说明、空标题分隔符和无可选集时禁用，同版最终四场景通过。字幕调时维持原状。日志 .dsh/req086/{design,visual,visual2,visual3}.log。
+
+#154 复测发现无直连片源时误禁蜜柑选集，现仅对已追的直连番剧限制。补充蜜柑入口和等待卡片断言。最终 Release 全量 2009、番库 71、详情 31 项通过。新生产程序集 386CE962 再验 88/31/19。M4 同版官方 API high 4 图 6353/486，未返回余额，四场景可辨、无裁切，复验通过。日志 .dsh/req086/{checked,library2,detail5,build3,live3,visual4}.log。
+
+#154 DSH 首轮 00730dc 后修正：旧版 Dismissed 只有集号，无法证明原下载器，保持跳过并提示手动选集，避免重新接管外部下载。新移除的内置正片自动回补。详情播出资料失败不派单并提示重试。复核 Reserved 委托传入 exists，专项验证手动计划、外部和手动范围优先。按用户要求最新已存在就跳过，再从小到大补缺。缓存调用在 ManualEpisodes 和 Dialogs，隔离副本预热两个标题，两个同步入口均只清目标搜索和 RSS 缓存。Release 全量 2011、专项 40、独立副本 42、详情 31 项通过。生产程序集 C6C7C526 实网再验 88/31/19。官方 API MiniMax-M4 high 4 图 6353/709，未返回余额，四场景复验通过。日志 .dsh/req086/{approved0–5,checked2,restore5,cache,detail6,build4,live4,visual5}.log。
+
+#154 DSH 第二轮 1bb708b 后补充：活动计划与已脱离外部任务从历史查缺阶段排除，双语任务计入最新集判断，先过滤占用 hash 再选择同集候选，仅按本轮实际恢复显示重新加入。详情等当前播放操作完成后再派单，旧移除记录保留手动入口。新程序集注入阻塞读取，过期前后两次 Get 共享一次请求（缓存结果与在途请求分开）。Release 全量 2014、同步 43、详情 32 项通过。生产 B80FFC45 实网 74 候选，31 条播出、14 条可下载，未见重复。M4 官方 API high 4 图 6225/802，未返回余额，四场景通过。日志 .dsh/req086/{bapproved0–5,pending,restore6,detail7,build6,live6,visual6,checked3}.log。
+
+#154 第三轮 2ed7416 后补充：只追最新时将活动计划、已脱离外部下载、换源与待核对任务计入已知集数。字幕源按实际外文 RSS URL 关联番剧，清除已完成结果，保留在途共享。跨包核对 ExternalDetached 由 ManualEpisodes.SyncReserved 检查，DetailLookup 同时写回两类错误。日期未定的条目不自动派单，仍可手动选集。Release 全量 2018、同步 45、详情 32 项通过。生产 0AF037D4 查得 74/31/14，MiniMax-M4 官方 API high 4 图 6301/862，未返回余额，复验通过。日志 .dsh/req086/{capproved0–5,restore7,detail8,build7,live7,visual7,checked4}.log。
+
+#154 第四轮 3e982b6 后验证：同一外文 URL 的多个番可分别刷新，详情取消后不提交查询中间结果。缓存清理只操作内存，标题键不改变站点限流。Release 全量 2019、详情 33 项通过，生产 A808D402 获取 74 条，Bangumi 10 秒超时一次，原网络复测 74/31/14。MiniMax-M4 官方 API high 4 图 6217/577，未返回余额，复验通过。日志 .dsh/req086/{dapproved0–5,detail9,build8,live8,retry8,visual8,checked5}.log。
+
 ## REQ-087 新番表旧季度页解析与蜜柑历史回退（2019–2022）
 
 2026-12-31 用户反馈并追加“更早年份能否用蜜柑补充”，P2。关联 REQ-009、018、020、079、088。用户：“长门番堂，他的新番表最旧到一九年，但是我们的软件内只有只能获取最晚获取到就是最先的消息只有二三年的，前面的没有了”。

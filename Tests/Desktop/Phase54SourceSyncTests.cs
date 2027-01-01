@@ -143,7 +143,7 @@ partial class Desk {
             var expectedBySub=new Dictionary<string,List<DirectRelease>>();
             foreach(var sub in subs){
                 expectedBySub[sub.Id]=merged[sub.Id].Where(r=>r.Episode>sub.Baseline&&!sub.Dismissed.Contains(r.Episode)&&
-                    !desk.state.Jobs.ContainsKey(sub.Id+"-"+r.Episode)).GroupBy(r=>r.Episode).OrderByDescending(g=>g.Key)
+                    !desk.state.Jobs.ContainsKey(sub.Id+"-"+r.Episode)).GroupBy(r=>r.Episode).OrderByDescending(g=>g.Key==sub.Baseline+newCount).ThenBy(g=>g.Key)
                     .Select(g=>desk.BestDirectRelease(g)).ToList();
             }
             var expectedRows=expectedBySub.Values.SelectMany(x=>x).ToList();
@@ -266,7 +266,7 @@ partial class Desk {
             var others=due.Skip(4).ToArray();
             var expectedAll=new Dictionary<string,List<DirectRelease>>();
             foreach(var id in due)
-                expectedAll[id]=full[id].Where(r=>r.Episode>baseline).GroupBy(r=>r.Episode).OrderByDescending(g=>g.Key)
+                expectedAll[id]=full[id].Where(r=>r.Episode>baseline).GroupBy(r=>r.Episode).OrderByDescending(g=>g.Key==baseline+newCount).ThenBy(g=>g.Key)
                     .Select(g=>desk.BestDirectRelease(g)).ToList();
             string faultId=due[0],partialId=due[1],dropId=due[2],timeoutId=due[3];
             var dropHash=expectedAll[dropId].Single(r=>r.Episode==baseline+newCount).Hash;
@@ -302,7 +302,7 @@ partial class Desk {
             var expectedFirstAttempts=new List<string>();
             foreach(var id in due){
                 if(id==faultId)continue;
-                var rows=id==partialId?expectedAll[id].Where(r=>r.Episode<=baseline+2).ToList():expectedAll[id];
+                var rows=id==partialId?expectedAll[id].Where(r=>r.Episode<=baseline+2).OrderByDescending(r=>r.Episode).ToList():expectedAll[id];
                 if(id==dropId){
                     expectedFirstAttempts.Add(dropHash);
                     expectedAccepted1.AddRange(rows.Where(r=>r.Hash!=dropHash).Select(r=>r.Hash));
@@ -409,7 +409,7 @@ partial class Desk {
                 desk.initialFollowCheck=false;
                 int accepted=qb.AddAccepted.Count;
                 desk.P54PumpTask(desk.SyncDirect(),"daily day "+(day+1));
-                var expected=Enumerable.Range(previous+1,released-previous).OrderByDescending(ep=>ep).Select(Hash).ToList();
+                var expected=Enumerable.Range(previous+1,released-previous).OrderByDescending(ep=>ep==released).ThenBy(ep=>ep).Select(Hash).ToList();
                 var actual=qb.AddAccepted.Skip(accepted).ToList();
                 DesktopTests.Check(actual.SequenceEqual(expected)&&desk.state.Jobs.Count==released&&
                     desk.state.DirectAddIntents.Count==0&&calls.Count==1&&calls[0].After==previous&&!calls[0].Backfill,

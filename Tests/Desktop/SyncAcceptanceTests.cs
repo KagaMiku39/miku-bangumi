@@ -46,7 +46,7 @@ partial class Desk {
             int before=qb.AddAccepted.Count;
             desk.P54PumpTask(desk.RefreshAll(),"manual catch-up");
             var added=qb.AddAccepted.Skip(before).ToArray();
-            DesktopTests.Check(!desk.prefs.AutoSync&&added.SequenceEqual(NewHashes(name1,[6,5,4]))&&
+            DesktopTests.Check(!desk.prefs.AutoSync&&added.SequenceEqual(NewHashes(name1,[6,4,5]))&&
                 Enumerable.Range(1,6).All(ep=>desk.state.Jobs.ContainsKey(id1+"-"+ep))&&desk.state.Jobs.Count==6,
                 "REQ-010 manual sync catches up every missed episode newest first with auto sync off");
             DesktopTests.Check(desk.status.Text.Contains("已添加 3 集"),"manual catch-up reports the added episode count");
