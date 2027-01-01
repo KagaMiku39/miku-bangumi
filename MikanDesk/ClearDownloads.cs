@@ -259,8 +259,17 @@ partial class Desk {
             DirectPlanStore.Save();
         }
         foreach(var j in remove){
-            if(j.Origin!=JobOrigin.Bilingual&&DirectStore.All.TryGetValue(IdOf(j.Key),out var sub)&&j.Episode>sub.Baseline)
-                sub.Dismissed.Add(j.Episode);
+            if(!j.Local&&j.Origin is not (JobOrigin.Bilingual or JobOrigin.Supplement)&&j.ExtraLabel==null&&j.Episode is >0 and <1900&&
+                DirectStore.All.TryGetValue(IdOf(j.Key),out var sub)&&j.Key==sub.Id+"-"+j.Episode){
+                if(Internal(j)){
+                    sub.Dismissed.Remove(j.Episode);
+                    sub.RestoreEpisodes[j.Episode]=j.Hash;
+                }else{
+                    // Detaching an external record does not stop its client.
+                    sub.RestoreEpisodes.Remove(j.Episode);
+                    sub.ExternalDetached.Add(j.Episode);
+                }
+            }
             state.ExtrasAfter.Remove(IdOf(j.Key));
             state.Jobs.Remove(j.Key);prefs.Resume.Remove(j.Hash);jobPicked.Remove(j.Hash);
             state.AutomaticOrder.Remove(j.Hash);state.ExternalJobs.Remove(j.Hash);

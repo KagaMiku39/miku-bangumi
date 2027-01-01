@@ -75,6 +75,14 @@ static partial class DesktopTests {
         var result=await pending.WaitAsync(TimeSpan.FromSeconds(2));
         Check(officialStarted&&result.Rows.Any(r=>r.Episode==12),
             "verified official Chinese title starts while translated primary is pending");
+        int before=calls.Count;
+        await cache.Get(index,calendar,default);
+        cache.Expire("unrelated");
+        await cache.Get(index,calendar,default);
+        Check(calls.Count==before,"REQ-086 unrelated title keeps warm cache");
+        cache.Expire(index.Id);
+        await cache.Get(index,calendar,default);
+        Check(calls.Count==before+1,"REQ-086 immediate sync queries again inside TTL");
     }
     static void CheckJoinedTitle(AliasIndex index,string full){
         const string roman="Kyouran Reijou Nia Liston";

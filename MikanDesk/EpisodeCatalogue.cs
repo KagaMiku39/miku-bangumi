@@ -74,7 +74,14 @@ partial class Desk {
     }
 
     sealed class Catalogue(DirectSubscription sub){
+        internal string SourceError="";
         internal List<DirectRelease> Rows=[];
+        internal List<DirectRelease> AiredSources(){
+            var season=Dates.Where(x=>x.CompleteSeason&&x.Number>0).Select(x=>x.Number).ToHashSet();
+            var future=Dates.Where(x=>x.Number>0&&x.Date>DateOnly.FromDateTime(DateTime.Today)).Select(x=>x.Number).ToHashSet();
+            return Rows.Where(r=>r.ExtraLabel==null&&r.Episode>0&&!future.Contains(r.Episode)&&
+                (season.Count==0||season.Contains(r.Episode))).ToList();
+        }
         internal List<Broadcast> Dates=[];
         internal Dictionary<int,DirectRelease> Picks=[];
         internal Dictionary<string,Broadcast> Missing=[];

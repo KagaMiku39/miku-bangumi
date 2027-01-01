@@ -12,6 +12,14 @@ sealed class ReleaseCache(Func<AliasIndex,string,Task<SearchResult>> search,Func
     readonly Dictionary<Key,(long Until,SearchResult Result)> recentFeeds=new();
     readonly Dictionary<Key,Task<SearchResult>> pending=new();
 
+    // Keep in-flight requests shared and the site gate intact.
+    internal string[] Expire(string id){
+        lock(recentFeeds){
+            var keys=recentFeeds.Keys.Where(k=>k.Id==id).ToArray();
+            foreach(var key in keys)recentFeeds.Remove(key);
+            return keys.Select(k=>k.Query).ToArray();
+        }
+    }
     internal Task<SearchResult> Get(AliasIndex index,string query,CancellationToken token){
         token.ThrowIfCancellationRequested();
         var key=new Key(index.Id,index.Version,query);
@@ -97,6 +105,12 @@ partial class Desk {
            .Select(g=>g.OrderByDescending(x=>x.Seeders).ThenByDescending(x=>x.Source=="NYAA")
                .ThenByDescending(x=>x.Source=="动漫花园").First()).ToList();
 
+    static void RefreshReleaseSources(DirectSubscription sub){
+        foreach(string query in Releases.Expire(sub.Id).Concat(ExactFeeds.Expire(sub.Id)).Append(sub.Query).Distinct())
+            PublicFeeds.Expire(NyaaUrl(query));
+        Extras.Expire(sub.Id);
+        SubtitleFeeds.Expire(sub.Id);
+    }
     static async Task<SearchResult> FetchDirect(DirectSubscription sub,CancellationToken token,int after=0,bool backfill=false){
         using var budget=CancellationTokenSource.CreateLinkedTokenSource(token);
         // Cold Bangumi alias resolution can take ~4-5s before the four search

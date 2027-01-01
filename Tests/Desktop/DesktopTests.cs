@@ -201,6 +201,15 @@ static partial class DesktopTests {
             Check(voice is {Reliable:true}&&Math.Abs(voice.ShiftMs-160+2000)<=300,"speech fixture delayed by two seconds");
             return;
         }
+        if(args is ["--sync-restore"]){
+            RunEp1RepairCases();
+            var poll086=new PlanPoll{Queue=[]};
+            using var http086=new HttpClient(poll086){BaseAddress=new Uri("http://fake.invalid/")};
+            using var desk086=new Desk(new Downloader(http086,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
+            desk086.ExerciseEp1Repair(poll086);
+            Console.WriteLine($"Sync restore passed {passed}");
+            return;
+        }
         if(args is ["--clear-ui"] or ["--clear-ui","96dpi"]){
             using var probe=new Desk(false,true);
             probe.CheckClearUI();
