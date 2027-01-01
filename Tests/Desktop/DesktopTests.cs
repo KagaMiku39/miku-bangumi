@@ -1576,9 +1576,10 @@ partial class Desk{
         DesktopTests.Check(MarkedJobs().Length==0&&jobActions[0].Text=="清空全部","second escape clears selection and labels global action");
         DesktopTests.Check(!jobActions[0].Bounds.IntersectsWith(jobActions[1].Bounds),"download actions do not overlap");
         void CancelDelete(bool all){
+            Form? shown=null;
             int count=state.Jobs.Count;
             BeginInvoke((Action)(()=>{
-                var d=OwnedForms.Single(x=>x.Text==(all?"清空全部任务":"移除任务"));
+                var d=shown=OwnedForms.Single(x=>x.Text==(all?"清空全部任务":"移除任务"));
                 DesktopTests.Check(!d.Controls.OfType<CheckBox>().Single().Checked,"deletion defaults to keep files");
                 var cancel=(SoftButton)d.CancelButton!;
                 DesktopTests.Check(d.ActiveControl==cancel&&d.AcceptButton==cancel&&cancel.Text.Contains("Enter"),"delete defaults to cancel");
@@ -1591,9 +1592,10 @@ partial class Desk{
                 DesktopTests.Check(cancel.PreProcessMessage(ref enter)&&d.DialogResult==DialogResult.Cancel,"Enter cancels removal");
             }));
             jobs.Focus();
-            if(!all)Key(Keys.Delete);
-            var operation=all?ClearCompletedDownloads():Task.CompletedTask;
-            DesktopTests.Check(operation.IsCompletedSuccessfully&&state.Jobs.Count==count&&!working,"cancel preserves downloads without engine calls");
+            if(all)DesktopTests.Check(ClearCompletedDownloads().IsCompletedSuccessfully,"clear cancellation completes");
+            else Key(Keys.Delete);
+            DesktopTests.Check(shown is {IsDisposed:true,DialogResult:DialogResult.Cancel}&&state.Jobs.Count==count&&!working,
+                "cancel closes the actual dialog and preserves downloads");
         }
         search.Text="春日";
         DesktopTests.Check(visibleJobCount==6&&MarkedJobs().Length==0&&jobActions[0].Enabled,"six visible and none selected before global clear");
