@@ -1168,6 +1168,13 @@ MCode 0.9.3 订阅未列 M4，额度未知，官方 API MiniMax-M4 high 设计 0
 - 开源依据：qBittorrent `transferlistwidget.cpp` 的单击选择 + 双击/Enter 打开详情与显式播放；AutoBangumi 点海报进信息页（`docs/feature/bangumi.md`）；Jellyfin 剧集列表/Next Up；Kodi 可配置“选择动作”。没有跨产品统一的双击惯例，采用用户指定单击打开。反馈时效参照已直接访问的响应时间/进度提示指南（见调研文档），不把动画当唯一进度信息；错误与等待均给文字。
 - UI/交互变更按 REQ-001 由 MiniMax-M4 先做布局/状态比较，再以同版脱敏截图复审（记录实际通道、模型、effort、截图数、用量/额度、发现、采纳、日志）；并按 DSH 只读审查与隔离测试验收。测试覆盖各状态卡、空/等待/失败、全量集数与特别篇、点未下载集自动入队并边看、重复点击、暂停、缺播放器、源失败/零种、下载中完成、关闭重开与全量桌面回归；实机验收需新构建。
 
+**2027-01-01 pc-b Codex · #150**。在 959abab（含 #130）上复用选集窗口与原有分片验证，单击普通海报即开，基线/最近/下次检查、上次错误和单番查询分栏。查询独立于定时同步，保留手动顺序、只追最新与暂停状态。集数来自已有任务和候选、单集检索、精确匹配 Bangumi 动画的分页资料，单独显示特别篇。单击加入未下载集，复核未决添加后再按文件归属、元数据和分片条件播放。关闭取消查询与尚未提交的操作，已提交的任务保留回执。
+
+- 参考 [Bangumi v0](https://github.com/bangumi/api/blob/master/open-api/v0.yaml)、[空页 #242](https://github.com/bangumi/api/issues/242)、[类型问题 #246](https://github.com/bangumi/api/issues/246)、[Jellyfin master 缺集测试](https://github.com/jellyfin/jellyfin/blob/master/tests/Jellyfin.Providers.Tests/Tmdb/TmdbMissingEpisodeProviderTests.cs)，覆盖空页、异番、分数集、SP、未知/未来日期。公开请求 [蜜柑 RSS](https://mikanani.me/RSS/Classic) 与 [龙猫](https://api.bgm.tv/v0/episodes?subject_id=302&limit=2) 成功。实网暴露续季连续编号，按同条目正片数 eps 和完整目录隔离，未用含额外条目的 total_episodes 猜集号。目录不完整时仍依赖原片源匹配，不能保证识别所有无季标发布。
+- Win 175% 隔离 dotnet build MikanDesk -c Release，DLL SHA256 E2BA003750AD725B55126B9C21022D49ADBF6E73723821A4200BEEB96124325B，既有 Glass.cs CS0649。反射调用同一新程序集的实网检索、剧集接口与测试模式详情窗口，向窗口传入本次结果。[葬送的芙莉莲](https://api.bgm.tv/v0/subjects/400602) 88 候选与 31 条资料合并为 28 正片和 3 特别篇，19 集可下载，未混入第 31–38 集。无真实媒体下载。dotnet run --project Tests/Desktop -- --detail-ui 21 项通过，含超时回执去重、全局暂停、重复点击、关闭、System 限制、模拟 qB 与合成 MKV 的真实回环及策略恢复。播放器为预览回调，未声称真实播放器实播。
+- 全量桌面最终独立复跑 1971 项通过，含管理、暂停、弱源、缓冲转完成和策略恢复。前一次季度弹窗焦点断言失败，未修改该用例，重跑通过，保留偶发风险。
+- M Plan/Go Plan 官方 CLI 0.9.3 的 OAuth 模型列表无 M4，使用官方 API api.minimax.cn/anthropic 的 MiniMax-M4 high，额度未返回。设计 0 图 140/9808，采纳顶部同步条和错误分区，沿用可聚焦集按钮。四态各 4 图，三轮输入/输出 6347/3495、6309/4122、6217/8028。已区分下载进度与播放器、增加可下载计数、弱化批量入口，复核无遮挡。末轮条件项已核对 SettingsUI.cs 的设置→常规支持全局播放器，系统默认仅下载。保留上次后台错误与独立手动查询结果，加载中禁用重复查询。日志在 pc-b 规范根 .dsh/req084/{design,visual,visual2,visual3,ui,release,smoke3,full,full2}.log，DSH 包及复验见 #150。REQ-043/056 仍缺同一候选包安装至卸载全流程，暂不建议外测，未发布或部署。
+
 ## REQ-085 下载列表右键作用对象、移除与停止边看语义
 
 2026-12-31 用户反馈，P2。关联 REQ-042、072、076、054；同步规则见 REQ-086。用户：“下载列表右键之后无法删除，只能够单选再删除所选，逻辑混乱。右键进入播放可以，但是退出播放又是什么意思？”
