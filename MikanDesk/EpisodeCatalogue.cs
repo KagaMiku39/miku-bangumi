@@ -24,6 +24,11 @@ static partial class BangumiInfo {
         return rows;
     }
 
+    internal static bool CompleteRun(IEnumerable<Broadcast> rows,int n){
+        var numbers=rows.Where(x=>x.Number>0).Select(x=>x.Number).Distinct().Order().ToArray();
+        return n>0&&numbers.Length==n&&numbers[^1]-numbers[0]==n-1;
+    }
+
     internal static async Task<List<Broadcast>> Broadcasts(string title,CancellationToken token){
         var subject=await Get(title).WaitAsync(token).ConfigureAwait(false);
         if(subject==null)return [];
@@ -48,8 +53,7 @@ static partial class BangumiInfo {
                     $"https://api.bgm.tv/v0/subjects/{subject.Id}",token).ConfigureAwait(false));
                 var info=doc.RootElement;
                 if(AnimeId(info)==subject.Id&&info.TryGetProperty("eps",out var count)&&
-                    count.ValueKind==JsonValueKind.Number&&count.TryGetInt32(out int n)&&n>0&&
-                    rows.Where(x=>x.Number>0).Select(x=>x.Number).Distinct().Count()==n)
+                    count.ValueKind==JsonValueKind.Number&&count.TryGetInt32(out int n)&&CompleteRun(rows,n))
                     rows=rows.Select(x=>x with{CompleteSeason=true}).ToList();
             }catch(Exception ex)when(!token.IsCancellationRequested&&ex is HttpRequestException or JsonException or TaskCanceledException){}
         }
@@ -83,7 +87,8 @@ partial class Desk {
             return $"基线 {baseline}  ·  上次 {stamp}  ·  下次 "+(next<=DateTime.Now?"待检查":next.ToString("HH:mm"));
         }
         internal List<Episode> Merge(IEnumerable<Episode> known,Func<IEnumerable<DirectRelease>,DirectRelease> best){
-            var items=known.ToList();
+            var items=known.Where(e=>!e.Key.StartsWith("bgm:",StringComparison.Ordinal)||e.Job!=null).ToList();
+            var keys=items.Select(e=>e.Key).ToHashSet();
             var numbers=items.Where(e=>e.Job?.ExtraLabel==null).Select(e=>e.Number).ToHashSet();
             Missing.Clear();
             var season=Dates.Where(x=>x.CompleteSeason&&x.Number>0).Select(x=>x.Number).ToHashSet();
@@ -92,11 +97,13 @@ partial class Desk {
                 if(numbers.Add(n))items.Add(new(sub.Id+"-"+n,sub.Id,sub.Title,n,row.Title,row.Hash,null,null));
             }
             foreach(var date in Dates){
+                if(keys.Contains(date.Key))continue;
                 if(date.Number>0&&!numbers.Add(date.Number))continue;
                 if(Missing.TryAdd(date.Key,date))
                     items.Add(new(date.Key,sub.Id,sub.Title,date.Number,date.Title,"",null,null));
             }
-            return items.OrderBy(e=>e.Number==0?int.MaxValue:ExtraOrder(e.Job?.ExtraLabel)).ThenBy(e=>e.Number).ToList();
+            return items.OrderBy(e=>e.Number==0?int.MaxValue:ExtraOrder(e.Job?.ExtraLabel)).ThenBy(e=>e.Number)
+                .ThenBy(e=>ExtraOrder(e.Job?.ExtraLabel)).ThenBy(e=>e.Job?.ExtraLabel).ToList();
         }
     }
 }

@@ -5,6 +5,12 @@ partial class Desk {
         var series=new Series(sub.Id,"示例",sub.Title);
         string key=sub.Id+"-2";
         state.Choices[key]=new PendingEntry(series,new Entry("回执测试 02",hash,"https://example.invalid/test",2,1,400000000,"test"));
+        Broadcast Item(int n)=>new("bgm:"+n,n,n==0?"特别篇 1":"","",null);
+        DesktopTests.Check(!BangumiInfo.CompleteRun([Item(1),Item(2),Item(4)],3)&&
+            BangumiInfo.CompleteRun([Item(13),Item(14),Item(15),Item(0)],3),"REQ-084 a gap cannot certify a complete season");
+        var catalog=new Catalogue(sub){Dates=[Item(0)]};
+        var initial=catalog.Merge([],BestDirectRelease);
+        DesktopTests.Check(catalog.Merge(initial,BestDirectRelease).Count==1,"REQ-084 repeat merge retains one special");
         var ep=Episodes().Single(e=>e.Key==key);
         var folder=state.FolderFor(series);
         int before=qb.AddHashes.Count;

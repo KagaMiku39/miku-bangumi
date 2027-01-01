@@ -1,4 +1,5 @@
 partial class Desk {
+    bool submittingDetail;
     // Commit exactly one explicit choice. Never rewrite the follow plan or start a paused task.
     async Task<Job> QueueEpisode(DirectSubscription sub,Episode ep,Catalogue catalogue,CancellationToken token){
         if(PausedQueue)throw new InvalidOperationException("已全部暂停，请先继续下载");
@@ -13,7 +14,7 @@ partial class Desk {
             if(Cancelled())throw new InvalidOperationException("暂停或追番状态已变化，已停止添加");
         }
         Check();
-        directWorking=true;
+        submittingDetail=directWorking=true;
         try{
             UpdateDownloadControls();
             await ConnectForQueue();
@@ -42,11 +43,11 @@ partial class Desk {
                             var meta=TorrentGuard.Inspect(data,ep.Hash);
                             if(new DriveInfo(Path.GetPathRoot(Host.Root)!).AvailableFreeSpace-(20L<<30)-tasks.Values.Sum(t=>t.amount_left)<meta.Size)
                                 throw new InvalidOperationException("下载盘需预留 20 GB");
-                            if(!Episodes().Any(e=>e.Key==ep.Key&&e.Candidate==candidate))
-                                throw new InvalidOperationException("候选已更新，请重新同步");
                             await directSubmission.WaitAsync(token);
                             try{
                                 Check();
+                                if(!Episodes().Any(e=>e.Key==ep.Key&&e.Candidate==candidate))
+                                    throw new InvalidOperationException("候选已更新，请重新同步");
                                 // Pause waits for this receipt. Once accepted, record the job
                                 // even if the dialog closed, but never auto-play after close.
                                 await client.Add(data,job.Folder,ep.Hash);
@@ -65,7 +66,7 @@ partial class Desk {
                     sub.LastError.Length>0?sub.LastError:"下载器尚未确认，请重试");
             }finally{sub.LastError=error;}
         }finally{
-            directWorking=false;
+            submittingDetail=directWorking=false;
             if(!IsDisposed)UpdateDownloadControls();
         }
     }
