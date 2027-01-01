@@ -124,10 +124,18 @@ Test-Rejection @{Reply=$reply;Compact=$true} '材料不匹配'
 Test-Rejection @{Reply=$shortReply;Compact=$true;Evidence='changed'} '材料不匹配'
 
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($runner,[ref]$null,[ref]$null)
-$classifier = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
-    $n.Name -eq 'Get-ReviewFailureCategory'},$false)
-. ([scriptblock]::Create($classifier.Extent.Text))
+. "$PSScriptRoot/review-retry.ps1"
+. "$PSScriptRoot/review-package.ps1"
 $examples = @{
+    'authorization timeout'='authorization'
+    '402 timeout'='balance'
+    '403 TLS handshake'='authorization'
+    'HTTP 503 Invalid API Key'='authorization'
+    'HTTP 500 status 403'='authorization'
+    'HTTP 429 insufficient_balance'='balance'
+    'TLS handshake timeout'='network'
+    'DNS lookup failed'='network'
+    'HTTP 501'='unknown'
     'elapsed=14031ms id=401b4a'='unknown'
     'job 401 exited; 403 retries; 429 tokens'='unknown'
     'HTTP 401 Unauthorized'='authorization'
@@ -286,10 +294,13 @@ if ($IsWindows) {
         $info.CreateNoWindow=$true
         # Keep the working directory locked until the first actual retry.
         $info.RedirectStandardInput=$true
-        $info.Arguments='/d /q /c set /p release='
+        $info.RedirectStandardOutput=$true
+        $info.Arguments='/d /q /c "echo ready& set /p release="'
         $child=[Diagnostics.Process]::Start($info)
         try {
             & {
+                $ready=$child.StandardOutput.ReadLineAsync()
+                if (!$ready.Wait(5000) -or $ready.Result -cne 'ready') { throw 'lock fixture not ready' }
                 $waits=[Collections.Generic.List[int]]::new()
                 function Start-Sleep([int]$Milliseconds) {
                     $waits.Add($Milliseconds)
@@ -333,3 +344,112 @@ if ($IsWindows) {
     catch { if ($_.Exception.Message -cne 'DSH 运行版本中途改变') { throw } }
 }
 'PASS alpha.2 package, mixed archive and same-config swap'
+
+& {
+    function Start-Sleep([int]$Milliseconds) { $delays.Add($Milliseconds) }
+    function Invoke-IsolatedReview($direct,$packet) {
+        if ($packet -cne $a -or $direct) { throw 'entry or input changed' }
+        $state.Calls++
+        if ($state.Calls -le $faults.Count) { Stop-ReviewCall $faults[$state.Calls-1] }
+        $reply
+    }
+    $ApprovedId=$preview.Id
+    foreach ($case in 'switch','exhaust','credential','authorization','balance','unknown','startup','version') {
+        $delays=[Collections.Generic.List[int]]::new()
+        $state=@{Calls=0}
+        $faults=if ($case -eq 'switch') { 'network','rate-limit','service' }
+                elseif ($case -eq 'exhaust') { @('network')*4 }
+                else { ,@($case) }
+        $value=$null
+        try { $value=Invoke-ReviewWithRecovery $a } catch { if (!$_.Exception.Data['ReviewFailure']) { throw } }
+        $tries=if ($case -in 'switch','exhaust') { 4 } else { 1 }
+        if ($state.Calls -ne $tries -or $delays.Count -ne $tries-1 -or
+            ($case -eq 'switch' -and $value -cne $reply) -or ($case -ne 'switch' -and $value)) { throw "retry mismatch $case" }
+        for ($i=0;$i -lt $delays.Count;$i++) {
+            if (($delays[$i]-@(2000,5000,10000)[$i]) -notin (0..500)) { throw 'bad jitter' }
+        }
+    }
+    'PASS DSH bounded transient retries; same bytes; auth/balance/version stop'
+    . "$PSScriptRoot/review-plan.ps1"
+    function Invoke-RestMethod($Method,$Uri,$Headers,$Body,$TimeoutSec,$MaximumRedirection,$MaximumRetryCount,$ErrorAction) {
+        if ($Uri -ne 'https://example.invalid' -or $MaximumRedirection -or $MaximumRetryCount -or
+            ![object]::ReferenceEquals($Body,$payloadBytes)) { throw 'changed transport' }
+        $state.Calls++
+        if ($state.Calls -eq 1) { throw $fault }
+        @{model='MiniMax-M4';content=@(@{type='text';text='OK'})}
+    }
+    $payloadBytes=[byte[]](1,2,3)
+    foreach ($fault in 'HTTP 401','HTTP 402','HTTP 403','invalid api key','MISSING_CREDENTIAL','HTTP 503 insufficient balance','DNS lookup','HTTP 429','HTTP 502') {
+        $state=@{Calls=0}
+        $caught=$null
+        try { $result=Invoke-M4Api 'https://example.invalid' @{} $payloadBytes 60 }
+        catch { $caught=$_.Exception.Data['ReviewFailure']; if (!$caught) { throw } }
+        if ($fault -in 'DNS lookup','HTTP 429','HTTP 502') {
+            if ($caught -or $state.Calls -ne 2 -or $result.model -cne 'MiniMax-M4') { throw 'M4 network' }
+        } elseif ($state.Calls -ne 1 -or $caught -notin 'authorization','credential','balance') { throw "M4 stop $fault" }
+    }
+    function Invoke-MCodeTransport($Runtime,$Options,$Text,$WaitMs) {
+        if ($Options[0] -eq 'provider') {
+            return @{providers=@(@{active=$true;kind='minimax-oauth';providerId='plan';models=@(@{modelId=$candidate})})}|ConvertTo-Json -Depth 6
+        }
+        $state.Calls++
+        if ($state.Calls -eq 1) { Stop-ReviewCall 'network' }
+        if ('plan/MiniMax-M4' -notin $Options -or $Text -cne 'frozen') { throw 'plan drift' }
+        'OK'
+    }
+    $candidate='MiniMax-M4'
+    $plan=Get-M4Channel @{} $true
+    $state=@{Calls=0}
+    if ((Invoke-M4Plan @{} $plan 'frozen' @{} 'high' 60) -cne 'OK' -or $state.Calls -ne 2) { throw 'plan retry' }
+    $candidate='other'
+    if ((Get-M4Channel @{} $true) -cne 'official-api') { throw 'plan fallback' }
+    try { Invoke-M4Plan @{} 'plan/other' 'frozen' @{} 'high' 60;throw 'wrong model accepted' }
+    catch { if ($_.Exception.Data['ReviewFailure'] -ne 'version') { throw } }
+    'PASS M4 frozen API, OAuth priority, fixed model, transient retry, permanent stop'
+}
+& {
+    function Get-FileHash($LiteralPath) {
+        if ($LiteralPath.EndsWith('.exe')) { return @{Hash='A'*64} }
+        if ($LiteralPath.EndsWith('app.asar')) { return @{Hash='B'*64} }
+        @{Hash='C6C38BE7F9F66A7BFB96D5AC9490618F9713DF5FFB552CB7E66B831AFFB20AB9'}
+    }
+    function Get-VerifiedDshArchive($Directory,$ExeHash) {
+        if (!$trusted) { throw 'untrusted' }
+        'B'*64
+    }
+    $trusted=$false
+    try { Assert-ReviewRuntime $PSScriptRoot @{}; throw 'unsigned accepted' }
+    catch { if ($_.Exception.Message -ne 'untrusted') { throw } }
+    $trusted=$true
+    $pin=@{}
+    $profile=Assert-ReviewRuntime $PSScriptRoot $pin
+    if ($profile -cne '94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE' -or
+        $pin.Exe -cne 'A'*64 -or $pin.Archive -cne 'B'*64) { throw 'adapt pin' }
+    'PASS verified candidate pins original config; untrusted stops'
+}
+
+& {
+    $fn=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $n.Name -eq 'Confirm-NewReviewPackage'},$false)
+    . ([scriptblock]::Create($fn.Extent.Text))
+    function Invoke-ReviewWithRecovery([string]$packet) {
+        if (!$Probe -or $CheckConfig -or $packet -notmatch 'tools=数字' -or $packet.Contains('REQ-')) { throw 'unsafe version probe' }
+        $calls.Add([bool]$RecoveryProbe)
+        if ($reject) { throw 'failed zero tool probe' }
+    }
+    foreach ($reject in $true,$false) {
+        $calls=[Collections.Generic.List[bool]]::new()
+        $continued=$false
+        try { Confirm-NewReviewPackage; $continued=$true }
+        catch { if (!$reject -or $_.Exception.Message -ne 'failed zero tool probe') { throw } }
+        if ($continued -eq $reject -or $calls[0] -or (!$reject -and !$calls[1])) { throw 'candidate gate' }
+    }
+    'PASS failed version probe stops; signed candidate continues only after both probes'
+}
+
+foreach ($entry in 'clients','minimax-review','review-dsh','review-mcode','review-package','review-plan','review-retry') {
+    $parseErrors=$null
+    $null=[System.Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot/$entry.ps1",[ref]$null,[ref]$parseErrors)
+    if ($parseErrors) { throw "Invalid PowerShell in $entry" }
+}
+'PASS review entry syntax'
