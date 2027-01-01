@@ -312,3 +312,24 @@ if ($IsWindows) {
     }
     'PASS transient directory lock'
 }
+
+& {
+    function Get-FileHash($LiteralPath) {
+        if ($LiteralPath.EndsWith('DeepSeek Harness.exe')) { return @{Hash=$exeHash} }
+        if ($LiteralPath.EndsWith('app.asar')) { return @{Hash=$archiveHash} }
+        @{Hash='C6C38BE7F9F66A7BFB96D5AC9490618F9713DF5FFB552CB7E66B831AFFB20AB9'}
+    }
+    $pin=@{}
+    $exeHash='92437CB17502870CCB4217B47CFD463D0ED2EDA8197CC9B7E9F8B5B5EE3C7DDF'
+    $archiveHash='032A76DBBD74A8A862B786178AD9A024342CD41E1446A880A5DCF4C6417D2D02'
+    1..2 | ForEach-Object {
+        if ((Assert-ReviewRuntime $PSScriptRoot $pin) -cne '94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE') { throw 'wrong alpha.2 profile' }
+    }
+    $archiveHash='8BD391308EEA31D55C4D23011861421BAE1144265F793EE38B7B1974B03CCCB4'
+    try { Assert-ReviewRuntime $PSScriptRoot $pin; throw 'mixed alpha.2 archive accepted' }
+    catch { if (!$_.Exception.Message.EndsWith('app.asar')) { throw } }
+    $exeHash='745E641F74CAA44E1D5FFA4C4514B512FD8470C4942E48C7F165D6E942D414D5'
+    try { Assert-ReviewRuntime $PSScriptRoot $pin; throw 'same-config swap accepted' }
+    catch { if ($_.Exception.Message -cne 'DSH 运行版本中途改变') { throw } }
+}
+'PASS alpha.2 package, mixed archive and same-config swap'
