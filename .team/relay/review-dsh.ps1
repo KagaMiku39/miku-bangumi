@@ -123,13 +123,17 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
             throw [TimeoutException]::new("DSH 审查超时（$limit ms）")
         }
         if ($process.ExitCode -ne 0) {
-            $category = Get-ReviewFailureCategory ($errors.Result+[Environment]::NewLine+$output.Result)
-            Stop-ReviewCall $category
+            $diagnostic=$errors.Result
+            if (!$diagnostic.Trim()) { $diagnostic=$output.Result }
+            $category=Get-ReviewFailureCategory $diagnostic
+            # Never resend a completed or partially delivered review after a nonzero exit.
+            if ($output.Result.Trim() -and $category -in 'network','rate-limit','service') { Stop-ReviewCall 'ambiguous-output' }
+            Stop-ReviewCall $category (Get-ReviewWait $diagnostic)
         }
         if (!$dump -and [string]::IsNullOrWhiteSpace($output.Result)) {
             $category=Get-ReviewFailureCategory $errors.Result
             if (!$errors.Result) { $category='network' }
-            Stop-ReviewCall $category
+            Stop-ReviewCall $category (Get-ReviewWait $errors.Result)
         }
         $output.Result.TrimEnd()
     } finally {
@@ -266,5 +270,9 @@ function Confirm-NewReviewPackage {
 }
 Assert-ReviewPath $cli
 $null=Assert-ReviewRuntime $desktop $runtimePin
-if ($runtimePin.Archive -and !$CheckConfig) { Confirm-NewReviewPackage }
+if ($runtimePin.Archive -and !$CheckConfig) {
+    Confirm-NewReviewPackage
+    $approved=Assert-ReviewRuntime $desktop $runtimePin
+    Write-VerifiedProfile $runtimePin $desktop $cli $approved
+}
 Invoke-ReviewWithRecovery $packet

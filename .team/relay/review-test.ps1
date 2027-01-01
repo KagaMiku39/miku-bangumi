@@ -130,6 +130,8 @@ $examples = @{
     'authorization timeout'='authorization'
     '402 timeout'='balance'
     '403 TLS handshake'='authorization'
+    "429`n401"='authorization'
+    'HTTP 429 quota exceeded'='balance'
     'HTTP 503 Invalid API Key'='authorization'
     'HTTP 500 status 403'='authorization'
     'HTTP 429 insufficient_balance'='balance'
@@ -390,7 +392,7 @@ if ($IsWindows) {
     }
     function Invoke-MCodeTransport($Runtime,$Options,$Text,$WaitMs) {
         if ($Options[0] -eq 'provider') {
-            return @{providers=@(@{active=$true;kind='minimax-oauth';providerId='plan';models=@(@{modelId=$candidate})})}|ConvertTo-Json -Depth 6
+            return @{providers=@(@{active=$true;kind='minimax-oauth';providerId='plan';models=@(@{modelId=$candidate;attachment=$canAttach})})}|ConvertTo-Json -Depth 6
         }
         $state.Calls++
         if ($state.Calls -eq 1) { Stop-ReviewCall 'network' }
@@ -398,6 +400,9 @@ if ($IsWindows) {
         'OK'
     }
     $candidate='MiniMax-M4'
+    $canAttach=$null
+    if ((Get-M4Channel @{} $true) -cne 'official-api') { throw 'implicit image support' }
+    $canAttach=$true
     $plan=Get-M4Channel @{} $true
     $state=@{Calls=0}
     if ((Invoke-M4Plan @{} $plan 'frozen' @{} 'high' 60) -cne 'OK' -or $state.Calls -ne 2) { throw 'plan retry' }
@@ -405,6 +410,25 @@ if ($IsWindows) {
     if ((Get-M4Channel @{} $true) -cne 'official-api') { throw 'plan fallback' }
     try { Invoke-M4Plan @{} 'plan/other' 'frozen' @{} 'high' 60;throw 'wrong model accepted' }
     catch { if ($_.Exception.Data['ReviewFailure'] -ne 'version') { throw } }
+    foreach ($wait in 12,31) {
+        $stats=New-ReviewBudget 120000
+        $delays.Clear()
+        try { Invoke-ReviewRetry 'rate' $stats { Stop-ReviewCall 'rate-limit' (Get-ReviewWait "Retry-After: $wait") } }
+        catch { if ($_.Exception.Data['ReviewFailure'] -notin 'retry-after-limit','rate-limit') { throw } }
+        if (($wait -eq 12 -and ($delays.Count -ne 3 -or ($delays|Where-Object {$_ -ne 12000}))) -or
+            ($wait -eq 31 -and $stats.Attempt -ne 1)) { throw 'rate cap' }
+    }
+    function Invoke-RestMethod {
+        $statsTest.Calls++
+        @{model=$mockModel;stop_reason=$mockStop;content=@(@{type='text';text='ok'})}
+    }
+    foreach ($mockModel in 'other','MiniMax-M4') {
+        $mockStop='max_tokens'
+        $statsTest=@{Calls=0}
+        $expected=if ($mockModel -eq 'other') {'protocol'} else {'empty-text'}
+        try { Invoke-M4Api 'https://example.invalid' @{} $payloadBytes 60; throw 'accepted invalid response' }
+        catch { if ($_.Exception.Data['ReviewFailure'] -ne $expected -or $statsTest.Calls -ne 1) { throw } }
+    }
     'PASS M4 frozen API, OAuth priority, fixed model, transient retry, permanent stop'
 }
 & {

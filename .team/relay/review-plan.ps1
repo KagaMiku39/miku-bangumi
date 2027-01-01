@@ -21,11 +21,24 @@ function Invoke-MCodeTransport($Runtime,[string[]]$Options,[string]$Text,[int]$W
         try {
             $out=$proc.StandardOutput.ReadToEndAsync()
             $err=$proc.StandardError.ReadToEndAsync()
-            if (!$proc.StandardInput.WriteAsync($Text).Wait(10000)) { Stop-ReviewCall 'other' }
-            $proc.StandardInput.Close()
+            try {
+                if (!$proc.StandardInput.WriteAsync($Text).Wait(10000)) { Stop-ReviewCall 'other' }
+                $proc.StandardInput.Close()
+            } catch {
+                if ($proc.HasExited) {
+                    $failure=Get-ReviewFailureCategory $err.Result
+                    if ($failure -in 'balance','credential','authorization') { Stop-ReviewCall $failure }
+                }
+                Stop-ReviewCall 'input'
+            }
             if (!$proc.WaitForExit($WaitMs)) { Stop-ReviewCall 'network' }
-            if ($proc.ExitCode) { Stop-ReviewCall (Get-ReviewFailureCategory ($err.Result+' '+$out.Result)) }
-            if (!$out.Result.Trim()) { Stop-ReviewCall $(if ($err.Result) { Get-ReviewFailureCategory $err.Result } else { 'network' }) }
+            if ($proc.ExitCode) {
+                $diagnostic=if ($err.Result.Trim()) { $err.Result } else { $out.Result }
+                $reason=Get-ReviewFailureCategory $diagnostic
+                if ($out.Result.Trim() -and $reason -in 'network','rate-limit','service') { Stop-ReviewCall 'ambiguous-output' }
+                Stop-ReviewCall $reason (Get-ReviewWait $diagnostic)
+            }
+            if (!$out.Result.Trim()) { Stop-ReviewCall $(if ($err.Result) { Get-ReviewFailureCategory $err.Result } else { 'network' }) (Get-ReviewWait $err.Result) }
             $out.Result.Trim()
         } finally {
             if (!$proc.HasExited) { $proc.Kill($true); if (!$proc.WaitForExit(10000)) { throw 'M4 process cleanup failed' } }
@@ -44,7 +57,7 @@ function Get-M4Channel($Runtime,[bool]$Images,[bool]$Exhausted=$false) {
     try { $providers=($inventory|ConvertFrom-Json -ErrorAction Stop).providers } catch { Stop-ReviewCall 'protocol' }
     if (!$providers) { Stop-ReviewCall 'protocol' }
     $plan=@($providers|Where-Object { $_.active -and $_.kind -ceq 'minimax-oauth' -and
-        ($_.models|Where-Object { $_.modelId -ceq 'MiniMax-M4' -and (!$Images -or $_.attachment -ne $false) }) })
+        ($_.models|Where-Object { $_.modelId -ceq 'MiniMax-M4' -and (!$Images -or $_.attachment -is [bool] -and $_.attachment) }) })
     if ($plan.Count -gt 1) { Stop-ReviewCall 'authorization' }
     if ($plan.Count -and $Exhausted) {
         [Console]::Error.WriteLine('[review] subscription quota exhausted (operator evidence required in PR); channel=official-api')
@@ -58,20 +71,20 @@ function Get-M4Channel($Runtime,[bool]$Images,[bool]$Exhausted=$false) {
     [Console]::Error.WriteLine('[review] MPlan/GoPlan unavailable: no active compatible OAuth M4; channel=official-api')
     'official-api'
 }
-function Invoke-M4Plan($Runtime,$Model,$Text,$Files,$Effort,$TimeoutSeconds) {
+function Invoke-M4Plan($Runtime,$Model,$Text,$Files,$Effort,$TimeoutSeconds,$Stats=(New-ReviewBudget (1000L*$TimeoutSeconds))) {
     if ($Model -cnotmatch '^[a-zA-Z0-9_-]+/MiniMax-M4$') { Stop-ReviewCall 'version' }
     $options=@('exec','--input','-','--model',$Model,'--effort',$Effort,'--advisor','off','--no-ptc','--mode','lightweight',
         '--permission','smart','--timeout',"$($TimeoutSeconds)s",'--max-steps','1','--output-format','text')
     foreach ($p in $Files.Keys) { $options+=@('--file',$p) }
-    Invoke-ReviewRetry 'M4-plan' (New-ReviewBudget (1000L*$TimeoutSeconds)) {
+    Invoke-ReviewRetry 'M4-plan' $Stats {
         foreach ($p in $Files.Keys) {
             if ((Get-FileHash -LiteralPath $p).Hash -cne $Files[$p]) { Stop-ReviewCall 'version' }
         }
         Invoke-MCodeTransport $Runtime $options $Text ([int]$remainingMs)
     }
 }
-function Invoke-M4Api($Uri,$Headers,[byte[]]$Payload,[int]$Seconds) {
-    Invoke-ReviewRetry 'M4-api' (New-ReviewBudget (1000L*$Seconds)) {
+function Invoke-M4Api($Uri,$Headers,[byte[]]$Payload,[int]$Seconds,$Stats=(New-ReviewBudget (1000L*$Seconds))) {
+    Invoke-ReviewRetry 'M4-api' $Stats {
         try {
             $reply=Invoke-RestMethod -Method Post -Uri $Uri -Headers $Headers -Body $Payload -MaximumRedirection 0 -MaximumRetryCount 0 -TimeoutSec ([Math]::Max(1,[int][Math]::Floor($remainingMs/1000))) -ErrorAction Stop
         } catch {
@@ -81,17 +94,22 @@ function Invoke-M4Api($Uri,$Headers,[byte[]]$Payload,[int]$Seconds) {
             if (!$status -and $reason -eq 'unknown') {
                 for ($inner=$errorRecord.Exception;$inner;$inner=$inner.InnerException) {
                     if ($inner -is [TimeoutException] -or $inner -is [OperationCanceledException] -or
-                        $inner -is [Net.Sockets.SocketException] -or $inner -is [Security.Authentication.AuthenticationException]) {
+                        $inner -is [Net.Sockets.SocketException]) {
                         $reason='network';break
                     }
                 }
             }
-            Stop-ReviewCall $reason
+            $wait=0
+            if ($status -eq 429 -and $errorRecord.Exception.Response.Headers.RetryAfter) {
+                $wait=Get-ReviewWait "Retry-After: $($errorRecord.Exception.Response.Headers.RetryAfter)"
+            }
+            Stop-ReviewCall $reason $wait
         }
         if ($null -eq $reply -or $reply -is [string] -and !$reply.Trim()) { Stop-ReviewCall 'network' }
         if ($reply.error) { Stop-ReviewCall (Get-ReviewFailureCategory "$($reply.error.type) $($reply.error.message)") }
-        if ($reply.model -cne 'MiniMax-M4' -or $reply.stop_reason -eq 'max_tokens' -or
-            !($reply.content|Where-Object { $_.type -eq 'text' -and $_.text.Trim() })) { Stop-ReviewCall 'protocol' }
+        if ($reply.model -cne 'MiniMax-M4') { Stop-ReviewCall 'protocol' }
+        if ($reply.stop_reason -eq 'max_tokens' -or
+            !($reply.content|Where-Object { $_.type -eq 'text' -and $_.text.Trim() })) { Stop-ReviewCall 'empty-text' }
         $reply
     }
 }

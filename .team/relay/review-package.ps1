@@ -120,3 +120,20 @@ function Assert-UnpackedPin([string]$Directory,[hashtable]$Pin) {
     }
     if ($seen -ne $Pin.Loose.Count) { throw 'version: missing unpacked files' }
 }
+
+function Write-VerifiedProfile($Pin,$Desktop,$Cli,$Stamp) {
+    $root=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'MikuBangumi-Tools'
+    Assert-ReviewPath $root
+    $dir=[IO.Directory]::CreateDirectory((Join-Path $root 'review-dsh'))
+    Assert-ReviewPath $dir.FullName
+    $exe=Join-Path $Desktop 'DeepSeek Harness.exe'
+    $record=[ordered]@{utc=[DateTimeOffset]::UtcNow;baseline='0.4.1.0';version=(Get-Item -LiteralPath $exe).VersionInfo.FileVersion
+        signer=(Get-AuthenticodeSignature -LiteralPath $exe).SignerCertificate.Thumbprint
+        exe=$Pin.Exe;asar=$Pin.Archive;cli=(Get-FileHash -LiteralPath $Cli).Hash;config=$Stamp
+        templates='flash-review,review-isolation,review-registry-041';probe='tools=0 attempts=3';recovery='tools=0 attempts=3'}
+    $name='verified-'+[guid]::NewGuid().ToString('N')+'.json'
+    $stream=[IO.File]::Open((Join-Path $dir.FullName $name),'CreateNew','Write','None')
+    try { $stream.Write([Text.Encoding]::UTF8.GetBytes(($record|ConvertTo-Json -Compress))) }
+    finally { $stream.Dispose() }
+    [Console]::Error.WriteLine("[review] DSH verified profile=$name")
+}

@@ -1,4 +1,4 @@
-#requires -Version 7.0
+#requires -Version 7.3
 <#
 .SYNOPSIS
   优先通过官方 CLI 使用 M Plan/Go Plan，订阅不可用或已耗尽时使用官方 API。
@@ -93,9 +93,10 @@ if ($channel -cne 'official-api') {
         $ok=Invoke-M4Plan $runtime $channel '只回复两个字母：OK' @{} 'low' 90
         if ($ok -cne 'OK') { Fail 'M4 version probe mismatch' }
     }
-    $text=Invoke-M4Plan $runtime $channel $Prompt $files $Effort $TimeoutSeconds
+    $stats=New-ReviewBudget (1000L*$TimeoutSeconds)
+    $text=Invoke-M4Plan $runtime $channel $Prompt $files $Effort $TimeoutSeconds $stats
     if ($Probe -and $text -cne 'OK') { Fail 'M4 probe mismatch' }
-    $meta=@{model='MiniMax-M4';channel='MPlan/GoPlan';effort=$Effort;images=@($imageLabels);usage='unavailable'}
+    $meta=@{model='MiniMax-M4';channel='MPlan/GoPlan';effort=$Effort;images=@($imageLabels);usage='unavailable';attempts=$stats.Attempt;retries=$stats.Retries}
     if ($Json) { @{meta=$meta;text=$text}|ConvertTo-Json -Depth 5 -Compress }
     else { $text; "[minimax-review] channel=MPlan/GoPlan model=MiniMax-M4 effort=$Effort images=$($files.Count) usage=unavailable" }
     return
@@ -154,13 +155,20 @@ if (!$Probe -and ($runtime.Version -cne '0.9.3' -or $desktopVersion -notin 'unav
     $test=Invoke-M4Api $uri $headers ([Text.Encoding]::UTF8.GetBytes($probeBody)) 90
     if (($test.content|Where-Object type -eq 'text').text.Trim() -cne 'OK') { Fail 'M4 probe mismatch' }
 }
-$response=Invoke-M4Api $uri $headers ([Text.Encoding]::UTF8.GetBytes($body)) $TimeoutSeconds
+$stats=New-ReviewBudget (1000L*$TimeoutSeconds)
+try { $response=Invoke-M4Api $uri $headers ([Text.Encoding]::UTF8.GetBytes($body)) $TimeoutSeconds $stats }
+catch {
+    if ($_.Exception.Data['ReviewFailure'] -eq 'empty-text') { Fail 'empty-text' 3 }
+    throw
+}
 $durationMs = [int]([DateTime]::UtcNow - $startedAt).TotalMilliseconds
 
 $text = (($response.content | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join "`n").Trim()
 $thinking = (($response.content | Where-Object { $_.type -eq 'thinking' } | ForEach-Object { $_.thinking }) -join "`n")
 $usage = $response.usage
 $meta = [ordered]@{
+    attempts         = $stats.Attempt
+    retries          = $stats.Retries
     model            = $response.model
     stop_reason      = $response.stop_reason
     input_tokens     = $usage.input_tokens
