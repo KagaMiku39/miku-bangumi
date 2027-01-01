@@ -79,12 +79,12 @@ static class Seasons {
         }
         if(cached.Count>0)preview?.Invoke(cached);
         bool empty=false;
-        foreach(var (client,host) in Covers.PublicRoutes(publicSchedule:true).Take(request==null?int.MaxValue:1)){
+        foreach(var (client,host) in Covers.PublicRoutes(publicSchedule:true)){
             token.ThrowIfCancellationRequested();
             try{
                 var bytes=await (request?.Invoke(token)??client.GetByteArrayAsync("https://"+host+endpoint,token));
                 var html=System.Text.Encoding.UTF8.GetString(bytes);
-                if(string.IsNullOrWhiteSpace(html)){empty=true;break;}
+                if(string.IsNullOrWhiteSpace(html)){empty=true;continue;}
                 if(!html.TrimEnd().EndsWith("</div>",StringComparison.Ordinal)&&!html.TrimEnd().EndsWith("</section>",StringComparison.Ordinal))continue;
                 var items=Parse(html);
                 if(!Accept(items.Count,cached.Count))continue;

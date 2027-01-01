@@ -37,6 +37,9 @@ partial class Desk {
         Check(Read(202104,Fail,Public,true).Rows.Count==6&&count==2,"network failure reuses single public request");
         Check(Read(202110,_=>Page(""),Public).Rows.Count==6,"200 empty fallback");
         Check(Read(202304,_=>Page("<html/>"),Public).Rows.Count==6,"unknown layout fallback");
+        int attempts=0;
+        var next=Read(202404,Missing,_=>Page(++attempts==1?" ":six));
+        Check(next.Rows.Count==6&&attempts==2&&!next.Offline,"blank public route tries next before reporting empty");
         Check(Read(201701,Missing,_=>Page("\n")).Notice=="该季度暂无可用排期","empty season");
         Check(Read(202307,Fail,Fail).Notice.Contains("来源失败"),"both failed");
         Check(Read(202310,Missing,_=>Page("<html>broken</html>")).Notice.Contains("失败"),"truncated public page");
