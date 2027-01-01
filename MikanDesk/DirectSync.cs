@@ -127,7 +127,7 @@ partial class Desk {
     static Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token)=>NyaaReleases(index,query,token,false);
     static async Task<List<DirectRelease>> NyaaReleases(AliasIndex index,string query,CancellationToken token,bool extrasOnly){
         string url=NyaaUrl(query);
-        byte[] data=await PublicFeeds.Get(url,token).ConfigureAwait(false);
+        byte[] data=await PublicFeeds.Get(url,token,index.Id).ConfigureAwait(false);
         return ParseNyaa(index,data,extrasOnly:extrasOnly);
     }
     internal static List<DirectRelease> ParseNyaa(AliasIndex index,byte[] data,string[]? foreignNames=null,bool extrasOnly=false){

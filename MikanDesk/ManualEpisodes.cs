@@ -97,7 +97,13 @@ partial class Desk {
         int newest=rows.Select(r=>r.Episode).DefaultIfEmpty().Max();
         int known=state.Jobs.Values.Where(j=>j.Key==sub.Id+"-"+j.Episode||j.Key==EditionKey(sub.Id+"-"+j.Episode)).Select(j=>j.Episode).DefaultIfEmpty().Max();
         // A partial index cannot turn an older release into the newest episode.
-        if(latest&&newest<Math.Max(known,sub.RestoreEpisodes.Keys.DefaultIfEmpty().Max()))return [];
+        if(latest){
+            var plan=DirectPlanStore.Data;
+            if(newest<known||sub.RestoreEpisodes.Keys.Any(ep=>ep>newest)||sub.ExternalDetached.Any(ep=>ep>newest)||
+                sub.Dismissed.Any(ep=>ep>newest)||plan.Active&&plan.Queue.Any(q=>q.SubscriptionId==sub.Id&&q.Episode>newest)||
+                state.DirectSwitches.Values.Any(s=>s.Pending()&&IdOf(s.OldJob.Key)==sub.Id&&s.OldJob.Episode>newest)||
+                state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id&&i.Release.Episode>newest))return [];
+        }
         bool Reserved(int ep)=>SyncReserved(sub.Id,ep)||
             ep==sub.Baseline&&known>ep&&!sub.RestoreEpisodes.ContainsKey(ep);
         var usable=rows.Where(r=>r.ExtraLabel==null&&(r.Source!="NYAA"||r.Seeders>0)&&

@@ -13,7 +13,11 @@ public sealed class PublicRssCache
     readonly Dictionary<string, (byte[] Data, long Until)> cache = new(StringComparer.Ordinal);
     readonly Dictionary<string, TaskCompletionSource<byte[]>> pending = new(StringComparer.Ordinal);
     public PublicRssCache(Func<string, Task<byte[]>> fetch, Func<long> clock) => (this.fetch, this.clock) = (fetch, clock);
-    public Task<byte[]> Get(string url, CancellationToken ct)
+    // Index actual NYAA URLs, including translated queries. Prune alongside the
+    // bounded cache; shared in-flight reads remain in pending across refreshes.
+    readonly Dictionary<string,HashSet<string>> owners=new(StringComparer.Ordinal);
+    public Task<byte[]> Get(string url, CancellationToken ct)=>Get(url,ct,null);
+    internal Task<byte[]> Get(string url, CancellationToken ct,string? title)
     {
         ct.ThrowIfCancellationRequested();
         if (!Allowed(url)) throw new ArgumentException("Only public NYAA RSS URLs are allowed.", nameof(url));
@@ -22,6 +26,11 @@ public sealed class PublicRssCache
         lock (gate)
         {
             long now = clock();
+            if(title!=null){
+                foreach(string stale in owners.Keys.Where(k=>!cache.ContainsKey(k)&&!pending.ContainsKey(k)).ToArray())owners.Remove(stale);
+                if(!owners.TryGetValue(url,out var ids))owners[url]=ids=new();
+                ids.Add(title);
+            }
             if (cache.TryGetValue(url, out var hit) && hit.Until > now) return Task.FromResult(hit.Data);
             cache.Remove(url);
             if (!pending.TryGetValue(url, out shared!))
@@ -33,6 +42,14 @@ public sealed class PublicRssCache
         }
         if (start) _ = Load(url, shared);
         return shared.Task.WaitAsync(ct);
+    }
+    internal void ExpireTitle(string title){
+        lock(gate){
+            foreach(var pair in owners.Where(p=>p.Value.Contains(title)).ToArray()){
+                cache.Remove(pair.Key);
+                if(!pending.ContainsKey(pair.Key))owners.Remove(pair.Key);
+            }
+        }
     }
     internal void Expire(string url)
     {

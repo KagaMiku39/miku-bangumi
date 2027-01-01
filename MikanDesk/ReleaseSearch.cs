@@ -108,6 +108,7 @@ partial class Desk {
     static void RefreshReleaseSources(DirectSubscription sub){
         foreach(string query in Releases.Expire(sub.Id).Concat(ExactFeeds.Expire(sub.Id)).Append(sub.Query).Distinct())
             PublicFeeds.Expire(NyaaUrl(query));
+        PublicFeeds.ExpireTitle(sub.Id);
         Extras.Expire(sub.Id);
         SubtitleFeeds.Expire(sub.Id);
     }
@@ -164,7 +165,7 @@ partial class Desk {
                 QuerySource(name,()=>fetch(index,query,timeout.Token));
             bool batch=false;
             async Task<List<DirectRelease>> Singles(AliasIndex series,string name,CancellationToken ct){
-                var data=await PublicFeeds.Get(NyaaUrl(name),ct).ConfigureAwait(false);
+                var data=await PublicFeeds.Get(NyaaUrl(name),ct,series.Id).ConfigureAwait(false);
                 var singles=ParseNyaa(series,data);
                 if(singles.Count==0)batch=BatchMatches(series,data);
                 return singles;

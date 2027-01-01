@@ -38,7 +38,7 @@ partial class Desk {
                 var term=names.Select(ForeignReleaseSearch.Keyword).FirstOrDefault(k=>k.Length>=5);
                 if(term==null)return new([],"");
                 string url="https://nyaa.si/?page=rss&q="+Uri.EscapeDataString(term)+"&c=1_0&f=0";
-                var feed=await PublicFeeds.Get(url,token).ConfigureAwait(false);
+                var feed=await PublicFeeds.Get(url,token,index.Id).ConfigureAwait(false);
                 var candidates=ParseNyaa(index.WithForeign(names),feed,names)
                     .Where(r=>r.Seeders>0&&r.Size is >0 and <=2147483648)
                     .OrderByDescending(r=>r.Episode).ThenByDescending(r=>r.Seeders).Take(6);

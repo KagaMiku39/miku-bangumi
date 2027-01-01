@@ -148,6 +148,10 @@ partial class Desk{
         state.ExternalJobs[Hash(15)]="fixture";
         StreamPump(RemoveDownloads([state.Jobs[Key(15)]],false));
         DesktopTests.Check(sub.ExternalDetached.Contains(15)&&FollowChoices(sub,[Row(15)]).Count==0,"REQ-086 detached external transfer never auto-duplicated");
+        prefs.LatestOnly.Add(id);
+        state.Jobs.Remove(Key(14));
+        DesktopTests.Check(FollowChoices(sub,[Row(14)]).Count==0,"REQ-086 external latest prevents stale index rollback");
+        prefs.LatestOnly.Remove(id);
         sub.RestoreEpisodes[16]=Hash(16);
         prefs.ManualThrough[id]=16;
         DesktopTests.Check(FollowChoices(sub,[Row(16)]).Count==0,"REQ-086 manual scope overrides explicit recovery");
@@ -155,7 +159,11 @@ partial class Desk{
         var reservedPlan=DirectPlanStore.Data;
         reservedPlan.Queue.Add(new(){SubscriptionId=id,Episode=16,Hash=Hash(16)});reservedPlan.Active=true;
         DesktopTests.Check(FollowChoices(sub,[Row(16)]).Count==0,"REQ-086 active manual queue owns episode");
-        reservedPlan.Queue.RemoveAt(reservedPlan.Queue.Count-1);reservedPlan.Active=false;
+        prefs.LatestOnly.Add(id);
+        reservedPlan.Queue.Add(new(){SubscriptionId=id,Episode=19,Hash=Hash(19)});
+        DesktopTests.Check(FollowChoices(sub,[Row(18)]).Count==0,"REQ-086 later planned episode prevents stale index rollback");
+        reservedPlan.Queue.RemoveRange(reservedPlan.Queue.Count-2,2);reservedPlan.Active=false;
+        prefs.LatestOnly.Remove(id);
         sub.RestoreEpisodes[17]=Hash(17);prefs.LatestOnly.Add(id);
         DesktopTests.Check(FollowChoices(sub,[Row(16)]).Count==0,"REQ-086 partial index never walks backward on latest-only");
         prefs.LatestOnly.Remove(id);

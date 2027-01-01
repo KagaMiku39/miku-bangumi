@@ -83,6 +83,21 @@ static partial class DesktopTests {
         cache.Expire(index.Id);
         await cache.Get(index,calendar,default);
         Check(calls.Count==before+1,"REQ-086 immediate sync queries again inside TTL");
+        int reads=0;
+        var waiting=new TaskCompletionSource<byte[]>();
+        var feeds=new PublicRssCache(_=>{reads++;return waiting.Task;},()=>0);
+        const string foreignUrl="https://nyaa.si/?page=rss&q=translated&c=1_0&f=0";
+        var first=feeds.Get(foreignUrl,default,index.Id);
+        feeds.ExpireTitle(index.Id);
+        var second=feeds.Get(foreignUrl,default,index.Id);
+        waiting.SetResult([42]);
+        await Task.WhenAll(first,second);
+        feeds.ExpireTitle("unrelated");
+        await feeds.Get(foreignUrl,default,index.Id);
+        Check(reads==1,"REQ-086 preserve pending translated feed across refresh");
+        feeds.ExpireTitle(index.Id);
+        await feeds.Get(foreignUrl,default,index.Id);
+        Check(reads==2,"REQ-086 translated URL expires by show even when query differs");
     }
     static void CheckJoinedTitle(AliasIndex index,string full){
         const string roman="Kyouran Reijou Nia Liston";
