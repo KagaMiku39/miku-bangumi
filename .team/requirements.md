@@ -1170,6 +1170,25 @@ MCode 0.9.3 订阅未列 M4，额度未知，官方 API MiniMax-M4 high 设计 0
 - 开源依据：qBittorrent `transferlistwidget.cpp` 的单击选择 + 双击/Enter 打开详情与显式播放；AutoBangumi 点海报进信息页（`docs/feature/bangumi.md`）；Jellyfin 剧集列表/Next Up；Kodi 可配置“选择动作”。没有跨产品统一的双击惯例，采用用户指定单击打开。反馈时效参照已直接访问的响应时间/进度提示指南（见调研文档），不把动画当唯一进度信息；错误与等待均给文字。
 - UI/交互变更按 REQ-001 由 MiniMax-M4 先做布局/状态比较，再以同版脱敏截图复审（记录实际通道、模型、effort、截图数、用量/额度、发现、采纳、日志）；并按 DSH 只读审查与隔离测试验收。测试覆盖各状态卡、空/等待/失败、全量集数与特别篇、点未下载集自动入队并边看、重复点击、暂停、缺播放器、源失败/零种、下载中完成、关闭重开与全量桌面回归；实机验收需新构建。
 
+**2027-01-01 pc-b Codex · #150**。在 959abab（含 #130）上复用选集窗口与原有分片验证，单击普通海报即开，基线/最近/下次检查、上次错误和单番查询分栏。查询独立于定时同步，保留手动顺序、只追最新与暂停状态。集数来自已有任务和候选、单集检索、精确匹配 Bangumi 动画的分页资料，单独显示特别篇。单击加入未下载集，复核未决添加后再按文件归属、元数据和分片条件播放。关闭取消查询与尚未提交的操作，已提交的任务保留回执。
+
+- 参考 [Bangumi v0](https://github.com/bangumi/api/blob/master/open-api/v0.yaml)、[空页 #242](https://github.com/bangumi/api/issues/242)、[类型问题 #246](https://github.com/bangumi/api/issues/246)、[Jellyfin master 缺集测试](https://github.com/jellyfin/jellyfin/blob/master/tests/Jellyfin.Providers.Tests/Tmdb/TmdbMissingEpisodeProviderTests.cs)，覆盖空页、异番、分数集、SP、未知/未来日期。公开请求 [蜜柑 RSS](https://mikanani.me/RSS/Classic) 与 [龙猫](https://api.bgm.tv/v0/episodes?subject_id=302&limit=2) 成功。实网暴露续季连续编号，按同条目正片数 eps 和完整目录隔离，未用含额外条目的 total_episodes 猜集号。目录不完整时仍依赖原片源匹配，不能保证识别所有无季标发布。
+- Win 175% 隔离 dotnet build MikanDesk -c Release，DLL SHA256 E2BA003750AD725B55126B9C21022D49ADBF6E73723821A4200BEEB96124325B，既有 Glass.cs CS0649。反射调用同一新程序集的实网检索、剧集接口与测试模式详情窗口，向窗口传入本次结果。[葬送的芙莉莲](https://api.bgm.tv/v0/subjects/400602) 88 候选与 31 条资料合并为 28 正片和 3 特别篇，19 集可下载，未混入第 31–38 集。无真实媒体下载。dotnet run --project Tests/Desktop -- --detail-ui 21 项通过，含超时回执去重、全局暂停、重复点击、关闭、System 限制、模拟 qB 与合成 MKV 的真实回环及策略恢复。播放器为预览回调，未声称真实播放器实播。
+- 全量桌面最终独立复跑 1971 项通过，含管理、暂停、弱源、缓冲转完成和策略恢复。前一次季度弹窗焦点断言失败，未修改该用例，重跑通过，保留偶发风险。
+- M Plan/Go Plan 官方 CLI 0.9.3 的 OAuth 模型列表无 M4，使用官方 API api.minimax.cn/anthropic 的 MiniMax-M4 high，额度未返回。设计 0 图 140/9808，采纳顶部同步条和错误分区，沿用可聚焦集按钮。四态各 4 图，三轮输入/输出 6347/3495、6309/4122、6217/8028。已区分下载进度与播放器、增加可下载计数、弱化批量入口，复核无遮挡。末轮条件项已核对 SettingsUI.cs 的设置→常规支持全局播放器，系统默认仅下载。保留上次后台错误与独立手动查询结果，加载中禁用重复查询。日志在 pc-b 规范根 .dsh/req084/{design,visual,visual2,visual3,ui,release,smoke3,full,full2}.log，DSH 包及复验见 #150。REQ-043/056 仍缺同一候选包安装至卸载全流程，暂不建议外测，未发布或部署。
+
+- #151 同步后按 DSH 意见先复现蜜柑候选回执丢失，改为验证同哈希、同归属目录后接回，不自动继续暂停项。已提交记录优先于中途取消，播放前仍检查任务。专项增至 23 项通过，red.log、ui.log。新 Release DLL SHA256 AD6633A2F3E7F4B31673EB280FF103EFE0F0054FE8BED1375D9A4B12608C4768，实网窗口复验仍为 31 项、19 可下载（release4.log、smoke4.log）。同版 MiniMax-M4 官方 API high 4 图 6512/8215，额度未知，无遮挡或确定阻塞，已核对同步互斥、批量入口空态反馈与全局播放器分支（visual4.log）。
+
+- 4344358 复审后，蜜柑提交与全局暂停使用同一锁，保留已接受回执，关闭后不启动播放。刷新时映射播放高亮至新控件，专项 24 项、桌面全量 1971 项通过。Release DLL SHA256 869C0192495851255A353B1117EE40A0D6118474615C1D1DE03101EFBA3EE9B1，复验实网 31 项（19 可下载），日志 release6、smoke6、full6、ui。MiniMax-M4 官方 API high 每轮 4 图，visual5.log 6388/7925，采纳后台错误独立放置、同步中禁用改名、明确仅下载与设置路径。visual6.log 6270/11744，额度未知，无遮挡。复核其语义疑问，0 是当前已列项数，空态另有“暂无已确认剧集”和查询进展或错误，后台上次错误已与手动结果分区；样例为 downloading 初始进度 0%，非排队。批量入口允许另行搜索。
+
+- dc85778 全部七包复审后补强正片编号连续性、特别篇重复刷新去重、自动同步互斥和提交锁内候选复查。最终 26 项专项、1971 项桌面全套通过。Release DLL SHA256 A7E774FD77636D5DBBF7EB77D2513C8406BF5B9968FF05C27C78AF86BA6CE670，实网 88 候选合并后 31 项、19 可下载。MiniMax-M4 官方 API high 同版 4 图 6283/6332，额度未知，确认历史与当前分区、仅下载提示有效，无阻塞。计数沿用当前列表，重试/重复点击另有用例。日志 ui7、full7、release7、smoke7、visual7 位于同一目录。
+
+- 57163c1 七包复核后补充蜜柑候选派发前持久化、回执超时按归属主动对账，关闭可结束未派发与播放前列表等待。专项 27、全量 1971 项通过；新 Release DLL SHA256 966CEA5B43DD9CD48030E158C87BF0DC6B56CF105E17FD5E0F49DE79264473C3，实网 88 候选与 31 资料仍为 31 项。官方 API MiniMax-M4 high 4 图 6434/4898 额度未知，确认四态、错误分列与计数无阻塞。日志 ui8、full8、release8、smoke8、visual8。资料独有的特别篇没有可信源映射时只重新查源，不套用正片编号。
+
+- 6187ccc 七包复核后先复现查询期间后台新增任务导致需要第二次点击的问题，再让重查结果走相同点击校验，特别篇按原资料键定位，空参保护。raceRed.log 复现，ui9.log 29 项，full9.log 1971 项通过。另用隔离副本对比候选超时前后有无同目录任务（counter.log）。新 Release DLL SHA256 08BEDD43CFB2407FAF862CA4F4355E2CB5DF07B47706EBFF01C43DECA4B349B0，实网仍 31 项（release9、smoke9）。MiniMax-M4 官方 API high 4 图 6368/6468，额度未知，状态清楚无遮挡（visual9）。复验批量入口按原需求只针对当前番、不继承多选，重复点击复用会话且不重复添加。
+
+- 587fc25 七包复核后复现 th-TH 非公历环境错读 API 日期，改为固定公历，dateRed.log 先失败，ui10.log 30 项、full10.log 1971 项通过。Release DLL SHA256 EF1ED46604F5F2CE0E9C3FE1694063621AB1C46D17D572B0FA8B089594685B9F，实网 88 候选合并为 31 项，19 可下载（release10、smoke10）。官方 API MiniMax-M4 high 4 图 6312/1858，额度未知，确认计数与状态一致、无遮挡、无阻塞（visual10）。
+
 ## REQ-085 下载列表右键作用对象、移除与停止边看语义
 
 2026-12-31 用户反馈，P2。关联 REQ-042、072、076、054；同步规则见 REQ-086。用户：“下载列表右键之后无法删除，只能够单选再删除所选，逻辑混乱。右键进入播放可以，但是退出播放又是什么意思？”

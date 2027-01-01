@@ -472,11 +472,11 @@ partial class Desk {
             await ReconcileDirectAdd(sub,intent,interrupted);
         }
     }
-    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false,bool userInitiated=false,List<DirectRelease>? alternatives=null,bool reconciled=false,Action? lookupUnavailable=null){
+    async Task AddDirectReleases(DirectSubscription sub,IEnumerable<DirectRelease> chosen,JobOrigin origin,bool detached=false,bool userInitiated=false,List<DirectRelease>? alternatives=null,bool reconciled=false,Action? lookupUnavailable=null,Func<bool>? cancelled=null){
         var folder=Path.Combine(Host.Root,Feed.FolderName(sub.Title));
         bool manual=userInitiated||origin==JobOrigin.DirectSelection;
         int revision=pauseRevision;
-        bool Interrupted()=>PausedQueue||working||revision!=pauseRevision||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
+        bool Interrupted()=>cancelled?.Invoke()==true||PausedQueue||working||revision!=pauseRevision||!detached&&DirectStore.All.GetValueOrDefault(sub.Id)!=sub;
         async Task<SeedBatch.Result> ReadSeed(DirectRelease release){
             if(release.Source!="NYAA")return new(null,null);
             try{

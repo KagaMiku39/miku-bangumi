@@ -423,9 +423,16 @@ partial class Desk {
             Switch(true);SelectSeason(0);SelectDay(-1);Application.DoEvents();
             DesktopTests.Check(!managing&&hints.Text==""&&shelf.Controls.OfType<Poster>().All(p=>!p.Picked),
                 "returning to the library is back in normal mode");
+            bool waitingOpened=false;
+            BeginInvoke((Action)(()=>{
+                var dialog=OwnedForms.Single(f=>f.Text=="选集播放");
+                waitingOpened=dialog.Controls.OfType<SoftButton>().Any(b=>b.Text=="立即同步")&&
+                    dialog.Controls.OfType<ShelfPanel>().Single().Controls.Count==0;
+                dialog.Close();
+            }));
             Click(Card("9505"));Application.DoEvents();
-            DesktopTests.Check(Clean()&&status.Text=="等待新集 · 右键可选集下载",
-                "exiting management restores normal card click behavior");
+            DesktopTests.Check(Clean()&&waitingOpened,
+                "exiting management opens details even for a waiting show");
         }finally{
             directWorking=false;
             if(managing){managing=false;manageButton.Text="批量管理";}

@@ -12,7 +12,7 @@ sealed class StreamingDeskQb : HttpMessageHandler {
     internal int PieceSize=256<<10;internal long FileSize=8<<20;internal int Pieces=32;
     internal int[] States=Fixtures.States(32,0,1,2,3);
     internal string State="downloading";internal double Progress=0;
-    internal bool Seq,First,Present=true;
+    internal bool Seq,First,Present=true,AcceptAdd;
     internal int ToggleSeq,ToggleFirst,Adds,Starts,Stops;
     internal Transfer Row()=>new(Hash,"测试",State,Progress,0,Path.Combine(Folder,Name),Folder,FileSize,seq_dl:Seq,f_l_piece_prio:First);
     static HttpResponseMessage Text(string s)=>new(HttpStatusCode.OK){Content=new StringContent(s,Encoding.UTF8,"text/plain")};
@@ -31,7 +31,11 @@ sealed class StreamingDeskQb : HttpMessageHandler {
             if(path.EndsWith("toggleSequentialDownload",StringComparison.Ordinal)){Seq=!Seq;ToggleSeq++;}else{First=!First;ToggleFirst++;}
             return Text("Ok.");
         }
-        if(path=="/torrents/add"){Adds++;return Text("Fails.");}
+        if(path=="/torrents/add"){
+            Adds++;
+            if(AcceptAdd){Present=true;return Text("Ok.");}
+            return Text("Fails.");
+        }
         if(path=="/torrents/start"){Starts++;return Text("Ok.");}
         if(path=="/torrents/stop"){Stops++;return Text("Ok.");}
         throw new InvalidOperationException("unexpected fake qB request "+path);

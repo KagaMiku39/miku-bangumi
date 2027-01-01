@@ -231,7 +231,7 @@ partial class Desk:Form{
     }
     async Task Run(bool change){
         if(!prefs.MikanEnabled||BlockedByPause())return;
-        if(busy||working||switchRunning)return;
+        if(busy||working||switchRunning||submittingDetail)return;
         ResetSwitchWatch();
         int revision=pauseRevision;
         busy=true;started=DateTime.Now;elapsed.Text="00:00";rss.Enabled=false;UpdateHead();Render();

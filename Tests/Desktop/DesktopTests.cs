@@ -181,6 +181,15 @@ static partial class DesktopTests {
         Check(Host.ChooseRoot().EndsWith("Anime")&&Path.IsPathFullyQualified(Host.ChooseRoot()),"new Windows profile");
         File.WriteAllText("library.path",Path.Combine(root,"测试 路径","Anime"));
         Host.Configure();
+        if(args is ["--detail-ui"]){
+            var detailQb=new DirectAddQb();
+            using var detailHttp=new HttpClient(detailQb){BaseAddress=new Uri("http://fake.invalid/")};
+            using var probe=new Desk(new Downloader(detailHttp,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
+            probe.CheckDetails(detailQb);
+            Desk.CheckDetailStream();
+            Console.WriteLine($"Detail UI tests passed {passed}");
+            return;
+        }
         if(args is ["--stream-picker"]){
             Desk.ExerciseStreamingDesk();
             return;
