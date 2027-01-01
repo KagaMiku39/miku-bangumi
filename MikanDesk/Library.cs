@@ -109,11 +109,13 @@ sealed class Poster:Control{
         SetStyle(ControlStyles.StandardClick|ControlStyles.StandardDoubleClick,true);
     }
     protected override void OnPaint(PaintEventArgs e){
+        // A queued paint can outlive removal from the shelf. Loading can also detach the card.
+        if(Disposing||IsDisposed||Parent==null)return;
         if(OnFirstPaint is {} load){
             OnFirstPaint=null;
             load();
         }
-        if(Width<=0||Height<=0)return;
+        if(Disposing||IsDisposed||Parent is not {} parent||Width<=0||Height<=0)return;
         bool focus=Focused&&ShowFocusCues;
         var key=(Size,DeviceDpi,Desk.Night,focus,Picked,Info,Cover);
         if(preview==null||stamp!=key){
@@ -121,7 +123,7 @@ sealed class Poster:Control{
             preview=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
             preview.SetResolution(DeviceDpi,DeviceDpi);
             using var g=Graphics.FromImage(preview);
-            g.Clear(Parent!.BackColor);
+            g.Clear(parent.BackColor);
             Draw(g,this,ClientRectangle,Text,Info,Cover,Picked,focus,grayText:true);
             stamp=key;
         }

@@ -1069,6 +1069,12 @@ MCode 0.9.3 订阅未列 M4，额度未知，官方 API MiniMax-M4 high 设计 0
 
 2026-12-31 pc-b，P1 风险待调查。REQ-069 桌面全套隔离测试 .dsh/req069/full8.log，Windows .NET 10 168 DPI，番库管理中连续 Esc 清搜索、退出管理，再进入并处理窗口消息时进程一次异常退出。Poster.OnPaint 在 Library.cs:124 读取 Parent!.BackColor 时 NullReferenceException。期望控件脱离父容器时安全跳过绘制。未观察到数据丢失，尚未证实真实安装版发生。暂避快速重复切换，单独复验 --library-check 与全套。与重复添加无同一根因证据，不混修。
 
+**2027-01-01 pc-b Codex，基线 22ed654，Windows .NET 10，168 DPI。** 已复现并修复。海报控件在父容器移除后仍可能收到绘制消息。首绘前跳过脱离、释放中和已释放控件，回调后再检查一次并读取当前父容器底色。保留尚未触发的首次加载；不改布局、订阅和管理手势。
+
+- 参考 [WinForms v10.0.0 Remove](https://github.com/dotnet/winforms/blob/v10.0.0/src/System.Windows.Forms/System/Windows/Forms/Control.ControlCollection.cs#L286)、[带句柄移除测试](https://github.com/dotnet/winforms/blob/v10.0.0/src/test/unit/System.Windows.Forms/System/Windows/Forms/ControlTests.ControlCollection.cs#L2118) 和 [释放后访问控件资源问题 #14839](https://github.com/dotnet/winforms/issues/14839)，构造句柄仍在但 Parent 为空、已有缓存、回调移除或释放等边界。公开 [蜜柑 RSS](https://mikanani.me/RSS/Classic) 200、100 项，仅元数据。
+- 本机 .dsh/req080/ 下 red.log 精确复现原 Library.cs:124 NRE，lib.log 为 dotnet run --project Tests/Desktop -- --library-check 70 项，含 100 次带句柄脱离与重挂；full.log 桌面全量 1976 项通过。stress.log 独立测试副本追加 36 轮管理、搜索、双 Esc、主题、滚动、缩放，71 项通过。未操作安装版。
+- M Plan/Go Plan 官方 CLI 0.9.3 OAuth 模型列表无 M4，官方 API MiniMax-M4 high 额度未知。minimax-review.ps1 -Effort high 设计 0 图 -MaxTokens 12000、24000 两轮均 stop=max_tokens 无正文（design.log 81/12000，design2.log 133/24000），按回退规则由 owner 比较，选脱离即跳过，避免备用背景污染缓存。视觉复审同版 4 张脱敏图 visual.log 9011/3941，确认工具栏与选中样式恢复，首卡占位字疑似重影。基线及修复版管理/退出原图区域 x430–634 y420–504 浅深色逐像素摘要各自相同，M4 high 对照 4 图 compare.log 8871/6590，确认字形属既有问题，另留观察。REQ-043 仍缺同包全流程，暂不外测，未部署。
+
 ## REQ-081 字幕调时精简为辅助小工具
 
 2026-12-31 用户修订，P5。保留自动对轴。手动调时只作偶尔使用的小功能，避免在播放界面突出显示，也不要在小窗堆放说明。关联 REQ-019、020、021、046、074、076。本次修订取代原先在界面常驻展示全部限制和说明的要求。
