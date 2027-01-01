@@ -199,7 +199,7 @@ partial class Desk{
             }
         }
         eps=items.OrderBy(e=>ExtraOrder(e.Job?.ExtraLabel)).ThenBy(e=>e.Number).ThenBy(e=>e.Job?.ExtraLabel).ToList();
-        Put(f,new CoverCard{Cover=covers.GetValueOrDefault(first.Id)},22,24,177,249);
+        Put(f,new CoverCard{Cover=covers.GetValueOrDefault(first.Id)},22,24,177,sub==null?249:199);
         Say(f,first.Name,22,280,181,80,true);
         var summary=Say(f,"",222,sub==null?20:69,500,35,true);
         bool playerReady=StreamPlayerReady();
@@ -235,7 +235,7 @@ partial class Desk{
             hint.Text=Hint(ep,Option(ep));
             var source=tasks.GetValueOrDefault(ep.Hash)?.name;
             var labels=PlaybackInfo(ep,source);
-            if(ep.Key.StartsWith("bgm:")&&ep.Number==0)labels.Main=catalogue!.Missing[ep.Key].Label;
+            if(ep.Number==0&&catalogue?.Missing.GetValueOrDefault(ep.Key) is {} special)labels.Main=special.Label;
             spec.Text=labels.Main;detail.Text=labels.Detail+(sub==null?"":" · "+ep.Title);
         }
         using var lifetime=new CancellationTokenSource();
@@ -243,7 +243,11 @@ partial class Desk{
         f.FormClosed+=(_,_)=>lifetime.Cancel();
         var sync=sub==null?null:Command(f,"立即同步",608,16,112,()=>{});
         var schedule=sub==null?null:Say(f,catalogue!.Schedule(),222,9,382,26);
-        var notice=sub==null?null:Say(f,sub.LastError,222,35,382,25);
+        var notice=sub==null?null:Say(f,"",222,35,382,25);
+        if(sub!=null){
+            Say(f,sub.LastError==""?"后台同步无错误":"后台上次错误 · "+sub.LastError,22,226,185,50);
+            sync!.Name="detailSync";
+        }
         var loading=sub==null?null:Put(f,new ProgressBar{Style=ProgressBarStyle.Marquee,MarqueeAnimationSpeed=30},222,62,496,4);
         bool searching=false;
         DateTime started=default;
@@ -252,6 +256,7 @@ partial class Desk{
         void Progress(){
             if(sync==null)return;
             sync.Enabled=!opening&&!searching;
+            sync.Text=searching?"同步中…":"立即同步";
             if(searching&&current.Key=="")detail.Text="正在获取剧集资料…";
             loading!.Visible=opening||searching;
             if(searching)notice!.Text=Activity();
@@ -263,7 +268,7 @@ partial class Desk{
                 if(ep.Job.Local&&result.Complete)return result with{Label="本地可播"};
                 if(!result.Complete&&tasks.TryGetValue(ep.Hash,out var task)&&!result.Hint.Contains("已下载")){
                     if(result.Label=="需换播放器")
-                        return new("下载中",$"已加入下载 · 进度 {task.progress:P1} · 边看需选择 PotPlayer 或 VLC");
+                        return new("下载中",$"已加入下载 · 进度 {task.progress:P1} · 边看请在设置 → 常规选 PotPlayer 或 VLC");
                     return result with{Hint=$"进度 {task.progress:P1} · "+result.Hint};
                 }
                 return result;
@@ -271,7 +276,7 @@ partial class Desk{
             if(catalogue.Missing.TryGetValue(ep.Key,out var date))
                 return new(date.Status,(date.Date?.ToString("yyyy-MM-dd")??"日期待确认")+" · "+date.Title+" · 点击重新查源");
             if(PausedQueue)return new("已暂停","请先继续全部，再点集下载。");
-            return new("可下载",playerReady?"点击下载并边看":"点击下载 · 边看需 PotPlayer 或 VLC",true);
+            return new("可下载",playerReady?$"点击下载并边看 · {prefs.Player}":"点击仅下载 · 边看请在设置 → 常规选 PotPlayer 或 VLC",true);
         }
         async Task Lookup(int? playNumber=null){
             if(searching||opening||sub==null||token.IsCancellationRequested)return;
@@ -286,15 +291,19 @@ partial class Desk{
                 eps=catalogue!.Merge(known,BestDirectRelease);
                 grid.SuspendLayout();
                 try{
+                    var playing=(f.Tag as SoftButton)?.Tag as Episode;
+                    f.Tag=null;
                     foreach(var old in grid.Controls.Cast<Control>().ToArray())old.Dispose();
                     foreach(var ep in eps)AddButton(ep);
+                    if(playing!=null)f.Tag=grid.Controls.OfType<SoftButton>().FirstOrDefault(b=>
+                        b.Tag is Episode item&&item.Key==playing.Key&&item.Hash==playing.Hash&&item.Job?.MainVideo==playing.Job?.MainVideo);
                 }finally{grid.ResumeLayout();}
                 schedule!.Text=catalogue.Schedule();
                 var picked=eps.FirstOrDefault(e=>e.Number==playNumber&&e.Job?.ExtraLabel==null);
                 Describe(picked??eps.FirstOrDefault(e=>e.Key==current.Key)??eps.FirstOrDefault()??first);
                 string outcome=error!=""?"查询异常 · "+error:eps.Count==0?"等待新集 · 暂无资料或片源":
                     playNumber!=null&&(picked==null||catalogue.Missing.ContainsKey(picked.Key))?"暂无可用片源":"已同步 · "+eps.Count+" 项";
-                notice!.Text=$"{DateTime.Now:HH:mm:ss}  "+outcome+(sub.LastError==""?"":" · 上次错误 "+sub.LastError);
+                notice!.Text=$"{DateTime.Now:HH:mm:ss}  "+outcome;
                 if(picked!=null&&!catalogue.Missing.ContainsKey(picked.Key)&&Option(picked).Allowed){
                     searching=false;
                     grid.Controls.OfType<SoftButton>().First(b=>ReferenceEquals(b.Tag,picked)).PerformClick();
@@ -325,8 +334,9 @@ partial class Desk{
                 try{
                     bool added=ep.Job==null;
                     if(added){
+                        if(sub==null||catalogue==null)return;
                         hint.Text="正在加入下载…";
-                        var job=await QueueEpisode(sub!,ep,catalogue!,token);
+                        var job=await QueueEpisode(sub,ep,catalogue,token);
                         token.ThrowIfCancellationRequested();
                         ep=ep with{Job=job,Hash=job.Hash,Title=job.Title};
                         current=ep;btn.Tag=ep;

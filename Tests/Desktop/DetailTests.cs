@@ -54,7 +54,7 @@ partial class Desk {
             image.Save("084-"+name+".png",System.Drawing.Imaging.ImageFormat.Png);
         }
         SoftButton[] Buttons(Form f)=>f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().ToArray();
-        SoftButton SyncNow(Form f)=>f.Controls.OfType<SoftButton>().Single(b=>b.Text=="立即同步");
+        SoftButton SyncNow(Form f)=>f.Controls.OfType<SoftButton>().Single(b=>b.Name=="detailSync");
         bool Says(Form f,string text)=>f.Controls.OfType<Label>().Any(l=>l.Text.Contains(text));
         Inspect(f=>{
             Check(Says(f,"基线 3")&&Says(f,"下次")&&Says(f,"正在查找片源")&&f.Controls.OfType<ProgressBar>().Single().Visible,"loading and schedule");
@@ -122,7 +122,7 @@ partial class Desk {
             var button=f.Controls.OfType<ShelfPanel>().Single().Controls.OfType<SoftButton>().Single();
             button.PerformClick();
             var start=Environment.TickCount64;
-            while(!f.Controls.OfType<SoftButton>().Single(b=>b.Text=="立即同步").Enabled){
+            while(!f.Controls.OfType<SoftButton>().Single(b=>b.Name=="detailSync").Enabled){
                 Application.DoEvents();
                 if(Environment.TickCount64-start>5000)throw new TimeoutException();
             }
@@ -131,6 +131,9 @@ partial class Desk {
             qb.States=Fixtures.States(32,Enumerable.Range(0,16).ToArray());
             StreamPump(desk.Streams.TickAsync(desk.tasks));
             DesktopTests.Check(played.StartsWith("http://127.0.0.1:")&&played.Contains(hash),"REQ-084 verified start launches local URL");
+            f.Controls.OfType<SoftButton>().Single(b=>b.Name=="detailSync").PerformClick();
+            DesktopTests.Check(button.IsDisposed&&f.Tag is SoftButton {IsDisposed:false} selected&&selected.Tag is Episode e&&e.Hash==hash,
+                "REQ-084 refresh preserves playback highlight on a live button");
             f.Close();
         };
         timer.Start();

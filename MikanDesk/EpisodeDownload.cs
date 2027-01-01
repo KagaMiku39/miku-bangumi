@@ -44,9 +44,13 @@ partial class Desk {
                                 throw new InvalidOperationException("下载盘需预留 20 GB");
                             if(!Episodes().Any(e=>e.Key==ep.Key&&e.Candidate==candidate))
                                 throw new InvalidOperationException("候选已更新，请重新同步");
-                            Directory.CreateDirectory(job.Folder);
-                            Downloader.StoreSeed(job.Hash,data);
-                            await client.Add(data,job.Folder,ep.Hash);
+                            await directSubmission.WaitAsync(token);
+                            try{
+                                Check();
+                                // Pause waits for this receipt. Once accepted, record the job
+                                // even if the dialog closed, but never auto-play after close.
+                                await client.Add(data,job.Folder,ep.Hash);
+                            }finally{directSubmission.Release();}
                         }
                         state.Jobs.Add(ep.Key,job);
                         state.Choices.Remove(ep.Key);state.Pending.Remove(ep.Key);state.Wait.Remove(ep.Key);state.Save();
