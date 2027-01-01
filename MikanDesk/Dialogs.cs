@@ -414,7 +414,8 @@ partial class Desk{
             summary.Text=$"共 {eps.Count} 项  ·  可播放 {done}  ·  边下边看 {streamable}"+(sub==null?"":$"  ·  可下载 {available}");
             if(sub!=null){
                 Progress();
-                pickEpisodes.Enabled=!searching&&!opening&&!PausedQueue&&available>0;
+                if(DirectStore.All.GetValueOrDefault(sub.Id)==sub)
+                    pickEpisodes.Enabled=!searching&&!opening&&!PausedQueue&&available>0;
             }
             if(!opening&&current.Key!="")hint.Text=Hint(current,Option(current));
         }
