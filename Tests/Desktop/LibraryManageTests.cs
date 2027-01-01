@@ -6,6 +6,7 @@ partial class Desk {
     // batch management turns the same cards into a multi-select surface whose
     // unsubscribe action only removes the chosen direct subscriptions.
     internal void ExerciseLibraryBatchManage(){
+        CheckDetachedPoster();
         string root=Host.Root;
         string dirA=Path.Combine(root,"管理甲"),dirB=Path.Combine(root,"管理乙"),dirLocal=Path.Combine(root,"本地视频甲");
         string hashA=new('a',40),hashB=new('b',40),hashM=new('e',40),hashL=new('f',40);
