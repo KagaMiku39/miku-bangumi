@@ -112,6 +112,7 @@ partial class Desk {
         var sub=new DirectSubscription{Id=id,Title=name};
         DirectStore.All[id]=sub;
         var release=new DirectRelease("测试",name,hash,"","magnet:?xt=urn:btih:"+hash,1,350,400000000,5);
+        desk.DetailDates=(_,_)=>Task.FromResult(new List<Broadcast>());
         desk.DetailSearch=(_,_)=>Task.FromResult(new SearchResult([release],""));
         string played="";
         desk.PreviewPlayback=url=>played=url;
@@ -142,6 +143,7 @@ partial class Desk {
         desk.jobs.Items.Cast<ListViewItem>().Single(i=>i.Name==hash).Selected=true;
         StreamPump(desk.Act("leave"));
         DesktopTests.Check(!qb.Seq&&!qb.First&&qb.Adds==1,"REQ-084 playback exit restores flags");
+        desk.CheckDetailRace(sub,hash,qb);
         DirectStore.All.Remove(id);
     }
 }

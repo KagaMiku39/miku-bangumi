@@ -189,6 +189,7 @@ partial class Desk{
         BeginInvoke((Action)(()=>{_=ApplySelection(eps,keys,rules);}));
     }
     void Playback(List<Episode> eps,DirectSubscription? sub=null){
+        if(eps.Count==0&&sub==null){status.Text="暂无可选剧集";return;}
         var first=eps.FirstOrDefault()??new Episode("",sub!.Id,sub.Title,0,"","",null,null);using var f=Dialog("选集播放",745,479);
         var items=eps.ToList();
         foreach(var ep in eps){
@@ -278,7 +279,7 @@ partial class Desk{
             if(PausedQueue)return new("已暂停","请先继续全部，再点集下载。");
             return new("可下载",playerReady?$"点击下载并边看 · {prefs.Player}":"点击仅下载 · 边看请在设置 → 常规选 PotPlayer 或 VLC",true);
         }
-        async Task Lookup(int? playNumber=null){
+        async Task Lookup(Episode? requested=null){
             if(searching||opening||sub==null||token.IsCancellationRequested)return;
             searching=true;started=DateTime.UtcNow;Progress();
             try{
@@ -299,12 +300,13 @@ partial class Desk{
                         b.Tag is Episode item&&item.Key==playing.Key&&item.Hash==playing.Hash&&item.Job?.MainVideo==playing.Job?.MainVideo);
                 }finally{grid.ResumeLayout();}
                 schedule!.Text=catalogue.Schedule();
-                var picked=eps.FirstOrDefault(e=>e.Number==playNumber&&e.Job?.ExtraLabel==null);
+                var picked=requested==null?null:eps.FirstOrDefault(e=>requested.Number>0?
+                    e.Number==requested.Number&&e.Job?.ExtraLabel==null:e.Key==requested.Key);
                 Describe(picked??eps.FirstOrDefault(e=>e.Key==current.Key)??eps.FirstOrDefault()??first);
                 string outcome=error!=""?"查询异常 · "+error:eps.Count==0?"等待新集 · 暂无资料或片源":
-                    playNumber!=null&&(picked==null||catalogue.Missing.ContainsKey(picked.Key))?"暂无可用片源":"已同步 · "+eps.Count+" 项";
+                    requested!=null&&(picked==null||catalogue.Missing.ContainsKey(picked.Key))?"暂无可用片源":"已同步 · "+eps.Count+" 项";
                 notice!.Text=$"{DateTime.Now:HH:mm:ss}  "+outcome;
-                if(picked!=null&&!catalogue.Missing.ContainsKey(picked.Key)&&Option(picked).Allowed){
+                if(picked!=null&&!catalogue.Missing.ContainsKey(picked.Key)){
                     searching=false;
                     grid.Controls.OfType<SoftButton>().First(b=>ReferenceEquals(b.Tag,picked)).PerformClick();
                 }
@@ -326,7 +328,7 @@ partial class Desk{
                 if(ep.Job==null&&catalogue!=null){
                     if(!Option(ep).Allowed&&!catalogue.Missing.ContainsKey(ep.Key))return;
                     if(searching){hint.Text="正在查找片源，请稍候";return;}
-                    if(catalogue.Missing.ContainsKey(ep.Key)){await Lookup(ep.Number>0?ep.Number:null);return;}
+                    if(catalogue.Missing.ContainsKey(ep.Key)){await Lookup(ep);return;}
                 }else if(!Option(ep).Allowed&&!(sub!=null&&Option(ep).Label is "等元数据" or "待载入"))return;
                 failures.Remove(ep);
                 opening=true;Progress();
