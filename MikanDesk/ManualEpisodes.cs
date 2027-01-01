@@ -95,15 +95,17 @@ partial class Desk {
     List<DirectRelease> FollowChoices(DirectSubscription sub,List<DirectRelease> rows){
         bool latest=prefs.LatestOnly.Contains(sub.Id);
         int newest=rows.Select(r=>r.Episode).DefaultIfEmpty().Max();
-        int known=state.Jobs.Values.Where(j=>j.Key==sub.Id+"-"+j.Episode).Select(j=>j.Episode).DefaultIfEmpty().Max();
+        int known=state.Jobs.Values.Where(j=>j.Key==sub.Id+"-"+j.Episode||j.Key==EditionKey(sub.Id+"-"+j.Episode)).Select(j=>j.Episode).DefaultIfEmpty().Max();
         // A partial index cannot turn an older release into the newest episode.
         if(latest&&newest<Math.Max(known,sub.RestoreEpisodes.Keys.DefaultIfEmpty().Max()))return [];
         bool Reserved(int ep)=>SyncReserved(sub.Id,ep)||
             ep==sub.Baseline&&known>ep&&!sub.RestoreEpisodes.ContainsKey(ep);
-        var chosen=SyncChoices(sub,rows,g=>FollowRelease(sub,g),latest,Reserved);
-        chosen.RemoveAll(r=>r.Source=="NYAA"&&r.Seeders<=0||r.ExtraLabel!=null||
-            sub.RestoreEpisodes.ContainsKey(r.Episode)&&(DirectSwitchPolicy.Used(state,tasks.Values,r.Hash)||state.EditionBackups.ContainsKey(r.Hash)));
-        return chosen;
+        var usable=rows.Where(r=>r.ExtraLabel==null&&(r.Source!="NYAA"||r.Seeders>0)&&
+            (!sub.RestoreEpisodes.ContainsKey(r.Episode)||!DirectSwitchPolicy.Used(state,tasks.Values,r.Hash)&&
+                !state.EditionBackups.ContainsKey(r.Hash))).ToList();
+        var chosen=SyncChoices(sub,usable,g=>FollowRelease(sub,g),latest,Reserved);
+        if(latest)chosen.RemoveAll(r=>r.Episode!=newest);
+        return SyncOrder(chosen,rows);
     }
     // One-off, user-requested repair for the followed show whose first episode
     // is missing. Only this subscription is opted in; no other show or older
@@ -137,7 +139,8 @@ partial class Desk {
         var beforeSync=skipRemoved?state.Jobs.Keys.ToHashSet():null;
         if(skipRemoved)status.Text="正在重新同步…";
         if(skipRemoved){manualSync=true;directFailed=false;Stats();}else UpdateDownloadControls();
-        bool restoring=skipRemoved&&ids.Any(id=>DirectStore.All.GetValueOrDefault(id)?.RestoreEpisodes.Count>0);
+        var restoring=skipRemoved?ids.Distinct().SelectMany(id=>DirectStore.All.TryGetValue(id,out var sub)
+            ?sub.RestoreEpisodes.Keys.Select(n=>id+"-"+n):Enumerable.Empty<string>()).Where(k=>!state.Jobs.ContainsKey(k)).ToHashSet():null;
         int added=0,failed=0,skipped=0,unavailable=0;
         var newHeads=new List<string>();
         var upgrades=new List<(DirectSubscription,List<DirectRelease>)>();
@@ -231,7 +234,7 @@ partial class Desk {
             }
             if(single==null)DirectStore.Save();
             if(added>0){
-                status.Text=(restoring?$"已重新加入 {added} 集":$"已添加 {added} 集")+(Paused?" · 等待继续下载":"")+(failed>0?$" · {failed} 部失败":"")+(unavailable>0?$" · {unavailable} 部暂无资源":"");
+                status.Text=(restoring?.Count(state.Jobs.ContainsKey)==added?$"已重新加入 {added} 集":$"已添加 {added} 集")+(Paused?" · 等待继续下载":"")+(failed>0?$" · {failed} 部失败":"")+(unavailable>0?$" · {unavailable} 部暂无资源":"");
                 if(gapNote.Length>0)status.Text+=" · "+gapNote;
                 try{tasks=(await client.List()).ToDictionary(t=>t.hash);}catch(Exception ex){Sync.Note("等待下载器更新 · "+Sync.Explain(ex));}
             }else status.Text=failed>0?$"{failed} 部未添加 · "+(ids.Length==1?note:"请稍后重试"):unavailable>0?(ids.Length==1?note:$"{unavailable} 部暂无可下载的剧集"):skipped==ids.Length&&skipRemoved?"追番已是最新":note.Length>0?note:"没有可添加的剧集";

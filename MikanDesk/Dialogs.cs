@@ -293,6 +293,8 @@ partial class Desk{
                 bool followed=DirectStore.All.GetValueOrDefault(sub.Id)==sub;
                 if(resync)RefreshReleaseSources(sub);
                 var error=await LoadCatalogue(sub,catalogue!,token);
+                while(opening)await Task.Delay(100,token);
+                token.ThrowIfCancellationRequested();
                 string? result=null;
                 if(resync&&followed){
                     if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)result="追番已取消";
@@ -300,12 +302,13 @@ partial class Desk{
                     else if(catalogue!.DatesError!="")result="播出资料查询失败 · 请重试";
                     else if(directWorking||busy||working||directPlanning||switchRunning)result="任务处理中 · 请稍后重试";
                     else{
+                        var recovery=sub.RestoreEpisodes.Keys.Select(n=>sub.Id+"-"+n).Where(k=>!state.Jobs.ContainsKey(k)).ToArray();
                         int count=state.Jobs.Values.Count(j=>IdOf(j.Key)==sub.Id);
                         var sources=catalogue!.AiredSources();
                         await DownloadDirectAvailable([sub.Id],false,skipRemoved:true,prepared:new(sources,catalogue.SourceError));
                         token.ThrowIfCancellationRequested();
                         int added=state.Jobs.Values.Count(j=>IdOf(j.Key)==sub.Id)-count;
-                        result=added>0?$"已重新加入 {added} 集"+(sub.LastError==""?"":" · 部分失败，请重试"):
+                        result=added>0?(recovery.Count(state.Jobs.ContainsKey)==added?$"已重新加入 {added} 集":$"已添加 {added} 集")+(sub.LastError==""?"":" · 部分失败，请重试"):
                             sub.LastError!=""?"同步失败 · 请重试":sources.Count==0?"等待新集 · 暂无可用的已播集":status.Text;
                     }
                 }
@@ -416,7 +419,7 @@ partial class Desk{
             if(sub!=null){
                 Progress();
                 if(DirectStore.All.GetValueOrDefault(sub.Id)==sub)
-                    pickEpisodes.Enabled=!searching&&!opening&&!PausedQueue&&available>0;
+                    pickEpisodes.Enabled=!searching&&!opening&&!PausedQueue&&(available>0||sub.Dismissed.Any(n=>n>sub.Baseline));
             }
             if(!opening&&current.Key!="")hint.Text=Hint(current,Option(current));
         }

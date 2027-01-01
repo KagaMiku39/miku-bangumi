@@ -241,7 +241,7 @@ partial class Desk {
         var gaps=new HashSet<int>();
         for(int ep=sub.Baseline+1;ep<last;ep++){
             string key=sub.Id+"-"+ep;
-            if(!sub.Dismissed.Contains(ep)&&!state.Jobs.ContainsKey(key)&&!state.Jobs.ContainsKey(EditionKey(key))&&
+            if(!sub.Dismissed.Contains(ep)&&!SyncReserved(sub.Id,ep)&&
                 !state.DirectAddIntents.ContainsKey(key))gaps.Add(ep);
         }
         foreach(int ep in sub.RestoreEpisodes.Keys)
@@ -348,7 +348,7 @@ partial class Desk {
                         if(repairFirst&&state.Jobs.ContainsKey(sub.Id+"-1"))sub.Dismissed.Add(1);
                         var first=FirstEpisodeChoice(rows,sub,BestDirectRelease,
                             ep=>state.Jobs.ContainsKey(sub.Id+"-"+ep),repairFirst);
-                        if(first!=null&&(first.Source!="NYAA"||first.Seeders>0)&&!SyncReserved(sub.Id,1)&&chosen.All(r=>r.Episode!=1))chosen.Add(first);
+                        if(first!=null&&!sub.Dismissed.Contains(1)&&(first.Source!="NYAA"||first.Seeders>0)&&!SyncReserved(sub.Id,1)&&chosen.All(r=>r.Episode!=1))chosen.Add(first);
                         bool added=false;
                         if(chosen.Count>0&&!state.DownloadsPaused&&!state.Blocked.Contains(sub.Id)){
                             await ConnectForQueue();

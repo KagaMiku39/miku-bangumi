@@ -69,6 +69,10 @@ partial class Desk {
             SyncNow(f).PerformClick();
             Check(calls==2&&Says(f,"等待新集"),"immediate single-show lookup bypasses cooldown");
             Shot(f,"waiting");
+            sub.Dismissed.Add(5);
+            SyncNow(f).PerformClick();
+            Check(f.Controls.OfType<SoftButton>().Single(b=>b.Text=="选集下载").Enabled,"REQ-086 legacy manual picker reachable without visible sources");
+            sub.Dismissed.Remove(5);
             DetailDates=(_,_)=>Task.FromResult(dates);
             SyncNow(f).PerformClick();
             Check(Buttons(f).Length==5&&Buttons(f)[0].EpisodeStatus=="已播无源","no inferred gaps");

@@ -160,6 +160,18 @@ partial class Desk{
         DesktopTests.Check(FollowChoices(sub,[Row(16)]).Count==0,"REQ-086 partial index never walks backward on latest-only");
         prefs.LatestOnly.Remove(id);
         DesktopTests.Check(FollowChoices(sub,[Row(17) with{Source="NYAA",Seeders=0}]).Count==0,"REQ-086 zero-seed recovery stays pending");
+        string alternate=Hash(117);
+        state.EditionBackups[Hash(17)]=removed;
+        DesktopTests.Check(FollowChoices(sub,[Row(17),Row(17) with{Hash=alternate}]).Single().Hash==alternate,"REQ-086 reserved original hash allows usable fallback");
+        state.EditionBackups.Remove(Hash(17));
+        string edition=EditionKey(Key(20));
+        state.Jobs[edition]=removed with{Key=edition,Episode=20};
+        prefs.LatestOnly.Add(id);
+        DesktopTests.Check(FollowChoices(sub,[Row(19)]).Count==0&&!FollowGaps(sub).Contains(15),"REQ-086 edition prevents walking backwards");
+        prefs.LatestOnly.Remove(id);
+        state.Jobs[Key(21)]=removed with{Key=Key(21),Episode=21};
+        DesktopTests.Check(!FollowGaps(sub).Contains(15),"REQ-086 detached external is not a search gap");
+        state.Jobs.Remove(edition);state.Jobs.Remove(Key(21));
         DirectStore.All.Remove(id);DirectStore.Save();
         int calls=0;
         LookupEpisodes=(_,_,_)=>{calls++;return Task.FromResult(new SearchResult([Row(16)],""));};
