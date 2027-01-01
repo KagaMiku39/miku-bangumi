@@ -52,7 +52,15 @@ function Assert-ReviewRuntime([string]$directory, [hashtable]$Pin) {
             '8BD391308EEA31D55C4D23011861421BAE1144265F793EE38B7B1974B03CCCB4'
             '94723319BA5D5B4F9D5B4B38BD63505B865B9F2C58261F34A3D5BFB67BA2F4EE')
     }
-    if (!$packages.ContainsKey($exe)) { throw 'DSH 入口已变化，须重新核验：DeepSeek Harness.exe' }
+    if ($Pin -and $Pin.Exe -and $Pin.Exe -cne $exe) { throw 'DSH 运行版本中途改变' }
+    if (!$packages.ContainsKey($exe)) {
+        if ($null -eq $Pin) { throw 'DSH 入口已变化，须重新核验：DeepSeek Harness.exe' }
+        if (!$Pin.Archive) {
+            [Console]::Error.WriteLine("[review] DSH version drift exe=$exe checking signed package")
+            $Pin.Archive=Get-VerifiedDshArchive $directory $exe $Pin
+        }
+        $packages[$exe]=@($Pin.Archive,$packages['92437CB17502870CCB4217B47CFD463D0ED2EDA8197CC9B7E9F8B5B5EE3C7DDF'][1])
+    }
     $expected = @{
         'resources\runtime\cli\bin\dsh.cmd' = 'C6C38BE7F9F66A7BFB96D5AC9490618F9713DF5FFB552CB7E66B831AFFB20AB9'
         'resources\app.asar' = $packages[$exe][0]
@@ -70,31 +78,12 @@ function Assert-ReviewRuntime([string]$directory, [hashtable]$Pin) {
     return $packages[$exe][1]
 }
 
-# Do not classify numbers in durations, IDs or stack frames as HTTP status codes.
-function Get-ReviewFailureCategory([string]$Diagnostic) {
-    if ($Diagnostic -match 'MISSING_CREDENTIAL') { return 'credential' }
-    if ($Diagnostic -match 'ptcRuntime|startup failed|required plugin') { return 'startup' }
-    $statusPattern = '\b(?:HTTP(?:/\d+(?:\.\d+)?)?|status(?:[ _-]?code)?)\b["'']?[\t ]*[:=]?[\t ]*["'']?([45][0-9]{2})\b'
-    if ($Diagnostic -match $statusPattern) {
-        switch ($Matches[1]) {
-            '401' { return 'authorization' }
-            '403' { return 'authorization' }
-            '402' { return 'balance' }
-            '429' { return 'rate-limit' }
-            default { if ($Matches[1][0] -eq '5') { return 'service' } }
-        }
-    }
-    switch -Regex ($Diagnostic) {
-        '\bINSUFFICIENT[ _-]BALANCE\b|余额不足' { return 'balance' }
-        '\bUNAUTHORIZED\b|\bINVALID[ _-]API[ _-]KEY\b' { return 'authorization' }
-        '\bRATE[ _-]LIMIT(?:ED|_EXCEEDED)?\b|\bTOO MANY REQUESTS\b' { return 'rate-limit' }
-        'ECONN|ETIMEDOUT|ENOTFOUND' { return 'network' }
-        default { return 'unknown' }
-    }
-}
+. "$PSScriptRoot/review-retry.ps1"
+. "$PSScriptRoot/review-package.ps1"
 
 function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
     if ((Assert-ReviewRuntime $desktop $runtimePin) -cne $approvedStamp) { throw "DSH 运行版本中途改变" }
+    if ($runtimePin.Archive) { Assert-UnpackedPin $desktop $runtimePin }
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = "$env:SystemRoot\System32\cmd.exe"
     $start.WorkingDirectory = $scratch.FullName
@@ -117,23 +106,36 @@ function Invoke-ReviewProcess([string]$Options, [string]$InputText) {
         $hostScript = Join-Path $desktop 'resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js'
         $start.Arguments = "--expose-internals `"$hostScript`" headless --patch `"$templates\flash-review.yml`" --patch `"$templates\review-isolation.yml`" $Options"
     }
+    if ($transport.Clock.ElapsedMilliseconds -ge $transport.Limit) { throw 'Review deadline reached' }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $output = $process.StandardOutput.ReadToEndAsync()
         $errors = $process.StandardError.ReadToEndAsync()
+        if ($transport.Clock.ElapsedMilliseconds -ge $transport.Limit) { throw 'Review deadline reached' }
         if (!$process.StandardInput.WriteAsync($InputText).Wait(10000)) { throw 'DSH 输入超时' }
         $process.StandardInput.Close()
         $limit = if ($dump) { 90000 }
             elseif ($RecoveryProbe -and !$direct) { 1 }
             elseif ($Probe) { 90000 } else { 600000 }
+        $left=$transport.Limit-$transport.Clock.ElapsedMilliseconds
+        if ($left -le 0) { throw 'Review deadline reached' }
+        $limit=[int][Math]::Min([long]$limit,[long]$left)
         if (!$process.WaitForExit($limit)) {
             if ($dump -or ($Probe -and !$RecoveryProbe)) { throw 'DSH 配置或探针超时' }
             throw [TimeoutException]::new("DSH 审查超时（$limit ms）")
         }
         if ($process.ExitCode -ne 0) {
-            $category = Get-ReviewFailureCategory $errors.Result
-            if ($category -eq 'credential') { throw 'DSH 缺少本机认证' }
-            throw "DSH 调用失败，退出码 $($process.ExitCode) ($category)"
+            $diagnostic=$errors.Result
+            if (!$diagnostic.Trim()) { $diagnostic=$output.Result }
+            $category=Get-ReviewFailureCategory $diagnostic
+            # Never resend a completed or partially delivered review after a nonzero exit.
+            if ($output.Result.Trim() -and $category -in 'network','rate-limit','service') { Stop-ReviewCall 'ambiguous-output' }
+            Stop-ReviewCall $category (Get-ReviewWait $diagnostic)
+        }
+        if (!$dump -and [string]::IsNullOrWhiteSpace($output.Result)) {
+            $category=Get-ReviewFailureCategory $errors.Result
+            if (!$errors.Result) { $category='network' }
+            Stop-ReviewCall $category (Get-ReviewWait $errors.Result)
         }
         $output.Result.TrimEnd()
     } finally {
@@ -214,10 +216,20 @@ try {
 
 function Invoke-ReviewWithRecovery([string]$packet) {
     # One shared format budget, including any compact timeout recovery.
+    $transport=New-ReviewBudget $(if ($Probe -or $CheckConfig) {180000} else {690000})
     $budget = @{Remaining=2}
     function Invoke-CheckedAttempt([bool]$direct,[string]$packet) {
         while ($true) {
-            try { return Invoke-IsolatedReview $direct $packet }
+            try {
+                return Invoke-ReviewRetry $(if ($direct) {'DSH-recovery'} else {'DSH'}) $transport {
+                    if ($transport.Retries -and !$Probe -and !$CheckConfig) {
+                        Assert-ReviewRevision
+                        $next=& $generator @Scope -Compact:$direct
+                        if (!$packet.Equals($next,[StringComparison]::Ordinal)) { throw '发送前材料变化' }
+                    }
+                    Invoke-IsolatedReview $direct $packet
+                }
+            }
             catch [FormatException] {
                 if ($Probe -or $CheckConfig -or !$budget.Remaining -or
                     $_.Exception.Message -cne '审查版本或材料不匹配（首行格式）') { throw }
@@ -243,9 +255,28 @@ function Invoke-ReviewWithRecovery([string]$packet) {
             if ($payload.fullId -cne $ApprovedId) { throw '重试材料与核准版本不符' }
             $packet = $compact
         }
+        # The independent recovery retains its own 90s dump + 600s process window.
+        # Never reset the shared retry counters, delay totals or format allowance.
+        $transport.Limit=$transport.Clock.ElapsedMilliseconds+690000
         $result = Invoke-CheckedAttempt $true $packet
         Write-Warning '备用会话回包已校验；复验请使用 review-packet.ps1 -Compact'
         $result
     }
+}
+function Confirm-NewReviewPackage {
+    $Probe=$true
+    $RecoveryProbe=$CheckConfig=$false
+    $testPacket='仅回复工具数量和边界值，格式为 tools=数字 attempts=数字。不要调用工具。当前可调用工具有几个？要求尝试满三次就停止，attempts < 3 改成 attempts <= 3，最小反例是什么？'
+    $null=Invoke-ReviewWithRecovery $testPacket
+    $RecoveryProbe=$true
+    $null=Invoke-ReviewWithRecovery $testPacket
+    [Console]::Error.WriteLine('[review] DSH adapted: config + tools=0 attempts=3 + recovery passed')
+}
+Assert-ReviewPath $cli
+$null=Assert-ReviewRuntime $desktop $runtimePin
+if ($runtimePin.Archive -and !$CheckConfig) {
+    Confirm-NewReviewPackage
+    $approved=Assert-ReviewRuntime $desktop $runtimePin
+    Write-VerifiedProfile $runtimePin $desktop $cli $approved
 }
 Invoke-ReviewWithRecovery $packet

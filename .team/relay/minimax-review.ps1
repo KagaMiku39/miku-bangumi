@@ -1,13 +1,13 @@
-#requires -Version 7.0
+#requires -Version 7.3
 <#
 .SYNOPSIS
-  用本机 MiniMax 官方 API Key 调用 MiniMax-M4 做 UI 设计/视觉审查（官方 API 兜底入口；正式 UI 审查优先 M Plan/Go Plan 订阅额度，仅其额度不足或不可用时使用本脚本）。
+  优先通过官方 CLI 使用 M Plan/Go Plan，订阅不可用或已耗尽时使用官方 API。
 
 .DESCRIPTION
   从 %USERPROFILE%\.minimax\config.yaml 的 custom provider（baseURL 为
   https://api.minimax.cn/anthropic）读取 API Key，在内存中调用 Anthropic 兼容的
   /v1/messages，绝不打印、保存或提交 Key。仅传调用者显式提供的提示词和脱敏截图；
-  不读取仓库、账号、订阅或日志。模型固定为 MiniMax-M4，不提供替代模型开关。
+  不传仓库内容或配置。模型固定为 MiniMax-M4。
 
 .EXAMPLE
   pwsh -NoProfile -File .team/relay/minimax-review.ps1 -Probe
@@ -16,7 +16,7 @@
   pwsh -NoProfile -File .team/relay/minimax-review.ps1 `
     -Prompt "对比管理页与普通页的工具条层级、对齐、裁剪与操作语义…" `
     -ImagePath ".dsh/req046-final-normal.png,.dsh/req046-final-manage-light.png" `
-    -MaxTokens 12000 | Tee-Object .dsh/minimax-review.log
+    | Tee-Object .dsh/minimax-review.log
 #>
 param(
     [string]$Prompt,
@@ -24,9 +24,10 @@ param(
     [int]$MaxTokens = 12000,
     [switch]$Probe,
     [switch]$Json,
+    [string]$PlanQuotaEvidence,
     [ValidateSet('low','medium','high','max')][string]$Effort = 'high',
     [string]$ConfigPath = (Join-Path $env:USERPROFILE '.minimax\config.yaml'),
-    [int]$TimeoutSeconds = 600
+    [ValidateRange(1,600)][int]$TimeoutSeconds = 600
 )
 $ErrorActionPreference = 'Stop'
 $ImagePath = @($ImagePath | ForEach-Object { $_ -split '[,;]' } | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -gt 0 })
@@ -42,6 +43,65 @@ if ($Probe) {
     if (-not $PSBoundParameters.ContainsKey('Effort')) { $Effort = 'low' }
 }
 if ([string]::IsNullOrWhiteSpace($Prompt)) { Fail '缺少 -Prompt（或使用 -Probe 做连通性检查）。' }
+. "$PSScriptRoot/review-retry.ps1"
+. "$PSScriptRoot/review-package.ps1"
+. "$PSScriptRoot/review-mcode.ps1"
+. "$PSScriptRoot/review-plan.ps1"
+if ($ImagePath.Count -gt 4) { Fail '一次最多 4 张图' }
+$files=[ordered]@{}
+$mediaTypes = @{ '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.webp' = 'image/webp'; '.gif' = 'image/gif' }
+$blocks = [System.Collections.Generic.List[object]]::new()
+$blocks.Add([ordered]@{ type = 'text'; text = $Prompt })
+$imageLabels = [System.Collections.Generic.List[string]]::new()
+foreach ($path in $ImagePath) {
+    if ([string]::IsNullOrWhiteSpace($path)) { continue }
+    $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path)
+    if (-not (Test-Path -LiteralPath $resolved -PathType Leaf)) { Fail "截图不存在：$path" }
+    $ext = [IO.Path]::GetExtension($resolved).ToLowerInvariant()
+    if (-not $mediaTypes.ContainsKey($ext)) { Fail "不支持的图片类型：$path（仅 png/jpg/jpeg/webp/gif）。" }
+    $info = Get-Item -LiteralPath $resolved
+    if ($info.Length -gt 10485760) { Fail "图片超过 10 MiB 内联上限：$path（$($info.Length) B）；请缩小或裁切。" }
+    $bytes=[IO.File]::ReadAllBytes($resolved)
+    $files[$resolved]=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+    $data = [Convert]::ToBase64String($bytes)
+    $blocks.Add([ordered]@{ type = 'image'; source = [ordered]@{ type = 'base64'; media_type = $mediaTypes[$ext]; data = $data } })
+    $imageLabels.Add($info.Name)
+}
+
+$desktopVersion=Test-MiniDesktop
+$runtime=Get-ReviewMCode
+$defaultConfig=Join-Path ([Environment]::GetFolderPath('UserProfile')) '.minimax/config.yaml'
+if (Test-Path -LiteralPath $defaultConfig) {
+    $runtime.ConfigPath=$defaultConfig
+    $runtime.ConfigHash=(Get-FileHash -LiteralPath $defaultConfig).Hash
+}
+$exhausted=$false
+if ($PlanQuotaEvidence) {
+    $receipt=(Resolve-Path -LiteralPath $PlanQuotaEvidence).Path
+    Assert-ReviewPath $receipt
+    if ((Get-Item -LiteralPath $receipt).Length -gt 65536 -or
+        (Get-Item -LiteralPath $receipt).LastWriteTimeUtc -lt [datetime]::UtcNow.AddHours(-1) -or
+        (Get-Content -LiteralPath $receipt -Raw) -notmatch '(?i)quota exceeded|subscription exhausted|订阅额度不足') {
+        Fail '订阅配额证据无效'
+    }
+    [Console]::Error.WriteLine("[review] quota evidence sha256=$((Get-FileHash -LiteralPath $receipt).Hash)")
+    $exhausted=$true
+}
+$channel=Get-M4Channel $runtime ($files.Count -gt 0) $exhausted
+if ($channel -cne 'official-api') {
+    if ($PSBoundParameters.ContainsKey('MaxTokens')) { Fail '订阅 CLI 不支持显式 MaxTokens，未发送。' }
+    if (!$Probe -and ($runtime.Version -cne '0.9.3' -or $desktopVersion -notin 'unavailable','3.1.30.266')) {
+        $ok=Invoke-M4Plan $runtime $channel '只回复两个字母：OK' @{} 'low' 90
+        if ($ok -cne 'OK') { Fail 'M4 version probe mismatch' }
+    }
+    $stats=New-ReviewBudget (1000L*$TimeoutSeconds)
+    $text=Invoke-M4Plan $runtime $channel $Prompt $files $Effort $TimeoutSeconds $stats
+    if ($Probe -and $text -cne 'OK') { Fail 'M4 probe mismatch' }
+    $meta=@{model='MiniMax-M4';channel='MPlan/GoPlan';effort=$Effort;images=@($imageLabels);usage='unavailable';attempts=$stats.Attempt;retries=$stats.Retries}
+    if ($Json) { @{meta=$meta;text=$text}|ConvertTo-Json -Depth 5 -Compress }
+    else { $text; "[minimax-review] channel=MPlan/GoPlan model=MiniMax-M4 effort=$Effort images=$($files.Count) usage=unavailable" }
+    return
+}
 if (-not (Test-Path -LiteralPath $ConfigPath)) { Fail "找不到 MiniMax 配置：$ConfigPath；本脚本是官方 API 兜底入口，需要本机官方 API Key。请优先通过官方 MiniMax Code 客户端/CLI 使用 M Plan/Go Plan 额度；只有额度不足或不可用时才需本脚本。" }
 if ($ImagePath.Count -gt 4) { Fail '一次最多传 4 张截图（与本地能力配置 max_attachments_count=4 一致）；请分开审查。' }
 
@@ -72,23 +132,6 @@ if (-not $keyMatch.Success) { Fail '官方 MiniMax provider 的 options 块内�
 $apiKey = $keyMatch.Groups['key'].Value.Trim()
 if ($apiKey.Length -lt 20 -or -not $apiKey.StartsWith('sk-')) { Fail '读到的 apiKey 形似空值或占位符（不是官方 sk- 开头的 Key）；本脚本不会改用 M Plan/Go Plan 或读取客户端订阅令牌，请先确保 M Plan/Go Plan 不可用/额度不足后再配置官方 API Key；不要打印密钥。' }
 
-$mediaTypes = @{ '.png' = 'image/png'; '.jpg' = 'image/jpeg'; '.jpeg' = 'image/jpeg'; '.webp' = 'image/webp'; '.gif' = 'image/gif' }
-$blocks = [System.Collections.Generic.List[object]]::new()
-$blocks.Add([ordered]@{ type = 'text'; text = $Prompt })
-$imageLabels = [System.Collections.Generic.List[string]]::new()
-foreach ($path in $ImagePath) {
-    if ([string]::IsNullOrWhiteSpace($path)) { continue }
-    $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path)
-    if (-not (Test-Path -LiteralPath $resolved -PathType Leaf)) { Fail "截图不存在：$path" }
-    $ext = [IO.Path]::GetExtension($resolved).ToLowerInvariant()
-    if (-not $mediaTypes.ContainsKey($ext)) { Fail "不支持的图片类型：$path（仅 png/jpg/jpeg/webp/gif）。" }
-    $info = Get-Item -LiteralPath $resolved
-    if ($info.Length -gt 10485760) { Fail "图片超过 10 MiB 内联上限：$path（$($info.Length) B）；请缩小或裁切。" }
-    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($resolved))
-    $blocks.Add([ordered]@{ type = 'image'; source = [ordered]@{ type = 'base64'; media_type = $mediaTypes[$ext]; data = $data } })
-    $imageLabels.Add($info.Name)
-}
-
 $body = [ordered]@{
     model      = 'MiniMax-M4'
     max_tokens = $MaxTokens
@@ -108,15 +151,20 @@ $headers = @{
 }
 $uri = "$($base.TrimEnd('/'))/v1/messages"
 $startedAt = [DateTime]::UtcNow
-try {
-    $response = Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec $TimeoutSeconds
-} catch {
-    $status = $_.Exception.Response.StatusCode.value__
-    $detail = $_.ErrorDetails.Message
-    if ([string]::IsNullOrWhiteSpace($detail)) { $detail = $_.Exception.Message }
-    # 错误文本不得带回 Key（正常 API 错误不会回显，这里再做一层保证）。
-    $detail = $detail.Replace($apiKey, '***')
-    Fail "调用失败（HTTP $status）：$($detail.Substring(0, [Math]::Min(800, $detail.Length)))" 2
+if (!$Probe -and ($runtime.Version -cne '0.9.3' -or $desktopVersion -notin 'unavailable','3.1.30.266')) {
+    $probeBody=@{model='MiniMax-M4';max_tokens=1024;thinking=@{type='adaptive'};output_config=@{effort='low'};messages=@(@{role='user';content='只回复两个字母：OK'})}|ConvertTo-Json -Depth 6 -Compress
+    try { $test=Invoke-M4Api $uri $headers ([Text.Encoding]::UTF8.GetBytes($probeBody)) 90 }
+    catch {
+        if ($_.Exception.Data['ReviewFailure'] -eq 'empty-text') { Fail 'empty-text' 3 }
+        throw
+    }
+    if (($test.content|Where-Object type -eq 'text').text.Trim() -cne 'OK') { Fail 'M4 probe mismatch' }
+}
+$stats=New-ReviewBudget (1000L*$TimeoutSeconds)
+try { $response=Invoke-M4Api $uri $headers ([Text.Encoding]::UTF8.GetBytes($body)) $TimeoutSeconds $stats }
+catch {
+    if ($_.Exception.Data['ReviewFailure'] -eq 'empty-text') { Fail 'empty-text' 3 }
+    throw
 }
 $durationMs = [int]([DateTime]::UtcNow - $startedAt).TotalMilliseconds
 
@@ -124,6 +172,8 @@ $text = (($response.content | Where-Object { $_.type -eq 'text' } | ForEach-Obje
 $thinking = (($response.content | Where-Object { $_.type -eq 'thinking' } | ForEach-Object { $_.thinking }) -join "`n")
 $usage = $response.usage
 $meta = [ordered]@{
+    attempts         = $stats.Attempt
+    retries          = $stats.Retries
     model            = $response.model
     stop_reason      = $response.stop_reason
     input_tokens     = $usage.input_tokens
@@ -131,7 +181,7 @@ $meta = [ordered]@{
     cache_read_input_tokens = $usage.cache_read_input_tokens
     cache_creation_input_tokens = $usage.cache_creation_input_tokens
     endpoint         = 'https://api.minimax.cn/anthropic/v1/messages'
-    config           = $ConfigPath
+    channel          = 'official-api'
     images           = @($imageLabels)
     thinking_chars   = $thinking.Length
     effort           = $Effort
