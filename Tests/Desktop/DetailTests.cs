@@ -97,6 +97,7 @@ partial class Desk {
         Inspect(f=>Check(!request.IsCancellationRequested&&Buttons(f).Length==1,"cached job visible before request completes"));
         Check(request.IsCancellationRequested&&!pickingPlayback,"close cancels, picker released");
         DirectStore.All.Remove(id);
+        CheckCandidateReceipt(qb);
     }
 
     internal static void CheckDetailStream(){
