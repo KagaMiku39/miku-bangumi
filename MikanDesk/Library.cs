@@ -475,8 +475,7 @@ partial class Desk{
                 shelf.Controls.Add(p);shelf.Controls.SetChildIndex(p,at);
                 void OpenPoster(){
                     if(IsFolderCard(id))BrowseLocal(id,name);
-                    else if(Episodes().Any(ep=>ep.Id==id))OpenSelection(true,singleId:id);
-                    else status.Text="等待新集 · 右键可选集下载";
+                    else OpenDetails(id,name);
                 }
                 p.MouseClick+=(_,e)=>{
                     if(e.Button!=MouseButtons.Left)return;
