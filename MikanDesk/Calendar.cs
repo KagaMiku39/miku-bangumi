@@ -18,7 +18,8 @@ static class Seasons {
                 string title=Take(link.Value,@"\btitle=""([^""]+)""");
                 var name=WebUtility.HtmlDecode(title==""?link.Groups[2].Value:title).Trim();
                 if(name.Length is 0 or >300)continue;
-                string pic=Take(row,@"\b(?:data-)?src=""([^""?]+)");
+                string pic=Take(row,@"\bdata-src=""([^""?]+)");
+                if(!Covers.ValidCover(pic))pic=Take(row,@"\ssrc=""([^""?]+)");
                 if(!Covers.ValidCover(pic))pic="";
                 string updated=Take(row,@"class=""(?:date-text|yz-card__date)"">\s*[0-9]{4}/([0-9]{2}/[0-9]{2})");
                 if(items.TryGetValue(id,out var old)){

@@ -50,8 +50,16 @@ static class YucCalendar {
             detailed=Legacy(html);
             // July 2022 also has abbreviated daily cards. Prefer the full broadcast.
             if(detailed.Count>0&&daily.Count>0){
-                var posters=detailed.Where(e=>e.Cover!="").Select(e=>e.Cover).ToHashSet();
-                daily.RemoveAll(e=>posters.Contains(e.Cover));
+                // Different series can share placeholder artwork. Only join equal titles.
+                static string Name(YucEntry e)=>Regex.Replace(e.Title,@"<[^>]*>|\s+","",Opt,TimeSpan.FromMilliseconds(100));
+                var combined=new Dictionary<string,YucEntry>(StringComparer.Ordinal);
+                foreach(var e in detailed)combined.TryAdd(Name(e),e);
+                foreach(var e in daily){
+                    string key=Name(e);
+                    if(!combined.TryGetValue(key,out var full))combined[key]=e;
+                    else if(full.Cover==""&&e.Cover!="")combined[key]=full with{Cover=e.Cover};
+                }
+                return combined.Values.ToList();
             }
         }
         // A page can contain both layouts (the daily schedule plus the full

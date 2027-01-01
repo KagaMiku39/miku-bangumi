@@ -88,7 +88,7 @@ static class YucFeed {
         if(season<201201||season>999910||season%100 is not (1 or 4 or 7 or 10))throw new ArgumentException(nameof(season));
         string path=CacheFile(season);
         List<YucEntry> cached=[];
-        if(File.Exists(path)&&new FileInfo(path).Length is >0 and <4*1024*1024){
+        if(season>=201910&&File.Exists(path)&&new FileInfo(path).Length is >0 and <4*1024*1024){
             try{cached=YucCalendar.Parse(await File.ReadAllTextAsync(path,token),season);}catch(IOException){}catch(RegexMatchTimeoutException){}
         }
         async Task<(List<Airing> Rows,bool Offline,bool Failed)> Index(){

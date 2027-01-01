@@ -1273,6 +1273,8 @@ M Plan/Go Plan 本机官方 CLI OAuth 无 M4，采用官方 API MiniMax-M4 high�
 - Release YucCalendar 23 项，Desktop --archive 100% 和 175% 两档各 39 项（含隔离页面、取消、缓存、暗亮、滚动、筛选与 Esc），日志 .dsh/req087/{pages,before,after,live,test-auto,test-96dpi}.log。
 - MiniMax Code 0.9.3 OAuth 未列 M4，回退 api.minimax.cn/anthropic MiniMax-M4 high，余额未返回。设计 0 图 134/1204，采用网格外独立来源带；首轮 4 图 6084/2635，100% 暗色对比不足。改用 11 号粗体与主题底色，增加滚动检查，最终同版 4 图 5913/4155 无阻塞。沿用既有星期按钮热区，不扩大到全局焦点样式。见 .dsh/req087/{plan,design,visual,visual2}.log。
 
+#156 首轮 DSH 五包 .dsh/req087/approved0–4.log，复验后修正混合页同图异作/同名缺图、忽略 2019 秋之前的无效 Yuc 缓存、优先取合法 data-src。SharedLoad 等待后循环重新检查，不复用失败结果；默认和 96dpi 两种测试入口有意覆盖不同缩放。新版解析 24 项、历史两档各 41 项，实网组合 43 项，八张截图与 M4 复审版逐字节相同。见 .dsh/req087/{live2,test-auto,test-96dpi}.log。
+
 ## REQ-088 历史搜索、篇章别名与物语系列/特别篇覆盖
 
 2026-12-31 用户反馈并追加蜜柑补充检索，P2。关联 REQ-018、020、079、087；与 REQ-087 的排期旧页分开：本项是搜索与跨条目/篇章映射。用户：“物语系列貌似搜索不到……历史番剧中搜索不到，然后新番表中也没有”“今天刚更新业物语……前几年更新的抚物语也没有”；并问更早年份能否用蜜柑补充。

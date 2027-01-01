@@ -11,6 +11,8 @@ partial class Desk {
             <section data-dayofweek="5"><li><img src="/images/Bangumi/201904/0d3305fe.jpg?width=400">
             <a href="/Home/Bangumi/{i}">番组 {i}</a><div class="yz-card__date">2026/11/22 更新</div></li></section>
             """;
+        var lazy=Seasons.Parse(Card(5).Replace("<img src=","<img src=\"/loading.gif\" data-src="));
+        Check(lazy.Single().Cover.EndsWith("0d3305fe.jpg"),"real lazy poster wins over placeholder");
         var six=string.Concat(Enumerable.Range(1,6).Select(Card));
         int count=0;
         Task<byte[]> Public(CancellationToken _){count++;return Page(six);}
@@ -44,6 +46,10 @@ partial class Desk {
         var stale=Read(201901,Missing,_=>Page(Card(1)));
         Check(stale.Offline&&stale.Rows.Count==6&&stale.Notice.Contains("离线缓存")&&File.ReadAllText(file)==six,"public drop retains dated cache");
         string cards=string.Concat(Enumerable.Range(1,6).Select(i=>$"<td class=\"title_main\"><p class=\"title_cn\">作品{i}</p></td><p class=\"broadcast\">1/5周三深夜</p>"));
+        File.WriteAllText("calendar/yuc-201404.html",cards);
+        File.SetLastWriteTimeUtc("calendar/yuc-201404.html",DateTime.UtcNow.AddDays(-1));
+        var early=Task.Run(()=>YucFeed.Read(201404,default,publicRequest:Public)).GetAwaiter().GetResult();
+        Check(early.Notice.Contains("蜜柑")&&early.Rows.First().Name=="番组 1","ignore pre-archive Yuc cache");
         Check(Read(202001,_=>Page(cards),Fail).Rows.Count==6,"primary wins");
         file="calendar/yuc-202001.html";
         File.SetLastWriteTimeUtc(file,DateTime.UtcNow.AddDays(-1));
