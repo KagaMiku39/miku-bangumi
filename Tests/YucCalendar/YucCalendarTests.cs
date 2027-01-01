@@ -36,6 +36,10 @@ static class YucCalendarTests {
         var hybrid=YucCalendar.Parse(july,202207);
         Check(hybrid.Count==5&&hybrid.Any(e=>e.Title=="另一个作品")&&hybrid.Any(e=>e.Title=="东京24区")&&
             hybrid.Any(e=>e.Title=="网络 短篇"&&e.Cover!=""&&e.Updated=="1/28网络配信"),"mixed: shared artwork, richer broadcast and missing poster");
+        string shared=$"""<img data-src="https://i0.hdslb.com/bfs/album/{hash}.jpg"><td class="title_main"><p class="title_cn">同图甲</p></td>""";
+        Check(YucCalendar.Parse(shared+shared.Replace("同图甲","同图乙"),202107).Count==2,"legacy-only shared artwork keeps distinct titles");
+        string schedule="""<td class="date">周三</td><div class="div_date"><p class="imgtext4">21:30</p><td class="date_title">同图甲</td>""";
+        Check(YucCalendar.Parse(schedule+shared,202207) is [{Day:3,Updated:"21:30"}],"daily schedule fills missing legacy broadcast");
         var rows=YucCalendar.Parse(html,202610);
         Check(rows.Count==2,"parses weekday and other blocks");
         Check(rows[0].Day==1&&rows[0].Title=="乱世千金 倪亚‧利斯顿"&&rows[0].Updated=="10/5 20:30","parses day, br title, date and time");

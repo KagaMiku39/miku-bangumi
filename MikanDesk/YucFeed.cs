@@ -104,7 +104,7 @@ static class YucFeed {
         List<YucEntry> rows=cached;bool offline=false,failed=false;
         bool fresh=cached.Count>0&&File.GetLastWriteTimeUtc(path)>DateTime.UtcNow.AddHours(-4);
         if(cached.Count>0&&(!fresh||withMikan))preview?.Invoke(Join(season,cached,[]));
-        if(!fresh&&(season>=201910||request!=null)){
+        if(!fresh&&season>=201910){
             try{
                 var bytes=await (request?.Invoke(token)??web.GetByteArrayAsync($"https://yuc.wiki/{season}/",token));
                 token.ThrowIfCancellationRequested();

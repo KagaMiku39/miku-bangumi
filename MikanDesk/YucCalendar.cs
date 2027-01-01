@@ -49,7 +49,7 @@ static class YucCalendar {
         if(detailed.Count==0){
             detailed=Legacy(html);
             // July 2022 also has abbreviated daily cards. Prefer the full broadcast.
-            if(detailed.Count>0&&daily.Count>0){
+            if(detailed.Count>0){
                 // Different series can share placeholder artwork. Only join equal titles.
                 static string Name(YucEntry e)=>Regex.Replace(e.Title,@"<[^>]*>|\s+","",Opt,TimeSpan.FromMilliseconds(100));
                 var combined=new Dictionary<string,YucEntry>(StringComparer.Ordinal);
@@ -57,7 +57,14 @@ static class YucCalendar {
                 foreach(var e in daily){
                     string key=Name(e);
                     if(!combined.TryGetValue(key,out var full))combined[key]=e;
-                    else if(full.Cover==""&&e.Cover!="")combined[key]=full with{Cover=e.Cover};
+                    else{
+                        bool unknown=full.Updated.StartsWith("日期未知",StringComparison.Ordinal);
+                        combined[key]=full with{
+                            Cover=full.Cover==""?e.Cover:full.Cover,
+                            Day=unknown?e.Day:full.Day,
+                            Updated=unknown&&e.Updated!=""?e.Updated:full.Updated
+                        };
+                    }
                 }
                 return combined.Values.ToList();
             }
