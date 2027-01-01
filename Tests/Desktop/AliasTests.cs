@@ -98,6 +98,12 @@ static partial class DesktopTests {
         feeds.ExpireTitle(index.Id);
         await feeds.Get(foreignUrl,default,index.Id);
         Check(reads==2,"REQ-086 translated URL expires by show even when query differs");
+        await feeds.Get(foreignUrl,default,"shared");
+        feeds.ExpireTitle(index.Id);
+        await feeds.Get(foreignUrl,default,index.Id);
+        feeds.ExpireTitle("shared");
+        await feeds.Get(foreignUrl,default,"shared");
+        Check(reads==4,"REQ-086 two titles retain independent refresh of the same translated URL");
     }
     static void CheckJoinedTitle(AliasIndex index,string full){
         const string roman="Kyouran Reijou Nia Liston";

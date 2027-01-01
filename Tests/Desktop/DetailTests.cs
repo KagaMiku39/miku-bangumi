@@ -106,6 +106,15 @@ partial class Desk {
         source=new();
         Inspect(f=>Check(!request.IsCancellationRequested&&Buttons(f).Length==1,"cached job visible before request completes"));
         Check(request.IsCancellationRequested&&!pickingPlayback,"close cancels, picker released");
+        var previousCatalogue=new Catalogue(sub){SourceError="before",DatesError="retained"};
+        var previousRows=previousCatalogue.Rows;
+        using(var abort=new CancellationTokenSource()){
+            var pending=LoadCatalogue(sub,previousCatalogue,abort.Token);
+            abort.Cancel();
+            StreamPump(pending.ContinueWith(_=>{}));
+            Check(pending.IsCanceled&&previousCatalogue.Rows==previousRows&&previousCatalogue.SourceError=="before"&&
+                previousCatalogue.DatesError=="retained","REQ-086 closing a pending lookup preserves the old catalogue");
+        }
         DirectStore.All.Remove(id);
         CheckCandidateReceipt(qb);
     }

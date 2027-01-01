@@ -1249,6 +1249,8 @@ M Plan/Go Plan 本机官方 CLI OAuth 无 M4，采用官方 API MiniMax-M4 high�
 
 #154 第三轮 2ed7416 后补充：只追最新时将活动计划、已脱离外部下载、换源与待核对任务计入已知集数。字幕源按实际外文 RSS URL 关联番剧，清除已完成结果，保留在途共享。跨包核对 ExternalDetached 由 ManualEpisodes.SyncReserved 检查，DetailLookup 同时写回两类错误。日期未定的条目不自动派单，仍可手动选集。Release 全量 2018、同步 45、详情 32 项通过。生产 0AF037D4 查得 74/31/14，MiniMax-M4 官方 API high 4 图 6301/862，未返回余额，复验通过。日志 .dsh/req086/{capproved0–5,restore7,detail8,build7,live7,visual7,checked4}.log。
 
+#154 第四轮 3e982b6 后验证：同一外文 URL 的多个番可分别刷新，详情取消后不提交查询中间结果。缓存清理只操作内存，标题键不改变站点限流。Release 全量 2019、详情 33 项通过，生产 A808D402 获取 74 条，Bangumi 10 秒超时一次，原网络复测 74/31/14。MiniMax-M4 官方 API high 4 图 6217/577，未返回余额，复验通过。日志 .dsh/req086/{dapproved0–5,detail9,build8,live8,retry8,visual8,checked5}.log。
+
 ## REQ-087 新番表旧季度页解析与蜜柑历史回退（2019–2022）
 
 2026-12-31 用户反馈并追加“更早年份能否用蜜柑补充”，P2。关联 REQ-009、018、020、079、088。用户：“长门番堂，他的新番表最旧到一九年，但是我们的软件内只有只能获取最晚获取到就是最先的消息只有二三年的，前面的没有了”。

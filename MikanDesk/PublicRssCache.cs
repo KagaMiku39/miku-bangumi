@@ -13,9 +13,10 @@ public sealed class PublicRssCache
     readonly Dictionary<string, (byte[] Data, long Until)> cache = new(StringComparer.Ordinal);
     readonly Dictionary<string, TaskCompletionSource<byte[]>> pending = new(StringComparer.Ordinal);
     public PublicRssCache(Func<string, Task<byte[]>> fetch, Func<long> clock) => (this.fetch, this.clock) = (fetch, clock);
-    // Index actual NYAA URLs, including translated queries. Prune alongside the
-    // bounded cache; shared in-flight reads remain in pending across refreshes.
+    // Keep a bounded URL index independent of result expiry. Two titles can
+    // share a translated query and each may explicitly refresh it later.
     readonly Dictionary<string,HashSet<string>> owners=new(StringComparer.Ordinal);
+    readonly LinkedList<string> recentUrls=new();
     public Task<byte[]> Get(string url, CancellationToken ct)=>Get(url,ct,null);
     internal Task<byte[]> Get(string url, CancellationToken ct,string? title)
     {
@@ -27,8 +28,14 @@ public sealed class PublicRssCache
         {
             long now = clock();
             if(title!=null){
-                foreach(string stale in owners.Keys.Where(k=>!cache.ContainsKey(k)&&!pending.ContainsKey(k)).ToArray())owners.Remove(stale);
-                if(!owners.TryGetValue(url,out var ids))owners[url]=ids=new();
+                if(!owners.TryGetValue(url,out var ids)){
+                    if(owners.Count>=MaxEntries){
+                        owners.Remove(recentUrls.First!.Value);
+                        recentUrls.RemoveFirst();
+                    }
+                    owners[url]=ids=new();
+                }else recentUrls.Remove(url);
+                recentUrls.AddLast(url);
                 ids.Add(title);
             }
             if (cache.TryGetValue(url, out var hit) && hit.Until > now) return Task.FromResult(hit.Data);
@@ -45,10 +52,7 @@ public sealed class PublicRssCache
     }
     internal void ExpireTitle(string title){
         lock(gate){
-            foreach(var pair in owners.Where(p=>p.Value.Contains(title)).ToArray()){
-                cache.Remove(pair.Key);
-                if(!pending.ContainsKey(pair.Key))owners.Remove(pair.Key);
-            }
+            foreach(var pair in owners)if(pair.Value.Contains(title))cache.Remove(pair.Key);
         }
     }
     internal void Expire(string url)
