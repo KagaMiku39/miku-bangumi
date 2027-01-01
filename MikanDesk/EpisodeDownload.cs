@@ -1,5 +1,14 @@
 partial class Desk {
     bool submittingDetail;
+    async Task SubmitCandidate(Job job,Func<Task> send){
+        // Persist the Mikan candidate (key, hash and series) before dispatch.
+        // The dialog lifetime no longer owns this receipt or its reconciliation.
+        state.Save();
+        try{await send();}
+        catch(Exception ex)when(ex is System.Net.Http.HttpRequestException or IOException or TimeoutException or OperationCanceledException){
+            if(!(await client.List()).Any(t=>Own(job,t)))throw;
+        }
+    }
     // Commit exactly one explicit choice. Never rewrite the follow plan or start a paused task.
     async Task<Job> QueueEpisode(DirectSubscription sub,Episode ep,Catalogue catalogue,CancellationToken token){
         if(PausedQueue)throw new InvalidOperationException("已全部暂停，请先继续下载");
@@ -19,7 +28,7 @@ partial class Desk {
             UpdateDownloadControls();
             await ConnectForQueue();
             Check();
-            tasks=(await client.List()).ToDictionary(t=>t.hash);
+            tasks=(await client.List().WaitAsync(token)).ToDictionary(t=>t.hash);
             Check();
             if(state.Jobs.TryGetValue(ep.Key,out var existing))return existing;
             string error=sub.LastError;
@@ -50,7 +59,7 @@ partial class Desk {
                                     throw new InvalidOperationException("候选已更新，请重新同步");
                                 // Pause waits for this receipt. Once accepted, record the job
                                 // even if the dialog closed, but never auto-play after close.
-                                await client.Add(data,job.Folder,ep.Hash);
+                                await SubmitCandidate(job,()=>client.Add(data,job.Folder,ep.Hash));
                             }finally{directSubmission.Release();}
                         }
                         state.Jobs.Add(ep.Key,job);
@@ -75,7 +84,7 @@ partial class Desk {
         for(int i=0;i<20;i++){
             token.ThrowIfCancellationRequested();
             if(PausedQueue)break;
-            var live=await client.List();
+            var live=await client.List().WaitAsync(token);
             token.ThrowIfCancellationRequested();
             tasks=live.ToDictionary(t=>t.hash);
             if(tasks.TryGetValue(ep.Hash,out var t)&&t.state is not ("metaDL" or "forcedMetaDL"))break;

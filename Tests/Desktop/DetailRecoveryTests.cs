@@ -20,6 +20,9 @@ partial class Desk {
         try{StreamPump(wrong);}catch(InvalidOperationException){rejected=true;}
         DesktopTests.Check(rejected&&!state.Jobs.ContainsKey(key)&&state.Choices.ContainsKey(key),"REQ-084 reject candidate receipt from another folder");
         qb.Tasks[^1]=qb.Tasks[^1] with{save_path=folder};
+        var job=new Job(key,sub.Title,2,ep.Title,hash,folder);
+        StreamPump(SubmitCandidate(job,()=>Task.FromException(new TimeoutException())));
+        DesktopTests.Check(State.Read().Choices[key].Entry.Hash==hash,"REQ-084 receipt timeout reconciles accepted hash with durable candidate");
         var recovered=QueueEpisode(sub,ep,new Catalogue(sub),default);
         StreamPump(recovered);
         DesktopTests.Check(recovered.Result.Hash==hash&&state.Jobs.ContainsKey(key)&&!state.Choices.ContainsKey(key)&&
