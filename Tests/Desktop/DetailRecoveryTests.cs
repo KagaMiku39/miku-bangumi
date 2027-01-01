@@ -5,6 +5,15 @@ partial class Desk {
         var series=new Series(sub.Id,"示例",sub.Title);
         string key=sub.Id+"-2";
         state.Choices[key]=new PendingEntry(series,new Entry("回执测试 02",hash,"https://example.invalid/test",2,1,400000000,"test"));
+        var culture=System.Globalization.CultureInfo.CurrentCulture;
+        try{
+            System.Globalization.CultureInfo.CurrentCulture=System.Globalization.CultureInfo.GetCultureInfo("th-TH");
+            using var page=System.Text.Json.JsonDocument.Parse("""
+                {"data":[{"id":1,"subject_id":1,"type":0,"sort":1,"airdate":"2024-04-01"}]}
+                """);
+            DesktopTests.Check(BangumiInfo.ParseBroadcasts(page.RootElement,1).Single().Date==new DateOnly(2024,4,1),
+                "REQ-084 API dates remain Gregorian on a Buddhist calendar");
+        }finally{System.Globalization.CultureInfo.CurrentCulture=culture;}
         Broadcast Item(int n)=>new("bgm:"+n,n,n==0?"特别篇 1":"","",null);
         DesktopTests.Check(!BangumiInfo.CompleteRun([Item(1),Item(2),Item(4)],3)&&
             BangumiInfo.CompleteRun([Item(13),Item(14),Item(15),Item(0)],3),"REQ-084 a gap cannot certify a complete season");

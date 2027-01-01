@@ -19,7 +19,7 @@ static partial class BangumiInfo {
             string name=Field(item,"name_cn");
             if(name.Length==0)name=Field(item,"name");
             rows.Add(new("bgm:"+item.GetProperty("id").GetInt32(),number,label,name,
-                DateOnly.TryParseExact(Field(item,"airdate"),"yyyy-MM-dd",out var date)?date:null));
+                DateOnly.TryParseExact(Field(item,"airdate"),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var date)?date:null));
         }
         return rows;
     }
