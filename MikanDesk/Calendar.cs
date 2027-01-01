@@ -18,9 +18,9 @@ static class Seasons {
                 string title=Take(link.Value,@"\btitle=""([^""]+)""");
                 var name=WebUtility.HtmlDecode(title==""?link.Groups[2].Value:title).Trim();
                 if(name.Length is 0 or >300)continue;
-                string pic=Take(row,@"data-src=""([^""?]+)");
+                string pic=Take(row,@"\b(?:data-)?src=""([^""?]+)");
                 if(!Covers.ValidCover(pic))pic="";
-                string updated=Take(row,@"class=""date-text"">\s*[0-9]{4}/([0-9]{2}/[0-9]{2})");
+                string updated=Take(row,@"class=""(?:date-text|yz-card__date)"">\s*[0-9]{4}/([0-9]{2}/[0-9]{2})");
                 if(items.TryGetValue(id,out var old)){
                     if(old.Day!=0||day==0)continue;
                     if(pic=="")pic=old.Cover;
@@ -63,7 +63,10 @@ static class Seasons {
         var temp=file+Guid.NewGuid().ToString("N");
         try{await File.WriteAllBytesAsync(temp,data);File.Move(temp,file,true);}finally{File.Delete(temp);}
     }
-    public static async Task<(List<Airing>,bool)> Read(int season,CancellationToken token,Action<List<Airing>>? preview=null){
+    internal static bool Accept(int count,int old)=>count>0&&count*5L>=old*4L;
+    internal static string Stamp(int season)=>File.GetLastWriteTime(FileInCache($"mikan-{season}.html")).ToString("yyyy-MM-dd HH:mm");
+    public static async Task<(List<Airing>,bool)> Read(int season,CancellationToken token,Action<List<Airing>>? preview=null,
+        Func<CancellationToken,Task<byte[]>>? request=null){
         var endpoint=Endpoint(season);
         string path=FileInCache($"mikan-{season}.html");
         var cached=new List<Airing>();
@@ -71,26 +74,30 @@ static class Seasons {
             try{
                 cached=Parse(await File.ReadAllTextAsync(path,token));
                 if(cached.Count>0&&File.GetLastWriteTimeUtc(path)>DateTime.UtcNow.AddHours(-4))return(cached,false);
-            }catch(IOException){}
+            }catch(Exception e) when(e is IOException or RegexMatchTimeoutException){}
         }
         if(cached.Count>0)preview?.Invoke(cached);
-        foreach(var (client,host) in Covers.PublicRoutes()){
+        bool empty=false;
+        foreach(var (client,host) in Covers.PublicRoutes(publicSchedule:true).Take(request==null?int.MaxValue:1)){
             token.ThrowIfCancellationRequested();
             try{
-                var bytes=await client.GetByteArrayAsync("https://"+host+endpoint,token);
+                var bytes=await (request?.Invoke(token)??client.GetByteArrayAsync("https://"+host+endpoint,token));
                 var html=System.Text.Encoding.UTF8.GetString(bytes);
-                if(!html.TrimEnd().EndsWith("</div>",StringComparison.Ordinal))continue;
+                if(string.IsNullOrWhiteSpace(html)){empty=true;break;}
+                if(!html.TrimEnd().EndsWith("</div>",StringComparison.Ordinal)&&!html.TrimEnd().EndsWith("</section>",StringComparison.Ordinal))continue;
                 var items=Parse(html);
-                if(items.Count==0)continue;
-                Covers.RouteWorked(client,host);
+                if(!Accept(items.Count,cached.Count))continue;
+                if(request==null)Covers.RouteWorked(client,host);
                 token.ThrowIfCancellationRequested();
                 try{await Save(path,bytes);}catch(IOException){}catch(UnauthorizedAccessException){}
                 return(items,false);
             }catch(HttpRequestException ex){if(ex.StatusCode==HttpStatusCode.TooManyRequests)break;}
             catch(OperationCanceledException) when(!token.IsCancellationRequested){}
+            catch(Exception e) when(e is IOException or RegexMatchTimeoutException){}
         }
         token.ThrowIfCancellationRequested();
         if(cached.Count>0)return(cached,true);
+        if(empty)return ([],false);
         throw new InvalidDataException();
     }
 }
@@ -125,7 +132,18 @@ partial class Desk {
         var info=calendarInfo=Say(this,"",213,608,237,31);
         var query=calendarQuery=new TextBox{PlaceholderText="搜索番剧",Font=Font,ForeColor=ink,MaxLength=150};
         Put(this,new SearchField(query),213,18,210,35);
-        string summary="";
+        string summary="",notice="";
+        var source=Say(f,"",0,0,0,0,true);
+        source.BackColor=soft;source.Padding=new Padding(LogicalToDeviceUnits(6),0,0,0);
+        source.Name="calendarSourceNotice";source.AutoEllipsis=true;
+        source.TextAlign=ContentAlignment.MiddleLeft;
+        Action? layoutNotice=null;
+        void Notice(string value){
+            notice=value;
+            layoutNotice?.Invoke();
+            source.AccessibleName=source.AccessibleDescription=value;
+            source.Text=value;
+        }
         var grid=calendarGrid=Put(f,new CalendarGrid{BackColor=paper,Font=small,LoadImages=!testing},18,118,870,470);
         void Details(Airing row){
             if(f.IsDisposed||!home||!f.Visible||!grid.Items.Contains(row))return;
@@ -202,6 +220,7 @@ partial class Desk {
             foreach(var (n,button) in days)SelectTab(button,n==day);
             string key=query.Text.Trim();
             if(history!=null){
+                layoutNotice?.Invoke();
                 grid.Bind(day<0?history:history.Where(a=>a.Day==day).ToArray());
                 summary=info.Text=$"历季番剧 · {grid.Items.Count} 部";
                 return;
@@ -212,7 +231,7 @@ partial class Desk {
             int count=grid.Items.Count;
             info.Text=summary=(count==0?"暂无匹配":$"共 {count} 部")+(cached?" · 离线缓存":"")+(key.Length>0?" · Enter 搜历季":"");
         }
-        void ClearHistory(){historySearch?.Cancel();historySearch=null;history=null;}
+        void ClearHistory(){historySearch?.Cancel();historySearch=null;history=null;layoutNotice?.Invoke();}
         query.TextChanged+=(_,_)=>{ClearHistory();Filter();};
         async Task AllSeasons(string value){
             ClearHistory();
@@ -245,6 +264,7 @@ partial class Desk {
             if(history!=null||historySearch!=null){ClearHistory();query.Clear();}
             fetch.Cancel();fetch.Dispose();fetch=new();
             var token=fetch.Token;
+            Notice("");cached=false;
             years.Text=$"{year}";rows=[];grid.Bind([],seasonChanged:true);
             for(int i=0;i<4;i++)SelectTab(quarters[i],q==i);
             bool useYuc=(!mikan||prefs.CalendarSource!="mikan");
@@ -261,24 +281,37 @@ partial class Desk {
                 Filter(changed);
             }
             if(!useYuc&&schedules.TryGetValue(requested,out var memory))ShowRows(memory.Values.ToList(),false);
+            bool finished=false;
             try{
                 if(!useYuc){
-                    IProgress<List<Airing>> preview=new Progress<List<Airing>>(items=>ShowRows(items,true));
+                    IProgress<List<Airing>> preview=new Progress<List<Airing>>(items=>{if(!finished)ShowRows(items,true);});
                     var result=await Task.Run(()=>Seasons.Read(requested,token,preview.Report),token);
+                    finished=true;
+                    if(token.IsCancellationRequested)return;
+                    if(result.Item1.Count==0){
+                        rows=[];grid.Bind([]);Notice("该季度暂无可用排期");info.Text=summary=notice;return;
+                    }
+                    Notice(result.Item2?"来源：蜜柑公共排期 · 离线缓存 "+Seasons.Stamp(requested):"");
                     ShowRows(result.Item1,result.Item2);
                 }else{
                     IProgress<List<Airing>> preview=new Progress<List<Airing>>(items=>{
-                        if(!token.IsCancellationRequested){rows=items.OrderBy(a=>a.Day==0?8:a.Day).ToArray();Filter();}
+                        if(!finished&&!token.IsCancellationRequested){rows=items.OrderBy(a=>a.Day==0?8:a.Day).ToArray();Filter();}
                     });
                     var result=await Task.Run(()=>YucFeed.Read(requested,token,preview.Report,mikan),token);
                     if(token.IsCancellationRequested)return;
+                    finished=true;Notice(result.Notice);
                     if(result.Rows.Count==0){
-                        info.Text=summary="yuc.wiki 暂无数据或连接失败，点季度重试";
+                        info.Text=summary=notice;
                         return;
                     }
                     ShowRows(result.Rows,result.Offline,result.Mikan);
                 }
-            }catch{if(!token.IsCancellationRequested)info.Text=summary=(useYuc?"yuc.wiki":"蜜柑")+"暂无数据或连接失败，点季度重试";}
+            }catch{
+                finished=true;
+                if(!token.IsCancellationRequested){
+                    Notice("排期来源失败 · 点季度重试");info.Text=summary=notice;
+                }
+            }
         }
         var previous=Command(f,"‹",0,0,36,()=>{if(year>2012){year--;_=Load();}});
         var following=Command(f,"›",0,0,36,()=>{if(year<DateTime.Today.Year+1){year++;_=Load();}});
@@ -297,6 +330,7 @@ partial class Desk {
             siteButton.Text=mikan?"打开蜜柑":"";
             Reflow();
         }
+        layoutNotice=Reflow;
         UpdateSource();
         reloadCalendar=date=>{
             if(date is {} start){year=start.Year;q=(start.Month-1)/3;}
@@ -324,6 +358,12 @@ partial class Desk {
                 button.SetBounds(x,dayTop,left+(end-left)*++column/9-x-U(6),U(34));
             }
             int top=dayTop+U(44);
+            bool show=notice!=""&&history==null;
+            source.Visible=show;
+            if(show){
+                source.SetBounds(left+U(4),top,w-2*left-U(8),U(32));
+                top+=U(36);
+            }
             grid.SetBounds(0,top,w,h-top-U(mikan?40:0));
             siteButton.SetBounds(w-U(141),h-U(36),U(132),U(35));
         }

@@ -6,6 +6,19 @@ static class YucCalendarTests {
     static void Check(bool ok,string name){if(ok){passed++;Console.WriteLine("ok "+name);}else{failed++;Console.WriteLine("FAIL "+name);}}
     static int Main(string[] args){
         const string hash="0123456789abcdef0123456789abcdef";
+        string legacy=$"""
+            <img width="180px"src="https://i0.hdslb.com/bfs/album/{hash}.jpg">
+            <td class="title_main"><p class="title_cn__">东京24区</p></td>
+            <p class="broadcast">1/5周三深夜</p><p class="broadcast_ex"><!--(ex)--></p>
+            <td class="title_main_br"><p class="title_cn">网络<br>短篇</p></td>
+            <p class="broadcast">1/28网络配信</p>
+            <td class="title_main"><p class="title_cn">未知日期</p></td><p class="broadcast"><!--date--></p>
+            <img data-src="https://evil.invalid/bfs/album/{hash}.jpg">
+            <td class="title_main"><p class="title_cn">未定作品</p></td><p class="broadcast">未定</p>
+            """;
+        var old=YucCalendar.Parse(legacy,202201);
+        Check(old.Count==4&&old[0].Day==3&&old[0].Updated=="1/5周三深夜"&&old[0].Cover.EndsWith(hash+".jpg"),"January 2022 compact src and title variant");
+        Check(old.Count==4&&old[1].Title=="网络 短篇"&&old[1].Day==0&&old[1].Cover==""&&old[2].Updated=="日期未知"&&old[3].Cover=="","legacy boundaries, unknown date and host filter");
         string html="<td class=\"date2\">周一 (月)</td>"
             +"<div class=\"div_date\"><p class=\"imgtext4\">20:30~</p><p class=\"imgep\">10/5~</p>"
             +$"<img data-src=\"https://i0.hdslb.com/bfs/new_dyn/{hash}.jpg\"></div>"

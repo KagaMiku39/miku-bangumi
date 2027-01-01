@@ -46,6 +46,14 @@ static class YucCalendar {
     internal static List<YucEntry> Parse(string html,int season=0){
         var daily=ParseDaily(html);
         var detailed=ParseDetailed(html);
+        if(detailed.Count==0){
+            detailed=Legacy(html);
+            // July 2022 also has abbreviated daily cards. Prefer the full broadcast.
+            if(detailed.Count>0&&daily.Count>0){
+                var posters=detailed.Where(e=>e.Cover!="").Select(e=>e.Cover).ToHashSet();
+                daily.RemoveAll(e=>posters.Contains(e.Cover));
+            }
+        }
         // A page can contain both layouts (the daily schedule plus the full
         // detailed list). Keep the daily rows first and append only cards that
         // are not already present by normalized title or public cover. The
@@ -60,9 +68,29 @@ static class YucCalendar {
         }
         return merged;
     }
+    static List<YucEntry> Legacy(string html){
+        var entries=new List<YucEntry>();
+        var titles=Regex.Matches(html,@"<td\b[^>]*\bclass=[""']title_main(?:_br)?[""'][^>]*>(.*?)</td>",Opt,TimeSpan.FromSeconds(1));
+        int previous=0;
+        for(int i=0;i<titles.Count;i++){
+            var cell=titles[i];
+            int start=Math.Max(previous,cell.Index-600);
+            previous=cell.Index+cell.Length;
+            int end=i+1<titles.Count?titles[i+1].Index:html.Length;
+            var name=DetailText(cell.Groups[1].Value,@"title_cn_*");
+            if(name.Length==0)name=DetailText(cell.Groups[1].Value,@"title_jp_*");
+            if(name.Length is 0 or >300)continue;
+            var img=Regex.Match(html[start..cell.Index],@"<img\b[^>]*\b(?:data-)?src=[""'](https?://i0\.hdslb\.com/bfs/(?:album|new_dyn)/[0-9a-f]{32,64}\.(?:jpg|png))[""'][^>]*>\s*(?:</div>\s*)?(?:<div[^>]*>\s*)?(?:<table[^>]*>\s*)?(?:<tr[^>]*>\s*)?$",Opt,TimeSpan.FromMilliseconds(200));
+            string cover=img.Groups[1].Value.Replace("http://","https://");
+            var air=DetailText(html[previous..end],"broadcast");
+            if(air==""||air.StartsWith('('))air=("日期未知 "+air).Trim();
+            entries.Add(new(name,cover,DayOf(air),air));
+        }
+        return entries;
+    }
     static List<YucEntry> ParseDaily(string html){
         var result=new List<YucEntry>();
-        var headings=Regex.Matches(html,@"<td[^>]*class=[""'][^""']*\bdate2\b[^""']*[""'][^>]*>(.*?)</td>",Opt,TimeSpan.FromSeconds(1));
+        var headings=Regex.Matches(html,@"<td[^>]*class=[""'][^""']*\bdate2?\b[^""']*[""'][^>]*>(.*?)</td>",Opt,TimeSpan.FromSeconds(1));
         for(int h=0;h<headings.Count;h++){
             int day=DayOf(Clean(headings[h].Groups[1].Value));
             int start=headings[h].Index+headings[h].Length;
@@ -86,7 +114,7 @@ static class YucCalendar {
                 if(time.Length==0&&date.Length==0){time=Text(block,"pmfs2");if(time.Length==0)time=Text(block,"pmfs");}
                 string title=Text(block,"date_title_*");
                 if(title.Length is <2 or >300)continue;
-                var cover=Regex.Match(block,@"data-src=[""'](https?://i0\.hdslb\.com/bfs/new_dyn/[0-9a-f]{32,64}\.(?:jpg|png))[""']",Opt,TimeSpan.FromMilliseconds(200));
+                var cover=Regex.Match(block,@"data-src=[""'](https?://i0\.hdslb\.com/bfs/(?:album|new_dyn)/[0-9a-f]{32,64}\.(?:jpg|png))[""']",Opt,TimeSpan.FromMilliseconds(200));
                 string picture=cover.Success?cover.Groups[1].Value.Replace("http://","https://"):"";
                 string updated=string.Join(' ',new[]{date.TrimEnd('~'),time.TrimEnd('~')}.Where(x=>x.Length>0));
                 result.Add(new(title,picture,day,updated));

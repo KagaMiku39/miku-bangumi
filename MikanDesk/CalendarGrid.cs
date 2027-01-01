@@ -130,7 +130,7 @@ sealed class CalendarGrid : ScrollableControl {
         try{
             var img=a.Cover.StartsWith("https://i0.hdslb.com/",StringComparison.Ordinal)
                 ?await Covers.LoadYuc(a.Id,a.Cover,source.Token)
-                :await Covers.Load(a.Id,a.Cover,source.Token);
+                :await Covers.Load(a.Id,a.Cover,source.Token,publicSchedule:a.Id==a.MikanId);
             if(source.IsCancellationRequested||IsDisposed){img?.Dispose();return;}
             if(img==null){failed.Add(a.Id);return;}
             if(tiles.Remove(a.Id,out var old))old.Tile.Dispose();
