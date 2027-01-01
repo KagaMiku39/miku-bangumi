@@ -20,7 +20,7 @@ partial class Desk {
             }catch(Exception ex){datesError=ex is OperationCanceledException?"资料超时":"剧集资料不可用";}
         }
         await Task.WhenAll(Sources(),Dates());
-        catalogue.SourceError=sourceError;
+        catalogue.SourceError=sourceError;catalogue.DatesError=datesError;
         token.ThrowIfCancellationRequested();
         return string.Join(" · ",new[]{sourceError,datesError}.Where(x=>x.Length>0));
     }

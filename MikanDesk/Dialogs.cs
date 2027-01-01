@@ -297,6 +297,7 @@ partial class Desk{
                 if(resync&&followed){
                     if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)result="追番已取消";
                     else if(PausedQueue||revision!=pauseRevision||state.Blocked.Contains(sub.Id))result="已暂停 · 继续后请立即同步";
+                    else if(catalogue!.DatesError!="")result="播出资料查询失败 · 请重试";
                     else if(directWorking||busy||working||directPlanning||switchRunning)result="任务处理中 · 请稍后重试";
                     else{
                         int count=state.Jobs.Values.Count(j=>IdOf(j.Key)==sub.Id);
@@ -332,7 +333,7 @@ partial class Desk{
                 var names=catalogue.Rows.Select(r=>r.Source).Distinct().Take(3);
                 string origin=catalogue.SourceError!=""?"片源 · "+catalogue.SourceError:catalogue.Rows.Count==0?"直连片源 / Bangumi":string.Join("、",names);
                 sourceSummary!.Text="来源 · "+origin+Environment.NewLine+(PausedQueue?"已暂停":sub.LastError!=""?"上次失败 · 可立即同步":
-                    prefs.LatestOnly.Contains(sub.Id)?"只追最新集":sub.RestoreEpisodes.Count>0?$"待回补 {sub.RestoreEpisodes.Count} 集":sub.ExternalDetached.Count>0?"已跳过外部任务":"");
+                    prefs.LatestOnly.Contains(sub.Id)?"只追最新集":sub.RestoreEpisodes.Count>0?$"待回补 {sub.RestoreEpisodes.Count} 集":sub.ExternalDetached.Count>0?"已跳过外部任务":sub.Dismissed.Any(n=>n>sub.Baseline)?"旧移除项请手动选集":"");
                 notice!.Text=$"{DateTime.Now:HH:mm:ss}  "+(result??outcome);
                 if(picked!=null&&!catalogue.Missing.ContainsKey(picked.Key)){
                     searching=false;

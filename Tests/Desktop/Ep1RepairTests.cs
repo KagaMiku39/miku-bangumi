@@ -6,8 +6,8 @@ static partial class DesktopTests{
         var order=Desk.SyncChoices(sync,twelve,g=>g.First(),false,n=>n==5);
         Check(order.Select(r=>r.Episode).SequenceEqual([12,1,2,3,4,6,7,8,9,10,11]),"REQ-086 latest first then ascending without existing");
         var migrated=new DirectSubscription{Id=Desk.FirstEpisodeRepairSubscription,Baseline=4,Dismissed=[1,6,8]};
-        migrated.RestoreLegacyRemovals();migrated.RestoreLegacyRemovals();
-        Check(migrated.Dismissed.SetEquals([1])&&migrated.RestoreEpisodes.Keys.Order().SequenceEqual([6,8]),"REQ-086 migrate only old removals once without resetting episode-one guard");
+        migrated.NormalizeRemovalState();migrated.NormalizeRemovalState();
+        Check(migrated.Dismissed.SetEquals([1,6,8])&&migrated.RestoreEpisodes.Count==0&&Desk.SyncChoices(migrated,[twelve[5]],g=>g.First(),false,_=>false).Count==0,"REQ-086 unknown legacy client remains excluded and first-episode guard survives");
         var existing=Enumerable.Range(2,45).ToHashSet();
         Check(Desk.NeedsFirstEpisode(sub,existing.Contains),"missing episode 1 after a later follow baseline is repairable");
         Check(!Desk.NeedsFirstEpisode(new DirectSubscription{Id=sub.Id,Baseline=1},existing.Contains),
@@ -134,6 +134,10 @@ partial class Desk{
             var f=OwnedForms.Single(d=>d.Text=="选集播放");
             DesktopTests.Check(poll.Submitted.Count==5,"REQ-086 opening detail is read-only");
             var syncButton=f.Controls.OfType<SoftButton>().Single(b=>b.Name=="detailSync");
+            DetailDates=(_,_)=>throw new HttpRequestException("fixture timeout");
+            syncButton.PerformClick();Pump();
+            DesktopTests.Check(poll.Submitted.Count==5&&f.Controls.OfType<Label>().Any(l=>l.Text.Contains("播出资料查询失败")),"REQ-086 unavailable broadcast data cannot trigger detail sync");
+            DetailDates=(_,_)=>Task.FromResult(new List<Broadcast>());
             syncButton.PerformClick();Pump();
             DesktopTests.Check(poll.Submitted.Count==6&&poll.Submitted[^1]==Hash(2)&&f.Controls.OfType<Label>().Any(l=>l.Text.Contains("已重新加入 1 集")),"REQ-086 detail immediate restores once from the same query");
             f.Close();
@@ -144,6 +148,10 @@ partial class Desk{
         state.ExternalJobs[Hash(15)]="fixture";
         StreamPump(RemoveDownloads([state.Jobs[Key(15)]],false));
         DesktopTests.Check(sub.ExternalDetached.Contains(15)&&FollowChoices(sub,[Row(15)]).Count==0,"REQ-086 detached external transfer never auto-duplicated");
+        sub.RestoreEpisodes[16]=Hash(16);
+        prefs.ManualThrough[id]=16;
+        DesktopTests.Check(FollowChoices(sub,[Row(16)]).Count==0,"REQ-086 manual scope overrides explicit recovery");
+        prefs.ManualThrough.Remove(id);
         var reservedPlan=DirectPlanStore.Data;
         reservedPlan.Queue.Add(new(){SubscriptionId=id,Episode=16,Hash=Hash(16)});reservedPlan.Active=true;
         DesktopTests.Check(FollowChoices(sub,[Row(16)]).Count==0,"REQ-086 active manual queue owns episode");

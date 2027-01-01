@@ -26,15 +26,11 @@ class DirectSubscription {
     // A removed episode remains eligible even at/below the original follow boundary.
     public Dictionary<int,string> RestoreEpisodes {get;set;}=new();
     public HashSet<int> ExternalDetached {get;set;}=new();
-    internal void RestoreLegacyRemovals(){
+    // Old dismissals did not record the downloader. The original client may still own the transfer.
+    internal void NormalizeRemovalState(){
         ExternalDetached??=new();
         RestoreEpisodes??=new();
         Dismissed??=new();
-        foreach(int ep in Dismissed.ToArray()){
-            if(ep is <1 or >=1900||ep<=Baseline||Id==Desk.FirstEpisodeRepairSubscription&&ep==1)continue;
-            RestoreEpisodes.TryAdd(ep,"");
-            Dismissed.Remove(ep);
-        }
     }
     public HashSet<int> Dismissed {get;set;}=new();
     public int EmptyBaselineChecks {get;set;}
@@ -70,7 +66,7 @@ static class DirectStore {
         var data=JsonSerializer.Deserialize<Dictionary<string,DirectSubscription>>(File.ReadAllBytes(path))??throw new InvalidDataException();
         if(data.Any(x=>x.Value==null||x.Value.Id!=x.Key||string.IsNullOrWhiteSpace(x.Value.Title)||
             x.Value.Query is null||x.Value.Cover is null||x.Value.Updated is null||x.Value.LastError is null))throw new InvalidDataException();
-        foreach(var sub in data.Values)sub.RestoreLegacyRemovals();
+        foreach(var sub in data.Values)sub.NormalizeRemovalState();
         return data;
     }
     internal static DirectSubscription[] NewestFirst()=>All.Values.Reverse().OrderByDescending(s=>s.FollowedUtc).ToArray();
@@ -421,6 +417,7 @@ partial class Desk {
         if(!state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id))sub.LastError="";
         sub.RestoreEpisodes.Remove(r.Episode);
         sub.ExternalDetached.Remove(r.Episode);
+        if(r.Episode>sub.Baseline)sub.Dismissed.Remove(r.Episode);
         YucFeed.RegisterDirect(sub.Id,sub.Title,sub.Day);_=EnsureDirectCover(sub);
         Sync.Note($"直接订阅新增 · {sub.Title} 第 {r.Episode} 集 · {r.Title}");
     }
