@@ -108,7 +108,9 @@ partial class Desk {
         AddDownloadDialog();
         SelectJobs(true);
         BeginInvoke((Action)(()=>Inspect(this,total)));
-        jobs.ContextMenuStrip!.Items.Cast<ToolStripItem>().Single(b=>b.Text=="外部下载…").PerformClick();
+        jobs.ContextMenuStrip!.Show(jobs,Point.Empty);
+        jobs.ContextMenuStrip.Items.Cast<ToolStripItem>().Single(b=>b.Text=="外部下载…").PerformClick();
+        jobs.ContextMenuStrip.Close();
         DesktopTests.Check(inspected==2&&total==state.Jobs.Count&&state.ExternalJobs.Count==0,"preview leaves queue alone");
         Hide();
     }

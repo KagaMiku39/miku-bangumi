@@ -84,13 +84,15 @@ partial class Desk {
             desk.Render();
             row=desk.jobs.Items.Cast<ListViewItem>().Single(i=>i.Name==hash);
             DesktopTests.Check(row.SubItems[2].Text=="可播放","REQ-042 download list shows 可播放 once the start window is verified");
-            var menu=desk.jobs.ContextMenuStrip!.Items.Cast<ToolStripItem>().Select(i=>i.Text).ToArray();
-            DesktopTests.Check(menu.Contains("退出边看"),"REQ-042 downloads context menu offers 退出边看");
             row.Selected=true;
+            var menu=desk.jobs.ContextMenuStrip!;
+            menu.Show(desk.jobs,Point.Empty);
+            DesktopTests.Check(menu.Items.Cast<ToolStripItem>().Any(i=>i.Available&&i.Text=="停止边看（恢复普通下载）"&&i.ToolTipText!.Contains("不关闭播放器")),"REQ-085 active stream stop explains player ownership");
+            menu.Close();
             var leave=desk.Act("leave");StreamPump(leave);
             DesktopTests.Check(!desk.Streams.Has(hash)&&!qb.Seq&&!qb.First&&qb.ToggleSeq==2&&qb.ToggleFirst==2,
-                "REQ-042 退出边看 closes the session and restores the flags it changed");
-            DesktopTests.Check(desk.status.Text.Contains("已退出边看"),"REQ-042 退出边看 is reported in the status line");
+                "REQ-042 停止边看 closes the session and restores the flags it changed");
+            DesktopTests.Check(desk.status.Text.Contains("已停止边看"),"REQ-042 停止边看 is reported in the status line");
             // Global pause must not be bypassed by streaming.
             desk.state.DownloadsPaused=true;
             qb.States=Fixtures.States(32,0,1,2,3);
@@ -211,7 +213,7 @@ partial class Desk {
                 f.Close();
             }));
             desk.Playback([ep]);
-            StreamPump(desk.Streams.Leave(hash,"已退出边看"));
+            StreamPump(desk.Streams.Leave(hash,"已停止边看"));
             File.Move(Path.Combine(folder,"video.mkv"),Path.Combine(folder,"video.mkv.!qB"));
             qb.Progress=0;qb.State="downloading";qb.States=Fixtures.States(32,0,1,2,3);
             desk.tasks[hash]=qb.Row();
@@ -235,7 +237,7 @@ partial class Desk {
                 desk.tasks[hash]=qb.Row() with{state="error"};
                 StreamPump(desk.Streams.TickAsync(desk.tasks));
                 StreamPump(Task.Delay(1200));
-                bool Reason()=>f.Controls.OfType<Label>().Any(l=>l.Text.Contains("已退出边看")&&l.Text.Contains("检查"));
+                bool Reason()=>f.Controls.OfType<Label>().Any(l=>l.Text.Contains("已停止边看")&&l.Text.Contains("检查"));
                 DesktopTests.Check(Reason(),"REQ-060 live failure preserves stream exit and action");
                 buttons[1].Focus();buttons[0].Focus();
                 DesktopTests.Check(Reason(),"REQ-060 returning to failed episode restores its own reason");

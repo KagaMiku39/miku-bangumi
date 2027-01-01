@@ -16,7 +16,36 @@ sealed class QueueList:ListView{
         // during DPI changes. The first column has the same row geometry.
         return GetItemAt(p.X,p.Y)??GetItemAt(2,p.Y);
     }
+    ListViewItem? contextRow;
+    void ShowRowMenu(ListViewItem row,Point location){
+        Focus();
+        if(!row.Selected){SelectedItems.Clear();row.Selected=true;}
+        row.Focused=true;
+        ContextMenuStrip?.Show(this,location);
+    }
+    internal void ShowKeyboardMenu(){
+        if((FocusedItem??SelectedItems.Cast<ListViewItem>().FirstOrDefault()) is {} row){
+            row.EnsureVisible();
+            ShowRowMenu(row,new Point(LogicalToDeviceUnits(12),row.Bounds.Bottom));
+        }
+    }
     protected override void WndProc(ref Message m){
+        if(Pick!=null&&ContextMenuStrip!=null){
+            if(m.Msg is 0x204 or 0x205 or 0x206){ // right down, up, double-click
+                var pt=new Point(unchecked((short)m.LParam.ToInt64()),unchecked((short)(m.LParam.ToInt64()>>16)));
+                if(m.Msg!=0x205){
+                    lastClick=null;tracking=false;contextRow=RowAt(pt);Capture=true;
+                }else{
+                    var target=contextRow;Capture=false;
+                    if(target!=null&&RowAt(pt)==target)ShowRowMenu(target,pt);
+                }
+                return;
+            }
+            if(m.Msg==0x7B){ // WM_CONTEXTMENU, including the keyboard menu key
+                if(m.LParam==-1)ShowKeyboardMenu();
+                return;
+            }
+        }
         const int Down=0x201,Up=0x202,Double=0x203,Move=0x200;
         if(m.Msg is Down or Up or Double or Move && Pick!=null){
             var pt=new Point(unchecked((short)m.LParam.ToInt64()),unchecked((short)(m.LParam.ToInt64()>>16)));
@@ -54,7 +83,7 @@ sealed class QueueList:ListView{
         base.WndProc(ref m);
     }
     protected override void OnMouseCaptureChanged(EventArgs e){
-        if(!Capture){tracking=false;pressedRow=null;}
+        if(!Capture){tracking=false;pressedRow=null;contextRow=null;}
         base.OnMouseCaptureChanged(e);
     }
     public QueueList(){DoubleBuffered=true;OwnerDraw=true;BorderStyle=BorderStyle.None;}

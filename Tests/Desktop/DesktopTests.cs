@@ -1486,7 +1486,60 @@ partial class Desk{
         }
         TapRow(0);TapRow(1);
         DesktopTests.Check(changes==2,"native clicks change exactly two rows without clearing prior selection");
-        DesktopTests.Check(MarkedJobs().Length==2&&jobActions[0].Text=="删除所选","two rapid clicks keep both rows");
+        DesktopTests.Check(MarkedJobs().Length==2&&jobActions[0].Text=="移除所选","two rapid clicks keep both rows");
+        var context=jobs.ContextMenuStrip!;
+        void Right(int index){
+            var rect=jobs.Items[index].Bounds;
+            var xy=(IntPtr)(((rect.Top+rect.Height/2)<<16)|10);
+            SendMessageW(jobs.Handle,0x204,2,xy);
+            SendMessageW(jobs.Handle,0x205,0,xy);
+        }
+        Right(1);
+        DesktopTests.Check(context.Visible&&context.Items[0].Text=="已选 2 项下载"&&jobs.Items[1].Focused&&MarkedJobs().Length==2,"right click inside group");
+        using(var shot=new Bitmap(context.Width,context.Height)){
+            context.DrawToBitmap(shot,context.ClientRectangle);
+            shot.Save("queue-menu.png",ImageFormat.Png);
+        }
+        context.Close();
+        Right(2);
+        DesktopTests.Check(context.Visible&&jobs.Items[2].Focused&&jobs.Items[2].Selected&&MarkedJobs().Length==1&&
+            !context.Items.Cast<ToolStripItem>().Any(i=>i.Available&&i.Text!.Contains("停止边看")),"right click replaces selection, no ordinary stop");
+        SelectJobs(false);
+        context.Items[^2].PerformClick();
+        DesktopTests.Check(status.Text.Contains("重新打开菜单"),"stale menu never clears all");
+        context.Close();
+        jobs.Items[2].Focused=true;
+        SendMessageW(jobs.Handle,0x7B,jobs.Handle,-1);
+        DesktopTests.Check(context.Visible&&jobs.Items[2].Selected&&MarkedJobs().Length==1,"keyboard menu targets focus");
+        BeginInvoke((Action)(()=>{
+            var d=OwnedForms.Single(x=>x.Text=="移除并删除文件");
+            var box=d.Controls.OfType<CheckBox>().Single();
+            var action=d.Controls.OfType<SoftButton>().Single(x=>x.Text=="移除并回收文件");
+            DesktopTests.Check(!box.Checked&&!action.Enabled&&d.ActiveControl==d.CancelButton,"recycle requires explicit opt-in");
+            using(var initial=new Bitmap(d.Width,d.Height)){
+                d.DrawToBitmap(initial,new Rectangle(Point.Empty,d.Size));
+                initial.Save("queue-initial.png",ImageFormat.Png);
+            }
+            box.Checked=true;
+            DesktopTests.Check(action.Enabled&&d.AcceptButton==d.CancelButton,"recycle still defaults to cancel");
+            using var image=new Bitmap(d.Width,d.Height);
+            d.DrawToBitmap(image,new Rectangle(Point.Empty,d.Size));
+            image.Save("queue-recycle.png",ImageFormat.Png);
+            d.DialogResult=DialogResult.Cancel;
+        }));
+        context.Items[^1].PerformClick();
+        context.Close();
+        jobs.Focus();
+        Key(Keys.Shift|Keys.F10);
+        DesktopTests.Check(context.Visible&&jobs.Items[2].Selected,"Shift F10 keeps selected row");
+        BeginInvoke((Action)(()=>{
+            var d=OwnedForms.Single(x=>x.Text=="移除任务");
+            DesktopTests.Check(!d.Controls.OfType<CheckBox>().Single().Visible&&d.AcceptButton==d.CancelButton,"keep-only command has no recycle switch");
+            d.DialogResult=DialogResult.Cancel;
+        }));
+        context.Items[^2].PerformClick();
+        context.Close();
+        SelectJobs(false);TapRow(0);TapRow(1);
         void MovingTap(int index,int move){
             var r=jobs.Items[index].Bounds;
             int x=jobs.ClientSize.Width/2;
@@ -1520,23 +1573,26 @@ partial class Desk{
         DesktopTests.Check(jobActions[2].Enabled,"pause is enabled for the active selected episode");
         Snapshot("downloads");
         Key(Keys.Escape);
-        DesktopTests.Check(MarkedJobs().Length==0&&jobActions[0].Text=="清空列表","second escape clears selection and labels global action");
+        DesktopTests.Check(MarkedJobs().Length==0&&jobActions[0].Text=="清空全部","second escape clears selection and labels global action");
         DesktopTests.Check(!jobActions[0].Bounds.IntersectsWith(jobActions[1].Bounds),"download actions do not overlap");
         void CancelDelete(bool all){
             int count=state.Jobs.Count;
             BeginInvoke((Action)(()=>{
-                var d=OwnedForms.Single(x=>x.Text=="删除下载");
+                var d=OwnedForms.Single(x=>x.Text==(all?"清空全部任务":"移除任务"));
                 DesktopTests.Check(!d.Controls.OfType<CheckBox>().Single().Checked,"deletion defaults to keep files");
-                var cancel=d.Controls.OfType<SoftButton>().Single(x=>x.Text=="取消");
-                DesktopTests.Check(d.ActiveControl==cancel&&d.AcceptButton==cancel&&d.CancelButton==cancel,"delete defaults to cancel");
+                var cancel=(SoftButton)d.CancelButton!;
+                DesktopTests.Check(d.ActiveControl==cancel&&d.AcceptButton==cancel&&cancel.Text.Contains("Enter"),"delete defaults to cancel");
                 DesktopTests.Check(d.Controls.OfType<Label>().Any(x=>x.Text.Contains(all?$"全部 {count} 项":"所选 1 项")),"explicit delete scope");
                 if(all)DesktopTests.Check(d.Controls.OfType<Label>().Any(x=>x.Text.Contains($"筛选外的 {count-6} 项")),"hidden tasks called out");
                 using var bitmap=new Bitmap(d.Width,d.Height);
                 d.DrawToBitmap(bitmap,new Rectangle(0,0,d.Width,d.Height));
                 bitmap.Save(all?"delete-all.png":"delete-one.png",ImageFormat.Png);
-                cancel.PerformClick();
+                var enter=Message.Create(cancel.Handle,0x100,(IntPtr)Keys.Enter,0);
+                DesktopTests.Check(cancel.PreProcessMessage(ref enter)&&d.DialogResult==DialogResult.Cancel,"Enter cancels removal");
             }));
-            var operation=ClearCompletedDownloads();
+            jobs.Focus();
+            if(!all)Key(Keys.Delete);
+            var operation=all?ClearCompletedDownloads():Task.CompletedTask;
             DesktopTests.Check(operation.IsCompletedSuccessfully&&state.Jobs.Count==count&&!working,"cancel preserves downloads without engine calls");
         }
         search.Text="春日";
@@ -1544,7 +1600,7 @@ partial class Desk{
         Snapshot("before-clear");
         CancelDelete(true);
         ToggleJob(jobs.Items[0]);
-        DesktopTests.Check(MarkedJobs().Length==1&&jobActions[0].Text=="删除所选","one selected before deletion");
+        DesktopTests.Check(MarkedJobs().Length==1&&jobActions[0].Text=="移除所选","one selected before deletion");
         Snapshot("before-delete");
         CancelDelete(false);
         Key(Keys.Escape);Key(Keys.Escape);
@@ -1571,6 +1627,11 @@ partial class Desk{
         state.Jobs["8011-1"]=new("8011-1",series.Name,1,"剧集 1",1.ToString("x40"),state.FolderFor(series));
         Render();
         DesktopTests.Check(jobActions[0].Enabled&&!pause.Danger,"clear available and pause reversible");
+        SelectJobs(true);
+        var blank=(IntPtr)(((jobs.ClientSize.Height-3)<<16)|10);
+        SendMessageW(jobs.Handle,0x204,2,blank);
+        SendMessageW(jobs.Handle,0x205,0,blank);
+        DesktopTests.Check(!jobs.ContextMenuStrip!.Visible&&MarkedJobs().Length==1,"blank right click keeps selection without menu");
         search.Text="无匹配";
         DesktopTests.Check(!jobActions[0].Enabled&&state.Jobs.Count==1,"zero search results protect hidden tasks");
         search.Clear();

@@ -71,7 +71,7 @@ partial class Desk{
         if(!playerReady)return new("需换播放器","当前播放器不能可靠播放本机地址，请安装并选择 PotPlayer 或 VLC。");
         var label=streams?.Label(job.Hash)??"边下边看";
         if(Paused)return new("等待数据","已全部暂停，仅复用原边看会话。需要更多数据请点「继续全部」。",true);
-        return new(label,$"{label} · 已下载 {t.progress:P1} · "+(label=="边下边看"?"选择播放后检查分片并缓冲":"可在下载列表退出边看"),true);
+        return new(label,$"{label} · 已下载 {t.progress:P1} · "+(label=="边下边看"?"选择播放后检查分片并缓冲":"可在下载列表停止边看"),true);
     }
     bool StreamPlayerReady()=>prefs.Player!="System"&&(testing||Host.CanStream(prefs.Player));
     internal Action<string>? PreviewPlayback=null;
@@ -181,7 +181,7 @@ partial class Desk{
         if(action=="leave"){
             var leaving=selected.Where(j=>streams?.Has(j.Hash)==true).Select(j=>j.Hash).Distinct().ToArray();
             if(leaving.Length==0){status.Text="所选任务不在边下边看模式。";return;}
-            foreach(var hash in leaving)await Streams.Leave(hash,"已退出边看");
+            foreach(var hash in leaving)await Streams.Leave(hash,"已停止边看 · 不关闭播放器");
             nextView=DateTime.MinValue;Render();return;
         }
         if(action=="folder"||action=="copy"){

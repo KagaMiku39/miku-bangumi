@@ -306,17 +306,7 @@ partial class Desk{
         jobActions.Add(downloadSettings);
         jobActions.Add(Btn("添加磁链",890,75,106,AddDownloadDialog,icon:"\uE710"));
         BindJobPicking();
-        var menu=new TrayStrip();
-        foreach(var (title,action) in new[]{("播放   Enter","play"),("退出边看","leave"),("暂停所选","stop"),("继续所选","resume"),("外部下载…","external"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")}){
-            if(action=="copy")menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(title,null,(_,_)=>_=Act(action));
-        }
-        menu.Opening+=(_,_)=>{
-            foreach(int i in new[]{2,3,4,5}){
-                menu.Items[i].Enabled=!PausedQueue&&!changingPause;
-                menu.Items[i].ToolTipText=prefs.StrictPause?StrictHint:Paused?PausedHint:"";
-            }
-        };
+        var menu=DownloadMenu();
         BindPriority();
         jobs.ContextMenuStrip=menu;
         foreach(var b in jobActions)b.Visible=false;foreach(var b in manageActions)b.Visible=false;jobs.Visible=false;
@@ -607,8 +597,8 @@ partial class Desk{
             selectJobs.Enabled=visibleJobCount>0;
             selectJobs.Text=count>0&&count==visibleJobCount?"取消全选":"全选";
             jobActions[0].Enabled=visibleJobCount>0;
-            jobActions[0].AccessibleDescription=count>0?"只删除所选任务，默认保留文件。":"清空全部任务，包括筛选外的任务，默认保留文件。";
-            jobActions[0].Text=count>0?"删除所选":"清空列表";
+            jobActions[0].AccessibleDescription=count>0?"只移除所选任务，默认保留文件。":"清空全部任务，包括筛选外的任务，默认保留文件。";
+            jobActions[0].Text=count>0?"移除所选":"清空全部";
             var pickedTasks=Selected().Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToArray();
             bool retry=count==1&&pickedTasks is [var task]&&Retryable(task);
             jobActions[1].Text=retry?"重试":"开始";
@@ -649,7 +639,8 @@ partial class Desk{
         }
         if(key==(Keys.Control|Keys.D)){OpenSelection(false);return true;}
         if(!library&&jobs.Focused){
-            if(key==Keys.Delete&&MarkedJobs().Length>0){_=ClearCompletedDownloads();return true;}
+            if(key==(Keys.Shift|Keys.F10)){jobs.ShowKeyboardMenu();return true;}
+            if(key==Keys.Delete){if(jobs.SelectedItems.Count>0)_=ClearCompletedDownloads(requireSelection:true);return true;}
             if(key==Keys.Enter){_=Act("play");return true;}
             if(key==(Keys.Control|Keys.C)){_=Act("copy");return true;}
             if(key==Keys.Space){_=Act(Selected().All(j=>tasks.GetValueOrDefault(j.Hash)?.state=="stoppedDL")?"resume":"stop");return true;}
