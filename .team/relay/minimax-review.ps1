@@ -153,7 +153,11 @@ $uri = "$($base.TrimEnd('/'))/v1/messages"
 $startedAt = [DateTime]::UtcNow
 if (!$Probe -and ($runtime.Version -cne '0.9.3' -or $desktopVersion -notin 'unavailable','3.1.30.266')) {
     $probeBody=@{model='MiniMax-M4';max_tokens=1024;thinking=@{type='adaptive'};output_config=@{effort='low'};messages=@(@{role='user';content='只回复两个字母：OK'})}|ConvertTo-Json -Depth 6 -Compress
-    $test=Invoke-M4Api $uri $headers ([Text.Encoding]::UTF8.GetBytes($probeBody)) 90
+    try { $test=Invoke-M4Api $uri $headers ([Text.Encoding]::UTF8.GetBytes($probeBody)) 90 }
+    catch {
+        if ($_.Exception.Data['ReviewFailure'] -eq 'empty-text') { Fail 'empty-text' 3 }
+        throw
+    }
     if (($test.content|Where-Object type -eq 'text').text.Trim() -cne 'OK') { Fail 'M4 probe mismatch' }
 }
 $stats=New-ReviewBudget (1000L*$TimeoutSeconds)

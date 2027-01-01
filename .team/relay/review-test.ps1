@@ -402,6 +402,8 @@ if ($IsWindows) {
         'OK'
     }
     $candidate='MiniMax-M4'
+    $canAttach=$false
+    if ((Get-M4Channel @{} $false) -cne 'plan/MiniMax-M4') { throw 'text subscription skipped' }
     $canAttach=$null
     if ((Get-M4Channel @{} $true) -cne 'official-api') { throw 'implicit image support' }
     $canAttach=$true
@@ -431,6 +433,10 @@ if ($IsWindows) {
         try { Invoke-M4Api 'https://example.invalid' @{} $payloadBytes 60; throw 'accepted invalid response' }
         catch { if ($_.Exception.Data['ReviewFailure'] -ne $expected -or $statsTest.Calls -ne 1) { throw } }
     }
+    function Invoke-RestMethod { return $null }
+    $statsTest=New-ReviewBudget 60000
+    try { Invoke-M4Api 'https://example.invalid' @{} $payloadBytes 60 $statsTest; throw 'accepted empty' }
+    catch { if ($_.Exception.Data['ReviewFailure'] -ne 'network' -or $statsTest.Attempt -ne 4) { throw } }
     'PASS M4 frozen API, OAuth priority, fixed model, transient retry, permanent stop'
 }
 & {

@@ -59,7 +59,7 @@ function Get-M4Channel($Runtime,[bool]$Images,[bool]$Exhausted=$false) {
     try { $providers=($inventory|ConvertFrom-Json -ErrorAction Stop).providers } catch { Stop-ReviewCall 'protocol' }
     if (!$providers) { Stop-ReviewCall 'protocol' }
     $plan=@($providers|Where-Object { $_.active -and $_.kind -ceq 'minimax-oauth' -and
-        ($_.models|Where-Object { $_.modelId -ceq 'MiniMax-M4' -and (!$Images -or $_.attachment -is [bool] -and $_.attachment) }) })
+        ($_.models|Where-Object { $_.modelId -ceq 'MiniMax-M4' -and (!$Images -or ($_.attachment -is [bool] -and $_.attachment)) }) })
     if ($plan.Count -gt 1) { Stop-ReviewCall 'authorization' }
     if ($plan.Count -and $Exhausted) {
         [Console]::Error.WriteLine('[review] subscription quota exhausted (operator evidence required in PR); channel=official-api')
@@ -108,7 +108,7 @@ function Invoke-M4Api($Uri,$Headers,[byte[]]$Payload,[int]$Seconds,$Stats=(New-R
             }
             Stop-ReviewCall $reason $wait
         }
-        if ($null -eq $reply -or $reply -is [string] -and !$reply.Trim()) { Stop-ReviewCall 'network' }
+        if ($null -eq $reply -or ($reply -is [string] -and !$reply.Trim())) { Stop-ReviewCall 'network' }
         if ($reply.error) { Stop-ReviewCall (Get-ReviewFailureCategory "$($reply.error.type) $($reply.error.message)") }
         if ($reply.model -cne 'MiniMax-M4') { Stop-ReviewCall 'protocol' }
         if ($reply.stop_reason -eq 'max_tokens' -or
