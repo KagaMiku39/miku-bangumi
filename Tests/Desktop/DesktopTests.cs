@@ -104,7 +104,7 @@ static partial class DesktopTests {
 
     [STAThread]
     static void Main(string[] args){
-        if(args is ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
+        if(args is ["--archive","96dpi"] or ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
             Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -200,6 +200,11 @@ static partial class DesktopTests {
             Console.WriteLine($"Speech frames {frames.Length}, fit {voice}");
             Check(voice is {Reliable:true}&&Math.Abs(voice.ShiftMs-160+2000)<=300,"speech fixture delayed by two seconds");
             return;
+        }
+        if(args is ["--archive"] or ["--archive","96dpi"]){
+            using var probe=new Desk(false,true);
+            probe.CheckArchive();
+            Console.WriteLine($"Archive tests passed {passed}");return;
         }
         if(args is ["--sync-restore"]){
             RunEp1RepairCases();

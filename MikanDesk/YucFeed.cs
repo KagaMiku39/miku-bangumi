@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 // Reads the public yuc.wiki season page, keeps a bounded plain-text cache, and
 // joins each row to Mikan only for matching/open targets. The displayed title
-// and schedule fields always come from yuc.wiki.
+// and schedule fields come from Yuc unless a public fallback is explicitly labelled.
 static class YucFeed {
     static readonly Dictionary<string,string> names=LoadNames();
     static readonly Dictionary<string,int> days=LoadDays();
@@ -82,26 +82,34 @@ static class YucFeed {
         }
         return result;
     }
-    internal static async Task<(List<Airing> Rows,bool Offline,List<Airing> Mikan)> Read(int season,CancellationToken token,Action<List<Airing>>? preview=null,bool withMikan=false){
+    internal record Schedule(List<Airing> Rows,bool Offline,List<Airing> Mikan,string Notice="");
+    internal static async Task<Schedule> Read(int season,CancellationToken token,Action<List<Airing>>? preview=null,bool withMikan=false,
+        Func<CancellationToken,Task<byte[]>>? request=null,Func<CancellationToken,Task<byte[]>>? publicRequest=null){
         if(season<201201||season>999910||season%100 is not (1 or 4 or 7 or 10))throw new ArgumentException(nameof(season));
         string path=CacheFile(season);
         List<YucEntry> cached=[];
-        if(File.Exists(path)&&new FileInfo(path).Length is >0 and <4*1024*1024){
+        if(season>=201910&&File.Exists(path)&&new FileInfo(path).Length is >0 and <4*1024*1024){
             try{cached=YucCalendar.Parse(await File.ReadAllTextAsync(path,token),season);}catch(IOException){}catch(RegexMatchTimeoutException){}
         }
-        async Task<List<Airing>> Index(){
-            try{return (await Seasons.Read(season,token)).Item1;}catch(Exception ex) when(ex is IOException or HttpRequestException or InvalidDataException or OperationCanceledException){return [];}
+        async Task<(List<Airing> Rows,bool Offline,bool Failed)> Index(){
+            try{
+                var (items,stale)=await Seasons.Read(season,token,request:publicRequest);
+                return (items,stale,false);
+            }catch(Exception ex) when(ex is IOException or HttpRequestException or InvalidDataException or OperationCanceledException or RegexMatchTimeoutException){
+                token.ThrowIfCancellationRequested();
+                return ([],false,true);
+            }
         }
-        var indexTask=withMikan?Index():Task.FromResult(new List<Airing>());
-        List<YucEntry> rows=cached;bool offline=false;
+        var indexTask=withMikan?Index():null;
+        List<YucEntry> rows=cached;bool offline=false,failed=false;
         bool fresh=cached.Count>0&&File.GetLastWriteTimeUtc(path)>DateTime.UtcNow.AddHours(-4);
         if(cached.Count>0&&(!fresh||withMikan))preview?.Invoke(Join(season,cached,[]));
-        if(!fresh){
+        if(!fresh&&season>=201910){
             try{
-                var bytes=await web.GetByteArrayAsync($"https://yuc.wiki/{season}/",token);
+                var bytes=await (request?.Invoke(token)??web.GetByteArrayAsync($"https://yuc.wiki/{season}/",token));
                 token.ThrowIfCancellationRequested();
                 var fetched=YucCalendar.Parse(Encoding.UTF8.GetString(bytes),season);
-                if(fetched.Count>0){
+                if(Seasons.Accept(fetched.Count,cached.Count)){
                     rows=fetched;offline=false;
                     if(withMikan)preview?.Invoke(Join(season,rows,[]));
                     try{
@@ -109,22 +117,29 @@ static class YucFeed {
                         try{await File.WriteAllBytesAsync(temp,bytes,token);File.Move(temp,path,true);}
                         finally{if(File.Exists(temp))File.Delete(temp);}
                     }catch(IOException){}catch(UnauthorizedAccessException){}
-                }else offline=cached.Count>0;
-            }catch(Exception ex) when(ex is HttpRequestException or OperationCanceledException or IOException or InvalidOperationException){
+                }else{
+                    offline=cached.Count>0;
+                    failed=fetched.Count==0&&!string.IsNullOrWhiteSpace(Encoding.UTF8.GetString(bytes));
+                }
+            }catch(Exception ex) when(ex is HttpRequestException or OperationCanceledException or IOException or InvalidOperationException or RegexMatchTimeoutException){
                 if(token.IsCancellationRequested)throw;
-                offline=true;
+                offline=cached.Count>0;
+                failed=ex is not HttpRequestException{StatusCode:HttpStatusCode.NotFound};
             }
         }
-        if(!withMikan)return (Join(season,rows,[]),offline,[]);
-        var mikan=await indexTask;
+        token.ThrowIfCancellationRequested();
         if(rows.Count==0){
-            // Older seasons may not exist on yuc.wiki. Keep the original Mikan
-            // table usable as a clearly marked fallback with direct-open marks.
-            var old=await Seasons.Read(season,token);
-            return (old.Item1.Select(a=>a with{MikanId=a.Id,Openable=true}).ToList(),old.Item2,old.Item1);
+            var fallback=await (indexTask??Index());
+            token.ThrowIfCancellationRequested();
+            if(fallback.Rows.Count==0)return new([],false,[],failed||fallback.Failed?"排期来源失败 · 点季度重试":"该季度暂无可用排期");
+            var items=fallback.Rows.Select(a=>a with{MikanId=a.Id,Openable=true}).ToList();
+            string stamp=fallback.Offline?" · 离线缓存 "+Seasons.Stamp(season):"";
+            return new(items,fallback.Offline,fallback.Rows,"来源：蜜柑公共排期（可能不完整）"+stamp);
         }
+        var mikan=indexTask==null?[]:(await indexTask).Rows;
+        token.ThrowIfCancellationRequested();
         var joined=Join(season,rows,mikan);
-        Remember(joined);
-        return (joined,offline,mikan);
+        if(withMikan)Remember(joined);
+        return new(joined,offline,mikan,offline?$"来源：yuc.wiki · 离线缓存 {File.GetLastWriteTime(path):yyyy-MM-dd HH:mm}":"");
     }
 }

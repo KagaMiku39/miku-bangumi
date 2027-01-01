@@ -48,15 +48,15 @@ static class Covers {
         if(host=="mikanime.tv"&&!Feed.PreferMirror)return;
         recent=new(client,host,Feed.PreferMirror,Environment.TickCount64+300000);
     }
-    internal static IEnumerable<(HttpClient Client,string Host)> PublicRoutes(){
+    internal static IEnumerable<(HttpClient Client,string Host)> PublicRoutes(bool publicSchedule=false){
         var last=recent;
-        var routes=Routes().ToArray();
+        var routes=Routes(publicSchedule).ToArray();
         if(last!=null&&last.Mirror==Feed.PreferMirror&&last.Until>Environment.TickCount64)
             return routes.OrderByDescending(r=>r.Client==last.Client&&r.Host==last.Host);
         return routes;
     }
-    static IEnumerable<(HttpClient Client,string Host)> Routes(){
-        if(!MikanEnabled)yield break;
+    static IEnumerable<(HttpClient Client,string Host)> Routes(bool publicSchedule){
+        if(!MikanEnabled&&!publicSchedule)yield break;
         if(Feed.PreferMirror)yield return (direct,"mikanime.tv");
         yield return (direct,"mikanani.me");
         if(Feed.PreferMirror)yield return (system,"mikanime.tv");
@@ -65,14 +65,14 @@ static class Covers {
     internal static bool ValidCover(string path)=>Regex.IsMatch(path,@"\A/images/Bangumi/[0-9]{6}/[a-zA-Z0-9_-]{1,96}\.(?:jpe?g|png)\z");
     static readonly Dictionary<string,TaskCompletionSource> loading=new();
     internal static bool BgmCover(string url)=>Regex.IsMatch(url,@"\Ahttps://lain\.bgm\.tv/(?:r/(?:200|400|800)/)?pic/cover/[cml]/[a-f0-9]{2}/[a-f0-9]{2}/[0-9]+(?:_[a-zA-Z0-9]+)?\.jpg\z");
-    public static async Task<Image?> Load(string id,string? poster=null,CancellationToken token=default){
+    public static async Task<Image?> Load(string id,string? poster=null,CancellationToken token=default,bool publicSchedule=false){
         if(id!=null&&Regex.IsMatch(id,@"\Abgm-[0-9]{6}-[0-9]{1,10}\z")&&poster!=null&&BgmCover(poster))
             return await SharedLoad(id,poster,token).ConfigureAwait(false);
         if(id==null||!Regex.IsMatch(id,@"\A[1-9][0-9]{0,8}\z"))return null;
         if(poster!=null&&!ValidCover(poster)&&!YucUrl(poster)&&!BgmCover(poster))return null;
-        return await SharedLoad(id,poster,token).ConfigureAwait(false);
+        return await SharedLoad(id,poster,token,publicSchedule&&poster!=null&&ValidCover(poster)).ConfigureAwait(false);
     }
-    static async Task<Image?> SharedLoad(string id,string? poster,CancellationToken token){
+    static async Task<Image?> SharedLoad(string id,string? poster,CancellationToken token,bool publicSchedule=false){
         // The library and calendar may request the same poster at startup.
         // Waiters own independent clones and can cancel without stopping the producer.
         TaskCompletionSource flight;
@@ -89,20 +89,20 @@ static class Covers {
             await wait.WaitAsync(token).ConfigureAwait(false);
         }
         try{
-            return await Task.Run(()=>Fetch(id,poster,token),token).ConfigureAwait(false);
+            return await Task.Run(()=>Fetch(id,poster,token,publicSchedule),token).ConfigureAwait(false);
         }catch{return null;}
         finally{lock(loading)loading.Remove(id);flight.TrySetResult();}
     }
     // yuc.wiki supplies public Bilibili-hosted thumbnails. Accept only that
     // fixed HTTPS host/path shape; never fetch arbitrary URLs from page data.
-    static bool YucUrl(string url)=>Regex.IsMatch(url,@"\Ahttps://i0\.hdslb\.com/bfs/new_dyn/[0-9a-f]{32,64}\.(?:jpg|png)\z");
+    static bool YucUrl(string url)=>Regex.IsMatch(url,@"\Ahttps://i0\.hdslb\.com/bfs/(?:album|new_dyn)/[0-9a-f]{32,64}\.(?:jpg|png)\z");
     internal static async Task<Image?> LoadYuc(string id,string url,CancellationToken token=default){
         if(!Regex.IsMatch(id,@"\Ayuc-[0-9]{6}-[0-9]{1,4}\z")||!YucUrl(url))return null;
         // Row numbers change when a season is edited. Cache by the image URL instead.
         string key="yuc-"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(url)));
         return await SharedLoad(key,url,token).ConfigureAwait(false);
     }
-    static async Task<Image?> Fetch(string id,string? poster,CancellationToken token){
+    static async Task<Image?> Fetch(string id,string? poster,CancellationToken token,bool publicSchedule){
         var dir=Directory.CreateDirectory("covers");
         if(dir.Attributes.HasFlag(FileAttributes.ReparsePoint))return null;
         string path=Path.Combine(dir.FullName,id+".v3.jpg");
@@ -121,7 +121,7 @@ static class Covers {
         }
         await slots.WaitAsync(token);
         try{
-            var fresh=Cached(id)??await Download(id,poster,path,token);
+            var fresh=Cached(id)??await Download(id,poster,path,token,publicSchedule);
             if(fresh!=null)return fresh;
             // Preserve offline readability: an older small thumbnail may still be used if no route works.
             foreach(string fallback in new[]{".uhd.jpg",".hq.jpg",".jpg"}){
@@ -133,13 +133,13 @@ static class Covers {
         }
         finally{slots.Release();}
     }
-    static async Task<Image?> Download(string id,string? poster,string path,CancellationToken token){
+    static async Task<Image?> Download(string id,string? poster,string path,CancellationToken token,bool publicSchedule){
         bool yuc=poster!=null&&YucUrl(poster);
         var sources=yuc?[]:PosterSources.For(id).ToArray();
         // Original yuc images first, then Mikan's original poster (large on the
         // public CDN), then Bangumi as an additional fallback source.
         var routes=sources.Where(s=>s.Host=="i0.hdslb.com").Select(s=>(web:direct,host:s.Host,alt:(string?)s.Path))
-            .Concat(PublicRoutes().Select(s=>(web:s.Client,host:s.Host,alt:(string?)null)))
+            .Concat(PublicRoutes(publicSchedule).Select(s=>(web:s.Client,host:s.Host,alt:(string?)null)))
             .Concat(sources.Where(s=>s.Host!="i0.hdslb.com").Select(s=>(web:direct,host:s.Host,alt:(string?)s.Path)));
         if(poster!=null&&BgmCover(poster))routes=new[]{direct,system}.Select(client=>(web:client,host:"lain.bgm.tv",alt:(string?)poster["https://lain.bgm.tv".Length..]));
         if(yuc)routes=new[]{system,direct}.Select(client=>(web:client,host:"i0.hdslb.com",alt:(string?)poster!["https://i0.hdslb.com".Length..]));
