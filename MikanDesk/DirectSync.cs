@@ -359,11 +359,15 @@ partial class Desk {
             if(!automatic||items[start].Baseline>=0)
                 while(end<items.Length&&(!automatic||items[end].Baseline>=0))end++;
             var checks=OrderChecks(items[start..end],playing,utc,zone);
-            await foreach(var (sub,result) in OrderedReads(checks,read,stop,automatic,report,()=>items[start])){
+            if(stop())yield break;
+            report?.Invoke(items[start]);
+            await foreach(var (sub,result) in OrderedReads(checks,read,stop,automatic,writerHead:()=>items[start])){
                 ready.Add(sub,result);
                 while(start<end&&ready.Remove(items[start],out var next)){
                     if(stop())yield break;
                     yield return (items[start++],next);
+                    if(stop())yield break;
+                    if(start<end)report?.Invoke(items[start]);
                 }
             }
             if(start<end||stop())yield break;

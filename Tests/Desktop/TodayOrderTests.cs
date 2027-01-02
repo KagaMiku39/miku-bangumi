@@ -64,13 +64,15 @@ partial class Desk {
                     started.Add(s);
                     return s==pair[1]?slow.Task:Task.FromResult(new SearchResult([],""));
                 }
-                await using var reads=d.CheckReads(pair,Read,()=>false,automatic,null).GetAsyncEnumerator();
+                var reports=new List<DirectSubscription>();
+                await using var reads=d.CheckReads(pair,Read,()=>false,automatic,null,reports.Add).GetAsyncEnumerator();
                 var first=reads.MoveNextAsync();
                 bool early=first.IsCompletedSuccessfully;
                 slow.SetResult(new([],"timeout"));
                 P54Require(await first&&reads.Current.Sub==pair[0]&&early,"ready writer must not wait for slower scheduled lookup");
+                P54Require(reports.SequenceEqual([pair[0]]),"report the first writer before delivery");
                 P54Require(await reads.MoveNextAsync()&&reads.Current.Sub==pair[1]&&reads.Current.Result?.Error=="timeout"&&
-                    !await reads.MoveNextAsync()&&started.SequenceEqual([pair[1],pair[0]]),"scheduled read once, preserve late failure");
+                    !await reads.MoveNextAsync()&&reports.SequenceEqual(pair)&&started.SequenceEqual([pair[1],pair[0]]),"scheduled read once, preserve late failure");
                 slow=new();
             }
         }
