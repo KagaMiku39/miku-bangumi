@@ -593,11 +593,13 @@ partial class Desk{
     internal static HashSet<string> DirectPlanScope(IEnumerable<string> order,HashSet<string> picked)=>
         order.Where(id=>picked.Count==0||picked.Contains(id)).ToHashSet();
     int visibleJobCount;
-    string selectionHint="";
+    string selectionHint="",hintHash="";
     void UpdateSelection(){
-        string hint=!home&&!library&&jobs.SelectedItems.Count==1?jobs.SelectedItems[0].ToolTipText:"";
-        if(selectionHint!=hint){
+        var row=!home&&!library&&jobs.SelectedItems.Count==1?jobs.SelectedItems[0]:null;
+        string hint=row?.ToolTipText??"";
+        if(selectionHint!=hint||hint!=""&&hintHash!=row?.Name){
             if(selectionHint!=""&&status.Text==selectionHint)status.Text="";
+            hintHash=row?.Name??"";
             selectionHint=busy||working?"":hint;
             if(selectionHint!="")status.Text=selectionHint;
         }
