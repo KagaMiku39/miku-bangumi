@@ -55,6 +55,26 @@ partial class Desk {
                 "today read order leaves writer order intact");
         }
         d.P54PumpTask(CheckWriter(),"writer order");
+        async Task SlowToday(){
+            var slow=new TaskCompletionSource<SearchResult>();
+            var pair=new[]{items[0],items[2]};
+            foreach(bool automatic in new[]{false,true}){
+                var started=new List<DirectSubscription>();
+                Task<SearchResult> Read(DirectSubscription s){
+                    started.Add(s);
+                    return s==pair[1]?slow.Task:Task.FromResult(new SearchResult([],""));
+                }
+                await using var reads=d.CheckReads(pair,Read,()=>false,automatic,null).GetAsyncEnumerator();
+                var first=reads.MoveNextAsync();
+                bool early=first.IsCompletedSuccessfully;
+                slow.SetResult(new([],"timeout"));
+                P54Require(await first&&reads.Current.Sub==pair[0]&&early,"ready writer must not wait for slower scheduled lookup");
+                P54Require(await reads.MoveNextAsync()&&reads.Current.Sub==pair[1]&&reads.Current.Result?.Error=="timeout"&&
+                    !await reads.MoveNextAsync()&&started.SequenceEqual([pair[1],pair[0]]),"scheduled read once, preserve late failure");
+                slow=new();
+            }
+        }
+        d.P54PumpTask(SlowToday(),"slow scheduled source");
         seen.Clear();
         d.state.DownloadsPaused=true;
         d.P54PumpTask(d.SyncDirect(),"paused");
