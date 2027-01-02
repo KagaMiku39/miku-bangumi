@@ -4,7 +4,8 @@
   "legacy": [],
   "next": [
     "REQ-028",
-    "REQ-097"
+    "REQ-097",
+    "REQ-096"
   ],
-  "paused": ["REQ-091", "REQ-095", "REQ-096"]
+  "paused": ["REQ-091", "REQ-095"]
 }
