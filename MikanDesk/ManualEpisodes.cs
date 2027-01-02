@@ -235,10 +235,10 @@ partial class Desk {
                 else if(error.Length>0){if(syncCheck)sub.LastError=error;note=error;failed++;}
                 else if(state.Jobs.Count==before)note="该资源已在列表中";
             }
-            // An interrupted iterator ends normally. Do not finalize the old
-            // request after pause/resume or after the window has closed.
-            if(IsDisposed||quit||PausedQueue||revision!=pauseRevision)return;
+            // Save changes from accepted rows, even if a later read was
+            // interrupted. Only a current request may finalize feedback.
             if(single==null)DirectStore.Save();
+            if(IsDisposed||quit||PausedQueue||revision!=pauseRevision)return;
             if(added>0){
                 status.Text=(restoring?.Count(state.Jobs.ContainsKey)==added?$"已重新加入 {added} 集":$"已添加 {added} 集")+(Paused?" · 等待继续下载":"")+(failed>0?$" · {failed} 部失败":"")+(unavailable>0?$" · {unavailable} 部暂无资源":"");
                 if(gapNote.Length>0)status.Text+=" · "+gapNote;
