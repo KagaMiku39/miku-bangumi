@@ -35,19 +35,16 @@ partial class Desk {
             .OfType<DirectSubscription>().Where(s=>!sync||!state.Blocked.Contains(s.Id)).ToArray();
         async Task<SearchResult> Read(DirectSubscription s){
             if(prepared!=null&&ids.Length==1&&!backfill)return prepared;
+            if(single==null&&DirectStore.All.GetValueOrDefault(s.Id)!=s)return new([],"");
             if(sync&&single==null)RefreshReleaseSources(s);
             try{return sync&&!backfill&&single==null?await ReadFollow(s,0):await LookupEpisodes(s,0,backfill);}
             catch(Exception ex){return new([],Sync.Explain(ex));}
         }
         int done=0;
-        foreach(var batch in requested.Chunk(3)){
-            if(IsDisposed||quit||PausedQueue||revision!=pauseRevision)yield break;
-            var reads=batch.Select(Read).ToArray();
-            for(int i=0;i<batch.Length;i++){
-                var sub=batch[i];
-                status.Text=$"检索 {++done}/{requested.Length} · {sub.Title}";
-                yield return (sub,await reads[i]);
-            }
+        bool Interrupted()=>IsDisposed||quit||PausedQueue||revision!=pauseRevision;
+        void Report(DirectSubscription sub)=>status.Text=$"检索 {++done}/{requested.Length} · {sub.Title}";
+        await foreach(var (sub,result) in OrderedReads(requested,Read,Interrupted,false,Report)){
+            yield return (sub,result!);
         }
     }
     internal static List<DirectRelease> ManualChoices(DirectSubscription sub,List<DirectRelease> rows,
@@ -238,7 +235,10 @@ partial class Desk {
                 else if(error.Length>0){if(syncCheck)sub.LastError=error;note=error;failed++;}
                 else if(state.Jobs.Count==before)note="该资源已在列表中";
             }
+            // Save changes from accepted rows, even if a later read was
+            // interrupted. Only a current request may finalize feedback.
             if(single==null)DirectStore.Save();
+            if(IsDisposed||quit||PausedQueue||revision!=pauseRevision)return;
             if(added>0){
                 status.Text=(restoring?.Count(state.Jobs.ContainsKey)==added?$"已重新加入 {added} 集":$"已添加 {added} 集")+(Paused?" · 等待继续下载":"")+(failed>0?$" · {failed} 部失败":"")+(unavailable>0?$" · {unavailable} 部暂无资源":"");
                 if(gapNote.Length>0)status.Text+=" · "+gapNote;
