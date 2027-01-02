@@ -105,7 +105,7 @@ partial class Desk {
             ResetNotice();
         };
         input.TextChanged+=(_,_)=>ResetNotice();
-        var auto=Put(f,new SwitchBox{Text="完成后匹配中文字幕",Checked=true,Visible=false},24,426,237,36);
+        var auto=Put(f,new SwitchBox{Text="完成后匹配中文字幕",Checked=true,Visible=false},136,426,237,36);
         var external=Command(f,"外部下载…",24,426,140,()=>{
             ResetNotice();
             var raw=input.Text.Trim();
@@ -151,7 +151,7 @@ partial class Desk {
             cancel.Left=f.LogicalToDeviceUnits(duplicate?612:389);
             note.Font=duplicate?label.Font:normalFont;
             toggle.Visible=on&&!duplicate&&files.Items.Count>1;
-            missing.Visible=on&&!duplicate&&entries.Any(x=>x.Missing);
+            missing.Visible=on&&!duplicate&&entries.Length>1&&entries.Any(x=>x.Missing);
             note.Width=f.LogicalToDeviceUnits(missing.Visible?540:688);
             searchButton.BackColor=on?soft:aqua;
             searchButton.ForeColor=on?ink:Color.White;
@@ -160,7 +160,7 @@ partial class Desk {
         byte[]? seed=null;
         string hash="";
         string[] paths=[];
-        toggle=Command(f,"全选",273,426,100,()=>SelectFiles(true));
+        toggle=Command(f,"全选",24,426,100,()=>SelectFiles(true));
         toggle.Visible=false;
         next=Command(f,"查看选集",505,426,207,Next,true);
         cancel=Command(f,"取消",389,426,100,()=>{
@@ -189,8 +189,8 @@ partial class Desk {
             if(pick.ShowDialog(f)==DialogResult.OK)_=Search(null,pick.FileName);
         });
         queryField.TabIndex=0;searchButton.TabIndex=1;local.TabIndex=2;
-        list.TabIndex=files.TabIndex=3;missing.TabIndex=4;targetField.TabIndex=5;
-        external.TabIndex=auto.TabIndex=6;sites.TabIndex=toggle.TabIndex=7;cancel.TabIndex=8;next.TabIndex=9;
+        list.TabIndex=files.TabIndex=3;allowExisting.TabIndex=4;missing.TabIndex=5;targetField.TabIndex=6;
+        external.TabIndex=toggle.TabIndex=7;sites.TabIndex=auto.TabIndex=8;cancel.TabIndex=9;next.TabIndex=10;
         next.Enabled=false;
         input.TextChanged+=(_,_)=>{
             ClearIssue();
@@ -230,7 +230,9 @@ partial class Desk {
         void UpdateCount(int n,int changing=-1,bool check=false){
             int existing=UpdateConsent(files,entries,allowExisting,note,invalidFolder,changing,check);
             toggle.Text=n==files.Items.Count?"取消全选":"全选";
-            next.Text=n==0?"选择剧集":$"添加下载  ·  {n} 集";next.Enabled=n>0&&!invalidFolder&&existing==0;
+            next.Text=entries.Length==1?(n==0?"选择视频":"开始下载"):
+                n==0?"选择剧集":$"添加下载  ·  {n} 集";
+            next.Enabled=n>0&&!invalidFolder&&existing==0;
         }
         async Task Search(Collection? row,string? file=null){
             string query=input.Text.Trim();
@@ -291,8 +293,7 @@ partial class Desk {
                 folderName.Text=suggested;
                 if(entries is [{Missing:true}])files.Items[0].Checked=true;
 
-                toggle.Text="全选";next.Text=files.CheckedItems.Count==1?"开始下载":"选择剧集";
-                note.Text=Summary(entries);
+                UpdateCount(files.CheckedItems.Count);
             }catch(Exception ex)when(textQuery&&IsSearchFailure(ex)){
                 if(token.IsCancellationRequested)return;
                 var (title,advice)=SearchIssue(ex);
@@ -324,7 +325,7 @@ partial class Desk {
                 status.Text=AddedMessage;return;
             }
             string folder=Path.Combine(Host.Root,name);
-            if(Directory.Exists(folder)&&(File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint)||Directory.EnumerateFileSystemEntries(folder).Any())){status.Text="合集目录已存在，请先检查文件。";return;}
+            if(Directory.Exists(folder)&&(File.GetAttributes(folder).HasFlag(FileAttributes.ReparsePoint)||Directory.EnumerateFileSystemEntries(folder).Any())){status.Text="下载目录已存在，请先检查文件。";return;}
 
             string id=(2000000000L+Convert.ToUInt32(hash[..7],16)).ToString(System.Globalization.CultureInfo.InvariantCulture);
             while(state.Jobs.Keys.Any(k=>k.StartsWith(id+"-",StringComparison.Ordinal)))id=(long.Parse(id)+1).ToString(System.Globalization.CultureInfo.InvariantCulture);

@@ -19,19 +19,27 @@ partial class Desk {
                 :[Math.Max(U(240),w-U(208)),U(84),U(124)];
             for(int i=0;i<widths.Length;i++)if(table.Columns[i].Width!=widths[i])table.Columns[i].Width=widths[i];
         }
+        void FitRows(){
+            if(!preview||!table.Visible||table.Items.Count==0)return;
+            // Use native header and row metrics, including DPI rounding and borders.
+            var row=(table.TopItem??table.Items[0]).Bounds;
+            if(row.Height<=0)return;
+            int frame=table.Height-table.ClientSize.Height;
+            int count=Math.Clamp((U(220)-frame-row.Top)/row.Height,1,table.Items.Count);
+            table.Height=frame+row.Top+count*row.Height;
+        }
         table.VisibleChanged+=(_,_)=>{
             if(!table.Visible)return;
             Glass.ScrollColors(dialog);
             table.Height=U(220);
             Fit();
-            if(preview&&table.Items.Count>0)
-                table.Height=Math.Min(table.Height,table.Items[table.Items.Count-1].Bounds.Bottom);
+            FitRows();
         };
-        table.DpiChangedAfterParent+=(_,_)=>Fit();
+        table.DpiChangedAfterParent+=(_,_)=>{Fit();FitRows();};
         table.ClientSizeChanged+=(_,_)=>{if(table.IsHandleCreated&&table.Visible)Fit();};
         if(preview)table.Pick=row=>{
             if(row==null)return;
-            row.Selected=true;if(table.CheckBoxes)row.Checked=!row.Checked;
+            row.Focused=row.Selected=true;if(table.CheckBoxes)row.Checked=!row.Checked;
         };
         void TextCell(Graphics g,string text,Rectangle cell,int column,Color color){
             cell.Inflate(-U(8),0);

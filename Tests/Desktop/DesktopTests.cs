@@ -104,7 +104,7 @@ static partial class DesktopTests {
 
     [STAThread]
     static void Main(string[] args){
-        if(args is ["--history","96dpi"] or ["--archive","96dpi"] or ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
+        if(args is ["--collection-ui","96dpi"] or ["--history","96dpi"] or ["--archive","96dpi"] or ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
             Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -253,7 +253,7 @@ static partial class DesktopTests {
             probe.ExerciseSearchFeedback();
             return;
         }
-        if(args is ["--collection-ui"]){
+        if(args is ["--collection-ui"] or ["--collection-ui","96dpi"]){
             using var probe=new Desk(false,true);
             probe.ExerciseCollectionPreview();
             return;
