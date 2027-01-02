@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 class LibraryPrefs {
     const string FileName="library.json",Backup=FileName+".bak";
     bool recovered;
+    internal bool FromBackup {get;private set;}
     public bool Dark {get;set;}
     public bool Floating {get;set;}=true;
     public bool StrictPause {get;set;}
@@ -54,7 +55,7 @@ class LibraryPrefs {
         catch(Exception ex) when(ex is JsonException or InvalidDataException or FileNotFoundException){
             try{
                 var result=Load(Backup);
-                result.recovered=true;
+                result.recovered=result.FromBackup=true;
                 Sync.Note("偏好文件不可读，已恢复上次成功保存的备份。");
                 return result;
             }catch(Exception inner) when(inner is JsonException or InvalidDataException or FileNotFoundException){
@@ -396,6 +397,8 @@ partial class Desk{
         }
     }
     void DisplayPage(Page page){
+        if(selectionHint!=""&&status.Text==selectionHint)status.Text="";
+        selectionHint="";
         currentPage=page;
         for(int i=0;i<navigation.Count;i++){
             navigation[i].BackColor=i==(int)page?aqua:soft;
@@ -590,7 +593,13 @@ partial class Desk{
     internal static HashSet<string> DirectPlanScope(IEnumerable<string> order,HashSet<string> picked)=>
         order.Where(id=>picked.Count==0||picked.Contains(id)).ToHashSet();
     int visibleJobCount;
+    string selectionHint="";
     void UpdateSelection(){
+        string hint=!home&&!library&&jobs.SelectedItems.Count==1?jobs.SelectedItems[0].ToolTipText:"";
+        if(selectionHint!=hint){
+            if(status.Text==selectionHint||hint!=""&&!busy&&!working)status.Text=hint;
+            selectionHint=hint;
+        }
         if(!home&&!library){
             int count=jobs.SelectedIndices.Count;
             priorityHint.Text=count>0?$"已选 {count} 项":"";

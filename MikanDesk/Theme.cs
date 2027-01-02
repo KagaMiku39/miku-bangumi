@@ -460,7 +460,7 @@ partial class Desk {
         long rate=list.Sum(DisplayRate);
         int live=list.Count(t=>DisplayRate(t)>0);
         speed.Text=PausedQueue||live==0&&list.Any(t=>t.progress<1)?"—":rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";
-        int done=list.Count(t=>t.progress>=1)+state.Jobs.Values.Count(j=>j.Local),active=list.Count(t=>Receiving(t)||t.progress<1&&t.state=="stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
+        int done=list.Count(ShownComplete)+state.Jobs.Values.Count(j=>j.Local),active=list.Count(t=>Receiving(t)||t.progress<1&&t.state=="stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
         UpdateDownloadControls();
         if(!PausedQueue&&!proxyConflict){
             activityLabel.Text=live>0?"下载中":active>0?"等待数据":queued>0?"排队中":list.Any(t=>t.progress<1&&Stopped(t))?"已暂停":"空闲";
@@ -484,7 +484,7 @@ partial class Desk {
             var visible=shelf.Controls.OfType<Poster>().ToArray();
             var shown=visible.Select(p=>p.Id).ToHashSet();
             int ready=state.Jobs.Values.Where(j=>shown.Contains(IdOf(j.Key)))
-                .Count(j=>j.Local||tasks.TryGetValue(j.Hash,out var readyTask)&&Own(j,readyTask)&&readyTask.progress>=1);
+                .Count(j=>j.Local||tasks.TryGetValue(j.Hash,out var readyTask)&&Own(j,readyTask)&&ShownComplete(readyTask));
             string full=$"{visible.Length} 部  ·  {ready} 集可播放";
             // At the minimum window width the header keeps the useful counts
             // and drops only the trailing word instead of showing an ellipsis.
@@ -500,11 +500,12 @@ partial class Desk {
         // them, together with the tabs that sit on it.
         if(filters.Count>0)Invalidate(new Rectangle(LogicalToDeviceUnits(213),LogicalToDeviceUnits(75),LogicalToDeviceUnits(82*filters.Count),LogicalToDeviceUnits(35)));
     }
+    static bool ShownComplete(Transfer t)=>TransferLabel(t)=="已完成";
     bool Match(Job j){
         string q=search.Text.Trim();
         if(q.Length>0 && !(j.Name+j.Title).Contains(q,StringComparison.OrdinalIgnoreCase))return false;
         if(filter==0)return true;
-        if(filter==3)return j.Local||tasks.TryGetValue(j.Hash,out var done)&&Own(j,done)&&done.progress>=1;
+        if(filter==3)return j.Local||tasks.TryGetValue(j.Hash,out var done)&&Own(j,done)&&ShownComplete(done);
         return tasks.TryGetValue(j.Hash,out var t) && !j.Local && Own(j,t) && filter switch{
             1=>t.state is "downloading" or "forcedDL" or "stalledDL",
             2=>t.state=="queuedDL",_=>true};

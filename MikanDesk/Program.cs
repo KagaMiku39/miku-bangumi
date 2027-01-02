@@ -34,7 +34,7 @@ partial class Desk:Form{
     readonly Label status=new(){AutoEllipsis=true,ForeColor=muted,BackColor=Color.Transparent,UseMnemonic=false,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label elapsed=new(){TextAlign=ContentAlignment.MiddleRight,ForeColor=muted,BackColor=Color.Transparent};
     DateTime started;
-    readonly QueueList jobs=new(){View=View.Details,FullRowSelect=true,MultiSelect=true,HideSelection=false};
+    readonly QueueList jobs=new(){View=View.Details,FullRowSelect=true,MultiSelect=true,ShowItemToolTips=true,HideSelection=false};
     readonly NotifyIcon tray=new(){Icon=SystemIcons.Application,Text="米库追番",Visible=true};
     readonly System.Windows.Forms.Timer clock=new(){Interval=1500};
     readonly SoftButton refresh,pause;
@@ -155,7 +155,13 @@ partial class Desk:Form{
         garden.AccessibleName="资源站";settings.AccessibleName="设置";
         Place(status,213,570,486,27);status.Font=small;
         Place(elapsed,710,570,80,27);elapsed.Font=small;
-        status.Text=Linked?"正在同步…":"";
+        string restored=(state.FromBackup,prefs.FromBackup) switch{
+            (true,true)=>"任务和偏好",(true,false)=>"任务",(false,true)=>"偏好",_=>""
+        };
+        if(restored!=""){
+            Text+=$" · 本次启动已从备份恢复{restored}";
+            status.Text=$"已从备份恢复{restored} · 下载文件需另行核对";
+        }else status.Text=Linked?"正在同步…":"";
         jobs.Columns.Add("番剧",225);jobs.Columns.Add("集数",62);jobs.Columns.Add("状态",145);jobs.Columns.Add("发布标题",350);
         Place(jobs,213,122,783,444);
         Tabs();BuildLibrary();BuildCalendar(DateTime.Today);CaptureLayout();CalendarView();summary.AutoEllipsis=true;
@@ -367,7 +373,19 @@ partial class Desk:Form{
             var streamLabel=!j.Local&&snapshot!=null&&snapshot.progress<1&&streams?.Has(j.Hash)==true?streams.Label(j.Hash):null;
             if(Paused&&!pausePending&&!changingPause&&!j.Local&&snapshot!=null&&Own(j,snapshot)&&(Active(snapshot)||Stopped(snapshot)&&prefs.Resume.Contains(j.Hash)))
                 streamLabel="全部暂停 · "+snapshot.progress.ToString("P1");
-            var stamp=new PaintedJob(j,shownName,mismatch?"different-folder":streamLabel??snapshot?.state??(offline?"offline":busy||!viewChecked?"waiting":"missing"),
+            string guidance=offline&&!busy&&!j.Local&&!state.ExternalJobs.ContainsKey(j.Hash)
+                ?"下载器未启动，进度待核对。全局暂停设置独立生效，请勿重复添加。":"";
+
+            if(!j.Local&&snapshot!=null&&Own(j,snapshot)){
+                if(snapshot.state=="missingFiles"){
+                    streamLabel="文件缺失 · 核对路径";
+                    guidance="请检查磁盘，移回原路径后在下载器校验。勿删除、覆盖或重下。";
+                }else if(Stopped(snapshot)&&snapshot.progress==0&&!PackHoldStore.Held.Contains(j.Hash)){
+                    streamLabel=(streamLabel==null?"暂停":"全部暂停")+" 0% · 核对文件";
+                    guidance="若曾移动文件，请移回原路径后在下载器校验。勿覆盖或重下。";
+                }
+            }
+            var stamp=new PaintedJob(j,shownName,mismatch?"different-folder":streamLabel??snapshot?.state??(busy||!viewChecked?"waiting":offline?"offline":"missing"),
                 snapshot==null?0:DisplayRate(snapshot),snapshot?.progress??0,movable.Contains(j.Hash)?DisplayPriority(j.Hash):0,snapshot?.num_seeds??0,snapshot?.num_leechs??0,
                 movable.Contains(j.Hash),state.ExternalJobs.ContainsKey(j.Hash),Night,meanRate,ForeColor);
             bool sameIndex=wanted.Count<current.Count&&current[wanted.Count].Name==j.Hash;
@@ -391,6 +409,7 @@ partial class Desk:Form{
             string number=EpisodeNumber(j);
             if(j.MainVideo!=null&&snapshot?.progress<1)msg="补充 · "+msg;
             var item=sameIndex?current[wanted.Count]:new ListViewItem(new[]{shownName,number,msg,j.Title}){Tag=j,Name=j.Hash};
+            item.ToolTipText=guidance;
             if(sameIndex){
                 if(item.Text!=shownName)item.Text=shownName;
                 if(item.SubItems[1].Text!=number)item.SubItems[1].Text=number;
@@ -422,6 +441,7 @@ partial class Desk:Form{
                     var value=nextRow.SubItems[col].Text;
                     if(row.SubItems[col].Text!=value)row.SubItems[col].Text=value;
                 }
+                row.ToolTipText=nextRow.ToolTipText;
                 row.Tag=nextRow.Tag;
                 if(row.ForeColor!=nextRow.ForeColor)row.ForeColor=nextRow.ForeColor;
                 if(different){
