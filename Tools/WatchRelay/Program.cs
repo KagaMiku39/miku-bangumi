@@ -28,22 +28,25 @@ app.MapGet("/v1/watch",async (HttpContext ctx)=>{
         if(!Digest(request.Series))return;
         if(request.Role=="list"){
             var rows=sessions.Where(p=>p.Value.Hello.Series==request.Series&&p.Value.Current!=null)
-                .OrderBy(p=>p.Key).Take(24).Select(p=>new WatchListing(p.Key,p.Value.Hello.Episode,p.Value.Guests)).ToArray();
+                .OrderBy(p=>p.Key).Take(24).Select(p=>new WatchListing(p.Key,p.Value.Hello.Episode,p.Value.Guests,p.Value.Hello.Name)).ToArray();
             await WatchWire.Send(socket,rows,ct);
             await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure,"",ct);
             return;
         }
         if(!Digest(request.Resource)||request.Episode is <0 or >99999)return;
         if(request.Role=="host"){
+            if(!WatchNames.Valid(request.Name))return;
             var id=Guid.NewGuid();
             var session=new Session(request);
+            session.Register(id,ctx,request.Port);
             if(!sessions.TryAdd(id,session))return;
             try{
                 await WatchWire.Send(socket,id.ToString("N"),ct);
                 while(true){
                     var tick=await WatchWire.Read<WatchTick>(socket,ct);
                     if(tick.Position is <0 or >2592000000)return;
-                    session.Current=tick;
+                    session.Current=new(tick.Position,tick.Playing);
+                    await WatchWire.Send(socket,new WatchReceipt(session.Guests,session.Others(id)),ct);
                     await Task.Delay(50,ct);
                 }
             }finally{sessions.TryRemove(id,out _);session.Current=null;}
@@ -51,21 +54,23 @@ app.MapGet("/v1/watch",async (HttpContext ctx)=>{
         if(request.Role!="guest"||!sessions.TryGetValue(request.Room,out var owner)||
             owner.Hello.Series!=request.Series||owner.Hello.Episode!=request.Episode||
             owner.Hello.Resource!=request.Resource||owner.Current==null)return;
+        var guestId=Guid.NewGuid();
         if(Interlocked.Increment(ref owner.Guests)>9){Interlocked.Decrement(ref owner.Guests);return;}
         try{
             // A guest sends no further frames. Close on any input without
             // forwarding it or letting a slow socket block the host.
+            owner.Register(guestId,ctx,request.Port);
             var incoming=socket.ReceiveAsync(new ArraySegment<byte>(new byte[1]),ct);
             try{
                 while(owner.Current is {} snapshot&&!incoming.IsCompleted){
-                    await WatchWire.Send(socket,snapshot,ct);
+                    await WatchWire.Send(socket,snapshot with{Peers=owner.Others(guestId)},ct);
                     if(await Task.WhenAny(incoming,Task.Delay(200,ct))==incoming)break;
                 }
             }finally{
                 stop.Cancel();
                 await incoming;
             }
-        }finally{Interlocked.Decrement(ref owner.Guests);}
+        }finally{owner.Peers.TryRemove(guestId,out _);Interlocked.Decrement(ref owner.Guests);}
     }catch(Exception ex) when(ex is OperationCanceledException or IOException or WebSocketException or JsonException or InvalidDataException){}
 });
 await app.RunAsync();
@@ -74,4 +79,14 @@ sealed class Session(WatchHello hello){
     internal readonly WatchHello Hello=hello;
     internal volatile WatchTick? Current;
     internal int Guests;
+    internal readonly ConcurrentDictionary<Guid,IPEndPoint> Peers=new();
+    internal void Register(Guid member,HttpContext context,ushort port){
+        // Only the local TLS front end is allowed to supply the observed IP.
+        if(Environment.GetEnvironmentVariable("WATCH_TRUST_PROXY")!="1"||
+            !IPAddress.TryParse(context.Request.Headers["X-Watch-IP"].ToString(),out var ip))return;
+        var endpoint=new IPEndPoint(ip,port);
+        if(WatchEndpoint.Allowed(endpoint))Peers[member]=endpoint;
+    }
+    internal string[]? Others(Guid member)=>Peers.TryGetValue(member,out var self)
+        ?Peers.Values.Where(p=>!p.Address.Equals(self.Address)).Select(p=>p.ToString()).Distinct().Take(9).ToArray():null;
 }

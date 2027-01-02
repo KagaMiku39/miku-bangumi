@@ -7,6 +7,7 @@ class LibraryPrefs {
     bool recovered;
     internal bool FromBackup {get;private set;}
     public bool Dark {get;set;}
+    public string WatchName {get;set;}="";
     public bool Floating {get;set;}=true;
     public bool StrictPause {get;set;}
     public bool AutoSync {get;set;}=true;

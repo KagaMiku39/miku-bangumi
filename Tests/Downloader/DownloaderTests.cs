@@ -68,6 +68,14 @@ static class DownloaderTests
             var denied=new ScriptedHandler((_,_)=>Task.FromResult(ScriptedHandler.Json(metadata)));
             Check(!await Make(denied).AddWatchPeer(h,peer)&&denied.Calls.Count==1,"watch peer private or unknown");
         }
+        using var ended=new CancellationTokenSource();
+        var endingApi=new ScriptedHandler((_,n)=>{
+            if(n==2)ended.Cancel();
+            return Task.FromResult(ScriptedHandler.Json(n==1?
+                """{"private":false}""":"""{"proxy_type":"None","listen_port":5678}"""));
+        });
+        Check(await Catch(()=>Make(endingApi).AddWatchPeer(h,peer,ended.Token)) is OperationCanceledException&&
+            endingApi.Count("POST")==0,"closing during peer lookup cancels add");
         var blockedPeer=Make(peerApi);
         blockedPeer.HoldTransfers=()=>true;
         Check(await Catch(()=>blockedPeer.AddWatchPeer(h,peer)) is InvalidOperationException&&peerApi.Calls.Count==3,

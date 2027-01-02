@@ -2,10 +2,10 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 partial class Desk{
-    static Form Dialog(string title,int w,int h){
+    static Form Dialog(string title,int w,int h,Func<bool>? escape=null){
         var f=new Sheet{Text=title,FormBorderStyle=FormBorderStyle.None,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent,ShowInTaskbar=false,BackColor=paper,ForeColor=ink,Font=new Font("Microsoft YaHei UI",10),KeyPreview=true};
         f.SuspendLayout();f.ClientSize=new(w,h);
-        f.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;f.Close();}};
+        f.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;if(escape?.Invoke()!=true)f.Close();}};
         return f;
     }
     static T Put<T>(Control f,T c,int x,int y,int w,int h) where T:Control{
@@ -188,9 +188,10 @@ partial class Desk{
         }
         BeginInvoke((Action)(()=>{_=ApplySelection(eps,keys,rules);}));
     }
-    void Playback(List<Episode> eps,DirectSubscription? sub=null){
+    void Playback(List<Episode> eps,DirectSubscription? sub=null,Uri? testService=null){
         if(eps.Count==0&&sub==null){status.Text="暂无可选剧集";return;}
-        var first=eps.FirstOrDefault()??new Episode("",sub!.Id,sub.Title,0,"","",null,null);using var f=Dialog("选集播放",745,479);
+        var first=eps.FirstOrDefault()??new Episode("",sub!.Id,sub.Title,0,"","",null,null);var service=testing?testService:WatchService();
+        using var f=Dialog("选集播放",service==null?745:975,479);
         var items=eps.ToList();
         foreach(var ep in eps){
             if(ep.Job is not {ExtraFiles:{} files} owner||tasks.GetValueOrDefault(ep.Hash)?.progress<1)continue;
@@ -215,7 +216,7 @@ partial class Desk{
         var failures=new Dictionary<Episode,string>();
         var owners=new Dictionary<string,Episode>(StringComparer.OrdinalIgnoreCase);
         string Hint(Episode ep,PlayOption option){
-            if(!failures.TryGetValue(ep,out var reason))return option.Hint;
+            if(!failures.TryGetValue(ep,out var reason))return service!=null&&option.Complete?"":option.Hint;
             return option.Allowed?reason:reason+" · "+option.Hint;
         }
         void StreamEnded(string hash,string reason){
@@ -237,7 +238,7 @@ partial class Desk{
             var source=tasks.GetValueOrDefault(ep.Hash)?.name;
             var labels=PlaybackInfo(ep,source);
             if(ep.Number==0&&catalogue?.Missing.GetValueOrDefault(ep.Key) is {} special)labels.Main=special.Label;
-            spec.Text=labels.Main;detail.Text=labels.Detail+(sub==null||string.IsNullOrWhiteSpace(ep.Title)?"":" · "+ep.Title);
+            spec.Text=labels.Main;detail.Text=(service!=null&&labels.Detail=="发布信息未标注"?"":labels.Detail)+(sub==null||string.IsNullOrWhiteSpace(ep.Title)?"":" · "+ep.Title);
         }
         using var lifetime=new CancellationTokenSource();
         var token=lifetime.Token;
@@ -429,6 +430,7 @@ partial class Desk{
         Command(f,"打开目录",22,410,174,()=>Open(eps.Select(x=>x.Job?.Folder).FirstOrDefault(Directory.Exists)??Host.Root));
         SubtitleButton(f,222,410);
         Command(f,"关闭",609,410,109,f.Close);
+        if(service!=null)WatchPanel(f,service,first.Id,()=>current,()=>eps,()=>opening||searching,token);
         ScaleDialog(f);
         f.Shown+=(_,_)=>{foreach(Control b in grid.Controls){b.Size=new(f.LogicalToDeviceUnits(86),f.LogicalToDeviceUnits(48));b.Margin=new Padding(f.LogicalToDeviceUnits(4));}};
         if(sub!=null)f.Shown+=(_,_)=>_=Lookup();

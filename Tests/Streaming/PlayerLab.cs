@@ -1,7 +1,7 @@
 using System.Net;
 using static StreamingTests;
 static class PlayerLab {
-    internal static async Task Run(string exe){
+    internal static async Task Run(string exe,Uri? relay=null){
         using var tmp=new Tmp();
         var video=Path.Combine(tmp.Folder("多人"),"sample.y4m");
         using(var file=File.Create(video)){
@@ -13,7 +13,61 @@ static class PlayerLab {
                 file.Write(frame);
             }
         }
-        foreach(int size in new[]{5,10})await Play(exe,video,size);
+        foreach(int size in new[]{5,10}){
+            if(relay==null)await Play(exe,video,size);
+            else await PlayRelay(exe,video,size,relay);
+        }
+    }
+    static async Task PlayRelay(string exe,string video,int size,Uri relay){
+        using var limit=new CancellationTokenSource(30000);
+        var ct=limit.Token;
+        var series=WatchWire.Series(Guid.NewGuid().ToString());
+        string resource=WatchResource.Id(new(new string('b',40),"sample.y4m",0,new FileInfo(video).Length,262144,62));
+        using var main=new WatchPlayer(exe,video,0);
+        using var host=await WatchWire.Connect(relay,new("host",series,resource,1,Name:"星空"),ct);
+        var room=Guid.Parse(await WatchWire.Read<string>(host,ct));
+        var publish=Task.Run(async()=>{
+            while(true){
+                await WatchWire.Send(host,new WatchTick(Math.Max(0,main.Position),main.State==3),ct);
+                await WatchWire.Read<WatchReceipt>(host,ct);
+                await Task.Delay(180,ct);
+            }
+        });
+        List<WatchPlayer> players=[];
+        List<Task> loops=[publish];
+        async Task Follow(WatchPlayer p){
+            using var guest=await WatchWire.Connect(relay,new("guest",series,resource,1,room),ct);
+            while(true){
+                var tick=await WatchWire.Read<WatchTick>(guest,ct);
+                p.Follow(new(0,tick.Position,tick.Playing,true,false));
+            }
+        }
+        async Task Measure(string label){
+            await Task.Delay(2200,ct);
+            long pos=main.Position;
+            var errors=players.Select(p=>Math.Abs(p.Position-pos)).ToArray();
+            Console.WriteLine($"Relay VLC {size} {label} {pos} ms, delta {string.Join(',',errors)}");
+            Check(loops.All(t=>!t.IsCompleted)&&pos>0&&main.State is 3 or 4&&players.All(p=>p.State==main.State)&&errors.Max()<=750,label);
+        }
+        try{
+            while(main.State!=3||main.Position<400)await Task.Delay(50,ct);
+            Check(main.Position>0,"clock advances from zero without initial seek");
+            for(int i=1;i<size;i++){
+                var p=new WatchPlayer(exe,video,0);
+                players.Add(p);loops.Add(Follow(p));
+            }
+            await Measure("join");
+            Check((await WatchWire.List(relay,series,ct)).Single().Guests==size-1,"all seats reported");
+            main.Pause(true);await Measure("pause");
+            main.Seek(15000);await Measure("seek");
+            Check(Math.Abs(main.Position-15000)<500,"paused seek applied");
+            main.Pause(false);await Measure("resume");
+            Check(main.Position>16000,"clock advances again");
+        }finally{
+            limit.Cancel();
+            try{await Task.WhenAll(loops);}catch(OperationCanceledException){}
+            finally{foreach(var p in players)p.Dispose();}
+        }
     }
     static async Task Play(string exe,string video,int size){
         var media=new StreamTarget(new string('b',40),"sample.y4m",0,new FileInfo(video).Length,262144,62);

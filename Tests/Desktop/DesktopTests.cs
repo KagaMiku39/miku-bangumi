@@ -181,6 +181,11 @@ static partial class DesktopTests {
         Check(Host.ChooseRoot().EndsWith("Anime")&&Path.IsPathFullyQualified(Host.ChooseRoot()),"new Windows profile");
         File.WriteAllText("library.path",Path.Combine(root,"测试 路径","Anime"));
         Host.Configure();
+        if(args is ["--watch-ui"]){
+            Desk.ExerciseWatch();
+            Console.WriteLine($"Watch UI tests passed {passed}");
+            return;
+        }
         if(args is ["--detail-ui"]){
             var detailQb=new DirectAddQb();
             using var detailHttp=new HttpClient(detailQb){BaseAddress=new Uri("http://fake.invalid/")};
