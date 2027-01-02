@@ -84,6 +84,8 @@ pc-b 在冻结提交运行 Release 八组隔离测试。SwitchRecovery 54、Feed
 合入后在 d336583 复跑前四组共 309 项通过，MikanDesk Release 构建零警告零错误。DSH 无已确认的隔离入口，采用源码复核与隔离测试。未部署，未连接真实下载器及番源，未额外逐块校验媒体内容。#14 评论中与 #21 组合测试的偶发写入失败仍待调查，单独通过不能排除此风险。
 
 ## REQ-013 检索频率、超时与站点负载
+
+**2026-12-31 关联 REQ-061。** 加载及搜索速度需补测端到端耗时，保留本项的站点请求预算、缓存、退避和部分失败提示。
 部分完成。G1:125–128，D1:1，D6:10，B14–15、B19、B30。每轮判断是否需要查新，合并重复请求、缓存、按失败退避，避免逐集高频访问。部分源超时不能吞掉其他结果或被成功项清掉错误。检查 0f812ea、46b107c 和 PublicRssCache.cs；验证慢源与冷启动超时、换源检查未完成时重试可见、主界面仍可操作。
 
 **P1 下载受阻（部分源失败被成功项吞掉、提示失实），已修复并隔离验收，实网待验。** 2026-12-29 在 main `e1a551c` 复核：自动同步 `SyncDirect` 已保留部分失败（0f812ea、46b107c，`Phase54SyncFailureIsolation`、`BaselineTests`）；但手动路径 `DownloadDirectAvailable` 只在 `rows.Count==0` 时统计错误，`rows.Count>0` 时丢弃 `LookupEpisodes` 返回的 `error`。结果：部分源超时/失败后，已找到的新集被添加并清空 `LastError`（成功项把错误清掉），状态只显示“已添加 N 集”或重复点击显示“追番已是最新”；手动检查不更新 `LastAttemptUtc`，在它较旧时自动同步下一次 tick 会立即重查失败源（`ReleaseCache` 不缓存错误），没有 2 分钟退避。
@@ -331,6 +333,8 @@ REQ-040 [DSH 只读辅助审查](relay/review.md) 已接通。pc-b 复用原生 
 2026-12-30 发布节奏与版本通道规范见 REQ-056；自动更新未上线前仍按 GitHub Releases 手动发布；上线后其通道、版本/单调发布序号与签名校验须与 REQ-056 对齐。
 
 ## REQ-042 单端边下边看
+
+**2026-12-31 追加反馈，关联 REQ-060。** Wizard 安装版追番同步后，下载中的选集按钮仍灰，下载列表存在单端播放入口。单端验收须分别检查这两个入口，不能仅凭下载列表通过认定选集已支持。
 
 **用户指定高体验优先级。基础功能稳定后优先做同机边下边看，早于一般 P3 架构与性能优化、REQ-041 和所有多端功能。** 仅提前处理安全、正确性和实现所必需的改动。 用户在同一台电脑下载一集，文件尚未下完时就能在本机开始播放，余下内容继续下载。只复用当前任务和已校验的数据，不重复添加，不依赖第二台设备、局域网共享、远端中继或房间服务。远端更新只负责分发软件。
 
@@ -697,6 +701,8 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - **DSH 严格只读复核**：本索引核实的 REQ-052 严格只读复核为 PR #99（2 轮）、#101、#103、#104、#108、#110、#111（3 轮）、#113（本汇总；第 1 轮 BLOCK 后同步修正、第 2 轮 PASS）、#116（pc-a 第二设备回收；2 轮 PASS）、#117（pc-a 补测回收 + pc-b T10/T09 阶段①；3 轮：第 1/2 轮 BLOCK 后修正、第 3 轮 PASS）、#118（pc-b T09 阶段②③/T15 最小窗宽入账；轮次日志见 `review-logs/pr118-review-round*.md`）、#119（T15 最小窗宽补充与收尾前置记录；轮次日志见 `review-logs/pr119-review-round*.md`）与 #120（本 PR：T09 退避运行时入账与 REQ-052 收尾；轮次日志见 `review-logs/pr120-review-round*.md`）；日志 `.dsh/release-052/review-logs/pr*-review-round*.md`（#111 为 `pr111-review-round1..3.md`，3 轮 PASS 并采纳 5+4 条证据修正）。#94 为 installer-scout 两轮审查（见 PR 正文）、#96 见 `checkpoint-notes.md`（“已复核通过并合并 `f5c5480`”），均非本索引的严格只读日志；#95 为 REQ-015 产品代码审查，不列入。
 - **发布/隔离检查**：`release-final.json`、`Setup --verify`、向导/更新/卸载截图；`second-device-kit.md`；本轮 T08 清理后系统代理逐项恢复、测试进程 0、D:\MikuTest052 删除；pc-a 补测回执（#114 comment 8225995364）含清理回执（停进程、先拆 Junction 再删目录、ACL 恢复、登记/快捷方式移除、install/data/outside/seed qb/download/`D:\mkseed` 已删、保留 followup evidence/logs/tools、`LongPathsEnabled=0`/DPI=96/代理原值未变、无 Miku/qB 进程）；pc-b T10/T09 阶段①（23:46）恢复系统代理（`ProxyEnable=0`/`127.0.0.1:7890`/override 与备份逐项一致）、停受控代理（18888 无监听）与隔离 app/qB/seed qB、先拆 junction 再删 `D:\MikuTest052`（现有 `D:\MikuTest052`/`C:\MikuTest052`/`D:\MikuTest052sb` 均不存在、无 Miku/qB 进程、原安装 exe `7DB2D622…` 未变）；证据 `evidence/t10-longpath-acl-findings.md`、`evidence/t09-partial-findings.md` 与 `t10-*`/`t09-phase1-*`（本机忽略区，不入 Git）；pc-b T09（00:05–00:08；阶段②③ 00:06–00:08）与 T15 最小窗宽（00:08–00:09）清理：系统代理恢复（`ProxyEnable=0`/`127.0.0.1:7890`/override 与备份一致）、受控代理（18888 无监听、ctlproxy 进程 0）与隔离 app/qB 已停、`D:\MikuTest052` 已校验无 reparse point 后删除（现有 D:/C: 测试目录与 `D:\mkseed` 均不存在）、无 Miku/qB 进程、原安装 exe `7DB2D622…` 未变；证据 `evidence/t09-single-source-failure-findings.md`、`evidence/t15-min-width-findings.md` 与 `t09b-*`/`t15-min930-*`（本机忽略区，不入 Git）；pc-b T15 最小窗宽补充（00:20–00:25）清理：停隔离进程 21068、测试进程 0、无用户安装版/qB 进程，校验 `D:\MikuTest052` 为自身路径且 reparse=0 后删除（D/C/SB 均不存在）；系统代理保持原值（`ProxyEnable=0`/`127.0.0.1:7890`/override）、18888 无监听、原安装 exe `7DB2D622…` 未变；证据 `evidence/t15-min-width-supplement-findings.md` 与 `t15-min930-my-anime.png`/`t15-min930-dark-my-anime.png`/`t15-min930-dark-main.png`（本机忽略区，不入 Git）；pc-b T09 退避运行时（00:33–00:36）清理：恢复系统代理（与备份逐项一致：`ProxyEnable=0`/`127.0.0.1:7890`/override）、停 ctlproxy（等待 3s 后 18888 无监听、进程 0）与隔离进程 30508、测试进程 0、无用户安装版/qB 进程，校验 `D:\MikuTest052` 为自身路径且 reparse=0 后删除（D/C/SB 均不存在）；原安装 exe `7DB2D622…` 未变；证据 `evidence/t09-backoff-runtime-findings.md` 与 `t09c-*`（无 `t09c-state.json`；本机忽略区，不入 Git）。
 
+**2026-12-31 用户改派** 保留虚拟网卡开启和当前网络配置，正常开发，暂停代理专项开发与测试。先修复影响使用的验收问题，详见[分项](relay/acceptance-fixes.md)。原 test.2 手动磁链 01 问题后续 #121 已引入 SelectedEpisode、SelectionNumber 和 EpisodeNumber，保留回归验证，不重复修复。
+
 **F. 缺陷与 UI 待复验索引（均另立修复项/PR，不在 REQ-052 文档 PR 夹带产品代码）**
 
 - **已确认缺陷（三项）**：① 手动单集/合集磁链固定 `Episode=1`，列表“集数”显示 01（根因 `root-cause-manual-magnet-episode.md`；**pc-a 第二设备独立复现**：C 项，集数 01/标题第 24 集，截图 C-07、`C-task-list-uia.txt`，源码 `Collections.cs:198`；已登记 REQ-054；Codex PR #105 声称修正单集磁链集号，但该 PR 已按用户 2026-12-31 指示关闭（closed、merged=false、head `087facae`/base `242399e`，分支 `pc-b-codex-req-054` 保留），未合入 main，缺陷仍在；后续如需继续由分支 owner 同步 main/队列后重开或另开 PR）；② 第二季绝对集号 13–24 标为“第 1 季”，可能使已追 S2 用户误判缺集（**pc-a 预览亦见 `[第1季 · 13]…[第1季 · 23]`，独立观察**）；③ 四位集号 `S01E1225` 等单集被 `IsBatch` 误列“合集”（真实 “Detective Conan” 7 项中 5 项）。②③ 尚未修复。
@@ -809,12 +815,14 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - **通道**：`beta`（GitHub pre-release，自愿试用/预发布）与 `stable`（GitHub latest，推荐普通用户）；`main` 不是分发通道；暂不增加 nightly；自动更新上线前发布页必须说明需手动下载。
 - **落后度预算（试行指标）**：两次稳定版发布间隔 ≤7 天（无用户可见变更的窗口可跳过），且自上一稳定版以来的用户可见合并变更 ≤15 个；两次 beta 发布间隔 ≤4 天 / ≤8 个变更；超过则提前下一班或加发 beta；预算不得替代门禁。容量不足可临时降为双周稳定 + 每周 beta，必须记录原因/恢复条件，不得无限期停发。
 - **门禁分层**：beta/RC：干净 main 固定 SHA、Release 构建 0/0、相关自动化测试、隔离安装/启动最小冒烟、记录未覆盖项；不要求完整 REQ-052 矩阵。稳定版：与 beta 同一候选/优先同一资产（哈希一致；重建须重跑冒烟）、安装→启动→保留数据更新→卸载（隔离副本）、按变更风险的核心路径抽测、无与候选相关或新引入且未解决的 P0/P1（既有已知且不影响候选的 P1 记录理由后不阻塞）、beta soak ≥2 天、README/发布说明/校验值/已知问题/回滚链接就绪。hotfix：聚焦回归 + 最小升级/回滚冒烟，可省 soak，不可省构建/回归/说明。完整极端/真实矩阵按里程碑/重大风险变更执行，或按 REQ-052 另行安排，不作为每次发布的强制前置。
-- **版本与资产**：SemVer 2.0.0；下一班建议 `0.5.0-beta.N`→`0.5.0` 起（已含 REQ-011/015/053 等），替代 `0.4.12-test.N` 作为长期预发布命名；预发布 `-beta.N`/`-rc.N`，构建元数据带提交 SHA；tag/资产不可复用、不覆盖；README/使用说明/ProductVersion/Release 页一致（REQ-024）；稳定版发布后 README 只推荐最新稳定版，beta 单独说明；首个稳定版发布前可暂留 test.2 作过渡，但须标明预发布、未含变更与下一班计划。发布说明按 Keep a Changelog 分类，写新增/修复/变更、已知问题、升级/回滚、校验值、提交/日期；不直接贴 git log；Release Please/Conventional Commits 以后可选，不强制本次引入。
+- **版本与资产**：SemVer 2.0.0；**首个稳定版（2026-12-31 用户决定）固定为 `0.3.9`（tag `v0.3.9`）**；此前所有版本（含最早的 0.3.9 测试版、`0.4.12-test.1`、`0.4.12-test.2`）均为测试版，不计入稳定版序列；旧“`0.5.0` 系列”建议作废。预发布用 `0.3.9-beta.N`/`0.3.9-rc.N`，构建元数据带提交 SHA；tag/资产不可复用、不覆盖；README/使用说明/ProductVersion/Release 页一致（REQ-024）；稳定版发布后 README 只推荐最新稳定版，beta/历史测试包单独说明；`0.4.12-test.2` 保留为历史测试包，不再作为当前推荐稳定版。从 `0.3.9` 起后续版本按 SemVer/维护者决定递增，不再使用 `0.4.12-test.N` 作为长期预发布命名。发布说明按 Keep a Changelog 分类，写新增/修复/变更、已知问题、升级/回滚、校验值、提交/日期；不直接贴 git log；Release Please/Conventional Commits 以后可选，不强制本次引入。
 - **外测通知分离**：REQ-043 的“可邀请少量用户测试”仍是更严格的对外试用门禁；常规 beta/stable 发布不自动满足 REQ-043，也不得用“已发布”替代外测通知证据；反之 REQ-043 未满足不阻止按本要求发布 beta/稳定版（但需如实标注已知问题/证据边界）。
 - **发布角色与记录**：单写者；发布清单（见调研文档 3.4）；构建/安装/资产核对、发布页回读、README/台账更新、回滚/撤回记录；不自动发布/自动部署/新增常驻服务/凭据入 Git；自动更新遵循 REQ-041 并兼容通道/版本/签名。
 - **度量与试行**：试行 4 周，记录发布频率、合并到稳定版提前期、每班用户可见变更数、失败发布率（7 天内 hotfix/回滚/撤回）、恢复时间、回滚次数、安装/升级冒烟结果、已知问题与反馈；按 DORA 吞吐/不稳定度口径复盘；若每周稳定导致失败率/返工上升，降为双周稳定 + 每周 beta；稳定则继续/再评估。不采集未经同意的遥测。
 
 **验收**：首次执行发布任务时按本要求产出至少一班 beta/稳定版（或记录阻塞）；发布页/README/版本/校验值/回滚/已知问题一致；发布清单与度量记录入台账/发布记录；不越过单写者、PR、独立复核与检查；不把完整矩阵/外测门禁当每次发布前置，也不无门禁发布；本 PR 仅调研+需求，不改产品代码/安装器/版本/README/队列/AGENTS/NEXT。
+
+**2026-12-31 用户决定（版本号）**：首个稳定版版本号固定为 **`0.3.9`**；此前全部版本（0.3.9 测试版、0.4.12-test.1/2 等）均算测试版，不计入稳定版序列；没有其他原因。该决定仅更新需求与发布规则；`MikanDesk.csproj`、`使用说明.txt`、README、安装包与 Release 版本在 0.3.9 发布 PR 中由写手同步，本次不改产品代码/版本号/README/队列。
 
 ## REQ-057 MiniMax 视觉审查通道优先级：M Plan/Go Plan 优先，官方 API 兜底
 
@@ -886,3 +894,489 @@ UI 改动按 REQ-001/REQ-040 实际调用 MiniMax M4 官方 API 审查（默认 
 - 只改显式选集，按来源返回的集号去重并标记「已有」（存在任务或记录，不承诺下载完成），全选排除已有，最新集已有时禁用对应按钮，提交再核对。来源完全缺失时不推测集号。自动同步、全集和下载策略不变。独立配置以真实 RSS 解析后模拟入队，两次独立进程均显示 12 已有、全选只返回 11。原例日志在任务树 .dsh/req059/real.log、live.log，隔离探针 Probe.cs。旧版回归失败见 red.log。Release 构建零警告零错误。未部署安装版，REQ-043 同包全流程与回退等缺项仍在，暂不建议外测。
 - 官方 MCode CLI 0.9.3 订阅 provider 未列 M4，回退官方 API MiniMax-M4 high。设计 0 图 113/6958、视觉 3 图 3222/1629 输入/输出 tokens，剩余额度未知。采纳原网格禁用已有集、禁用最新集和提交复查，未加弹窗。两集、十二集和全部已有三种状态无明显裁剪，标识、禁用状态通过。日志在任务树 .dsh/req059/provider.log、design.log、visual.log。
 - 桌面隔离全量 dotnet run --project Tests/Desktop 通过 1785 项（.dsh/req059/accept.log）。含新番页真实菜单、模拟下载器、重复候选与超时、本地样片不变、全已有、24 集 22 可选且仅提交 22、重启及暂停。独立审查与合并版本以 #123 为准，移出队首，保留 REQ-028 暂停。
+
+## REQ-060 我的番剧选集窗口无法对下载中的剧集发起边下边看
+
+2026-12-31 用户反馈，关联 REQ-042、REQ-024。P2，已有入口受阻，下载列表可绕行。pc-b Windows，Wizard 卸载项显示 0.4.12+b547800。追番同步后内置任务正在下载，从「我的番剧」打开选集，对应集为灰色，无法点进去看。代码核对 Dialogs.cs 的 ready 条件和列表 Pick 都限制未完成剧集，Actions.cs 的 Play 支持部分未完成任务。具体用户任务是否符合条件待隔离复现。现可在下载列表只选该任务按 Enter 或双击，使用已安装的 PotPlayer 或 VLC。
+
+- 期望符合条件的剧集在选集窗口可直接启动边看，缓冲、等待、失败原因可见。暂停、外部任务、换源、补充片段、播放器不支持及任务未载入等状态给出原因和可用下一步。完成后仍走普通播放。
+- 验收用同一内置任务对照单集、多集和下载列表，检查同步后进度更新、重复点击、关闭重开、缓冲中完成和退出恢复。不得重下、读取未校验分片、覆盖暂停意图或影响其他任务。已排在下载与追番阻断项后，已修复，合并状态见 PR。
+- 2026-12-31 pc-b Codex，Windows .NET 10，[PR #130](https://github.com/KagaMiku39/miku-bangumi/pull/130)。基线 a79a807，旧版单番按钮不可点击，多番也仅放行已完成项且窗口阻止常规刷新。复用下载列表 Play、StreamCoordinator 和已校验分片的本机地址。单番状态与详情、跨番单选和下载进度原位更新。前置条件失败显示下一步，下载器最新状态为暂停时不切策略。关闭选集保留边看，退出边看仍在下载列表操作。
+- **版本缺口（2026-12-31 复核）**：本机安装版 `0.4.12+b547800`（提交 `b547800`，2026-12-31 03:40）早于本项合并 `cb322e8`（10:35），不含下载中集可点修复；公开 test.2 的构建基线 `500195a`（12-30 19:48）更早。当前 main `ace5355` 已含修复；安装版验收须使用含 #130 的新构建，见 REQ-084。
+- 按 [libtorrent RC_2_0 顺序与部分分片测试](https://github.com/arvidn/libtorrent/blob/RC_2_0/test/test_piece_picker.cpp)、[qB #10420 两项独立策略](https://github.com/qbittorrent/qBittorrent/issues/10420)、[qB 5.0 分片状态接口](https://github.com/qbittorrent/qBittorrent/blob/release-5.0.0/src/webui/api/torrentscontroller.cpp) 验证仅放行已校验范围、独立恢复策略。沿用当前网络，[蜜柑](https://mikanani.me/) 及 [Classic RSS](https://mikanani.me/RSS/Classic) HTTP 200，解析 100 条含 enclosure 的元数据，无公网媒体下载。
+- 任务树 .dsh/red.log 旧版失败，picker.log 和 desktop3.log 覆盖同一任务三入口、暂停竞争、连点、重开、缓冲中完成、状态原因及退出，桌面使用隔离假 qB 和播放器回调。build3.log Release 0 警告错误。lab531.log、lab2.log 为真实内置 5.3.1 副本、5.3.2 独立 profile，各 135 项通过。回环限速种源 16+8 MiB 合成 MKV，分别在 10.278/10.261 秒开始供流，13.329/13.233 秒完成，HTTP 读取零停顿，双文件完整且策略恢复。未触碰用户任务、未部署，未测个人片源及 PotPlayer/VLC 解码首帧。
+- MCode CLI 0.9.3 订阅未列 M4，官方 API MiniMax-M4 high。设计 0 图 128/4989 tokens，采用两行状态、焦点提示和原位刷新。168 DPI 初审、复审、终审各 3 图，输入/输出 4916/4909、4938/3540、5032/5333，余额未知。采纳当前项描边和下载进度列名，列表与网格独立处理 Enter，键盘实测覆盖四类受阻项。终审未见裁剪遮挡，保留列表整数与详情一位小数。日志 design.log、visual.log、visual2.log、visual3.log。DSH 按最终提交分三包独立只读复核选集、播放逻辑及绘制与测试，日志 dsh0.log 至 dsh2.log，实际回包及合并以 PR 为准。
+- DSH 首轮 1920e43 的任务错误提示丢失在 red2.log 复现，改为按任务保留原因和下一步，补回切、错误集记录和进度 100% 但文件缺失用例。暂停保持拒绝新开播，已有会话仍可等数据。分包未含的状态赋值在 Dialogs.cs，已用窗口断言复验。修订后截图与终审哈希一致。最终构建、桌面和只读复审见 build4.log、desktop4.log、final*.log 及 PR。
+- c1e1959 复审发现恢复或切集时按钮颜色滞后，red5.log 复现。颜色随实际状态刷新。保留补下附加文件时已校验的正片入口，全局暂停仅可复用既有边看会话，锁内再查，不能新建。修订验证见 picker5.log、desktop5.log、build5.log、stream5.log、review5-*.log 和 PR。
+- ee06f5f 桌面 1824 项通过。DSH 复审指出同哈希多记录时可能串播，red6.log 复现。选集按当前记录键、哈希和目录核对，避免借用另一记录的正片。无已校验正片记录时仍拒绝仅凭异常任务的 100% 进度开播。修订验证见 picker6.log、desktop6.log、build6.log、review6-*.log 和 PR。
+- f96c027 桌面 1825 项通过。按复核补充列表重入保护、分集失败提示、错误快照拒绝和开播前计数、流地址断言。picker7.log 通过，三张截图与 M4 终审一致。最终结果见 desktop7.log、build7.log、review7-*.log 和 PR。
+- f64e7d7 桌面 1826 项通过，非增量重建测试项目无警告错误。分包所疑调用和赋值见 Actions.cs、Dialogs.cs 及窗口断言。采纳复核建议，弹窗退出时立即停止计时器，避免选集下载期间刷新旧窗口。播放校验期间保留被点击集的反馈。最终验证见 desktop8.log、build8.log、review8*.log 及 PR。
+
+## REQ-061 同步番剧、开始下载及加载搜索响应速度
+
+2026-12-31 用户反馈，关联 REQ-013、REQ-018、REQ-020。P3 待调查。用户明确反馈同步本身过慢、发现新集到真正开始下载等待过长，另有「追番并选集」响应慢。未实测耗时，尚未证实无响应或下载受阻。暂无可靠绕行。出现关键操作阻断时按实际影响重评。
+
+- 分开记录启动至可操作、页面切换至内容可见、输入或提交搜索至首条可用结果及全部来源结束。区分本地筛选和联网检索，记录安装版本、数据量、网络和来源、冷启动与缓存命中，先定位耗时再选改动。
+- 同样例对比前后耗时、请求数和界面可操作性。覆盖慢源、超时、空结果、连续改词与切页，旧结果不覆盖新查询，部分失败仍展示可用结果及原因。不得以遗漏结果、提高站点请求频率或失去退避换取速度。2027-01-01 用户确认补回稳定版前队列，列在 P2 故障之后、REQ-075 之前。#138 仅调研，未验收。
+
+- **用户指定在稳定版前优化**。优先分别测立即/自动同步全程及新集候选到首个新增下载字节，另测点击到起下和首次追番/已追番进入选集。拆分检索、补查、取种、引擎连接、入队和节点等待。不得以任务可见代替实际下载。详见[源码调研、论文、调度对照与验收矩阵](workbench/docs/req061-sync-latency.md)。先验证限流下滚动补位和只读预取，保留顺序、完整性、去重、暂停及失败恢复。
+
+- 2027-01-02 [#162](https://github.com/KagaMiku39/miku-bangumi/pull/162) pc-b 隔离验收。自动/手动多番读取遇慢项时补位，上限 3 路、含已完成共 6 位，原序消费，未确认基线单独处理。六部自动首次模拟提交中位 661→374 ms，手动首条可用 693→424 ms。独立 qB 5.3.2 本机两端自建资源 12/12 有有效数据，立即同步首字节未见稳定改善。单番首次追番仍先建基线再查全季。桌面全量 2039 项、检索反馈与专测通过。[逐次数据及边界](workbench/docs/req061-sync-latency.md#pc-b-隔离实测)。仅调度变更，无界面设计变更。合并与固定版本复核见 PR，未部署，公网由用户验收。
+
+## REQ-062 下载任务报错后无法原地重试
+
+P1，REQ-052 test.2 pc-a T10 实测。写入失败后 qB 状态 error，权限恢复后列表仍无可用开始操作，原先只能移除重加。优先验证当前版本的单项手动恢复。保留原任务、文件、已校验进度与全局暂停，不得通过改全局 Stopped 影响换源或删除。验证持续失败、重复操作、重启、其他任务及 missingFiles 边界。已修复，合并状态见 PR。
+
+- 2026-12-31 pc-b Windows、.NET 10，[PR #128](https://github.com/KagaMiku39/miku-bangumi/pull/128)。按 [T10](https://github.com/KagaMiku39/miku-bangumi/pull/114#issuecomment-8225995364)、[qB 写入权限诊断](https://github.com/qbittorrent/qBittorrent/wiki/How-to-diagnose-IO-errors) 和 [5.3.2 TorrentImpl::start](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.2/src/base/bittorrent/torrentimpl.cpp) 验证原地清错。下载列表仅单选自有未完成 error 时将开始改为重试。连接后再查选择、归属、暂停及状态，只对原 hash 发 start。保持批量、换源和删除语义，不重加、不改文件。若持续报错仍可再次手动尝试。回退仅需撤销入口改动，无状态迁移。
+- 独立 profile，127.0.0.1 自建 HTTP 种源，4 MiB 随机样片预置前 1 MiB。内置 qB 5.3.1 和独立 5.3.2 文件只读均停在 25%，另用 5.3.2 对临时样片拒绝 WD/AD/WA。未恢复时 start 返回成功却约 2 秒后再报错，故只提示已提交或未确认。恢复权限后同一 hash 完成，重启后仍为 100%，内容逐字节一致。真机验证使用 WebAPI，桌面交互用隔离模拟下载器。另取 [蜜柑 RSS](https://mikanani.me/RSS/Classic) HTTP 200、100 条 enclosure 元数据。未改网络、安装版或用户任务。
+- 任务树 .dsh/req062 下 red.log 记录旧版按钮失败，pause.log 38 项、full2.log 桌面 1793 项、downloader.log 下载器 42 项通过，含连点、暂停、文件缺失、归属变化和其他任务。build2.log Release 零警告错误。lab2.log、lab532.log、acl.log 留存实测。DSH 首审 72a1bef 未发现缺陷，已复查暂停、占用、归属、刷新并向终审补充这些条件，943dce4 复审发现后台占用时立即返回，red3.log 已复现。改为等待期间禁用并在提交前核对暂停代次，暂停提示残留未复现，挂起列表后暂停确认零提交。pause3.log 40 项、build3.log 零警告错误，06e7bbd 复审提出启动后回读覆盖暂停反馈，red4.log 已复现。回读前后及异常时复核暂停，pause4.log 42 项、build4.log 零警告错误。最终全量、SHA 和结论见 #128。REQ-043 同包全流程、回退和其他 P1 尚未完成，暂不外测。
+- MCode CLI 0.9.3 订阅未列 M4，官方 API https://api.minimax.cn/anthropic/v1/messages MiniMax-M4 high 设计 0 图 82/2753、视觉 168 DPI 明暗 2 图 5775/5404 输入/输出 tokens，余额未知。没有裁剪或可读性阻塞。采用原位重试和提交期间禁用，保留工具栏主次与原图标规则。补禁用后两张截图与送审版哈希一致。日志同目录 provider.log、design.log、visual.log。
+
+## REQ-063 日历追番标题带第2期时可能漏集
+
+P1 已复现并修复，REQ-052 pc-b T09，[PR #129](https://github.com/KagaMiku39/miku-bangumi/pull/129) 跟踪独立审查和合并，未部署。2026-12-31 pc-b Codex，基线 6c18e3a，初版 7ab23f1。DSH 首轮指出非终集误收 END，隔离回放确认第 13 集附 END 从 13 改为拒绝，终集须带 END，修订后两轮回放仍只提交一次。Yuc 202610「野生的最终BOSS出现了 第2期」和去季标对照的 DirectQuery 相同。[蜜柑 RSS](https://mikanani.me/RSS/Search?searchstr=野生的最终BOSS出现了)、[AnimeGarden](https://api.animes.garden/resources?page=1&pageSize=80&search=野生的最终BOSS出现了) 均有同名第 24 集。原题各 0 条，对照各 24 条。原因是无季标按第一季匹配。按[动画官网第二期及第 13–24 话](https://www.lastboss-anime.com/news/)和两站完整 LoliHouse 发布格式，仅在新集发现时接受该作品这版连续编号。其他版本无可靠证据继续拒绝，不放宽替换和升级。
+
+参照 [Anitomy 2dc1435 分季样例](https://github.com/erengy/anitomy/blob/2dc14354a351016d105ac82ae8ecf6bd9e8cf435/test/data.json) 与两站真实单集、合集结构，覆盖错季、异名、12/13/24/25 边界、重复、忽略、已有任务和清晰度。Windows .NET 10 隔离运行 dotnet run --project Tests/Desktop 初版通过 1801 项，修订版见 PR。两站实网元数据经原解析器各得 13–24 集，合并 12 条。独立桌面副本 + 模拟下载端 PlanPoll，基线 22 忽略 23，注入部分源失败，SyncDirect 两轮累计一次提交 804523001-24（8b74e46c…），基线与重试错误保留。本机 D:/MikuTmp063-pgxao0o 下 probe.log、replay.log、desktop.log。未下载媒体，未改变网络。
+
+## REQ-064 四位集号单集被当成合集
+
+P2，REQ-052 test.2 的 S01E1225 等 7 项中 5 项误判，影响选集，暂可手动核对文件。复现 IsBatch 路径，覆盖四位集数、年份、分辨率、真实范围及特典，避免把单集排除在追番外。
+
+[PR #131](https://github.com/KagaMiku39/miku-bangumi/pull/131) · 2026-12-31 pc-b Windows .NET 10。去季标后原规则仅认 1–3 位。显式 E/EP/Episode/第 支持四位，裸四位按正片常见范围 1000–1899 排除 1080，保留合集优先。参照 [Anitomy 2dc1435](https://github.com/erengy/anitomy/blob/2dc14354a351016d105ac82ae8ecf6bd9e8cf435/test/data.json) 的 S01E06v2 与 WEB 1080p 样例和 [Nyaa 实际标题](https://nyaa.si/?page=rss&q=Detective%20Conan&c=1_0&f=0)，覆盖年份、分辨率、跨千范围、特典和简中单集。未改正片语言、大小或清晰度策略。
+
+隔离 DesktopTests --collection-check 先在 S01E1225 失败，修后 69 项通过，全量 1842 项通过。实网同份 RSS 经本机桌面程序集 Desk.Collections 从 7 条降至 2 条，排除 1222–1225 共 5 条，保留 309-310-311 两版。仅元数据，无下载、部署或 UI 变动。D:/MikuTmp064-puxlkqx 下 red.log、green.log、conan.xml。DSH 复核与 owner 逐轮复验见 PR 和同目录 review.log、review2.log 至 review22.log。已修正年份和宽高、技术参数和字幕标记、显式/混合范围、总集数、并列集号及分隔符。带空格横线的裸 1080 和右侧 18xx 优先作元数据，紧凑数字连字符优先作范围，显式集号和单位优先。下划线与 1080話 组合、显式并列集号及 1080 - 1899、10GB版 复现修正后，专项 151 项通过，同源保留两条。四位起点后的短裸数不推断倒序或缩写范围。最终全量 green22.log 及合并结果见 PR。
+
+## REQ-065 绝对集号预览误标第一季
+
+P2，REQ-052 双机第二季 13–24 预览显示第 1 季。暂须核对文件名。按证据区分显式季、绝对集号及未知季，核对已有判断，不能把所有 13 起的条目定为第二季。
+
+pc-b Codex，基线 bd5d5c1，修复 f5671f3，[PR #132](https://github.com/KagaMiku39/miku-bangumi/pull/132) 跟踪独立审查、检查与合并，未部署。去除集合文件及任务默认第一季。同名同集明确季与未知季冲突转手选，明确季精确命中保留已有，双方均无季标沿用同名同集匹配。只比较现有系列键，不换算季内集号或推导跨语言别名。参考 [Anitomy 2dc1435](https://github.com/erengy/anitomy/blob/2dc14354a351016d105ac82ae8ecf6bd9e8cf435/test/data.json) 显式季和集号分离，[Nyaa 原合集](https://nyaa.si/view/2200657) 实网取 12 个文件名调用 CollectionFiles，均显示季未知 · 13 至 24。旧版无季标断言失败，修复后 .NET 10 隔离 DesktopTests 1931、--collection-check 158、--collection-ui 亮暗预览只选缺集及提交路径通过。
+
+MCode CLI 0.9.3 provider list 订阅 OAuth 未列 M4，额度未知。官方 API https://api.minimax.cn/anthropic/v1/messages MiniMax-M4 high 设计 0 图 280/4097、视觉 168 DPI 亮暗 2 图 3146/629 输入/输出 tokens。采纳季未知及冲突手选，无冲突仍支持缺集选择。截图确认无误裁，取消和返回对应本地与搜索不同入口，保留。日志在规范根 .dsh/req065/ 的 design.log、visual.log、real.log、check.log、ui.log、full.log。
+
+## REQ-066 目录权限不足被误报为已有内容
+
+P2，REQ-052 双机 T10。无法枚举目录时 EmptyTarget 提示已有内容，恢复权限或换可写目录可绕行。区分空、非空、不可访问和链接，保持拒绝覆盖，验证可写后重试和原文件完整性。
+
+pc-b Windows .NET 10 隔离实测，旧版拒绝列目录失败见 red.log。添加磁链改为区分访问失败、链接和占用，无探针写入。DesktopTests 1931、--collection-check 158、--collection-ui 168 DPI 亮暗通过。拒绝列目录、拒绝创建文件均保留两集，恢复 ACL 原名提交，文件、非空目录和 junction 拒绝并保留原文。实网 [Nyaa RSS](https://nyaa.si/?page=rss&q=1080p+batch&c=1_2&f=0) SubsPlease 01-12 Batch 标题隔离验证新建、空、非空，未下载。参考 [runtime v10.0.0 枚举测试](https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Runtime/tests/System.IO.FileSystem.Tests/Enumeration/ErrorHandlingTests.cs)、[拒绝访问 #26521](https://github.com/dotnet/runtime/issues/26521) 区分枚举失败和空目录、[BleachBit ≤6.0.6 公告](https://github.com/bleachbit/bleachbit/security/advisories/GHSA-xmf4-gr6g-h3w5) 验证拒绝联接。仅提交前检查，后续权限变化仍可能失败。未部署。
+
+MCode CLI 0.9.3 订阅 OAuth 未列 M4，额度未知。官方 API https://api.minimax.cn/anthropic/v1/messages MiniMax-M4 high 设计 0 图 83/1336，采纳原位提示和原按钮重试。视觉 2 图 3188/953 提出目录名不同，改同名亮暗前后 4 图 6202/1127 输入/输出 tokens，复审通过。规范根 .dsh/req066/ 下 design.log、visual.log、visual2.log、ui2.log、check.log、full.log、real2.log。
+
+采纳 DSH 首轮两项，拒绝父目录联接，并对新目录保守检查父目录创建文件及子目录权利。父目录仅允许建目录的特殊 ACL 可能需先手建可写空目录。验证 red-parent.log、ui3.log、check3.log，复测亮暗四图 SHA256 与 M4 复审一致。
+
+## REQ-067 暂停后速度残留和恢复等待
+
+2026-12-31 REQ-052 实测反馈，已复验。P2。T07 暂停仍显示旧速度，继续后约两分钟几乎无进度。核对重启、暂停前采样与 qB 实际进度，行、侧栏和底栏一致，区分等待与实际下载，不以慢源判定故障。
+
+2026-12-31 pc-b Windows .NET 10 [PR #134](https://github.com/KagaMiku39/miku-bangumi/pull/134)。复现 T07 旧速率，暂停隐藏数字，继续后未见新增数据时标等待，分开全局和单独暂停，保留手动停下的任务。仅更新显示和重置旧均速采样，不改文件、任务或网络配置。参考 [qB #18993](https://github.com/qbittorrent/qBittorrent/issues/18993) 和 [libtorrent RC_2_0 暂停测试](https://github.com/arvidn/libtorrent/blob/RC_2_0/simulation/test_pause.cpp) 区分会话与单项。独立 profile、32 MiB 随机 WebSeed，5.3.1/5.3.2 暂停仍报 downloading，继续首帧 192533/208090 B/s，约两秒后新增字节，重启继续。5.3.1 模拟断供 120 秒后自动恢复，134 秒达 39%，重启达 45%。未确认原慢源原因。实网[蜜柑 RSS](https://mikanani.me/RSS/Classic) 200、100 条，仅元数据。未部署。
+
+MCode 0.9.3 OAuth 无 M4，额度未知，官方 API MiniMax-M4 high 设计 0 图 277/9397，采纳隐藏旧速率。最小窗亮暗四图 8814/7871，采纳暂停来源、底栏提示、缩窗后原生滚动条三项。168 DPI 旧版 WS_HSCROLL 检查失败，改在原生缩放完成后调整列宽。复审四图 8859/4833 无阻断，保留“单独暂停”强调继续后不会启动。规范根 .dsh/req067/ 下 design.log、visual.log、visual2.log、red-scroll.log、real.log、real532.log、slow.log、check5.log、full5.log。DSH 初次首行格式异常停链，用户已授权重新复核。 暂停专项 51、全量桌面 1940 通过。
+
+## REQ-068 手动磁链集号、标题和完成记录
+
+2026-12-31 REQ-052 实测反馈，已复验。P2。复验 #121 后单集 24、合集、12.5、OVA、特典与旧记录，校正仍存在的 01、手选、发布组混入番名及完成后 FileName/Size 为空问题。保护原路径，不迁移已有文件。
+
+2026-12-31 pc-b Windows .NET 10 [PR #136](https://github.com/KagaMiku39/miku-bangumi/pull/136)。单集 24 旧记录原有逻辑已正确。新增半集编号、OVA 等标签，保持手选。列表、悬浮窗与通知去除番名前的发布组，原发布标题和保存目录不变。内置已完成手动任务从 qB 只读补全，归属和选中文件不可靠则跳过。单文件记录相对名与大小，多文件保留 ManualVideos 清单及合计大小，不虚设主文件。离线或已移除的旧任务无法补读。不迁移媒体，未部署。
+
+参考 [Anitomy 测试](https://github.com/erengy/anitomy/blob/2dc14354a351016d105ac82ae8ecf6bd9e8cf435/test/data.json) OVA、发布组及[公开 Nyaa 元数据](https://nyaa.si/?page=rss&q=12.5+1080p&c=1_2&f=0) SubsPlease 12.5。旧半集断言失败，修复后 DesktopTests 1951、合集 169、亮暗选集及通知专项通过。并发窗口测试一次被动卡片焦点断言失败，串行复跑通过。独立 profile 内置 qB 5.3.1 自建 4 MiB WebSeed 完成与重启均为 Sample-24.mkv、4194304 字节、选中且进度 1，文件逐字节相同。桌面持久化用模拟 WebAPI 复验路径不符拒写、读回、未选及重复文件。
+
+MCode 0.9.3 订阅未列 M4，额度未知。官方 API MiniMax-M4 high 设计 0 图 284/1631，采纳保留模态预览和勾选语义，依需求单列半集与发布组。视觉 4 图 9133/1938 无阻断，最终复测图片 SHA256 一致。规范根 .dsh/req068/ 下 design.log、visual.log、real.log、real.txt、red.log、check3.log、collection-ui3.log、notice-check3.log、notice4.log、full.log。
+
+采纳 DSH 复核中的选集标签保留、旧文件名与合集根目录、选中大小、紧贴标题的半集、括号与日文引号、全角点后缀修正。旧路径冲突仍拒写。二轮 B 首行异常未采信，规则 #137 合并后新版本重新复核。一次误传参数触发桌面套件星期弹层断言失败，随后串行通过。最新专项 collection-check7.log 177、notice-check7.log、collection-ui7.log 均通过，四图与送审截图逐张 SHA256 一致。
+
+DSH 三轮 B 指出文件名与大小齐全的旧记录未补清单。red8.log 复现，单文件也持久化 ManualVideos，避免每轮重复读取。notice-check8.log 验证旧记录补齐及重启跳过，collection-check8.log 177 通过，四张复测图与 M4 同版。三轮 A 的列表调用见 Program.cs，— 为未知占位，显式标签仍保留。
+
+四轮 DSH 采纳嵌套 OVA 目录干扰特典标签、话数与全角括号标题、旧合集仅选一集的补录。ExerciseManualRecord 定义在 NoticeHistoryTests.cs，与 DesktopTests.cs 同一程序集。red9.log 复现，collection-check9.log 181、notice-check9.log、collection-ui9.log 通过。
+
+## REQ-069 重复添加与预览已有状态
+
+2026-12-31 REQ-052 实测反馈，已复验。P2。相同资源再次添加时标明已有、缺失及选择范围，覆盖跨来源同 hash、多版本和重复点击，不能重复下载或误改旧任务。
+
+2026-12-31 pc-b Windows .NET 10 [PR #140](https://github.com/KagaMiku39/miku-bangumi/pull/140)。已复现同一资源提交前无提示。现在按 hash 忽略大小写核对内置、外部及持久化任务。预览只读显示原选集，记录不足标未知，缺缓存的已有磁链不发起临时任务。不同资源保留只选缺集，手选已有集需确认，改选撤销许可。未部署。
+
+参考 [qB #7497](https://github.com/qbittorrent/qBittorrent/issues/7497) 的跨来源重复磁链、[libtorrent v2.0.11](https://github.com/arvidn/libtorrent/blob/v2.0.11/test/test_session.cpp) 连续重复添加测试及 [Nyaa 12.5](https://nyaa.si/?page=rss&q=12.5+1080p&c=1_2&f=0) 公开 RSS 多版本元数据。独立 profile qB 5.3.1 自建 4 MiB WebSeed 重复两次均 409，重启仍一个任务，保存路径、内容和优先级未变。UI 168 DPI 隔离种子与缓存磁链亮暗、重复点击、选集确认、取消与返回、外部同 hash 通过，合集专项 181。规范根 .dsh/req069/red.log、metadata.log、real2.log、ui10.log、collection8.log。首次 qB 脚本未处理 409，补校验后通过。取消断言改为检查模态结果。桌面 full1.log 1963，full8.log 另见 REQ-080。
+
+MCode CLI 0.9.3 订阅未列 M4，额度未知。官方 API MiniMax-M4 high 设计 0 图 184/12000 截断，重试 146/1112 采纳只读预览。视觉每次 4 图，6519/5006 指出全选含已有，增设明确许可。首次准备复审缺暗图，本地检查拦下后补齐。6372/2604 后加强提示及对比度，取消关闭、返回回搜索。6336/4245 终审无阻断，ui10 四图与 ui8 同 SHA256。design.log、design2.log、visual.log、visual2.log、visual3.log。
+
+## REQ-070 文本检索失败原因与恢复操作
+
+2026-12-31 REQ-052 实测反馈，已复验。P2。OVA 搜索失败却提示种子格式错误。区分无结果、超时、部分源失败、解析失败和输入类型。错误放在结果区，保留输入和可重试操作，恢复正确按钮名称。
+
+2026-12-31 pc-b Windows .NET 10 [PR #141](https://github.com/KagaMiku39/miku-bangumi/pull/141)。OVA 文本超时原例 red.log 复现。结果区区分超时、网络、限流、非 RSS 和无匹配，保留输入可重试，改输入清旧结果。仅移除同一次异常 RSS，避免晚到的失败覆盖已刷新数据。磁链和本地种子独立提示。多源选集显示可核对的来源或部分超时，未勾选时可重试，失败保留已找到的集，恢复后按 hash 去重。未部署。
+
+参考 [Sonarr 47a6448 RSS](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/src/NzbDrone.Core/Indexers/RssParser.cs) 区分 HTML 与 RSS，[测试](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/src/NzbDrone.Core.Test/IndexerTests/BasicRssParserFixture.cs) 字段校验，[Jackett](https://github.com/Jackett/Jackett/wiki/How-to-request-a-new-tracker) 检索元数据约定。实网 [OVA 公开 RSS](https://nyaa.si/?page=rss&q=OVA&c=1_0&f=0) HTTP 200、75 条，未下载媒体。隔离 168 DPI 亮暗界面复验超时、异常网页、网络失败、无结果到恢复，错误磁链改回文本，部分失败保留第 3 集、再次重试加入第 4 集。缓存 9、合集 181、重复添加界面通过。规范根 .dsh/req070/ 下 real-app.log、check4.log、cache.log、collection.log、collectionui.log、full3.log 1963。
+
+MCode 0.9.3 订阅未列 M4，额度未知，官方 API MiniMax-M4 high 设计 0 图 139/5262 采纳结果区重试，视觉每轮 4 图。5173/766 后补来源和重试，5200/970 后补取消勾选恢复提示与交互验证，终轮 5264/1442 无阻断。design.log、visual.log、visual2.log、visual3.log。
+
+2026-12-31 pc-b MiniMax 接手收尾，最终 head `73fad57`（base `07b9078`）。Codex 交接前的 WIP `55367e5` 未验证；MiniMax 复核发现选集重试的 catch 被收窄为只捕搜索失败，未分类异常会落到外层 catch 中止整个下载并丢失已找到的集，违反本需求「失败保留结果」，已恢复兜底（未分类沿用原文案「重新检索失败」），并补回归（`SearchFeedbackTests` 第 5 次重试抛 `FormatException`，断言旧行保留、提示为暂不可用且仍可重试到成功；先红后绿，`red-unclassified.log` / `green-unclassified.log`）。
+
+- 验证（最终 head）：Release 构建 0 警告 0 错误；Desktop 全量 1963 项、`--collection-check` 181 项、`--collection-ui`、`--search-feedback`、`PublicRssCache` 9/9 通过；日志在规范根 `.dsh/req070-minimax/`。环境说明：全量需短临时根（如 `D:\MikuTmp070-minimax`），默认 `%LOCALAPPDATA%\Temp` 下 `PlaybackPathTests` 的联接断言会因路径超过 260 字符失败，与本 PR 无关。
+- 独立 DSH 只读复核（`review-dsh.ps1` 隔离 headless，固定 base `07b9078` / head `73fad57`，3 个材料包）：包 1「所给范围未发现」；包 2 第 1 条（称 `ExerciseSearchFeedback` 未定义）与包 3 一条（称 `var retry` 与 `out bool retry` 触发 CS0136）经实测驳回（构建 0 错误、`--search-feedback` 实跑通过）；包 2 第 2、3 条为措辞边界（`ArgumentException`/`InvalidOperationException` 归入「无法连接搜索站点」、未分类兜底文案经 `PartialHint` 显示为「部分来源暂不可用，已保留可选集」），不改变流程与数据，记为已知边界。
+- 独立会话 MiniMax-M4 视觉审查（通道：M Plan/Go Plan 订阅 `minimax/MiniMax-M4`；首次新建会话默认走 BYOK 官方 Key 通道返回 402 余额不足，未采信；effort 为会话默认未显式指定；4 张同版 168% 脱敏截图）：无裁剪或重叠，实测文字对比度全部 ≥4.84:1；必须改 3 条与建议 6 条属失败态视觉统一，owner 复验属实，纳入 REQ-076。
+- 未部署安装版；未改用户数据、账号与网络设置。
+
+## REQ-071 备份恢复和文件缺失反馈
+
+2027-01-02 pc-b Codex，P2，[#161](https://github.com/KagaMiku39/miku-bangumi/pull/161)。[REQ-052 D-05](https://github.com/KagaMiku39/miku-bangumi/issues/106) 与 T14。基线 3e0ba67 截断主文件后备份提示断言失败。启动标题和底栏区分任务、偏好恢复与下载器状态。按 [qB 3.2+ 缺失说明](https://github.com/qbittorrent/qBittorrent/wiki/Status-of-Missing-files-at-start-up-or-after-restart) 提示检查磁盘和原路径，参考 [qB 5.2.3 重检案例](https://github.com/qbittorrent/qBittorrent/issues/24916) 不凭停止判定丢失。暂停 0% 提醒核对与重下风险，missingFiles 即使原进度 100% 也不计完成。不改引擎或文件操作。
+
+Windows .NET 10 隔离 DesktopTests --recovery 96dpi / native 各 13 项通过（含 DSH 发现的忙碌结束后提示未补显，修复前已复现，96/168 DPI，真实截断及 .corrupt 保留，模拟完成→重检→停止、缺失及恢复），--pause-check 51 项通过。M Plan/Go Plan MiniMax-M4 high 设计 0 图采纳短标签、底栏与悬停，首审 4 图提出残留进度及误触，补原进度与开始风险，四轮复审各 4 图通过，用量不可见。任务树 .dsh/{design,visual,final,delayed,hash,prefs,96dpi,native,pause}.log。DSH 固定版本与合并见 PR。未部署，未重跑真实 qB 移动，实网由用户验收。
+
+## REQ-072 清空列表与空态操作安全
+
+2026-12-31 pc-b Codex，P2，[#145](https://github.com/KagaMiku39/miku-bangumi/pull/145)。[实测 #106](https://github.com/KagaMiku39/miku-bangumi/issues/106) 空列表仍能清空，全部暂停比清空更醒目。基线 1b30aad 空态断言失败。按可见任务数禁用清空，零命中先清筛选，非空无选择仍作用全部，明确无障碍说明。暂停用普通色，继续全部保留主色。追番引导只在入口可见时按按钮名指路，统一「下载计划」。未改文件、下载引擎和确认逻辑。
+
+- Windows 隔离 WinForms 96/168 DPI，dotnet run --project Tests/Desktop -- --clear-ui 96dpi 和默认缩放全量 1971 项通过。参考 [Fluent UI Dialog master 测试](https://github.com/microsoft/fluentui/blob/master/packages/react-components/react-dialog/library/src/components/Dialog/Dialog.test.tsx) 按触发动作核对对话框，沿用本库 8 部各 6 集样例。实网 [蜜柑首页](https://mikanani.me/) 返回 192 个番剧链接，仅查元数据。空列表、零命中、恢复、暂停可用、筛出 6 项清空含隐藏 42 项、单选 1 项、取消和默认保留文件、异常清理保护无关文件均通过。首次提前创建窗体干扰异步测试，已移至 UI 段。路径夹具对临时根长度敏感，沿用上项 D 盘独立同长度目录，未改断言。未部署，未进行代理专项，REQ-043 整包门槛未达。
+- 本机 .dsh/req072/ 下 red.log、96final.log、full5.log。MCode CLI 0.9.3 实查订阅 OAuth 未列 M4，回退官方 API MiniMax-M4 high，余额未知。design.log 0 图 115/3554 tokens，采纳按钮名与范围提示，最小窗布局通过，未重排。visual.log 4 图 9351/5308，首轮跨步骤误配，补暂停断言和确认前截图。paired.log 4 图 7038/5286，复核范围、风险层级、无遮挡，不阻断，弹窗单独截图未覆盖背景。DSH 固定版本复核与合并状态见 PR。
+
+## REQ-073 安装更新卸载的动作与保留边界
+
+2027-01-01 pc-b Codex，P2，[#146](https://github.com/KagaMiku39/miku-bangumi/pull/146)。[验收 #106](https://github.com/KagaMiku39/miku-bangumi/issues/106) 与基线更新页标题断言复现。参考 [WiX main VerifyReadyDlg](https://github.com/wixtoolset/wix/blob/main/src/ext/UI/wixlib/VerifyReadyDlg.wxs) 区分操作及 [Inno Setup main WizardForm](https://github.com/jrsoftware/issrc/blob/main/Projects/Src/Setup.WizardForm.pas) 的向导分步。位置与确认显示磁盘可用空间，组件区分已装和勾选，BT 提示独立，更新列保留范围。卸载入口与更新分开，确认默认取消，列永久删除内容、保留整个番剧目录及可能残留，完成页只写结果。未改安装路径、选项或卸载脚本。
+
+- Windows 175% 隔离实窗，Framework64 v4 csc /platform:x64 /codepage:65001 /win32manifest:Installer\Setup.manifest，将 Installer\Wizard.cs 和 Tests\Installer\WizardTests.cs 单独编译到全新专用目录运行。用真实消息循环避免无消息泵时结果页绘制空白。全选选装、已装 PotPlayer、更新确认、卸载焦点与保留、程序目录残留等 19 项通过。模拟安装及卸载回执，未执行真实安装或卸载。Tests/Installer/Isolated.ps1 事务 22 项、更新原型 126 项、卸载媒体及启动项检查通过。蜜柑公开首页 HTTP 200，仅元数据。未部署、不改网络，REQ-043 整包门槛未达。
+- 本机 .dsh/req073/ 下 r8ui.log、isolated8.log。MCode 0.9.3 订阅 OAuth 未列 M4，官方 API api.minimax.cn/anthropic MiniMax-M4 high 余额未知。设计 0 图 design.log 304/4400 截断，design2.log 112/7538，采纳独立完成区，未改卸载数据选择语义。各轮 4 图 175% 输入/输出 tokens，pages.log 7105/4893、pages3.log 7114/1537、finish3.log 7112/2892、pages4.log 6922/2980、finish4.log 7119/2919、pages5.log 7114/3490。修正组件截图时机、空间和保留提示、退出与 BT 警示、焦点描边与目录回显。同版 pages7.log 6641/3682、finish7.log 6916/3804，安装更新及卸载结果均无阻断。规则 #149 同步前后产品和测试无差异。DSH 分包复核及合并状态见 PR。
+
+## REQ-074 合集预览布局与选择状态
+
+2026-12-31 REQ-052 实测反馈，已隔离复验。P2。原反馈为 12 行底部截断、长名横滚、行级状态及全选位置说明、单集被称为合集。覆盖最小窗口、高 DPI 和键盘选择。
+
+2027-01-02 pc-b Codex，PR #160（合并以 GitHub 为准）。固定添加磁链窗口，按实际表头、边框和行高容纳整行。保留纵滚、首尾省略及完整名提示、行状态和已有集确认。左下全选与摘要一致，单视频隐藏批量操作并统一选择视频。沿用 [WinForms 10 ListView](https://github.com/dotnet/winforms/blob/v10.0.0/src/System.Windows.Forms/System/Windows/Forms/Controls/ListView/ListView.cs) 和 [Mono ListView](https://github.com/mono/mono/blob/main/mcs/class/System.Windows.Forms/System.Windows.Forms/ListView.cs) 的行边界、焦点和滚动语义，基于 REQ-052 T01/T02/T12、[Nyaa RSS](https://nyaa.si/?page=rss) 合成选集与 S01E1225，未复制源码。
+- Tests/Desktop --collection-ui（原生 168 DPI）及追加 96dpi（逻辑 96），最小主窗 930×620、明暗主题。修前 385−38−6×55 余 17 px，修后 368/216 px 均 6 整行，12 行末项可达、长名无横滚、方向键和空格、缺集、已有确认和重复只读通过。--collection-check 181 项、--search-feedback 通过。任务树 .dsh/collection-ui*.log、collection-check.log、search-feedback.log，截图目录见日志首行。未部署，实网由用户验收。
+- M Plan/Go Plan MiniMax-M4 high 用量不可见，.dsh/design.log（0 图）采纳整行、全选左置，保留单行省略避免削减可见行，已有集继续在提交前确认。.dsh/visual.log（4 图）指出单视频仍称选择剧集，已改并补勾选及清空断言，.dsh/final.log（同版 4 图）未见阻塞。DSH 固定提交分产品和测试两包，结果及标识见 PR，日志 .dsh/dsh-*.log。
+
+## REQ-075 磁链发现与等待耗时
+
+2026-12-31 REQ-052 实测反馈，待复验。P3 待调查。核查手动添加原有 tracker 是否丢失、重加后 30–60 秒才发现 peer 的条件。保留来源限制及隐私，不添加第三方追踪器，不将外部无种判为故障。
+
+2027-01-02 pc-b Codex 完成本机调查与修复。见 [REQ-052 F1-3](https://github.com/KagaMiku39/miku-bangumi/issues/114#issuecomment-8225995364)、[BEP 9](https://www.bittorrent.org/beps/bep_0009.html) 的多 tr、[qB #23937](https://github.com/qbittorrent/qBittorrent/issues/23937) 的无效协议及项目 DMHY 来源隔离测试。手动预览原先仅重建 xt，缓存还可能沿用旧来源。仅保留当前链接显式提供、与 CatalogMagnet 既有三条 UDP 地址完全相符的 tr，按序去重，不自动补齐。拒绝歧义、多 xt、带令牌或未知地址。校验后的导出和缓存重建外层，保留 info、编码和分片层，已知私有种子不写入公共 tracker。取元数据前未知私有标记，显式许可地址可能收到 hash。重复任务仍只读。未改外部客户端、暂停、超时、站点或安装版。回退撤销本项代码，无状态迁移。
+
+Windows .NET 10，工作树 .dsh/ 下 red.log 复现，check.log 选集 196 项、duplicate.log 重复操作、collection-check.log 桌面 2042 项（参数被拆分走通用分支）、Downloader.log 42 项、Streaming.log 131 项通过。Release 0 错误，Glass.cs:97 原有 CS0649。lab2.log 双 qB 5.3.2 仅回环、自建 1 MiB、关 DHT/PEX/LSD。预览停止于元数据，导出含本地 tracker、载荷 0。移除重加裸哈希 40.05 秒仍无节点，主动提供节点后 42.09 秒见数据。用导出种子独立目录重加两次 1.56/1.48 秒见数据。rebind.log 用反射单独给 ManualSeed 注入本地实验地址（产品入口不放行），裸种子重建后两次 2.20/1.47 秒见数据。未复现固定 30–60 秒等待，原记录含完成时间，不能推断公网提速或无种故障。公网由用户验收。非 UI，无 M4。固定版本 DSH 审查与合并以对应 PR 为准，原始包及回包仅工作树 .dsh/。REQ-043 同包验收仍缺。
+
+## REQ-076 下载列表与添加窗口可读性
+
+2026-12-31 REQ-052 实测反馈，待复验。P5。复验行内速度进度混排、表头灰字、空白区竖线、添加磁链空态留白、输入边框和占位、暗色选集与暂停图标、选中态一致性。对照浅暗、最小窗口与高 DPI。
+
+- 2026-12-31 补充输入（REQ-070 最终 head 的独立 M4 审查，owner 已对照截图复验）：失败态提示行不够显著（中性灰、无标题或图标、不含原因与数量）；长查询校验文案距输入框约 453px 且中间夹空结果表，易读成「没有结果」；超时态「重试」为次要样式而顶部「搜索」仍为主操作，主次倒置；另建议重试按钮写明范围、保留区加容器或数量说明、浅色次要按钮加描边、长查询文案补当前字符数。均待本项实现时一并处理。
+
+## REQ-077 欢迎提示与新番表反馈
+
+2026-12-31 REQ-052 实测反馈，待复验。P5。核对欢迎框默认焦点、确定与做种说明；季度月份布局、空白加载失败区分、点季度重试指向和 P1=12话 等内部字段。核对后续版本已修项。
+
+## REQ-078 下载列表同番同季折叠、时间排序与季度分类
+
+2026-12-31 用户补登，P4，已调研，待排期和实现。来源为[归档 PR #4 中的旧 REQ-039](https://github.com/KagaMiku39/miku-bangumi/blob/d958e69c08776f955fd876dd646ebee562b7c33f/.team/requirements.md#req-039-下载列表按番剧折叠与集数排序)，因当时编号冲突另编。与 REQ-016 分包、REQ-017 下载优先级和 REQ-076 可读性分开。保留 #127 既定队列。
+
+- 用户明确要求同一部番剧同一季可独立展开和收起，在「已完成」等状态筛选旁提供一个下拉入口，可按最新、最旧排序及按季度分类。保留原状态筛选、搜索和添加磁链。旧稿提到的暂停优先仍未确认。
+- 调研建议用一个「排序与分组」菜单，排序区单选默认顺序、最新添加、最早添加，分组区独立开关「按首播季度分类」，使季度与时间排序可组合。示例为「2026 年春季 → 某番 第 2 季 → 1、2、10、18、18.5、19」。筛选后只显示有匹配项的组。最新添加按组内可见任务的最晚添加时间降序，最早添加按最早时间升序，同时间按稳定标识排序，缺失置后。组内按集数自然排序，特典等沿用 REQ-019。时间口径、首播季度和默认展开是建议，尚未定稿。
+- [qB 5.0 WebAPI](https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-%28qBittorrent-5.0%29) 分开 added_on 和 creation_date。米库 Job.ReleaseDay 是发布日，RecentEpisodes 的回退是种子创建日，两者都不代表添加时间。建议记录首次添加时间，旧记录仅在来源可靠时读原任务 added_on，换源和重试不刷新组序。不用下载日猜首播季。按该季首播年份和 1/4/7/10 月档分类，跨季度连载不拆散，缺资料显示「季度未知」。同名不同季、重制、分割放送及手动磁链无可信标识时避免强行合并。
+- [Sonarr 季面板](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/frontend/src/Series/Details/SeriesDetailsSeason.tsx) 以剧集标识和季号获取内容并单独控制展开，参考[跨季匹配测试](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/src/NzbDrone.Core.Test/DecisionEngineTests/Search/SeasonMatchSpecificationTests/SeasonMatchSpecificationFixture.cs)验证错季、跨季合集。参照 [qB 列表](https://github.com/qbittorrent/qBittorrent/blob/master/src/gui/transferlistwidget.cpp) 在排序或筛选发生变化前锁定目标任务标识。仅参考交互与测试，未复制代码。
+- 初步布局调研。MCode 0.9.3 OAuth 未列 M4，额度未知，官方 API MiniMax-M4 high 0 图 302/1353，规范根 .dsh/req078/research.log。M4 建议双下拉或另起一行，考虑用户一个入口及最小宽度，建议同一菜单两个独立选区。现有最小宽 930，最后一个筛选结束于 535，添加磁链始于 802，已选提示占 110，原型需验证余宽与大计数。采纳键盘焦点、组头已选数、隐藏选择安全提示。正式实现仍需同版截图复审。
+- 验收多番多季、跨年、未知季度、批量同秒添加、部分暂停及完成切换。进度刷新保留展开状态、选中任务与滚动锚点。折叠不能误选整组，批量操作含隐藏项须明确范围，删除前确认。逐集操作核对原任务，视图排序不得更改 qB 队列或触发下载。验收亮暗、键盘、读屏、最小窗口及高 DPI。
+
+## REQ-079 按番剧更新时间定时追更与站点降负载
+
+2026-12-31 用户提出，P3 调度优化。已调研，待排期和实现。关联 REQ-009、050、054、061、075，详见[更新时段方案与回放算例](workbench/docs/req079-release-window.md)。
+
+- 有可信排期时，到每部番预计更新点开始定时查一段时间，找到目标集后提前收尾，未找到则逐级降频并持续补漏。考虑字幕组延迟、改档、跨日、连播和休眠恢复。时间不可靠时保持常规检查。手动同步、首次追番和选集无需等窗口，遵守暂停、站点限制和失败恢复。
+- 复用共享 RSS 与缓存，同站错峰限流并尊重 Retry-After。按站对照请求量、峰值、限流和拒绝响应，同时测新集可用到发现的延迟、漏集和重复入队。不得以减少检查为由漏追，也不承诺降低封禁概率。未改队列或运行参数。
+
+- 2026-12-31 用户补充启动时机。软件随开机启动、手动启动、唤醒和恢复联网时只补到期项，在线期间按间隔与预计更新点共同调度，合并错过的检查并跨重启保留冷却。短会话与持续在线分别测请求和延迟。详见上方方案的开机回放。无新增开机任务，未改自启设置。
+
+- 2026-12-31 用户确认另立窄需求 **REQ-089「今日更新优先同步」** 先落地，只调整同步检查顺序；本项保留为后续完整调度与站点降负载方案，不因 REQ-089 自动入队。
+
+## REQ-080 番库退出批量管理时偶发海报绘制异常
+
+2027-01-01 用户确认补回队列。因存在进程异常退出风险，在当前在途 REQ-084 收尾后优先调查，尚未修复。
+
+2026-12-31 pc-b，P1 风险待调查。REQ-069 桌面全套隔离测试 .dsh/req069/full8.log，Windows .NET 10 168 DPI，番库管理中连续 Esc 清搜索、退出管理，再进入并处理窗口消息时进程一次异常退出。Poster.OnPaint 在 Library.cs:124 读取 Parent!.BackColor 时 NullReferenceException。期望控件脱离父容器时安全跳过绘制。未观察到数据丢失，尚未证实真实安装版发生。暂避快速重复切换，单独复验 --library-check 与全套。与重复添加无同一根因证据，不混修。
+
+**2027-01-01 pc-b Codex，基线 22ed654，Windows .NET 10，168 DPI。** 已复现并修复。海报控件在父容器移除后仍可能收到绘制消息。首绘前跳过脱离、释放中和已释放控件，回调后再检查一次并读取当前父容器底色。保留尚未触发的首次加载；不改布局、订阅和管理手势。
+
+- 参考 [WinForms v10.0.0 Remove](https://github.com/dotnet/winforms/blob/v10.0.0/src/System.Windows.Forms/System/Windows/Forms/Control.ControlCollection.cs#L286)、[带句柄移除测试](https://github.com/dotnet/winforms/blob/v10.0.0/src/test/unit/System.Windows.Forms/System/Windows/Forms/ControlTests.ControlCollection.cs#L2118) 和 [释放后访问控件资源问题 #14839](https://github.com/dotnet/winforms/issues/14839)，构造句柄仍在但 Parent 为空、已有缓存、回调移除或释放等边界。公开 [蜜柑 RSS](https://mikanani.me/RSS/Classic) 200、100 项，仅元数据。
+- 本机 .dsh/req080/ 下 red.log 精确复现原 Library.cs:124 NRE，lib.log 为 dotnet run --project Tests/Desktop -- --library-check 70 项，含 100 次带句柄脱离与重挂；full.log 桌面全量 1976 项通过。stress.log 独立测试副本追加 36 轮管理、搜索、双 Esc、主题、滚动、缩放，71 项通过。未操作安装版。
+- M Plan/Go Plan 官方 CLI 0.9.3 OAuth 模型列表无 M4，官方 API MiniMax-M4 high 额度未知。minimax-review.ps1 -Effort high 设计 0 图 -MaxTokens 12000、24000 两轮均 stop=max_tokens 无正文（design.log 81/12000，design2.log 133/24000），按回退规则由 owner 比较，选脱离即跳过，避免备用背景污染缓存。视觉复审同版 4 张脱敏图 visual.log 9011/3941，确认工具栏与选中样式恢复，首卡占位字疑似重影。基线及修复版管理/退出原图区域 x430–634 y420–504 浅深色逐像素摘要各自相同，M4 high 对照 4 图 compare.log 8871/6590，确认字形属既有问题，另留观察。REQ-043 仍缺同包全流程，暂不外测，未部署。
+
+## REQ-081 字幕调时精简为辅助小工具
+
+2026-12-31 用户修订，P5。保留自动对轴。手动调时只作偶尔使用的小功能，避免在播放界面突出显示，也不要在小窗堆放说明。关联 REQ-019、020、021、046、074、076。本次修订取代原先在界面常驻展示全部限制和说明的要求。
+
+- 现有「选集播放」「本地视频」保留低强调的手动入口，不在播放流程插入步骤。自动字幕匹配、人声对齐、时间轴算法和播放器行为不变。
+- 小窗只放选择字幕、圆角偏移输入、一行示例或即时反馈、关闭和当前可用的副本操作。示例用「-500 提前半秒，+500 延后半秒」。不常驻多行说明。ASS 精度、文件限制及原件保护按需提示，完整规则放使用说明。保存成功提醒手动加载。另存与撤销避免在同一位置连击误操作。
+- 保留原校验、同目录命名、防覆盖和原件保护。撤销仅停用未编辑副本并保留独立 .disabled 备份。既有副本仍可撤销。
+- 验收亮暗主题、缩放 100%–200%、高对比、键盘焦点、无效输入、已有或已编辑副本、重复撤销及原件不变。运行字幕工具、界面专项和桌面回归，精简版另做 M4 审图及 DSH 只读复核。不部署。
+
+**原方案与证据（历史记录）**
+
+- MiniMax Code 在 pc-b 完成布局比稿。M Plan/Go Plan 订阅通道，会话 `mvs_dd8543c8155d4fdcacee5129acc04a90`，模型 `minimax/MiniMax-M4`，effort 为会话默认、未显式指定，用量和剩余额度未知。3 张输入为原字幕调时明暗图和添加磁链样式基准。S1–S12 涵盖输入框样式、按钮间距、信息层级、网格、状态区分、安全提示、文案重叠、垂直节奏、边距、按钮宽度、禁用态与关闭入口。原裁定采用 A（536×354），避免 B 在小屏滚动。保留两档字号，Tab 与视觉顺序一致，先校验文件再校验偏移，复用 CollectionField 错误态。设计原文在规范根 .dsh/req081/m4-design-reply.txt，基线图在 baseline/。
+- Codex 原方案验证见 [PR #144](https://github.com/KagaMiku39/miku-bangumi/pull/144)。本机 MCode CLI 0.9.3 订阅列表未提供 M4，官方 API MiniMax-M4 high 补做设计 0 图 297/556 tokens。两轮视觉各 4 图，3227/4834、3162/3273。首轮后区分 SRT 与 ASS、补单位和目标提示。二轮无阻断，提示成功状态文案重复。规范根 .dsh/req081/ 下 design-high.log、visual.log、visual2.log。该版未合并，不能代替新方案验收。
+
+**修订方案**　官方 API MiniMax-M4 high 0 图 313/1809 tokens，.dsh/req081/compact-design.log。采纳 448×246 小窗、单行反馈与按状态显示操作，保留播放页布局。
+
+精简版验收（pc-b，2026-12-31，未部署）见 [PR #144](https://github.com/KagaMiku39/miku-bangumi/pull/144)。规范根日志目录 `.dsh/req081/`。
+- 订阅 CLI 未列 M4，官方 API MiniMax-M4 high 审查 175% 明暗、ASS 非法偏移和另存成功共 4 图，2099/4032 tokens，余额未知，compact-visual.log。唯一低优先级意见是成功提示距按钮约 9 px。复看 784×430 原图，字形下沿约 y=293，按钮上沿 y=330，实际约 37 px。各状态共用固定单行，保留间距。另存与撤销分居左右，关闭位置固定，避免连击误撤销。
+- red.log 记录原输入框回归测试失败。small1-1.log、small1-0.log 分别为 100% 和 175% WinForms 明暗实窗 134/70 项通过。150%、168%、200% 为几何投影和字体测量，高对比为控件分支验证，未切换系统。字幕专项 subtitle-check.log 61 项、桌面 small-full.log 1963 项通过。早期过短临时路径触发 PlaybackPathTests:95，改用正常长度的隔离目录后通过。
+- verify.log 记录 ASS/SRT 自动与手动校验。取 [libass 09cf8a2 ASS 样例](https://github.com/libass/libass/blob/09cf8a213e6e758f65948e6376bde7a1019a0451/compare/test/sub1.ass) 验证时间戳偏移 +500 ms 后撤销，原件及备份哈希符合预期，见 real-ass.log。DSH 最终提交复核以 PR 同版记录为准。
+
+## REQ-082 网页版资源站：番剧磁力包/种子包（Azure 纯网站；无本地 Agent/不读本地目录/无播放器；先调研）
+
+2026-12-31 用户提出，**P4 新功能/架构，先调研与登记，暂不进入执行队列**。关联 REQ-041、REQ-042、REQ-043、REQ-056、REQ-058。用户问题：能否在现有软件基础上做网页版，部署到通过 GitHub Student Developer Pack 开通的 Azure 学生订阅（约 100 美元额度）？最多多少人同时访问、会不会卡？要求先调研 GitHub 等开源项目做法，再总结整理成需求。
+
+**用户 2026-12-31 最终口径（确定范围）**：
+
+- 网站整体部署在 Azure，**站长侧不挂任何本地 Agent/本地程序**；它是一个**纯资源检索站（磁力/种子站）**。
+- 资源主要是**磁链/种子**：用户点进一部番剧，得到一个**磁力包/种子包**（该番/该季的磁链列表、磁力文本/JSON，或合集 `.torrent`/批量磁链），**下载/复制后由访客用本地 qBittorrent 等打开**，解析出全部集数/文件并下载到访客自己的磁盘。
+- **不读取访客的本地文件夹、不做网页播放器/在线播放**；网站只负责检索与提供磁力包/种子下载（访客下载后用本地播放器/下载器处理）。
+- **没有自动追番、没有同步、没有定时追番/自动补集/自动下载**；这些只在本地桌面端。
+- 要复用**现有种子检索与合集/集数解析算法**（多源检索、合集/特典/半集/季/集号识别、过滤、合集内文件列表解析等），不是重造检索。
+
+**“磁力包/种子包”形态（建议，待确认）**
+
+- **番剧页 → 磁力包**：按番剧/季聚合候选发布；每条列出：标题、字幕组、来源、画质/规格、大小、做种数、磁链（magnet URI）、可用的 `.torrent` 下载链接（若源站提供）、依据合集解析得到的集数范围/单集号/特典；有合集磁链时优先提供合集（本地 qB 打开后看到全部集数/文件），没有合集时把单集磁链汇总为一包。
+- **打包方式**：① 页面磁链列表 + 一键复制/下载 `.txt`/`.json`（磁力包）；② 下载源站 `.torrent`（或整理成 `.zip` 种子包）；③ 批量磁链文本（每行一个 magnet）；④ 合集 magnet/种子。MVP 建议至少 ①+②，并标明集数说明与来源。
+- **解析边界**：现有合集解析可判断合集/集数范围与内部文件列表（在获取到 `.torrent` 时）；仅磁链时，站点在访客打开 qB 前可能无法保证完整文件列表，只能依据标题/合集解析标注“预计集数/范围”；实际文件列表由访客本地 qB 解析。若要求“点开就知道精确全部集数”，站点需抓取并解析公开 `.torrent`（只存小体积元数据/缓存，不存媒体），并遵守源站规则。
+- **浏览器行为限制**：网页不能自动启动访客 qB；可提供“复制磁链/下载种子/点击 magnet 链接（由系统已注册的下载器接管，浏览器可能提示）”，不把“自动调用 qB”当纯网站能力。
+
+**确定范围（MVP）**
+
+- **Azure 侧**：Web 前端 + 轻量后端（多源检索、合集/集数解析、结果缓存、磁力包/种子包生成、`.torrent` 链接整理、限流/冷却、可选的简单邀请/鉴权）；**不存媒体、不做 qB 下载/做种、不做自动追番/同步、不做访客本地目录读取、不做网页播放**。检索在 Azure 发起，遵守各源站规则/冷却/robots/限流；缓存检索/解析结果，减少源站压力。
+- **访客侧**：浏览番剧页 → 下载/复制磁力包或种子 → 用本地 qB 等打开 → 解析集数并下载到访客磁盘 → 本地播放器观看。网站不参与下载/播放/本地磁盘访问。
+- **检索算法复用**：优先把现有源检索（Nyaa、动漫花园、AnimeGarden、蜜柑等）、合集/集数解析、去重/过滤、安全边界（非法/控制字符/恶意磁链等）迁移或重写为服务端逻辑；输出与桌面端一致的集数/合集识别结果；源站不可达/限流/解析失败如实提示，不靠提高频率或绕过限制。
+
+**调研结论（2026-12-31，只读；未登录 Azure、未构建/压测；详见[网页版与 Azure 部署调研](../workbench/docs/web-version-azure.md)）**
+
+- **可以做，形态是纯资源站**：与桌面版是两套产品形态；现有 WinForms/本地 qB/本地磁盘逻辑不能直接搬上 Azure，但**种子检索/合集解析/过滤规则**是核心可复用资产，可改造成 Azure 后端。工作量主要在 Web 前端、检索后端/缓存限流、磁力包生成与集数解析；不是“把桌面界面挂上去”。
+- **开源参照**：Nyaa、动漫花园、Mikan 等本身就是“检索 + 磁链/种子分发”的纯网站形态（只索引/分发链接，不存媒体）；AutoBangumi/ani-rss/Sonarr 是“Web + 服务端下载/整理”的另一类；qBittorrent WebUI 是“本地 qB + 浏览器控制”的另一类；Jellyfin 是服务端媒体播放。本需求最接近**资源索引/磁力站**，可参考其检索/缓存/限流/种子链接与版权/下架处理。
+- **可行性与风险**：检索从 Azure 数据中心 IP 发起，部分源站可能拦截/限流（需缓存、退避、多源回退与实测）；磁链/种子可能无种、失效、错季/错集或含恶意内容，需沿用安全过滤并在页面标注来源/做种/大小等，不保证可下载；版权/合规上只做索引与链接、不存媒体，但仍需遵守源站规则、响应下架/投诉；学生 Azure 用途（教育/非商业）需向 Microsoft/学校确认。
+
+**并发与性能（纯资源站，量级估算；不是压测结论）**
+
+- 检索/看番剧页/下载磁力包（文本或小 `.torrent`）：流量很小，Azure 小规格（App Service 或小 VM）可支持**远多于 10 人**的轻量浏览；真正限制是**源站限流/风控**与缓存命中率；建议按站限流、缓存检索/解析结果、失败退避。
+- 磁力包只有几十字节到几百 KB；访客下载媒体用其本地 qB/网络，**不经过 Azure**，没有媒体出站费用（Azure 出站前 100 GB/月免费等计费基本不涉及）。
+- “多人同时用”：网站承受的是检索/解析/缓存请求，不是视频流量；1–10 人级通常不卡；大量用户同时触发多源检索时需排队/限流/缓存，避免源站封禁。
+- Azure 学生公开资料：约 $100、12 个月；小规格 VM/App Service 成本约每月几美元到十几美元量级（按实际 SKU/区域）；学生额度用途限教育/非商业研究或为其开发/测试/演示，**面向朋友长期运行的资源站是否适用需先向 Microsoft/学校确认**；区域 allowlist、到期禁用、关机不释放计费、出站/IP 等坑需核实。
+
+**要求（若用户确认推进）**
+
+- **阶段 0（先调研/确认，不写生产代码）**：① 磁力包格式与范围（按番/按季？合集优先/每集一条/两者都给？是否需要 `.zip` 种子包？）；② 是否必须由站点解析 `.torrent` 精确列出合集内全部文件/集数（涉及抓取/解析公开种子的合规与源站规则）；③ 数据来源与站点（Nyaa/动漫花园/AnimeGarden/蜜柑等）可达性、规则与合规；④ 使用人数/是否需要账号/邀请；⑤ Azure 实际订阅/区域/到期日/预算；⑥ 学生条款用途、版权/下架/投诉处理边界。产出数据流、页面/接口、缓存限流方案、成本估算；未确认前不部署、不购买/变更 Azure 资源、不改账号/凭据。
+- **阶段 1（推荐 MVP）**：Azure 资源站；按番剧/季展示多源候选与解析后的集数/合集信息；每条含磁链复制、可用的 `.torrent` 下载链接；提供磁力包（复制全部/下载 `.txt`/`.json`；有合集时突出合集磁链/种子）；页面说明“用本地 qB 打开可看到全部集数/文件”；源站冷却/缓存/限流与失败提示；无自动追番/同步；不存媒体/不做种；移动端基础适配；不代理媒体。验收：用公开元数据与合成/开放许可种子样例核对合集/单集/特典/半集/季标签与桌面端解析一致；本地 qB 打开磁力包能解析出预期文件（用开放许可/合成种子，不下载版权内容）；缓存/限流/失败回退；小规模并发压测。
+- **阶段 2**：可选账号/邀请、收藏/历史、更多源、种子元数据解析与“精确集数清单”、失效/无种提示、磁力包格式增强；仍不做服务端下载/自动追番/同步/本地目录/播放器。
+- **阶段 3（可选，另立需求）**：任何服务端媒体存储/代理/转码/全托管或访客本地文件播放均需重新评审版权、成本、平台政策后再定。
+
+**非目标（MVP）**：不在站长/访客安装 Agent；不读取访客本地文件夹；不做网页播放器/在线播放；不自动启动访客 qB；不做自动追番/同步/定时追番/自动补集/自动下载/订阅管理；不在 Azure 存媒体/做种/代理下载/转码；不公开注册（除非确认）；不绕过源站限制；不承诺磁链可用/有种；不把“预计集数/范围”冒充精确文件列表。
+
+**待用户确认**：① 磁力包格式：每番一个包（含所有发布/集数磁链）还是每季/每合集一个包？合集优先/每集一条/两者都给？是否需要 `.zip` 种子包？② 是否要求在网站侧精确解析合集内全部文件/集数（需抓取公开 `.torrent` 元数据）；还是只标注解析出的集数范围、由本地 qB 显示完整列表；③ 源站范围与合规/下架/投诉要求；④ 使用人数/账号/邀请；⑤ Azure 订阅/区域/到期日/预算；⑥ 学生条款用途。
+
+**来源**：[网页版与 Azure 部署调研](../workbench/docs/web-version-azure.md)（含 AutoBangumi、ani-rss、Sonarr、qBittorrent WebUI API、Kazumi、Jellyfin、AList 与 Azure 学生/条款/价格/区域/备份等链接）；本仓库 `README.md`、`MikanDesk/Collections.cs`、`CollectionEpisodes.cs`、`CollectionPreview.cs`、`TorrentGuard.cs`、`Downloader.cs`、`stream-playback.md`、`remote-updates.md`。
+
+**补充调研（2026-12-31，用户询问少量人直接观看/存 5 部番剧；暂不纳入 MVP，待确认）**：详见 [Azure 存储与观看调研](../workbench/docs/azure-storage-streaming.md)。要点：① Azure $100 是额度非固定容量；5 部 1080p×12 集约 90 GB 可放 128 GiB 数据盘（约 $9.6/月），5 部×24 集约 180 GB 需 256 GiB（约 $19.2/月），另需 OS 盘/公网 IP/出站；② 少量人（1–3 人）可行：方案 A 上传到 Azure（PC 可关；约 $20–45/月量级；$100 约 2.5–5 个月；MP4 直放，小 VM 不适合转码），方案 B 本地电脑中转不存媒体（PC 必须常开、需主动出站隧道、不能直接连；家庭上行 10–15 Mbps 约 2–3 路 5 Mbps；约 $10–34/月量级；首帧/多跳稍慢）；③ 无论 A/B，Azure 出站/学生条款/版权合规仍是风险，建议私人邀请、只放有权使用内容；④ 是否把“在线观看/存储最多 5 部”作为 REQ-082 阶段 3 或另立需求，待用户确认；不改变当前“纯资源站（磁力包）”MVP。
+
+**结论边界**：以上为公开资料与只读代码核对，未登录 Azure、未构建/压测、未实测源站可达性/浏览器行为/真实费用；不构成购买或部署建议。
+
+## REQ-083 字幕调时短片段预览与暂停
+
+2026-12-31 用户反馈自动对轴偶有偏差，手动调整时视频还在继续播放，难以对照同一句对白。P4，关联 REQ-019、020、021、081。开发版和稳定版发布后再优化，不进入本轮队列，不阻塞发布。自动对轴继续保留。
+
+- 待调查具体播放器、版本、播放方式及触发时机，区分一直播放与暂停后自行恢复。当前 SubtitleDialog 只处理文件，Host.PlayStream 将播放交给外部播放器。先核对 PotPlayer、VLC 的定位、暂停及临时字幕能力，再定实现。
+- 建议在手动调时中按需展开预览。以当前对白为锚点，偏移前后可反复试听同一短片段，到点暂停。输入数值、另存、取消和关闭均不自行续播。只操作本次选定的播放会话。无法可靠控制时明确提示，保留手动另存。
+- 验收覆盖原先播放与暂停、正负偏移、连续重播、片头片尾、切集和播放器中途退出。预览不覆盖原件、不改观看进度、不落正式副本，确认后才按 REQ-081 另存。默认界面仍保持简洁。
+
+## REQ-084 我的番剧单击详情、全部集数与点集自动下载边看
+
+2026-12-31 用户反馈并拍板，P2。关联 REQ-042、046、049、060、072，以及构建交付 REQ-043/056。原话要点：“都是单击打开，就是所有状态都可以然后加载的时候有点动画不要让别人以为软件点了没反应，然后打开之后可以点集直接在线观看，会自动下载。”**取代用户早先口头说的双击方案：普通模式统一单击打开，不要求双击。**
+
+**现状与证据**：安装版 `0.4.12+b547800` 早于 REQ-060 的 #130（见 REQ-060 版本缺口），下载中集的选集按钮不可点；公开 test.2 也不含 #130。当前 main 上仍有交互缺口：`Library.cs:476-485` 仅在已有 `Episodes()` 时打开选集，无任务的“等待新集”卡只写状态栏文字，单击/双击都进不去；`Library.cs:246-254` 只枚举已有任务（及蜜柑待选），无法列出该番全部已播集；`EpisodePlayback.cs:10-12` 对未下载集返回“待下载”且不可点；详情无“查找片源/加入下载/缓冲”的过程反馈。
+
+**范围与验收**
+
+- 普通模式单击任意番剧卡（含等待新集、同步中、无集数、取源失败、已下载/下载中）都进入该番详情；管理模式单击多选、Ctrl/Shift、Esc 退出及右键单部操作不变，本地文件夹卡沿用浏览。点击后立即出现加载动画/占位与明确进度，不能只静默写状态栏；短时请求、长时加载、失败、取消/重复点击都有可区分反馈，重复点击不叠加请求/任务。
+- 详情列出该番**全部已播集**（以既有任务、候选和 Bangumi/蜜柑/Yuc 等可确认资料为准）：已完成/本地、下载中、未下载已播、未播出/未定档（有可靠资料时）、无可用源分别标状态；不编造集数、不把未知当未播出。标题、集号、字幕组/版本、进度与下一步可读；筛选/排序/集号规则沿用现有约定并明确特别篇。
+- 点任一集：已完成/本地直接播放；下载中按现有边下边看条件进入；**未下载集自动查源并加入下载，随后按分片校验启动边下边看**（有已校验数据才播）。过程显示“正在查找片源/正在加入下载/正在缓冲/可播放/等待数据/失败原因”，失败可重试；不要先把用户丢到“选集下载”弹窗。复用现有检索、去重、下载计划、qB 任务与 `Streaming` 回环流；不重复添加、不覆盖手动集序/只追最新/单独暂停，全局暂停时按既有规则不派单。
+- 等待新集/无集数卡进详情后，显示追踪基线、最近检查、下次检查、最近错误和“立即同步”；立即同步应真正发起该番查询并展示结果，不等 15 分钟冷却，失败与正常等待可区分。
+- 播放范围按用户确认：仅本机边下边看/播放器（PotPlayer/VLC；系统默认不进入边看），不新增资源站网页播放器、盗链或第三方在线源。既有 REQ-042/060 的分片校验、策略恢复、播放器退出边界保持。
+- **新构建前置**：验收必须用包含 #130（并含本项修复）的新构建；旧安装版与 test.2 的失败是版本缺口，不能记为本项通过或新回归。按 REQ-043/056 的构建、检查与交付流程，不自动部署安装版；无新包时明确记录“待新构建”，不冒充实机通过。
+- 开源依据：qBittorrent `transferlistwidget.cpp` 的单击选择 + 双击/Enter 打开详情与显式播放；AutoBangumi 点海报进信息页（`docs/feature/bangumi.md`）；Jellyfin 剧集列表/Next Up；Kodi 可配置“选择动作”。没有跨产品统一的双击惯例，采用用户指定单击打开。反馈时效参照已直接访问的响应时间/进度提示指南（见调研文档），不把动画当唯一进度信息；错误与等待均给文字。
+- UI/交互变更按 REQ-001 由 MiniMax-M4 先做布局/状态比较，再以同版脱敏截图复审（记录实际通道、模型、effort、截图数、用量/额度、发现、采纳、日志）；并按 DSH 只读审查与隔离测试验收。测试覆盖各状态卡、空/等待/失败、全量集数与特别篇、点未下载集自动入队并边看、重复点击、暂停、缺播放器、源失败/零种、下载中完成、关闭重开与全量桌面回归；实机验收需新构建。
+
+**2027-01-01 pc-b Codex · #150**。在 959abab（含 #130）上复用选集窗口与原有分片验证，单击普通海报即开，基线/最近/下次检查、上次错误和单番查询分栏。查询独立于定时同步，保留手动顺序、只追最新与暂停状态。集数来自已有任务和候选、单集检索、精确匹配 Bangumi 动画的分页资料，单独显示特别篇。单击加入未下载集，复核未决添加后再按文件归属、元数据和分片条件播放。关闭取消查询与尚未提交的操作，已提交的任务保留回执。
+
+- 参考 [Bangumi v0](https://github.com/bangumi/api/blob/master/open-api/v0.yaml)、[空页 #242](https://github.com/bangumi/api/issues/242)、[类型问题 #246](https://github.com/bangumi/api/issues/246)、[Jellyfin master 缺集测试](https://github.com/jellyfin/jellyfin/blob/master/tests/Jellyfin.Providers.Tests/Tmdb/TmdbMissingEpisodeProviderTests.cs)，覆盖空页、异番、分数集、SP、未知/未来日期。公开请求 [蜜柑 RSS](https://mikanani.me/RSS/Classic) 与 [龙猫](https://api.bgm.tv/v0/episodes?subject_id=302&limit=2) 成功。实网暴露续季连续编号，按同条目正片数 eps 和完整目录隔离，未用含额外条目的 total_episodes 猜集号。目录不完整时仍依赖原片源匹配，不能保证识别所有无季标发布。
+- Win 175% 隔离 dotnet build MikanDesk -c Release，DLL SHA256 E2BA003750AD725B55126B9C21022D49ADBF6E73723821A4200BEEB96124325B，既有 Glass.cs CS0649。反射调用同一新程序集的实网检索、剧集接口与测试模式详情窗口，向窗口传入本次结果。[葬送的芙莉莲](https://api.bgm.tv/v0/subjects/400602) 88 候选与 31 条资料合并为 28 正片和 3 特别篇，19 集可下载，未混入第 31–38 集。无真实媒体下载。dotnet run --project Tests/Desktop -- --detail-ui 21 项通过，含超时回执去重、全局暂停、重复点击、关闭、System 限制、模拟 qB 与合成 MKV 的真实回环及策略恢复。播放器为预览回调，未声称真实播放器实播。
+- 全量桌面最终独立复跑 1971 项通过，含管理、暂停、弱源、缓冲转完成和策略恢复。前一次季度弹窗焦点断言失败，未修改该用例，重跑通过，保留偶发风险。
+- M Plan/Go Plan 官方 CLI 0.9.3 的 OAuth 模型列表无 M4，使用官方 API api.minimax.cn/anthropic 的 MiniMax-M4 high，额度未返回。设计 0 图 140/9808，采纳顶部同步条和错误分区，沿用可聚焦集按钮。四态各 4 图，三轮输入/输出 6347/3495、6309/4122、6217/8028。已区分下载进度与播放器、增加可下载计数、弱化批量入口，复核无遮挡。末轮条件项已核对 SettingsUI.cs 的设置→常规支持全局播放器，系统默认仅下载。保留上次后台错误与独立手动查询结果，加载中禁用重复查询。日志在 pc-b 规范根 .dsh/req084/{design,visual,visual2,visual3,ui,release,smoke3,full,full2}.log，DSH 包及复验见 #150。REQ-043/056 仍缺同一候选包安装至卸载全流程，暂不建议外测，未发布或部署。
+
+- #151 同步后按 DSH 意见先复现蜜柑候选回执丢失，改为验证同哈希、同归属目录后接回，不自动继续暂停项。已提交记录优先于中途取消，播放前仍检查任务。专项增至 23 项通过，red.log、ui.log。新 Release DLL SHA256 AD6633A2F3E7F4B31673EB280FF103EFE0F0054FE8BED1375D9A4B12608C4768，实网窗口复验仍为 31 项、19 可下载（release4.log、smoke4.log）。同版 MiniMax-M4 官方 API high 4 图 6512/8215，额度未知，无遮挡或确定阻塞，已核对同步互斥、批量入口空态反馈与全局播放器分支（visual4.log）。
+
+- 4344358 复审后，蜜柑提交与全局暂停使用同一锁，保留已接受回执，关闭后不启动播放。刷新时映射播放高亮至新控件，专项 24 项、桌面全量 1971 项通过。Release DLL SHA256 869C0192495851255A353B1117EE40A0D6118474615C1D1DE03101EFBA3EE9B1，复验实网 31 项（19 可下载），日志 release6、smoke6、full6、ui。MiniMax-M4 官方 API high 每轮 4 图，visual5.log 6388/7925，采纳后台错误独立放置、同步中禁用改名、明确仅下载与设置路径。visual6.log 6270/11744，额度未知，无遮挡。复核其语义疑问，0 是当前已列项数，空态另有“暂无已确认剧集”和查询进展或错误，后台上次错误已与手动结果分区；样例为 downloading 初始进度 0%，非排队。批量入口允许另行搜索。
+
+- dc85778 全部七包复审后补强正片编号连续性、特别篇重复刷新去重、自动同步互斥和提交锁内候选复查。最终 26 项专项、1971 项桌面全套通过。Release DLL SHA256 A7E774FD77636D5DBBF7EB77D2513C8406BF5B9968FF05C27C78AF86BA6CE670，实网 88 候选合并后 31 项、19 可下载。MiniMax-M4 官方 API high 同版 4 图 6283/6332，额度未知，确认历史与当前分区、仅下载提示有效，无阻塞。计数沿用当前列表，重试/重复点击另有用例。日志 ui7、full7、release7、smoke7、visual7 位于同一目录。
+
+- 57163c1 七包复核后补充蜜柑候选派发前持久化、回执超时按归属主动对账，关闭可结束未派发与播放前列表等待。专项 27、全量 1971 项通过；新 Release DLL SHA256 966CEA5B43DD9CD48030E158C87BF0DC6B56CF105E17FD5E0F49DE79264473C3，实网 88 候选与 31 资料仍为 31 项。官方 API MiniMax-M4 high 4 图 6434/4898 额度未知，确认四态、错误分列与计数无阻塞。日志 ui8、full8、release8、smoke8、visual8。资料独有的特别篇没有可信源映射时只重新查源，不套用正片编号。
+
+- 6187ccc 七包复核后先复现查询期间后台新增任务导致需要第二次点击的问题，再让重查结果走相同点击校验，特别篇按原资料键定位，空参保护。raceRed.log 复现，ui9.log 29 项，full9.log 1971 项通过。另用隔离副本对比候选超时前后有无同目录任务（counter.log）。新 Release DLL SHA256 08BEDD43CFB2407FAF862CA4F4355E2CB5DF07B47706EBFF01C43DECA4B349B0，实网仍 31 项（release9、smoke9）。MiniMax-M4 官方 API high 4 图 6368/6468，额度未知，状态清楚无遮挡（visual9）。复验批量入口按原需求只针对当前番、不继承多选，重复点击复用会话且不重复添加。
+
+- 587fc25 七包复核后复现 th-TH 非公历环境错读 API 日期，改为固定公历，dateRed.log 先失败，ui10.log 30 项、full10.log 1971 项通过。Release DLL SHA256 EF1ED46604F5F2CE0E9C3FE1694063621AB1C46D17D572B0FA8B089594685B9F，实网 88 候选合并为 31 项，19 可下载（release10、smoke10）。官方 API MiniMax-M4 high 4 图 6312/1858，额度未知，确认计数与状态一致、无遮挡、无阻塞（visual10）。
+
+## REQ-085 下载列表右键作用对象、移除与停止边看语义
+
+2026-12-31 用户反馈，P2。关联 REQ-042、072、076、054；同步规则见 REQ-086。用户：“下载列表右键之后无法删除，只能够单选再删除所选，逻辑混乱。右键进入播放可以，但是退出播放又是什么意思？”
+
+**现状与证据**：右键菜单只有“播放 Enter / 退出边看 / 暂停所选 / 继续所选 / 外部下载… / 换下载器… / 复制原目录 / 打开目录”，无移除/删除（`Library.cs:307-319`）；右键不改变选中（`Theme.cs:19-55`），菜单依赖 `SelectedItems`；底部仅有选中时“删除所选”，无选中时为“清空列表”，右键未选中行后直接点底部会作用到旧选择或全部，容易误解（`Library.cs:601-610`、`ClearDownloads.cs:120-141`）。代码中实际文案是“播放 / 退出边看”，没有“进入播放/退出播放”；`退出边看` 只结束本应用供流并恢复本次 qB 策略，不关闭外部播放器、不暂停/删除任务（`Actions.cs:181-186`、`Streaming.cs:900-940`），普通已完成播放没有可退出的会话。
+
+**范围与验收**
+
+- 右键任意行明确目标：若右键行未选中，将其设为唯一选中并让菜单/操作对象清晰可见（保留多选时右键已选行；若做“仅此部”菜单，必须显式标注且不丢多选，不能悄悄作用到旧选中）。菜单显示作用范围/数量；右键菜单提供“移除任务…”（保留文件）与“移除并删除文件/移到回收站…”（移除并回收）入口，同时保留底部批量操作；无选区时“清空列表”不得被误认为单行删除，确认文案、数量和默认按钮继续保守（默认保留文件、默认取消）。
+- 术语拆分清楚并贯穿菜单、按钮、确认框、提示与说明：“停止下载/暂停所选/继续所选”（保留任务与文件）、“移除任务”（只移除列表/任务记录，文件保留）、“移除并删除文件”（核对后回收）；删除仍保留追番时明确提示“下次同步会重新获取，如需停止请取消追番”（REQ-086）；外部任务/未知文件/共用目录仍按既有保护拒绝或保留，不误删。
+- 播放语义统一：已完成/本地用“播放”，未完成可流式用“边下边看”；普通播放没有“退出播放”菜单项；仅正在由本应用供流的任务显示“停止边看（恢复普通下载）”，其效果是结束供流并恢复本次 qB 策略，不删除任务/文件；不关闭播放器时在菜单/提示中写清，不用“退出播放”这一含义不明的文案。若用户要求停止边看同时关闭播放器，需单独确认并处理播放器复用/用户自有窗口边界，不默认关闭。
+- 键盘与可访问性：右键不是唯一入口，保留 Delete/Enter 与菜单键；选中、焦点、已选数量与作用范围可辨；筛选隐藏项、空列表、全部暂停/切换中、正在边看/已完成/错误/外部任务/缺文件等状态分别验收，避免误操作。
+- 开源依据：qBittorrent `transferlistwidget.cpp`（2026 抓取）`selectedRows()` 菜单、`Stop`/`Remove`/`Delete files` 分离、删除确认的可选文件勾选、Delete/Return 快捷键；JDownloader 链接/包右键菜单；Sonarr Activity 的单行队列移除/移除下载客户端/Blocklist；NN/g 批量操作（已选数量、作用范围、反馈）与 WCAG 2.1.1 键盘可达（右键不作为唯一入口）。
+- 验收：右键未选行/已选多行/右键已选行/多选中右键未选行、无选中、筛选外隐藏项、保留文件与回收文件、取消、暂停/继续、按 Delete、外部任务、边看中/已完成/错误状态、误清空防护、文件/目录安全边界与全量桌面回归；UI/菜单/确认框按 REQ-001 做 MiniMax-M4 与 DSH 审查；不改变既有回收核对与确认默认值。
+
+2027-01-01 #153 pc-b Codex（隔离验证，未部署）：右键未选行单选、已选保留多选，空白不动。菜单显示数量，菜单打开后、等待和确认后核对任务及选区。底栏清空全部列出隐藏数，Delete 仅选中，保留文件与回收分开，回收须主动勾选，默认取消。仅供流中显示停止边看，不关闭播放器。追番同步提示按用户决策，实际清除 Dismissed 与回补顺序留给紧接的 REQ-086，当前不可作为同步已恢复的验收依据。
+
+- 取样依据：[qBittorrent 5.1.4](https://github.com/qbittorrent/qBittorrent/blob/release-5.1.4/src/gui/transferlistwidget.cpp) 选中行取值，[误勾回收反馈](https://github.com/qbittorrent/qBittorrent/issues/20138) 分离文件操作，[WinForms 10.0.0](https://github.com/dotnet/winforms/blob/v10.0.0/src/test/unit/System.Windows.Forms/System/Windows/Forms/ListViewTests.cs) 焦点与选择分别断言。沿用原网络 GET [蜜柑 RSS](https://mikanani.me/RSS/Classic) 100 条公开元数据，仅确认站点结构，未下载媒体。
+- WinForms .NET 10，dotnet run -c Release --project Tests/Desktop 1985 项通过，175% 实际窗口消息覆盖多选换行、菜单键、Shift+F10、Delete、过期菜单、取消与隐藏范围、共享文件保护、模拟 qB 真实回环供流及策略复原。额外 96dpi 隔离副本 100 轮菜单/暂停/切换/过滤通过。未操作安装版、真实用户文件或外部播放器。日志 .dsh/req085/{release,stress}.log。
+
+M Plan/Go Plan 本机官方 CLI OAuth 无 M4，采用官方 API MiniMax-M4 high，未返回剩余额度。设计 0 图 274/10912，采用全宽列表、保留多选、空白不弹菜单。首审 4 图 4448/9562，两个独立场景未发生选区扩大。采纳清空全部标题和按钮、默认取消加 Enter 焦点提示，并补测两种范围按 Enter 取消、回收初始禁用。日志 .dsh/req085/{design,visual}.log。
+
+复审官方 API MiniMax-M4 high 4 图 2077/6285，未返回剩余额度，安全默认值和裁切通过。保留用户要求的“移除并删除文件”，说明及确认框明确回收，未勾选不回收任何文件，勾选后说明未完成文件和共用文件。按复审建议额外隔离复测两项右键两入口均显示所选 2 项，空格取消后仍为两项。最终 Release 全量 1987 项通过。日志 .dsh/req085/{visual2,pair,final}.log。
+
+## REQ-086 取消追番与删除后的重新同步规则
+
+2026-12-31 用户反馈并拍板，P2。关联 REQ-010、011、046、049、054、072、089。用户：“取消追番后重新同步应该是会忽略这个番剧的，删除是可以同步回来的，然后同步规则同新番就是默认最新先然后就1->n-1”。
+
+**现状与证据**：删除下载任务会向 `DirectStore` 写 `Dismissed`（`ClearDownloads.cs:247-249`），而 `DirectSync` 选择/补洞与手动选择都排除它（`DirectSync.cs:236-237,346`、`ManualEpisodes.cs:64-72`），全仓无清除 `Dismissed` 的入口；所以删除任务后“立即同步”虽绕过 15 分钟定时（`DirectSync.cs:273-276,382-395`），仍不会回补，卡片只剩“等待新集”，且不能点进详情（REQ-084）。取消追番会删除订阅（`Unsubscribe.cs:28-73`）；重新追番以当前最新集建立新基线，旧集不会自动回来。
+
+**用户决策与范围**
+
+- **取消追番 = 停止跟踪**：保留现有“只取消追番，默认保留任务/文件，显式勾选才回收”的确认语义；成功后立即并持续从自动/手动同步候选中排除该番，不复活、不因新集/启动/重试重新加回；清该番待加意图、跟踪偏好（LatestOnly/ManualThrough/Requested 等按既有规则清理）与本次删除忽略状态。取消后若用户又主动在新番表重新追番，那是新的订阅，应按新番规则重新建立基线；不能自动恢复。
+- **删除下载任务/文件 ≠ 取消追番**：删除后番剧仍被跟踪；被删集不再永久写入 `Dismissed` 阻止回补，下一次自动同步或“立即同步”应可重新获取；立即同步需清除该番本次忽略、重置该番最近检查冷却与必要的结果缓存并真正发起查询，显示“正在重新同步/已重新加入/暂无可用的已播集/源失败”等结果。删除后的回补失败可重试，不因旧 15 分钟间隔或 60 秒搜索缓存假装“已同步”。
+- **同步/回补集序**：默认沿用现有新番/完整下载的集序规则——**最新集优先，随后 1→n-1**（例如已有 12 集则先 12，再 1..11；缺失集跳过已有/已完成，不重复入队）；只补当前缺失/未完成的已播集。用户已有“只追最新集”、手动下载计划/集序、单独暂停、全局暂停、换源/升级、外部任务、忽略/移除偏好优先于默认集序，不破坏既有计划；不因回补覆盖正在播放/下载中的任务。`ReadFollow` 的补洞、第一集修复、换源与去重仍按既有边界。
+- **暂停/失败边界**：全局或该集单独暂停期间不派单，恢复后按上述规则补；来源失败、零种、超时、部分源返回时保留任务状态与错误，按既有退避重试，不能把“源暂时不可用”当“无此集”；不得绕过站点限流或增加请求频率。
+- **等待新集/无集数状态**：属于正常等待（未播/确实无源）时在详情说明基线、最近检查、下次检查与来源；不能只显示“等待新集”而无入口（配合 REQ-084）。失败/部分失败/已忽略/被暂停要区分，并提供“立即同步/重新获取/重试”下一步；正常等待不冒充故障。
+- 开源依据：AutoBangumi 明确区分“删除番剧条目”（RSS 未取消会在下周期重建）与“禁用番剧”（不下载、不重新解析），说明取消追番与删除任务必须是两套语义（`docs/feature/rss.md`、`docs/feature/bangumi.md`）；Sonarr FAQ 说明不会自动搜索旧缺失集，`Start search for missing` 需显式触发，队列清理独立；qBittorrent 的 Stop/Remove/Delete files 分离；yuc-wiki-data 的 0 条/条目骤降保护可借鉴为缓存写入保护。Sonarr 的“立即搜索/刷新”与 qB 的 Move up/top 支持“删除后可恢复、最新优先”的设计，但“今天优先”另见 REQ-089。
+- 验收（隔离、临时配置；不触碰真实用户库/下载）：取消追番后立即同步、定时同步、重启、来新集均不再加入该番；删除已有任务后立即同步/下一轮自动同步能按“最新→1→n-1”回补缺失集，已有任务不重复，已有文件/记录不被复制；源失败/零种/部分源/超时退避与恢复；全局暂停、单独暂停、只追最新、手动集序、换源、外部任务、正在播放不被破坏；蜜柑退订与直连边界保持；等待/空/失败状态文案与按钮可用；同时保留数据安全边界与完整回归；实机必须用新构建。
+
+2027-01-01 pc-b Codex，隔离验证，未部署。保留取消追番时清理订阅、待加意图和偏好的原流程。内置正片移除后持久化待回补集与原 hash，旧版来源不明的移除记录由用户手动选集恢复，保留指定番剧首集修复标记。外部记录移除不接管外部客户端。同步尊重原追更边界、手动计划和只追最新集，先最新，再按集数递增，跳过已存在的任务。详情打开只查询，「同步本番」复用本次查询并限定当前订阅。显式刷新使该番命中的搜索和 RSS 缓存失效，保留并发合并、站点限流和失败退避。
+
+- [Sonarr 47a6448 追踪状态测试](https://github.com/Sonarr/Sonarr/blob/47a64489a6ae17e73057a2b7b5fb7970b8b16323/src/NzbDrone.Core.Test/DecisionEngineTests/MonitoredEpisodeSpecificationFixture.cs) 借鉴按番与按集分开验证，[删除后重下反馈](https://github.com/Sonarr/Sonarr/issues/8784) 用于区分停止跟踪和单次移除。实网 [蜜柑 RSS](https://mikanani.me/RSS/Classic) 100 条。隔离新 Release 构建原网络查《葬送的芙莉莲》88 条候选、31 条播出信息，168 DPI 详情 31 项无重复，19 项可下载。仅元数据，派单和移除用模拟 qB，未触碰安装版、用户库或真实下载。
+- .NET 10 Release --sync-restore 38 项，--detail-ui 31 项。先复现 12 集顺序失败，再验证删除、重载、超时、零种、部分源、暂停、去重与取消追番、单番与全局范围，详情和真实窗口操作由 owner 验证。日志 .dsh/req086/{red,restore4,detail4,build2,live2}.log。构建保留既有 Glass.cs CS0649 警告。
+- M Plan/Go Plan 官方 CLI OAuth 未列出 M4，回退官方 API MiniMax-M4 high，未返回余额。设计 0 图 141/6732，采用卡片保留与详情分层，回补按用户要求。视觉 4+4+4 图 6268/7314、6268/5584、6353/816。采纳范围命名、暂停禁用与恢复提示、来源说明、空标题分隔符和无可选集时禁用，同版最终四场景通过。字幕调时维持原状。日志 .dsh/req086/{design,visual,visual2,visual3}.log。
+
+#154 复测发现无直连片源时误禁蜜柑选集，现仅对已追的直连番剧限制。补充蜜柑入口和等待卡片断言。最终 Release 全量 2009、番库 71、详情 31 项通过。新生产程序集 386CE962 再验 88/31/19。M4 同版官方 API high 4 图 6353/486，未返回余额，四场景可辨、无裁切，复验通过。日志 .dsh/req086/{checked,library2,detail5,build3,live3,visual4}.log。
+
+#154 DSH 首轮 00730dc 后修正：旧版 Dismissed 只有集号，无法证明原下载器，保持跳过并提示手动选集，避免重新接管外部下载。新移除的内置正片自动回补。详情播出资料失败不派单并提示重试。复核 Reserved 委托传入 exists，专项验证手动计划、外部和手动范围优先。按用户要求最新已存在就跳过，再从小到大补缺。缓存调用在 ManualEpisodes 和 Dialogs，隔离副本预热两个标题，两个同步入口均只清目标搜索和 RSS 缓存。Release 全量 2011、专项 40、独立副本 42、详情 31 项通过。生产程序集 C6C7C526 实网再验 88/31/19。官方 API MiniMax-M4 high 4 图 6353/709，未返回余额，四场景复验通过。日志 .dsh/req086/{approved0–5,checked2,restore5,cache,detail6,build4,live4,visual5}.log。
+
+#154 DSH 第二轮 1bb708b 后补充：活动计划与已脱离外部任务从历史查缺阶段排除，双语任务计入最新集判断，先过滤占用 hash 再选择同集候选，仅按本轮实际恢复显示重新加入。详情等当前播放操作完成后再派单，旧移除记录保留手动入口。新程序集注入阻塞读取，过期前后两次 Get 共享一次请求（缓存结果与在途请求分开）。Release 全量 2014、同步 43、详情 32 项通过。生产 B80FFC45 实网 74 候选，31 条播出、14 条可下载，未见重复。M4 官方 API high 4 图 6225/802，未返回余额，四场景通过。日志 .dsh/req086/{bapproved0–5,pending,restore6,detail7,build6,live6,visual6,checked3}.log。
+
+#154 第三轮 2ed7416 后补充：只追最新时将活动计划、已脱离外部下载、换源与待核对任务计入已知集数。字幕源按实际外文 RSS URL 关联番剧，清除已完成结果，保留在途共享。跨包核对 ExternalDetached 由 ManualEpisodes.SyncReserved 检查，DetailLookup 同时写回两类错误。日期未定的条目不自动派单，仍可手动选集。Release 全量 2018、同步 45、详情 32 项通过。生产 0AF037D4 查得 74/31/14，MiniMax-M4 官方 API high 4 图 6301/862，未返回余额，复验通过。日志 .dsh/req086/{capproved0–5,restore7,detail8,build7,live7,visual7,checked4}.log。
+
+#154 第四轮 3e982b6 后验证：同一外文 URL 的多个番可分别刷新，详情取消后不提交查询中间结果。缓存清理只操作内存，标题键不改变站点限流。Release 全量 2019、详情 33 项通过，生产 A808D402 获取 74 条，Bangumi 10 秒超时一次，原网络复测 74/31/14。MiniMax-M4 官方 API high 4 图 6217/577，未返回余额，复验通过。日志 .dsh/req086/{dapproved0–5,detail9,build8,live8,retry8,visual8,checked5}.log。
+
+## REQ-087 新番表旧季度页解析与蜜柑历史回退（2019–2022）
+
+2026-12-31 用户反馈并追加“更早年份能否用蜜柑补充”，P2。关联 REQ-009、018、020、079、088。用户：“长门番堂，他的新番表最旧到一九年，但是我们的软件内只有只能获取最晚获取到就是最先的消息只有二三年的，前面的没有了”。
+
+**调研事实（2026-12-31 直接访问）**：用户说的“长门番堂”即 `yuc.wiki`（`https://yuc.wiki/page/34/` 的 title 为「長門番堂」）；其归档从 **2019-10** 开始，2019-01/04/07 为 404，2019-10 起至 2026-10 连续，2027-01 也存在。2019-10—2022-04 使用旧 HTML 模板（只有 `title_main/title_cn/broadcast` 等，没有当前解析器依赖的 `title_main_r` 或 `date2/div_date`）；2022-07 是仅有 `div_date` 的混合模板；2022-10 起出现新版 `title_main_r`。`YucCalendar.cs:46-105` 只识别两套新结构；`YucFeed.cs:118-125` 在蜜柑扩展关闭（`withMikan=false`）时直接返回空，不会走蜜柑回退；`Calendar.cs:283-289` 年份本身可切到 2012，并非写死 2023。故“只看到 2023 起”实为旧页解析为 0 + 默认无回退（2022-10 起新版可解析，具体“2023”与缓存/访问季度有关）。蜜柑公共季度页实测至少可回溯到 2014 冬（2019 及更早可用，2012/2013 几季为空，2027 冬尚未填充）；可作为 yuc 无数据/旧年份的补充，不是完整替代。
+
+**范围与验收**
+
+- 新番表在 Yuc 有数据的季度（含 2019-10 起）按原站解析并展示全部条目（标题、封面、星期/日期、时间、可按既有规则追番/下载）；不因旧页面模板变化返回空白。**2019 年仅从 10 月起**，不宣称 2019 全年；2019 冬/春/夏及更早若 Yuc 无页，按下一项回退并如实标来源。
+- 默认（不要求开启蜜柑扩展/绑定个人 RSS）在 Yuc 缺失、抓取失败、解析为 0 或明确无该季数据时，回退到**蜜柑公共季度排期**（只读元数据；沿用站点可用入口/镜像与限流，不读取个人 RSS/token），标注“来源：蜜柑公共排期（可能不完整）”。Yuc 与蜜柑都无数据时明确“该季度暂无可用排期/来源失败”，区分失败与空；不伪装 Yuc 数据。
+- 回退与缓存保护：只对用户选中的季度发起请求，不启动时批量抓 30 个旧季、不绕过站点限制；保留既有按季缓存；写入缓存前防止 0 条/异常骤降覆盖已有好数据（可借鉴 [yuc-wiki-data](https://github.com/ACGMN-I-Project/yuc-wiki-data) 的 0 条/下降熔断，仅参考机制，不依赖其 1-star 数据源）；失败时保留上次好缓存并在 UI 标离线来源/时间。
+- 兼容旧模板的日期/星期：旧页以 `broadcast` 文本给出放送信息，2022-01 等特殊页标记形态不同；需稳健解析出星期/时间/“其他/网络/未定”等分类，无法解析时保留条目并标“日期未知”，不丢番、不误归星期。保留 2023-2027 新版解析、图片与标题去重、详情/追番/下载/搜索联动；不破坏原有缓存与筛选。
+- 覆盖回归：用真实页面冻结样例/脱敏夹具覆盖 2019-10、2020-01、2021-07、2022-01、2022-04、2022-07、2022-10、2023-01、2024-07、2026-10、2027-01，验证条目数/标题/星期/封面/日期不回归；并测 Yuc 200 空、404、网络失败、解析 0、蜜柑回退/失败、缓存降级、旧年份切换、2019 非 10 月、最小窗/明暗/键盘。公开请求只做元数据，不下载媒体。
+- 开源依据：yuc-wiki-data 归档保护；AutoBangumi 的逐 RSS 状态/错误提示与蜜柑来源；Sonarr 日历（前 7 天/后 28 天）与 FAQ 的刷新；Animeko 的 Bangumi/Mikan/DMHY 新番时间表与标签搜索。无开源项目完整提供 Yuc 旧模板，需按真实页面做适配器；不能把 yuc-wiki-data 第三方备份当官方 API。UI 变更按 REQ-001 做 M4/DSH 审查；实现前先跑真实只读夹具复现，保存来源 URL 与观察结果。
+
+2027-01-02 pc-b Codex，隔离复现和验收，未部署。旧模板按标题单元划分，识别 title_main_br、title_cn 下划线、缺空格的 src、album 封面及 broadcast。2022 夏合并新旧卡；网络/未定归其他，空日期保留。2019 秋之前直接请求所选季的蜜柑公共排期，之后 Yuc 无可用数据时回退。默认关闭扩展仍可读取公共季度和白名单封面，不读取个人 RSS。支持蜜柑 section 与旧 div。两源均拒绝 0 条或下降超过 20% 覆盖好缓存，离线标来源、时间，空季与失败分开。沿用 SiteGate 和现有客户端。
+
+- 参考 [yuc-wiki-data b4fc60a](https://github.com/ACGMN-I-Project/yuc-wiki-data/blob/b4fc60ad0156bd86aaa1217ef443eecfda996337/src/build.py) 的数量保护边界和 [AutoBangumi 84f93f6](https://github.com/EstrellaXD/Auto_Bangumi/blob/84f93f64598d630c09f6fd705c79584fb9deb96d/backend/src/test/test_mikan_parser.py) 的缺图、接口失败时保留标题测试，[真实旧页](https://yuc.wiki/202201/) 与 [蜜柑夏季](https://mikanani.me/Home/BangumiCoverFlowByDayOfWeek?year=2019&seasonStr=%E5%A4%8F) 做结构依据，未复制代码或依赖第三方备份。
+- 11 季实页按上述验收顺序，前六季从全 0 到 52/51/40/45/57/50，后五季保持 60/62/65/76/78。2020 冬一张非白名单外链不加载，保留标题；2022 秋多识别一张 album 封面。2019 夏 Yuc 404，蜜柑 2014 冬/2019 夏为 61/74，2012 冬空。原网络关闭扩展实跑 2014 夏 68 条、2022 冬 45 条，公开封面分别解码 500×710、600×750。仅元数据和封面。
+- Release YucCalendar 23 项，Desktop --archive 100% 和 175% 两档各 39 项（含隔离页面、取消、缓存、暗亮、滚动、筛选与 Esc），日志 .dsh/req087/{pages,before,after,live,test-auto,test-96dpi}.log。
+- MiniMax Code 0.9.3 OAuth 未列 M4，回退 api.minimax.cn/anthropic MiniMax-M4 high，余额未返回。设计 0 图 134/1204，采用网格外独立来源带；首轮 4 图 6084/2635，100% 暗色对比不足。改用 11 号粗体与主题底色，增加滚动检查，最终同版 4 图 5913/4155 无阻塞。沿用既有星期按钮热区，不扩大到全局焦点样式。见 .dsh/req087/{plan,design,visual,visual2}.log。
+
+#156 首轮 DSH 五包 .dsh/req087/approved0–4.log，复验后修正混合页同图异作/同名缺图、忽略 2019 秋之前的无效 Yuc 缓存、优先取合法 data-src。SharedLoad 等待后循环重新检查，不复用失败结果；默认和 96dpi 两种测试入口有意覆盖不同缩放。新版解析 24 项、历史两档各 41 项，实网组合 43 项，八张截图与 M4 复审版逐字节相同。见 .dsh/req087/{live2,test-auto,test-96dpi}.log。
+
+#156 第二轮 DSH 五包 .dsh/req087/bapproved0–4.log。纯旧模板同图异作按标题区分，混合表缺失 broadcast 时补用日卡。2022 夏 50 部中可确定星期增至 44，核对原站周六“最近雇佣的女仆有点奇怪”。空白响应不覆盖已有好缓存，优先显示带时间的离线版本。移除测试专用的年份判断例外，使用 2019 秋后季度异步失败路径。解析 26 项，两档各 42 项，实网组合 44 项，八图与 M4 复审版哈希一致。见 .dsh/req087/{test-auto,test-96dpi,live3}.log。
+
+- 2027-01-02 pc-b Codex，原 DSH 入口接续完成 c 轮 5 包。修正首个公共路由空白 200 时漏试下一路由，注入请求与正式请求共用路由循环；全空、旧缓存保护和 429 停止保留。新例先红后绿。YucCalendar 26，桌面全量 2019，100%/175% 各 43，实网组合 45 通过。201407 蜜柑 68 条、封面 500×710，202201 Yuc 45 条、600×750。Release 零错误，既有 Glass.cs:97 CS0649。日志 .dsh/req087/{red-auto,test-auto,test-96dpi,live4,full5}.log。
+- 八图与上轮逐字节一致。订阅未提供 M4，官方 API MiniMax-M4 high 同版四图复核 .dsh/req087/visual3.log（输入 5905、输出 7066、缓存读取 192，余额未知）。来源提示清晰、滚动和筛选可用。核对 m2019.html，周一来自 data-dayofweek=1，03/30 等为卡片“更新”日期，第一项为 2021/03/30 更新，不能作为 2019 首播日推算星期。保留原站语义；日期标注、悬停及焦点提示可后续优化。未部署。
+
+## REQ-088 历史搜索、篇章别名与物语系列/特别篇覆盖
+
+2026-12-31 用户反馈并追加蜜柑补充检索，P2。关联 REQ-018、020、079、087；与 REQ-087 的排期旧页分开：本项是搜索与跨条目/篇章映射。用户：“物语系列貌似搜索不到……历史番剧中搜索不到，然后新番表中也没有”“今天刚更新业物语……前几年更新的抚物语也没有”；并问更早年份能否用蜜柑补充。
+
+**调研事实（2026-12-31 直接访问/只读 API）**
+
+- 作品：《業物語 かれんオウガ》官方 2026-12-31 21:00 地上波、22:00 起配信；Bangumi 条目 567936（2026-12-31，中文名“物语系列 外传季&怪物季：业物语 火怜逢我”）；Mikan RSS 搜“业物语”19 条、含当天 21:28/21:31 发布。《撫物語》为 2024-07-06 起 ABEMA 独占配信，属于《物语系列 外传季&怪物季》（Bangumi 475354，2024-07-06）；是关联书籍/篇章（书籍 184525），不是独立动画条目；Yuc 2024-07 页含“愚物语&抚物语”；Mikan RSS 搜“抚物语”29 条。
+- 新番表：Yuc 2026-10 与 2027-01 均不含《业物语》（其日期属 2026 秋，但该页未收）；2024-07 有《抚物语》。故当前/下一季 Yuc 看不到《业物语》是源缺口，不是解析问题；需 Bangumi/蜜柑补充。
+- 搜索链路：`Calendar.cs:201-243` 输入只过滤当前季，按 Enter 才 `AllSeasons`；只查本地已缓存 Yuc（`HistorySearch.cs:39-57`，不会按需抓旧季）+ Bangumi API（`HistorySearch.cs:11-38`，固定 `offset=0`，实际只回约 20 条；`type==2`、`date<=today`、`name_cn`/`name` 过滤）。Bangumi 实测：“物语系列”≈20 条中含 68812/475354/567936；“业物语”首条 567936；“抚物语”仅 4 条无关；“化物语”首条 1671；“Bakemonogatari”1 条；“Off & Monster Season”首条 475354。API 失败/未按 Enter 时仅显示“仅本地历季”，易误读为无结果；用户当时操作未复现，需在复测时确认。
+- 蜜柑公开搜索（`https://mikanani.me/RSS/Search?searchstr=`）实测可命中：“物语”100 条（疑似上限）、“业物语”19、“抚物语”29、“化物语”57、“物语系列”100；按发布标题、新→旧，跨多年，适合补篇章名/字幕组发布名，但不是完整动画元数据/评分库，不能冒充全量。
+
+**范围与验收**
+
+- 新番表补充“今日更新/特别篇·网络配信”入口或区块：以 Bangumi/公开蜜柑发布为补充源，显示 Yuc 季表未收但当天/近期播出、配信或特别篇的条目（如 2026-12-31《业物语》），标注来源与日期；不与 Yuc 已有条目重复；不把 ONA/特别篇硬塞进错误星期。2024 年夏档的《抚物语》在对应季度 Yuc 旧页/缓存中可见（依赖 REQ-087）；当前/下一季仍按 Yuc 原始内容。
+- 历史搜索改为显式可发现的搜索：保留 Enter，同时用清晰“搜索历季”按钮/提示（无当前季结果时也可见）；展示加载动画/“正在搜索 Bangumi/蜜柑/本地”，不把失败、超时、无匹配混为“无结果”；区分“仅本地/部分来源失败/全部失败”并给出重试。
+- Bangumi 搜索取足结果并支持翻页/扩大上限（至少覆盖 `total` 的合理范围；不把首 20 条当全部）；保留 `type==2` 与当前已播过滤，但对“今天/正在播出/已定档未来/未定档”分别处理并在 UI 标明（不静默把未定档《宵物语》等全过滤，也不把未来当已播）；条目名、原名、别名/关联条目都参与匹配。
+- 篇章/别名映射：当查询命中关联书籍/篇章/别名（如“抚物语”）而动画条目名不含该词时，通过 Bangumi 关联/别名映射到父动画条目（475354《外传季&怪物季》），显示“篇章：抚物语/关联关系”，并同时给出蜜柑发布结果；避免把 4 条无关结果当命中；多月/多季归属要明确；无法可靠映射时显示蜜柑发布结果与说明，不猜测。搜索“物语系列”“业物语”“化物语”“Bakemonogatari”“Off & Monster Season”都应得到对应相关条目；搜索“抚物语”应能定位到 2024 年外传季/怪物季或其发布。
+- 蜜柑公开检索作为补充：不要求开启蜜柑扩展/个人 RSS；按发布标题返回，标注“蜜柑发布（非番剧条目）”、时间/字幕组/来源，去重并限流；100 条上限要提示不完整；不自动下载、不改变追番；与 Bangumi/Yuc 结果分组排序（本地/排期、Bangumi 条目、蜜柑发布）并给出来源。旧番/更早年份可补，但不得声称完整。
+- 旧季 Yuc 只按需/按导航加载，不在每次搜索批量抓 30 季；REQ-087 的旧页解析结果、缓存与来源标识供搜索使用。搜索无结果时提供“打开蜜柑搜索/按关键字搜旧季”的下一步，不自动触发大量站点请求。
+- 开源依据：Animeko 新番时间表/标签搜索与 Bangumi+Mikan/DMHY 数据源；AutoBangumi 的季度/标题处理与蜜柑、TMDB 元数据解析；Sonarr FAQ 的 Specials/Absolute Numbering 说明；Shoko 的动画结构差异处理（仅参考，未逐源码核实）；Bangumi 关联 API 实测 475354↔567936/184525。UI 变更按 REQ-001 M4/DSH 审查；只读取公开元数据/少量 RSS，不下载媒体。
+- 验收：模拟/录制 Bangumi 搜索与关联、Mikan RSS、Yuc 202407/202610/202701；查询集“物语系列、物语、业物语、抚物语、化物语、Bakemonogatari、Off & Monster Season”；今天 2026-12-31、未定档、未来、API 失败/超时/部分失败、空结果、重复结果、100 条上限；当前/下一季新番表的“今日/特别篇”区块；旧页跳转/缓存；源标签与去重；键盘/明暗/最小窗与全量回归。不得修改追番/下载状态。
+
+**2027-01-02 · pc-b Codex · [#159](https://github.com/KagaMiku39/miku-bangumi/pull/159)**
+
+- Enter 或「搜索历季」打开独立可缩放的只读列表。按主表和缓存季度、Bangumi 动画、蜜柑公开发布分组。近七天补充只查 Bangumi 首播日期，排除主表规范化同名项，不推断星期。Bangumi 最多三页各 20 条，蜜柑最多 100 条，标题首个方括号只标为标题标签。仅映射核实的抚物语书籍 184525 → 动画 475354，未知关系不推断。仅查已加载和缓存的旧季。未部署，按用户分工由用户做实网验收。
+- 参考 [Bangumi v0 搜索参数](https://github.com/bangumi/api/blob/master/open-api/v0.yaml)、[分页实现](https://github.com/bangumi/server-private/blob/289d282acbeb9ace907a7b0450c1fb55df2e813e/lib/search/subject.ts)、[AutoBangumi RSS 标题处理](https://github.com/EstrellaXD/Auto_Bangumi/blob/84f93f64598d630c09f6fd705c79584fb9deb96d/backend/src/module/rss/analyser.py)与[解析测试](https://github.com/EstrellaXD/Auto_Bangumi/blob/84f93f64598d630c09f6fd705c79584fb9deb96d/backend/src/test/test_mikan_parser.py)。借鉴按来源分开解析和限制结果，复用 SiteGate，不引入第三方代码。测试依据上文实际 API 和 RSS 上限，重复 100 条、跨年、未来和未定档、超长标题、局部失败展示及改词取消均用合成数据，排期使用 REQ-087 冻结快照。
+- WinForms Release 构建成功，既有 Glass.cs CS0649。YucCalendar 26 项，Desktop --history 和 --archive 各在 96/168 DPI 通过 24 和 53 项。实测 202407 缓存可搜抚物语，202610/202701 无业物语。桌面全量首版 2039 项，入口去掉省略号后改为按四季确切名称断言。最终全量和固定提交 DSH 四包结果见 PR 与 .dsh/req088/{regression2,approved0–3}.log。合并状态以 PR 为准。
+- MiniMax-M4 high 设计走官方 API https://api.minimax.cn/anthropic/v1/messages，0 图，输入 117 输出 13970，缓存读 184，余额未知，采用独立窗口。日志 .dsh/req088/high24576-20270102-132947/{design.json,usage.jsonl}。订阅识别恢复后，两轮截图均为 M Plan/Go Plan，MiniMax-M4 high，明暗 100%/175% 各轮 4 图，用量额度未返回，.dsh/req088/visual.json、visual2.json 与同名 .err。补 Yuc 来源，移除入口省略号，断言最小窗滚动到底时末行与操作区分离。复审无阻断，长说明在下方详情滚动查看。
+
+## REQ-089 今日更新优先同步
+
+2026-12-31 用户确认，P3 调度优化。关联 REQ-010、054、075、079、086。用户问“之前有没有需求是优先同步今日更新的番剧”，并选择新增窄需求；REQ-079 仍仅调研、未入队，不能冒充已实现。
+
+**现状与证据**：`DirectSync.cs:272-277` 到期集合只按 `LastAttemptUtc` 过滤；遍历时仅把正在播放的番排前、每批 3 部（`DirectSync.cs:298-299`）；没有按今日/星期/更新时间排序。`DirectSubscription.Day/Updated` 注释明确仅供展示，不驱动优先级（`DirectSync.cs:17-19`、`LibrarySchedule.cs:172-176`）。蜜柑 RSS 同步也没有今日优先。现有 `RecentEpisodes` 的“新集优先”只对下载队列内近 7 天、可提升槽的任务提优（`RecentEpisodes.cs:9-78`），不等于“今日更新优先同步”；REQ-054 是正在播放的番下载提优；REQ-079 只有文档。
+
+**范围与验收**
+
+- 在定时同步、立即同步的 due 排序中，把**今天预计更新且尚未取得目标新集的在追番**排在普通到期番之前；保留正在播放番的既有优先（REQ-054），其余今日更新番按可靠排期/更新时间排序，再排其他到期项。无可靠排期（缺 Day/Updated、未知、跨日/改档）时退回既有顺序，不猜测。
+- “今日”以本机本地日期/时区为准，考虑跨日、深夜/凌晨放送、字幕组延迟、连播；不以发布标题日期或种子创建日猜测更新日。排期来源需可追溯（Yuc/蜜柑/已验证映射），若排期不可用则不强推。
+- 遵守现有并发/批次（最多 3 路等）、超时、退避、`LastError` 2 分钟重试、成功 15 分钟间隔、站点限流/缓存/共享 RSS、Retry-After、全局与单独暂停、首次追番/手动操作规则；优先只改变检查顺序；今日项失败不阻塞其他项；时间预算耗尽时未查项保留为待查，不在 UI 记成已检查，也不得为赶进度重复打源/增加频率。
+- 不改变下载队列顺序/下载优先级（除既有 REQ-054/新集提优）；不改变已取得集的下载状态；不新增开机任务；不自动取消追番/忽略。手动立即同步同等生效。
+- 验收（假时钟/隔离）：今日多部 > 批次、非今日普通到期项、正在播放项、无排期项、失败/部分失败/退避、暂停、跨日/时区、时间预算截断、重启/唤醒、同一站点多番错峰；断言请求顺序/次数、无漏查/无重复入队/无加速。实机公开元数据只读验证可用排期字段；不下载媒体。UI 如有状态提示须与来源一致。
+- 开源依据：Sonarr Calendar（前 7 天/后 28 天）与 FAQ（新发布扫描、显式搜索、12h 刷新、Future Episodes 监控）说明“排期/到期/显式搜索”应分开；qBittorrent 的队列 Move up/top 只作用当前队列；AutoBangumi 日历只显示已订阅番。未找到 Sonarr “今日更新优先同步”专门文档，本项按用户需求做窄化设计，不宣称 OSS 既有功能。REQ-079 的降频/错峰/启动补查继续留作后续。
+
+**2027-01-02 pc-b Codex 实现与验证**。定时到期后和全局立即同步采用播放中、今日缺目标集、其余稳定排序。只复用详情已有的 Bangumi 精确匹配动画分集 airdate，随公开资料缓存保存 7 天内的排期证据，按本机日期比较，连播逐集排除已有、保留或忽略项。Yuc 同季度同星期明确时刻仅用于今日组排序，缺分集资料、只有首播日期或星期不推算集号。未查过详情或排期缓存过期时保留旧序。蜜柑共享 RSS 一次读取，只有需独立补历史的组参与排序。无新请求、UI 或下载优先级改动。参照 [Sonarr develop 同日多集与特别篇测试](https://github.com/Sonarr/Sonarr/blob/develop/src/NzbDrone.Core.Test/TvTests/EpisodeServiceTests/ByAirDateFixture.cs) 区分正片和多集，核对 [Yuc 202610](https://yuc.wiki/202610/) 时刻与完结混排，不据此猜集。
+
+Windows .NET 10 隔离目录，任务树 .dsh/dll3.log（dotnet 直接运行 DesktopTests.dll，2054 通过，apphost 启动在既有长路径联接用例失败）、target3.log（--sync-latency，定时与手动各 30 部各查 30 次峰值 3，暂停、部分失败、重启去重）、feed.log（83 通过）。新增假时钟、跨日、已取得、连播、计时退避和实际调用顺序断言。未引入总预算或修改截断规则。DSH 首轮 .dsh/reply0、reply1 后拆分请求与串行写入，保持原入队顺序与首次追番屏障，补固定排期时钟及写序断言。分集请求异常本就向外传播，另防分页不完整覆盖缓存。固定版分包复验见关联 PR 和任务树 .dsh/final0、final1，合并以 GitHub 为准。未部署，公网联调由用户验收。
+
+## REQ-090 资源站分组：资料 / 种子（字幕、动画） / 综合 / 其他
+
+2026-12-31 用户提出，P5（信息架构/可理解性；不新增自动抓取/下载）。关联 REQ-001、020、076。用户原话：“资源站页面 UI 需求是，按照种类分配，然后长门番堂也加上，就是那个 yucwiki 也加上，需要设计一个 UI 分一下类，不然我不知道有些网站是评分网站，有些网站是磁力网站，有些网站是什么网站，其他网站非动画网站。”并拍板分类为“资料 种子（字幕，动画） 综合 其他”。
+
+**现状与证据**：`SourceBrowser.cs:3-34` 是 590×382 的固定外链弹窗，只有“自动检索”（前 8）与“其他站点”（后 6）两组共 14 个固定 HTTPS 首页；点击即 `Open` 打开系统浏览器，没有搜索/内置浏览/自定义站点；不包含長門番堂/yuc 与 Bangumi。分组把“软件是否自动使用”和“站点性质”混在一起，也没有每站用途说明；`SourceBrowserTests.cs` 锁定了当前 14 项和布局。
+
+**建议分组（待实现按此落地，保留全部现有站点）**
+
+- **资料（评分/排期/元数据，不提供下载）**：長門番堂（yuc.wiki，新番排期，2019-10 起）、Bangumi（bgm.tv，评分/条目/社区）。新增这两项。页内明确“资料类不提供资源下载”。
+- **种子**（组内分“动画”“字幕”两个子组，并逐项标用途）：
+  - 动画：Nyaa、动漫花园、AnimeGarden、蜜柑计划（标注“种子/RSS，兼排期”）、AniBT、末日动漫、爱恋动漫、Bangumi.moe、漫猫·备用。
+  - 字幕：SubsPlease、Erai-raws（字幕组/发布组，浏览器打开）。
+- **综合**：ACG.RIP、天使动漫（ACG 综合资源/社区，需按实际用途说明；天使动漫为社区/需注册，不冒充下载源）。
+- **其他**：海盗湾（综合种子站，非动画专属；置于最末或折叠）。
+- 全部 16 项（14+yuc+Bangumi）各只出现一次，主组+副标；蜜柑不重复列两组；若某站实际不自动检索，删掉“自动检索”的模糊分组，改为“外部站点”，并在设置/说明中另述软件真正自动使用的来源。
+
+**界面与内容要求**
+
+- 顶部说明“本页仅用浏览器打开外部网站，不自动下载/不自动检索；评分/排期不提供下载”；每项中文名+一句用途+小标签（排期/评分/磁力/RSS/字幕组/综合/社区/非动画专属）；评分与下载严格分开；色彩不是唯一区分。站点顺序在组内按常用度/既定顺序，稳定可预测；“其他”清晰区隔并折叠/置末，但可通过展开访问。
+- 现有 590×382 容纳 16 项+组头会拥挤：重新设计尺寸/滚动/两列卡片/分组标题/间距，不能缩到难读；最小支持窗口、100%–200% DPI、明暗、高对比、键盘 Tab/Enter/Esc、读屏名称/描述与说明可读；点击仍只打开固定 HTTPS 站点并关闭弹窗或保留（沿用现状），失败提示可重试；不新增搜索框/自定义站点/内置浏览器/自动下载（未确认）。
+- 设计前按 REQ-001 用 MiniMax-M4 先比较布局（目标/尺寸/交互限制），实现后以同版脱敏截图审查并记录实际通道、模型、effort、截图数、用量/额度、发现、采纳与日志；DSH 只读审查 + SourceBrowserTests 更新（16 项唯一、固定 HTTPS、不重叠/不越界、分组标题/说明不压按钮、键盘可达）。UI 方案未定稿前不改代码。
+- 开源/设计依据：Prowlarr 以协议/分类管理索引器（Torrent/Usenet；Newznab 5070 TV/Anime）并支持按类别搜索；Jellyfin 插件按 Authentication/Channels/General/Live TV/Metadata 等用途分目录；Stremio Addon SDK 将 catalogs、metadata、streams、subtitles 作为独立能力；AutoBangumi 将搜索源独立管理。设计原则：卡片分类（先验证用户是否按“资料/种子/综合/其他”分，当前未做用户测试）、信息气味（用途副标）、渐进披露（其他折叠）、批量操作（不做批量）；NN/g 与 WCAG 2.1.1 为行业/规范依据，不等同实验证明。JustWatch/Trakt/Letterboxd 本次未直接核实，不写成已证事实。
+- 验收：逐项核对 16 个链接/名称/用途与分组，无重复/漏项；固定 HTTPS；点击只开浏览器；长说明/最小窗/高 DPI/明暗/键盘/读屏；异常打不开浏览器提示；不改变任何自动检索、追番、下载、扩展或隐私行为；M4/DSH 记录齐全。
+
+## REQ-091 开发工具链 GitHub CLI 可用性（临时，验证后移除）
+
+2026-12-31 用户新增，P3（开发工具链，非产品功能），临时需求。关联 REQ-040。背景：本机多个 Agent 报告 `gh` 不可用；pc-b 已安装官方 GitHub CLI 2.108.0（用户级），完成浏览器登录（凭据由系统凭据库保存，作用域 `repo/read:org/gist`），并在 `%LOCALAPPDATA%\Microsoft\WindowsApps\gh.cmd` 增加用户级 shim 以兼容未重启的 DSH/Codex/MiniMax 进程；`gh pr list` 已验证。不得在仓库/日志输出 token。
+
+- DSH、Codex、MiniMax 在本机下一次开发任务中，各自实际调用 `gh` 完成自身流程需要的操作（至少 `gh pr list`/`gh pr view`，以及该任务需要的 PR 创建/编辑/合并查询等）；如调用失败，各 Agent 自行诊断 PATH、登录状态、凭据或本机 shim 并修复；不得只凭“文件存在/上次能用”宣称通过；不能读取/打印/提交 token。
+- 记录实际命令、结果与失败修复；不改变仓库权限、账号、云端配置或凭据策略；不同设备不共享令牌，按各自本机环境安装/登录。本项不阻塞产品开发的代码/PR 工作，但失败需在任务记录/PR 中说明并修复。
+- 2027-01-02 用户明确暂挂，保留台账，不阻塞 REQ-028 及后续产品开发。pc-b Codex 实测 gh 2.108.0，`gh pr list --state open` 仅见暂挂草稿 #125，`gh pr view 164 --json state,mergeCommit` 确认已合并。历史查询中 gh.cmd 误解析正则竖线，改用 PowerShell 筛选成功。详见本机 `.dsh/req091-codex.md` 及排期 PR。
+- DSH、MiniMax 下次各自开发时按上文实测并补证，审查调用不代替开发验证。三方全部通过后，由最后确认的 Agent 清除台账和暂停项，在 PR/提交说明保留三方验证摘要，无需再次向用户确认。

@@ -6,7 +6,7 @@ partial class Desk {
         string[] radio=["自动","限速","全速","只追最新集"];
         var menus=new (string Name,string[] Items)[]{
             ("calendar",["追番并下最新集","取消追番","仅下载最新集","追番并选集…","下载全集…","Bangumi 搜索"]),
-            ("downloads",["播放   Enter","退出边看","暂停所选","继续所选","外部下载…","换下载器…","复制原目录","打开目录"]),
+            ("downloads",["播放   Enter","停止边看（恢复普通下载）","暂停所选","继续所选","外部下载…","换下载器…","复制原目录","打开目录","移除任务…","移除并删除文件…"]),
             ("cover",["只追最新集","选集下载…","仅此番下载计划…","取消追番"]),
             ("folder card",["浏览文件夹","打开目录"]),
             ("tray",["打开窗口","追番动态","显示悬浮窗","隐藏悬浮窗","自动","限速","全速","下载目录","添加磁链…","动漫花园","设置","退出"]),
@@ -26,14 +26,14 @@ partial class Desk {
             "system folder actions share a mark distinct from in-app browsing");
         DesktopTests.Check(TrayRenderer.Mark("取消追番").Glyph=="\uE8D9"&&
             TrayRenderer.Mark("暂停所选").Ink!=TrayRenderer.Tone.Rose&&
-            TrayRenderer.Mark("退出边看").Glyph!=TrayRenderer.Mark("退出").Glyph,
+            TrayRenderer.Mark("停止边看（恢复普通下载）").Glyph!=TrayRenderer.Mark("退出").Glyph,
             "unfavorite, pause, leave streaming and application exit have different meanings");
         DesktopTests.Check(TrayRenderer.Mark("Bangumi 搜索").Ink==TrayRenderer.Tone.Violet&&
             TrayRenderer.Mark("换下载器…").Ink==TrayRenderer.Tone.Sky,
             "search and download controls have distinct colors");
         var rows=jobs.ContextMenuStrip!.Items.Cast<ToolStripItem>().ToArray();
-        DesktopTests.Check(rows[^3] is ToolStripSeparator&&rows[^2].Text=="复制原目录"&&rows[^1].Text=="打开目录",
-            "downloads group folder commands at the end");
+        DesktopTests.Check(rows[^3] is ToolStripSeparator&&rows[^2].Text=="移除任务…"&&rows[^1].Text=="移除并删除文件…",
+            "downloads group removal commands at the end");
         using(var menu=new TrayStrip()){
             var check=new ToolStripMenuItem("只追最新集"){Tag=1,Checked=true};
             menu.Items.Add(check);

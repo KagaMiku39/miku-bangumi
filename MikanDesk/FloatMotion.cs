@@ -104,7 +104,7 @@ sealed partial class FloatWindow {
         Avatar(g,x+inset,y+inset,d-2*inset);
         if(card==0&&activity!=""){
             string tag=activity switch{
-                "正在同步"=>"同步","排队中"=>"排队","下载中"=>"下载","已暂停"=>"暂停",
+                "正在同步"=>"同步","排队中"=>"排队","等待数据"=>"等待","下载中"=>"下载","已暂停"=>"暂停",
                 "下载失败"=>"失败",_=>"异常"
             };
             Pill(g,cx-22,55,44,19,Skin.Face);

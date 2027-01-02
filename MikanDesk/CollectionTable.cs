@@ -19,19 +19,27 @@ partial class Desk {
                 :[Math.Max(U(240),w-U(208)),U(84),U(124)];
             for(int i=0;i<widths.Length;i++)if(table.Columns[i].Width!=widths[i])table.Columns[i].Width=widths[i];
         }
+        void FitRows(){
+            if(!preview||!table.Visible||table.Items.Count==0)return;
+            // Use native header and row metrics, including DPI rounding and borders.
+            var row=(table.TopItem??table.Items[0]).Bounds;
+            if(row.Height<=0)return;
+            int frame=table.Height-table.ClientSize.Height;
+            int count=Math.Clamp((U(220)-frame-row.Top)/row.Height,1,table.Items.Count);
+            table.Height=frame+row.Top+count*row.Height;
+        }
         table.VisibleChanged+=(_,_)=>{
             if(!table.Visible)return;
             Glass.ScrollColors(dialog);
             table.Height=U(220);
             Fit();
-            if(preview&&table.Items.Count>0)
-                table.Height=Math.Min(table.Height,table.Items[table.Items.Count-1].Bounds.Bottom);
+            FitRows();
         };
-        table.DpiChangedAfterParent+=(_,_)=>Fit();
+        table.DpiChangedAfterParent+=(_,_)=>{Fit();FitRows();};
         table.ClientSizeChanged+=(_,_)=>{if(table.IsHandleCreated&&table.Visible)Fit();};
         if(preview)table.Pick=row=>{
             if(row==null)return;
-            row.Selected=true;row.Checked=!row.Checked;
+            row.Focused=row.Selected=true;if(table.CheckBoxes)row.Checked=!row.Checked;
         };
         void TextCell(Graphics g,string text,Rectangle cell,int column,Color color){
             cell.Inflate(-U(8),0);
@@ -59,7 +67,7 @@ partial class Desk {
         table.DrawSubItem+=(_,e)=>{
             if(e.Item==null||e.SubItem==null)return;
             var rc=e.Bounds;
-            bool on=preview?e.Item.Checked:e.Item.Selected;
+            bool on=!preview?e.Item.Selected:table.CheckBoxes?e.Item.Checked:e.Item.SubItems[3].Text=="已选";
             using var fill=new SolidBrush(on?mint:paper);
             e.Graphics.FillRectangle(fill,rc);
             using var line=new Pen(Glass.Mix(paper,muted,.24f));
@@ -68,7 +76,7 @@ partial class Desk {
                 using var bar=new SolidBrush(accent);
                 e.Graphics.FillRectangle(bar,rc.Left,rc.Top,U(3),rc.Height-1);
             }
-            if(preview&&e.ColumnIndex==0){
+            if(table.CheckBoxes&&e.ColumnIndex==0){
                 int d=U(16);
                 var box=new Rectangle(rc.Left+(rc.Width-d)/2,rc.Top+(rc.Height-d)/2,d,d);
                 using var shape=Glass.Round(box,U(4));
@@ -79,7 +87,7 @@ partial class Desk {
                 }
                 e.Graphics.DrawPath(outline,shape);
             }else TextCell(e.Graphics,e.SubItem.Text,rc,e.ColumnIndex,
-                preview&&e.ColumnIndex==3?(e.SubItem.Text=="缺集"?accent:muted):ink);
+                preview&&e.ColumnIndex==3?(e.SubItem.Text=="缺集"?accent:ink):ink);
             if(e.Item.Focused&&table.Focused&&e.ColumnIndex==0)ControlPaint.DrawFocusRectangle(e.Graphics,rc);
         };
         return table;

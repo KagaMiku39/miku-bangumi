@@ -549,7 +549,7 @@ sealed class StreamSession : IDisposable {
         StreamReadiness r;
         try{
             var b=await RefreshAsync(true,ct);
-            if(closed)r=new(false,"",0,0,0,"已退出边看",false,false,true);
+            if(closed)r=new(false,"",0,0,0,"已停止边看",false,false,true);
             else if(b==null)r=new(false,"",0,0,0,"任务已不可用",false,false,true);
             else r=StreamProbe.Evaluate(Target,b.PieceStates,new StreamView(Root,Folder,Target.Name,b.Progress<1));
         }catch(Exception ex)when(StreamErrors.Transient(ex)&&!ct.IsCancellationRequested){
@@ -759,7 +759,7 @@ sealed class StreamCoordinator : IDisposable {
     internal string? UrlForTest(string hash)=>sessions.TryGetValue(hash,out var s)?s.Url:null;
     internal StreamSession? SessionForTest(string hash)=>sessions.GetValueOrDefault(hash);
 
-    internal async Task<StreamStart> Begin(string hash,string folder){
+    internal async Task<StreamStart> Begin(string hash,string folder,bool existingOnly=false){
         hash=hash.ToLowerInvariant();
         await gate.WaitAsync();
         try{
@@ -770,6 +770,7 @@ sealed class StreamCoordinator : IDisposable {
                 if(!sessions.ContainsKey(hash))return new StreamStart(false,"播放器启动失败，将继续普通下载，完成后可播放。");
                 return new StreamStart(true,existing.Launched?"已开始边下边看":"边下边看 · "+existing.Label());
             }
+            if(existingOnly)return new StreamStart(false,"已全部暂停，请先点「继续全部」再边下边看。");
             string root=Path.GetFullPath(Root);
             folder=Path.GetFullPath(folder);
             if(!StreamFiles.FolderSafe(root,folder))return new StreamStart(false,"下载目录不在媒体库内或包含链接，无法边下边看，将继续普通下载。");
@@ -778,6 +779,7 @@ sealed class StreamCoordinator : IDisposable {
             catch(Exception ex)when(StreamErrors.Transient(ex)){return new StreamStart(false,"暂时无法读取下载任务，请稍后再试。");}
             if(t==null)return new StreamStart(false,"未找到当前下载任务，不能边下边看，将继续普通下载。");
             if(t.progress>=1)return new StreamStart(false,"该集已完成，可直接播放。");
+            if(t.state is "stoppedDL" or "pausedDL")return new StreamStart(false,"已暂停，请先在下载列表继续该任务。");
             if(t.state is "metaDL" or "forcedMetaDL")return new StreamStart(false,"任务尚未取得文件信息，请稍后重试。");
             if(t.state is "error" or "missingFiles")return new StreamStart(false,"当前任务异常，无法边下边看，将继续普通下载。");
             if(!Path.TrimEndingDirectorySeparator(Path.GetFullPath(t.save_path)).Equals(Path.TrimEndingDirectorySeparator(folder),StringComparison.OrdinalIgnoreCase))
@@ -858,19 +860,19 @@ sealed class StreamCoordinator : IDisposable {
                 try{
                     Transfer? t=tasks.TryGetValue(s.Hash,out var row)?row:null;
                     if(t==null){
-                        if(tasks.Count>0)await EndCoreAsync(s,"任务已不存在，已退出边看");
+                        if(tasks.Count>0)await EndCoreAsync(s,"任务已不存在，已停止边看");
                         continue;
                     }
                     string newest;
-                    try{newest=Path.TrimEndingDirectorySeparator(Path.GetFullPath(t.save_path));}catch(Exception ex)when(ex is ArgumentException or NotSupportedException or PathTooLongException){await EndCoreAsync(s,"任务目录已变化，已退出边看");continue;}
+                    try{newest=Path.TrimEndingDirectorySeparator(Path.GetFullPath(t.save_path));}catch(Exception ex)when(ex is ArgumentException or NotSupportedException or PathTooLongException){await EndCoreAsync(s,"任务目录已变化，已停止边看");continue;}
                     if(!newest.Equals(Path.TrimEndingDirectorySeparator(s.Folder),StringComparison.OrdinalIgnoreCase)){
                         // qB may move a task (relocate/category) while it is
                         // still streaming. Follow the folder only when it stays
                         // inside our library and has no link in the path.
-                        if(!StreamFiles.FolderSafe(Root,newest)){await EndCoreAsync(s,"任务目录已移出媒体库，已退出边看");continue;}
+                        if(!StreamFiles.FolderSafe(Root,newest)){await EndCoreAsync(s,"任务目录已移出媒体库，已停止边看");continue;}
                         s.SetFolder(newest);
                     }
-                    if(t.state is "error" or "missingFiles"){await EndCoreAsync(s,"任务异常，已退出边看");continue;}
+                    if(t.state is "error" or "missingFiles"){await EndCoreAsync(s,"任务异常，已停止边看");continue;}
                     var readiness=await s.EvaluateAsync(CancellationToken.None);
                     if(s.Policy!=null&&s.LatestBacking is {} latest){
                         // Remember any observed user/other change, even if the
@@ -892,11 +894,11 @@ sealed class StreamCoordinator : IDisposable {
                     var now=DateTime.UtcNow;
                     if(s.Launched&&s.Player is{} p){
                         bool exited;try{exited=p.HasExited;}catch{exited=true;}
-                        if(exited&&s.OpenRequests==0&&now-s.LastActivityUtc>TimeSpan.FromSeconds(4))await EndCoreAsync(s,"播放器已关闭，已退出边看");
+                        if(exited&&s.OpenRequests==0&&now-s.LastActivityUtc>TimeSpan.FromSeconds(4))await EndCoreAsync(s,"播放器已关闭，已停止边看");
                     }else if(s.Launched&&s.Player==null&&s.OpenRequests==0&&now-s.LastActivityUtc>TimeSpan.FromSeconds(45))
                         await EndCoreAsync(s,"边看已结束");
                 }catch(Exception ex)when(StreamErrors.Transient(ex)){/* transient qB/IO errors keep the session waiting */}
-                catch(Exception){try{await EndCoreAsync(s,"边看遇到异常，已退出边看并继续普通下载");}catch{}}
+                catch(Exception){try{await EndCoreAsync(s,"边看遇到异常，已停止边看并继续普通下载");}catch{}}
             }
         }finally{gate.Release();}
     }
@@ -911,15 +913,18 @@ sealed class StreamCoordinator : IDisposable {
             OnLaunch?.Invoke(s.Hash,p);
             note("边下边看 · 已开始播放 · "+Path.GetFileName(s.Target.Name)+(subs.Length>0?" · 已附带 "+subs.Length+" 个同目录字幕":""));
         }catch(Exception){
-            await EndCoreAsync(s,"播放器启动失败，已退出边看并继续普通下载");
+            await EndCoreAsync(s,"播放器启动失败，已停止边看并继续普通下载");
         }
     }
+    internal event Action<string,string>? Ended;
     async Task EndCoreAsync(StreamSession s,string reason){
         sessions.TryRemove(s.Hash,out _);
         s.Close();
         bool needed=s.Policy is{SeqChanged:true} or{FirstChanged:true};
         bool restored=await RestoreFlagsAsync(s);
-        note(reason+(needed&&!restored?" · 下载策略未恢复，请在内置下载器中检查":""));
+        string message=reason+(needed&&!restored?" · 下载策略未恢复，请在内置下载器中检查":"");
+        note(message);
+        Ended?.Invoke(s.Hash,message);
     }
     internal async Task<bool> Leave(string hash,string? message=null){
         hash=hash.ToLowerInvariant();
@@ -929,7 +934,7 @@ sealed class StreamCoordinator : IDisposable {
             s.Close();
             bool needed=s.Policy is{SeqChanged:true} or{FirstChanged:true};
             bool restored=await RestoreFlagsAsync(s);
-            note((message??"已退出边看")+(needed&&!restored?" · 下载策略未恢复，请在内置下载器中检查":""));
+            note((message??"已停止边看")+(needed&&!restored?" · 下载策略未恢复，请在内置下载器中检查":""));
             return true;
         }finally{gate.Release();}
     }

@@ -1,5 +1,7 @@
 # 米库追番 · REQ-040
 
+**REQ-093 优先于下文冲突条款。** DSH 和 MiniMax-M4 审查仅由脚本对同入口瞬态失败最多重试 3 次，新版本仅安全核验及探针通过后自动继续。缺凭据、授权或余额失败立即停，不切入口。M4 不可用时停，不能以自查代替。订阅优先、官方 API 兜底及证据要求见[调用说明](.team/workbench/docs/minimax-ui-review.md)，分包、隔离、格式与超时恢复上限见[审查规则](.team/relay/review.md)。
+
 ## 新会话启动
 
 收到「先获取新需求」、明确接续指令或自动交接续接提示后，当前 App 先执行下方同步步骤，用户无需粘贴规则。同步前不选任务。仅更新规则、讨论或查询状态时不得启动产品开发。
@@ -19,7 +21,7 @@ Codex、MiniMax、DSH 任一 Agent 均可担任主开发。按[分工](.team/rel
 
 - 不猜 CLI、可执行路径、模型或 provider；`.team/work.ps1 -Agent` 只是身份与分支标签，不是启动器。跨 App 调用只用本文件、[自动交接](.team/relay/auto-handoff.md)、[分工与辅助入口](.team/relay/pilot.md)和[接力手册](.team/relay/README.md)中已核实的入口；不另建调度器、MCP 或第三方路由插件。
 - 入口以本机只读探测为准。MiniMax Code 桌面会话当前无已验证自动入口，保持人工 GUI；官方独立 CLI（@minimax-ai/code 0.9.3）已在 pc-b 按 miku-clients 验证固定互调探针，仅开放已核验范围，不派发写入任务，不反向调用 Codex；其官方 API 只按[分工](.team/relay/pilot.md)作为 M4 视觉审查的兜底（优先 M Plan/Go Plan 订阅额度），不等于 Agent 交接。DSH 自动续跑与只读审查分别按[自动交接](.team/relay/auto-handoff.md)和 [review.md](.team/relay/review.md)执行，不改隔离模板指纹。
-- 仅 DSH 正式只读审查的进程等待超时允许按 [review.md](.team/relay/review.md) 自动缩包并切换独立隔离会话一次。备用回包校验后由 owner 自动复验并接续原 PR，无需用户触发。其他入口失败一次即停：保留原始错误并写入交接文档或 PR；缺凭据、未登录、找不到入口、权限不足、配置指纹不符或协议不兼容时，不换命令、模型、provider 或 App 重试。
+- 用户授权 DSH 正式只读审查仅首行排版错误时由脚本同版自动重试最多两次，两条入口共享额度，禁止人工修补或重置计数。进程等待超时仍允许按 [review.md](.team/relay/review.md) 自动缩包并切换独立隔离会话一次。备用回包校验后由 owner 自动复验并接续原 PR，无需用户触发。其他入口失败一次即停：保留原始错误并写入交接文档或 PR；缺凭据、未登录、找不到入口、权限不足、配置指纹不符或协议不兼容时，不换命令、模型、provider 或 App 重试。
 - pc-a 的本机入口表、只读探测命令与故障记录见 `D:\agent\dsh\AGENT-HANDOFF.md`；其他设备按本机实测，不照抄绝对路径。探测只用于确认入口，不替代仓库的预检、自动交接或审查流程。
 
 ## 工作边界

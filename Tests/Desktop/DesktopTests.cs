@@ -104,7 +104,7 @@ static partial class DesktopTests {
 
     [STAThread]
     static void Main(string[] args){
-        if(args is ["--network-preview","96dpi"]){
+        if(args is ["--recovery","96dpi"] or ["--collection-ui","96dpi"] or ["--history","96dpi"] or ["--archive","96dpi"] or ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
             Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -181,6 +181,19 @@ static partial class DesktopTests {
         Check(Host.ChooseRoot().EndsWith("Anime")&&Path.IsPathFullyQualified(Host.ChooseRoot()),"new Windows profile");
         File.WriteAllText("library.path",Path.Combine(root,"测试 路径","Anime"));
         Host.Configure();
+        if(args is ["--detail-ui"]){
+            var detailQb=new DirectAddQb();
+            using var detailHttp=new HttpClient(detailQb){BaseAddress=new Uri("http://fake.invalid/")};
+            using var probe=new Desk(new Downloader(detailHttp,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
+            probe.CheckDetails(detailQb);
+            Desk.CheckDetailStream();
+            Console.WriteLine($"Detail UI tests passed {passed}");
+            return;
+        }
+        if(args is ["--stream-picker"]){
+            Desk.ExerciseStreamingDesk();
+            return;
+        }
         if(args is ["--subtitle-speech",var audio,var subtitles]){
             var frames=Timing.Speech(audio,default);
             var voice=Timing.VoiceFit(frames,File.ReadAllBytes(subtitles),default);
@@ -188,7 +201,42 @@ static partial class DesktopTests {
             Check(voice is {Reliable:true}&&Math.Abs(voice.ShiftMs-160+2000)<=300,"speech fixture delayed by two seconds");
             return;
         }
-        if(args is ["--subtitle-ui"]){
+        if(args is ["--history"] or ["--history","96dpi"]){
+            using var probe=new Desk(false,true);
+            probe.CheckHistory();
+            Console.WriteLine($"History tests passed {passed}");return;
+        }
+        if(args is ["--archive"] or ["--archive","96dpi"]){
+            using var probe=new Desk(false,true);
+            probe.CheckArchive();
+            Console.WriteLine($"Archive tests passed {passed}");return;
+        }
+        if(args is ["--sync-latency"]){
+            using var probe=new Desk(false,true);
+            probe.CheckTodayOrder();
+            probe.CheckSyncLatency();
+            probe.ExercisePhase54MultiSourceSync();
+            probe.ExercisePhase54SyncFailureIsolation();
+            probe.ExercisePhase54DailyCatchup();
+            probe.ExercisePhase54FullSeasonBatch();
+            probe.ExercisePhase54EpisodePickerBatch();
+            return;
+        }
+        if(args is ["--sync-restore"]){
+            RunEp1RepairCases();
+            var poll086=new PlanPoll{Queue=[]};
+            using var http086=new HttpClient(poll086){BaseAddress=new Uri("http://fake.invalid/")};
+            using var desk086=new Desk(new Downloader(http086,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
+            desk086.ExerciseEp1Repair(poll086);
+            Console.WriteLine($"Sync restore passed {passed}");
+            return;
+        }
+        if(args is ["--clear-ui"] or ["--clear-ui","96dpi"]){
+            using var probe=new Desk(false,true);
+            probe.CheckClearUI();
+            return;
+        }
+        if(args is ["--subtitle-ui"] or ["--subtitle-ui","96dpi"]){
             using var probe=new Desk(false,true);
             probe.CheckSubtitleDialog();
             Console.WriteLine($"Subtitle UI tests passed {passed}");
@@ -207,11 +255,16 @@ static partial class DesktopTests {
         }
         if(args is ["--notice-check"]){
             using var probe=new Desk(false,true);
-            probe.ExerciseNotices();
+            probe.ExerciseNotices();Desk.ExerciseManualRecord();
             Desk.ExercisePlaybackPriority();
             return;
         }
-        if(args is ["--collection-ui"]){
+        if(args is ["--search-feedback"]){
+            using var probe=new Desk(false,true);
+            probe.ExerciseSearchFeedback();
+            return;
+        }
+        if(args is ["--collection-ui"] or ["--collection-ui","96dpi"]){
             using var probe=new Desk(false,true);
             probe.ExerciseCollectionPreview();
             return;
@@ -242,6 +295,11 @@ static partial class DesktopTests {
             using var libraryDesk=new Desk(new Downloader(libraryHttp,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
             libraryDesk.ExerciseLibraryBatchManage();
             Console.WriteLine($"Library tests passed {passed}");
+            return;
+        }
+        if(args is ["--recovery",_]){
+            Desk.CheckRecovery();
+            Console.WriteLine($"Recovery passed {passed}");
             return;
         }
         if(args is ["--pause-check"]){
@@ -599,6 +657,7 @@ static partial class DesktopTests {
         var bothQueuedTasks=bothQueued.ToDictionary(j=>j.Hash,j=>t with{hash=j.Hash,state="queuedDL",progress=0,priority=30});
         Check(RecentEpisodes.Candidates(bothQueued,bothQueuedTasks,(_,_)=>true,12,today).SequenceEqual(["11-2"]),
             "two queued episodes still promote only the newest one");
+        using(var clearProbe=new Desk(false,true))clearProbe.CheckClearUI();
         Sync.Note("token=TEST_SECRET&x");
         Check(!File.ReadAllText("同步记录.txt").Contains("TEST_SECRET"),"redacted log");
         var state=State.Read();
@@ -667,6 +726,7 @@ static partial class DesktopTests {
         desk.ExercisePhase54MultiSourceSync();
         desk.ExercisePhase54SyncFailureIsolation();
         desk.ExercisePhase54DailyCatchup();
+        desk.CheckTodayOrder();
         desk.ExercisePhase54FullSeasonBatch();
         desk.ExercisePhase54EpisodePickerBatch();
         desk.ExercisePhase54SelectionProperties();
@@ -684,6 +744,9 @@ static partial class DesktopTests {
     }
 }
 sealed class PlanPoll:HttpMessageHandler{
+    internal TaskCompletionSource? WaitList;
+    internal bool IgnoreStart;
+    internal int StartCalls;
     internal TaskCompletionSource<Transfer> Reply=null!;
     internal List<Transfer>? Queue;
     internal readonly List<string> Submitted=[];
@@ -724,6 +787,7 @@ sealed class PlanPoll:HttpMessageHandler{
         }
         if(Queue!=null){
             if(path=="/torrents/info"){
+                if(WaitList!=null)await WaitList.Task;
                 var snapshot=previous!=null&&DelayedReads>0?previous:Queue.ToArray();
                 if(previous!=null&&DelayedReads>0)DelayedReads--;
                 return new(){Content=new StringContent(System.Text.Json.JsonSerializer.Serialize(snapshot),Encoding.UTF8,"application/json")};
@@ -738,6 +802,7 @@ sealed class PlanPoll:HttpMessageHandler{
                 return new(){Content=new StringContent("Ok.")};
             }
             if(path is "/torrents/start" or "/torrents/stop"){
+                if(path=="/torrents/start"){StartCalls++;if(IgnoreStart)return new();}
                 var hashes=System.Net.WebUtility.UrlDecode(body).Substring("hashes=".Length).Split('|');
                 for(int n=0;n<Queue.Count;n++)if(hashes.Contains(Queue[n].hash))
                     Queue[n]=Queue[n] with{state=path=="/torrents/start"?"downloading":"stoppedDL"};
@@ -1332,8 +1397,10 @@ partial class Desk{
                 box.Focus();
                 typeof(TextBox).GetMethod("OnKeyDown",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!
                     .Invoke(box,[new KeyEventArgs(Keys.Enter)]);
-                for(int spin=0;spin<100&&!calendarInfo.Text.StartsWith("历季");spin++){Application.DoEvents();Thread.Sleep(5);}
-                DesktopTests.Check(destination==null&&calendarInfo.Text.Contains("历季"),"Enter searches historical seasons in app");
+                var history=OwnedForms.OfType<HistoryForm>().Single();
+                DesktopTests.Check(destination==null&&history.Visible&&panel.Items.Count==0,"Enter opens history without replacing current results");
+                HistoryChecks(history);
+                history.Close();
                 box.Clear();
                 var keyFlags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
                 // There is no keyboard cursor any more: a key press must not open
@@ -1394,7 +1461,7 @@ partial class Desk{
                 dialog.DrawToBitmap(snapshot,dialog.ClientRectangle with {Width=dialog.Width,Height=dialog.Height});
                 snapshot.Save("calendar.png",ImageFormat.Png);
                 var expected=Seasons.Parse(File.ReadAllText("calendar/mikan-202610.html")).Where(x=>x.Day==2).Select(x=>x.Id);
-                passed=hovered&&left&&fit&&labels.Count(label=>label.EndsWith("季"))==4&&
+                passed=hovered&&left&&fit&&new[]{"冬季","春季","夏季","秋季"}.All(label=>labels.Count(x=>x==label)==1)&&
                     controls.Count(b=>b.AccessibleName?.EndsWith("月")==true)==4&&expected.SequenceEqual(posters.Select(p=>p.Id));
             }finally{OpenCalendarLink=Open;prefs.MikanEnabled=false;prefs.CalendarSource="yuc";Switch(true);}
             DesktopTests.Check(passed,"four seasons, Tuesday filter, full title on hover, visible bounds");
@@ -1457,7 +1524,60 @@ partial class Desk{
         }
         TapRow(0);TapRow(1);
         DesktopTests.Check(changes==2,"native clicks change exactly two rows without clearing prior selection");
-        DesktopTests.Check(MarkedJobs().Length==2&&jobActions[0].Text=="删除所选","two rapid clicks keep both rows");
+        DesktopTests.Check(MarkedJobs().Length==2&&jobActions[0].Text=="移除所选","two rapid clicks keep both rows");
+        var context=jobs.ContextMenuStrip!;
+        void Right(int index){
+            var rect=jobs.Items[index].Bounds;
+            var xy=(IntPtr)(((rect.Top+rect.Height/2)<<16)|10);
+            SendMessageW(jobs.Handle,0x204,2,xy);
+            SendMessageW(jobs.Handle,0x205,0,xy);
+        }
+        Right(1);
+        DesktopTests.Check(context.Visible&&context.Items[0].Text=="已选 2 项下载"&&jobs.Items[1].Focused&&MarkedJobs().Length==2,"right click inside group");
+        using(var shot=new Bitmap(context.Width,context.Height)){
+            context.DrawToBitmap(shot,context.ClientRectangle);
+            shot.Save("queue-menu.png",ImageFormat.Png);
+        }
+        context.Close();
+        Right(2);
+        DesktopTests.Check(context.Visible&&jobs.Items[2].Focused&&jobs.Items[2].Selected&&MarkedJobs().Length==1&&
+            !context.Items.Cast<ToolStripItem>().Any(i=>i.Available&&i.Text!.Contains("停止边看")),"right click replaces selection, no ordinary stop");
+        SelectJobs(false);
+        context.Items[^2].PerformClick();
+        DesktopTests.Check(status.Text.Contains("重新打开菜单"),"stale menu never clears all");
+        context.Close();
+        jobs.Items[2].Focused=true;
+        SendMessageW(jobs.Handle,0x7B,jobs.Handle,-1);
+        DesktopTests.Check(context.Visible&&jobs.Items[2].Selected&&MarkedJobs().Length==1,"keyboard menu targets focus");
+        BeginInvoke((Action)(()=>{
+            var d=OwnedForms.Single(x=>x.Text=="移除并删除文件");
+            var box=d.Controls.OfType<CheckBox>().Single();
+            var action=d.Controls.OfType<SoftButton>().Single(x=>x.Text=="移除并回收文件");
+            DesktopTests.Check(!box.Checked&&!action.Enabled&&d.ActiveControl==d.CancelButton,"recycle requires explicit opt-in");
+            using(var initial=new Bitmap(d.Width,d.Height)){
+                d.DrawToBitmap(initial,new Rectangle(Point.Empty,d.Size));
+                initial.Save("queue-initial.png",ImageFormat.Png);
+            }
+            box.Checked=true;
+            DesktopTests.Check(action.Enabled&&d.AcceptButton==d.CancelButton,"recycle still defaults to cancel");
+            using var image=new Bitmap(d.Width,d.Height);
+            d.DrawToBitmap(image,new Rectangle(Point.Empty,d.Size));
+            image.Save("queue-recycle.png",ImageFormat.Png);
+            d.DialogResult=DialogResult.Cancel;
+        }));
+        context.Items[^1].PerformClick();
+        context.Close();
+        jobs.Focus();
+        Key(Keys.Shift|Keys.F10);
+        DesktopTests.Check(context.Visible&&jobs.Items[2].Selected,"Shift F10 keeps selected row");
+        BeginInvoke((Action)(()=>{
+            var d=OwnedForms.Single(x=>x.Text=="移除任务");
+            DesktopTests.Check(!d.Controls.OfType<CheckBox>().Single().Visible&&d.AcceptButton==d.CancelButton,"keep-only command has no recycle switch");
+            d.DialogResult=DialogResult.Cancel;
+        }));
+        context.Items[^2].PerformClick();
+        context.Close();
+        SelectJobs(false);TapRow(0);TapRow(1);
         void MovingTap(int index,int move){
             var r=jobs.Items[index].Bounds;
             int x=jobs.ClientSize.Width/2;
@@ -1488,31 +1608,75 @@ partial class Desk{
         DesktopTests.Check(MarkedJobs().Length==6&&MarkedJobs().All(j=>j.Name=="春日来信"),"select all respects title filter");
         Key(Keys.Escape);
         DesktopTests.Check(search.Text==""&&MarkedJobs().Length==6,"first escape only clears search");
+        DesktopTests.Check(jobActions[2].Enabled,"pause is enabled for the active selected episode");
         Snapshot("downloads");
         Key(Keys.Escape);
-        DesktopTests.Check(MarkedJobs().Length==0&&jobActions[0].Text=="清空列表","second escape clears selection and labels global action");
+        DesktopTests.Check(MarkedJobs().Length==0&&jobActions[0].Text=="清空全部","second escape clears selection and labels global action");
         DesktopTests.Check(!jobActions[0].Bounds.IntersectsWith(jobActions[1].Bounds),"download actions do not overlap");
         void CancelDelete(bool all){
+            Form? shown=null;
             int count=state.Jobs.Count;
             BeginInvoke((Action)(()=>{
-                var d=OwnedForms.Single(x=>x.Text=="删除下载");
+                var d=shown=OwnedForms.Single(x=>x.Text==(all?"清空全部任务":"移除任务"));
                 DesktopTests.Check(!d.Controls.OfType<CheckBox>().Single().Checked,"deletion defaults to keep files");
-                var cancel=d.Controls.OfType<SoftButton>().Single(x=>x.Text=="取消");
-                DesktopTests.Check(d.ActiveControl==cancel&&d.AcceptButton==cancel&&d.CancelButton==cancel,"delete defaults to cancel");
+                var cancel=(SoftButton)d.CancelButton!;
+                DesktopTests.Check(d.ActiveControl==cancel&&d.AcceptButton==cancel&&cancel.Text.Contains("Enter"),"delete defaults to cancel");
                 DesktopTests.Check(d.Controls.OfType<Label>().Any(x=>x.Text.Contains(all?$"全部 {count} 项":"所选 1 项")),"explicit delete scope");
                 if(all)DesktopTests.Check(d.Controls.OfType<Label>().Any(x=>x.Text.Contains($"筛选外的 {count-6} 项")),"hidden tasks called out");
                 using var bitmap=new Bitmap(d.Width,d.Height);
                 d.DrawToBitmap(bitmap,new Rectangle(0,0,d.Width,d.Height));
                 bitmap.Save(all?"delete-all.png":"delete-one.png",ImageFormat.Png);
-                cancel.PerformClick();
+                var enter=Message.Create(cancel.Handle,0x100,(IntPtr)Keys.Enter,0);
+                DesktopTests.Check(cancel.PreProcessMessage(ref enter)&&d.DialogResult==DialogResult.Cancel,"Enter cancels removal");
             }));
-            var operation=ClearCompletedDownloads();
-            DesktopTests.Check(operation.IsCompletedSuccessfully&&state.Jobs.Count==count&&!working,"cancel preserves downloads without engine calls");
+            jobs.Focus();
+            if(all)DesktopTests.Check(ClearCompletedDownloads().IsCompletedSuccessfully,"clear cancellation completes");
+            else Key(Keys.Delete);
+            DesktopTests.Check(shown is {IsDisposed:true,DialogResult:DialogResult.Cancel}&&state.Jobs.Count==count&&!working,
+                "cancel closes the actual dialog and preserves downloads");
         }
-        search.Text="春日";CancelDelete(true);
-        ToggleJob(jobs.Items[0]);CancelDelete(false);
+        search.Text="春日";
+        DesktopTests.Check(visibleJobCount==6&&MarkedJobs().Length==0&&jobActions[0].Enabled,"six visible and none selected before global clear");
+        Snapshot("before-clear");
+        CancelDelete(true);
+        ToggleJob(jobs.Items[0]);
+        DesktopTests.Check(MarkedJobs().Length==1&&jobActions[0].Text=="移除所选","one selected before deletion");
+        Snapshot("before-delete");
+        CancelDelete(false);
         Key(Keys.Escape);Key(Keys.Escape);
         Switch(true);Hide();
+    }
+
+    internal void CheckClearUI(){
+        ShowInTaskbar=false;Opacity=0;Show();Switch(false);Application.DoEvents();
+        void Capture(string name){
+            using var image=new Bitmap(Width,Height);
+            DrawToBitmap(image,new Rectangle(0,0,Width,Height));
+            image.Save(name+".png",ImageFormat.Png);
+        }
+        Capture("empty-downloads");
+        DesktopTests.Check(state.Jobs.Count==0&&!jobActions[0].Enabled&&!selectJobs.Enabled&&
+            !jobActions[1].Enabled&&!jobActions[2].Enabled&&jobActions[7].Enabled,"empty list disables only unavailable task actions");
+        Switch(true);
+        var hint=shelf.Controls.OfType<Label>().Single().Text;
+        DesktopTests.Check(hint.Contains("去新番表追番")&&hint.Contains(planButton.Text)&&!hint.Contains("下方")&&
+            shelf.Controls.OfType<SoftButton>().Any(b=>b.Visible&&b.Text=="去新番表追番"),"empty guide matches visible controls");
+        Capture("empty-shelf");
+        Switch(false);
+        var series=new Series("8011","0","春日来信");
+        state.Jobs["8011-1"]=new("8011-1",series.Name,1,"剧集 1",1.ToString("x40"),state.FolderFor(series));
+        Render();
+        DesktopTests.Check(jobActions[0].Enabled&&!pause.Danger,"clear available and pause reversible");
+        SelectJobs(true);
+        var blank=(IntPtr)(((jobs.ClientSize.Height-3)<<16)|10);
+        SendMessageW(jobs.Handle,0x204,2,blank);
+        SendMessageW(jobs.Handle,0x205,0,blank);
+        DesktopTests.Check(!jobs.ContextMenuStrip!.Visible&&MarkedJobs().Length==1,"blank right click keeps selection without menu");
+        search.Text="无匹配";
+        DesktopTests.Check(!jobActions[0].Enabled&&state.Jobs.Count==1,"zero search results protect hidden tasks");
+        search.Clear();
+        DesktopTests.Check(jobActions[0].Enabled,"clearing filter restores action");
+        Hide();
     }
 
     void ExerciseEpisodePlan(){

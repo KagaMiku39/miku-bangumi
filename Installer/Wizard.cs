@@ -18,7 +18,26 @@ internal sealed class Window:Form {
     readonly Button back,next,cancel,uninstall;
     readonly ProgressBar progress;
     readonly Panel uninstallPage;
-    readonly Label uninstallInfo;
+    readonly Label uninstallInfo,animeInfo,result,programLabel,mediaLabel,bt;
+    readonly List<string> installed=new List<string>();
+    static string Space(string folder){
+        try{
+            if(folder.Length<3||folder[1]!=':'||folder[2]!='\\')return "可用空间未知";
+            var drive=new DriveInfo(folder.Substring(0,3));
+            if(drive.DriveType!=DriveType.Fixed)return "可用空间未知";
+            return drive.Name.Substring(0,2)+" 可用 "+(drive.AvailableFreeSpace/1073741824d).ToString("0.0")+" GiB";
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
+        return "可用空间未知";
+    }
+    void Finish(string action,string details){
+        title.Text=action+"完成";Text="米库追番 · "+title.Text;
+        foreach(var panel in pages)panel.Visible=false;
+        foreach(var step in steps)step.Visible=false;
+        uninstallPage.Visible=back.Visible=uninstall.Visible=false;
+        result.Text=details;result.Visible=true;
+        next.BackColor=teal;next.ForeColor=Color.White;
+        next.Enabled=true;AcceptButton=next;
+    }
     readonly ProgressBar uninstallProgress;
     readonly CheckBox uninstallAnime=new CheckBox(),uninstallComponents=new CheckBox();
     readonly string registered;
@@ -35,7 +54,8 @@ internal sealed class Window:Form {
         var b=Put(p,new Button{FlatStyle=FlatStyle.Flat,BackColor=main?teal:pale,ForeColor=main?Color.White:ink,Cursor=Cursors.Hand},s,x,y,w,38);
         b.FlatAppearance.BorderSize=0;b.Click+=click;return b;
     }
-    static void Choice(Control parent,int y,string name,string hint,CheckBox box,bool present){
+    void Choice(Control parent,int y,string name,string hint,CheckBox box,bool present){
+        if(present)installed.Add(name);
         var row=Put(parent,new Panel{BackColor=pale},"",0,y,448,58);
         Say(row,name,15,3,292,28,10,ink,true);
         Say(row,hint,15,29,308,24,9,muted);
@@ -44,7 +64,7 @@ internal sealed class Window:Form {
     }
     static bool Has(Dependency d){try{return d.Installed();}catch{return false;}}
     internal Window(){
-        SuspendLayout();Text="米库追番安装向导";StartPosition=FormStartPosition.CenterScreen;
+        SuspendLayout();registered=Setup.Registered();Text=registered==null?"米库追番安装向导":"米库追番更新向导";StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;AutoScroll=true;
         BackColor=Color.White;ForeColor=ink;Font=new Font("Microsoft YaHei UI",10);
         ClientSize=new Size(704,570);
@@ -53,17 +73,19 @@ internal sealed class Window:Form {
         Put(side,new PictureBox{Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom},"",25,31,49,49);
         Say(side,"米库追番",22,88,165,41,18,ink,true);
         Say(side,"MikuBangumi",24,127,166,26,9,muted);
-        string[] labels={"安装位置","选择组件","确认安装"};
+        string[] labels=registered==null?new[]{"安装位置","选择组件","确认安装"}:new[]{"更新位置","选择组件","确认更新"};
         for(int i=0;i<3;i++){
             steps[i]=Say(side,"   0"+(i+1)+"     "+labels[i],13,199+49*i,170,41,10,ink,true);
             pages[i]=Put(this,new Panel(),"",226,86,448,335);
         }
+        result=Say(this,"",226,86,448,335,10,ink);result.Visible=false;
         uninstallPage=Put(this,new Panel(),"",226,86,448,335);uninstallPage.Visible=false;
         uninstallInfo=Say(uninstallPage,"",0,0,448,98,10,ink);
         Say(uninstallPage,"卸载选项",0,104,448,28,10,ink,true);
         Put(uninstallPage,uninstallAnime,"同时清空番剧目录（含视频，不可恢复）",0,140,448,34);
         Put(uninstallPage,uninstallComponents,"同时卸载检测到的播放器/下载组件",0,182,448,34);
-        uninstallProgress=Put(uninstallPage,new ProgressBar(),"",0,244,448,10);uninstallProgress.Visible=false;
+        animeInfo=Say(uninstallPage,"",0,226,448,76,9,muted);
+        uninstallProgress=Put(uninstallPage,new ProgressBar(),"",0,313,448,10);uninstallProgress.Visible=false;
         Say(side,"Windows   /   x64",25,505,155,37,9,muted);
         title=Say(this,"",223,21,454,50,18,ink,true);
         note=Say(this,"",226,430,448,46,9,muted);
@@ -71,12 +93,13 @@ internal sealed class Window:Form {
         cancel=Btn(this,"取消",226,507,88,false,delegate{Close();});
         back=Btn(this,"上一步",448,507,100,false,delegate{ShowPage(page-1);});
         next=Btn(this,"下一步",559,507,115,true,Advance);
-        uninstall=Btn(this,"卸载米库追番",322,507,118,false,AskUninstall);
+        uninstall=Btn(side,"卸载米库追番",24,437,148,false,AskUninstall);
+        uninstall.ForeColor=Color.Firebrick;uninstall.BackColor=Color.MistyRose;
+
         CancelButton=cancel;AcceptButton=next;
         var loc=pages[0];
-        registered=Setup.Registered();
-        uninstall.Visible=!string.IsNullOrEmpty(registered)&&File.Exists(Path.Combine(registered,"Uninstall.ps1"));
-        Say(loc,"程序目录",0,0,315,30,10,ink,true);
+        if(registered!=null)Say(loc,"更新前请先退出米库追番。",0,307,448,27,9,Color.SaddleBrown,true);
+        var programSpace=Say(loc,"",0,0,448,30,10,ink,true);
         path.BorderStyle=BorderStyle.None;path.ReadOnly=registered!=null;path.BackColor=pale;path.ForeColor=ink;
         var pathFrame=Put(loc,new Panel{BackColor=pale},"",0,36,353,38);
         Put(pathFrame,path,registered??Setup.DefaultTarget,9,8,335,22);
@@ -85,7 +108,7 @@ internal sealed class Window:Form {
         Put(loc,desktop,"创建桌面快捷方式",1,232,421,33);
         desktop.Checked=true;
         Put(loc,startup,"开机启动并继续下载",1,272,440,34);
-        Say(loc,"下载目录",0,96,420,30,10,ink,true);
+        var mediaSpace=Say(loc,"",0,96,448,30,10,ink,true);
         string initialAnime=Setup.DefaultAnimeTarget;
         try{
             string saved=Path.Combine(path.Text,"library.path");
@@ -95,21 +118,27 @@ internal sealed class Window:Form {
         var animeFrame=Put(loc,new Panel{BackColor=pale},"",0,132,353,38);
         Put(animeFrame,animePath,initialAnime,9,8,335,22);
         Btn(loc,"更改…",361,132,87,false,BrowseAnime);
+        EventHandler refreshSpace=delegate{
+            programSpace.Text="程序目录    "+Space(path.Text);
+            mediaSpace.Text="下载目录    "+Space(animePath.Text);
+        };
+        path.TextChanged+=refreshSpace;animePath.TextChanged+=refreshSpace;refreshSpace(null,EventArgs.Empty);
         Existing(desktop,Environment.SpecialFolder.DesktopDirectory,"桌面快捷方式");
         Existing(startup,Environment.SpecialFolder.Startup,"启动项");
         var components=pages[1];
-        Choice(components,0,"米库追番","内置 qBittorrent",null,false);
+        Choice(components,0,registered==null?"米库追番":"米库追番（更新）","内置 qBittorrent",null,false);
         Choice(components,67,"PotPlayer","播放器",player,Has(Dependency.Player));
         Choice(components,134,"VLC media player","播放器",vlc,Has(Dependency.Vlc));
         Choice(components,201,"迅雷","外部下载器 · 添加任务需确认",thunder,Has(Dependency.Thunder));
         Choice(components,268,"比特彗星","外部 BT 下载器",comet,Has(Dependency.Comet));
         var review=pages[2];
-        Say(review,"程序目录",0,0,420,25,10,teal,true);
+        programLabel=Say(review,"程序目录",0,0,420,25,10,teal,true);
         place=Say(review,"",0,27,446,50,10,ink);
-        Say(review,"下载目录",0,85,420,25,10,teal,true);
+        mediaLabel=Say(review,"下载目录",0,85,420,25,10,teal,true);
         library=Say(review,"",0,112,446,50,10,ink);
         Put(review,new Panel{BackColor=pale},"",0,175,448,2);
         summary=Say(review,"",0,185,445,112,10,ink);
+        bt=Say(review,"BT 下载时可能向其他用户上传分片。",0,299,448,30,9,Color.SaddleBrown,true);
         progress=Put(review,new ProgressBar(),"",0,313,448,9);progress.Visible=false;
         FormClosing+=delegate(object s,FormClosingEventArgs e){if(busy&&e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
         ShowPage(0);
@@ -146,8 +175,11 @@ internal sealed class Window:Form {
         if(busy||string.IsNullOrEmpty(registered))return;
         string script=Path.Combine(registered,"Uninstall.ps1");
         if(!File.Exists(script)){note.ForeColor=Color.Firebrick;note.Text="未找到已安装的卸载脚本，无法执行卸载。";return;}
-        uninstallMode=true;uninstallPage.Visible=true;
-        for(int i=0;i<3;i++){pages[i].Visible=false;steps[i].BackColor=Color.Transparent;steps[i].ForeColor=muted;}
+        uninstallMode=true;uninstallPage.Visible=true;Text="米库追番卸载向导";
+        foreach(var step in steps)step.Visible=false;
+        AcceptButton=cancel;
+        next.BackColor=Color.Firebrick;
+        foreach(var panel in pages)panel.Visible=false;
         string anime="";
         try{string saved=Path.Combine(registered,"library.path");if(File.Exists(saved))anime=File.ReadAllText(saved).Trim();}catch(IOException){}
         bool hasAnime=anime.Length>0&&Directory.Exists(anime)&&Directory.GetFileSystemEntries(anime).Length>0;
@@ -161,10 +193,17 @@ internal sealed class Window:Form {
         if(Has(Dependency.Comet))installedNames.Add("比特彗星");
         uninstallComponents.Enabled=installedNames.Count>0;uninstallComponents.Checked=false;
         uninstallComponents.Text=installedNames.Count>0?"同时卸载已检测到的组件："+String.Join("、",installedNames):"未检测到可选播放器/下载组件";
-        uninstallInfo.Text="程序目录\r\n"+registered+"\r\n\r\n将彻底清理缓存、订阅、设置和下载记录。";
-        title.Text="卸载米库追番";note.ForeColor=muted;
-        note.Text="默认保留视频和独立组件。勾选清空后无法恢复。";
+        uninstallInfo.Text="程序目录\r\n"+registered;
+        animeInfo.Text=hasAnime?"番剧目录\r\n"+anime:"";
+        title.Text="卸载米库追番";
+        note.ForeColor=Color.Firebrick;
+        note.Text="订阅、设置、缓存和下载记录将永久删除。程序目录可能留有其他文件。\r\n默认保留整个番剧目录和独立组件。";
         back.Visible=false;uninstall.Visible=false;next.Text="开始卸载";next.Enabled=true;cancel.Text="取消";
+        cancel.FlatAppearance.BorderColor=teal;
+        cancel.Enter+=delegate{cancel.FlatAppearance.BorderSize=2;};
+        cancel.Leave+=delegate{cancel.FlatAppearance.BorderSize=0;};
+        ActiveControl=cancel;cancel.Focus();
+        cancel.FlatAppearance.BorderSize=cancel.ContainsFocus?2:0;
     }
     async Task RunUninstall(){
         bool clearAnime=uninstallAnime.Enabled&&uninstallAnime.Checked;
@@ -186,15 +225,16 @@ internal sealed class Window:Form {
             }
             if(Setup.Registered()!=null||File.Exists(Path.Combine(registered,".miku-owned-v1")))
                 throw new InvalidOperationException("卸载未完成，安装记录仍存在。");
-            uninstalled=true;uninstallProgress.Visible=false;title.Text="卸载完成";
+            uninstalled=true;uninstallProgress.Visible=false;
+            Finish("卸载","已移除米库追番及程序数据。\r\n\r\n"+(clearAnime?"已清空番剧目录。":"未清空番剧目录。")+"\r\n"+
+                (removeComponents?"已执行组件卸载流程。":"未卸载独立组件。")+"\r\n\r\n程序目录\r\n"+registered);
             note.ForeColor=Color.FromArgb(0,128,84);
-            note.Text="已卸载米库追番。"+(clearAnime?"已清空番剧目录。":"已保留番剧。")+
-                (Directory.Exists(registered)?"原目录中仍有文件，请按需检查。":"");
-            next.Text="关闭";next.Enabled=true;cancel.Enabled=true;return;
+            note.Text=Directory.Exists(registered)?"程序目录仍有文件，请按需检查。":"";
+            next.Text="关闭";cancel.Visible=false;CancelButton=next;next.Focus();return;
         }catch(Exception error){
             uninstallProgress.Visible=false;title.Text="卸载未完成";note.ForeColor=Color.Firebrick;
             note.Text=error.Message.Length>60?error.Message.Substring(0,Math.Min(140,error.Message.Length)):error.Message;
-            next.Text="重试";next.Enabled=true;cancel.Enabled=true;
+            next.Text="重试卸载";next.Enabled=true;cancel.Enabled=true;cancel.Focus();
         }finally{
             busy=false;back.Enabled=false;
         }
@@ -206,13 +246,16 @@ internal sealed class Window:Form {
             steps[i].ForeColor=i==n?Color.White:i<n?teal:muted;
         }
         bool update=registered!=null;
+        uninstall.Visible=update&&n==0&&File.Exists(Path.Combine(registered,"Uninstall.ps1"));
         back.Visible=n>0;next.Text=n==2?(update?"保留数据更新":"安装"):"下一步";
         title.Text=update?new[]{"更新米库追番","选择组件","确认更新"}[n]:new[]{"安装位置","选择组件","确认安装"}[n];
         note.ForeColor=muted;
-        note.Text=n==0?(update?"请先退出米库追番。更新保留追番、设置和下载进度。":"仅为当前用户安装。"):
-                n==1?"安装包已内置。保留已安装的组件。":"BT 下载时可能上传分片。";
+        note.Text=n==0?(update?"更新保留追番、设置、下载进度和番剧文件。":"仅为当前用户安装。"):
+                n==1?"已安装的组件会保留，无需重复选择。":update?"保留追番、设置、下载进度和番剧文件。":"仅为当前用户安装。";
         if(n==2){
             place.Text=Setup.Target;library.Text=Setup.AnimeTarget;
+            programLabel.Text="程序目录    "+Space(Setup.Target);
+            mediaLabel.Text="下载目录    "+Space(Setup.AnimeTarget);
             var items=new List<string>{"米库追番","内置 qBittorrent"};
             if(player.Checked)items.Add("PotPlayer");if(vlc.Checked)items.Add("VLC");
             if(thunder.Checked)items.Add("迅雷");if(comet.Checked)items.Add("比特彗星");
@@ -222,10 +265,10 @@ internal sealed class Window:Form {
                 ?"保留当前程序的桌面快捷方式":"桌面同名项与本次安装不符，保留原文件";
             if(!startup.Enabled)auto=Setup.MatchesShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),Setup.Product+".lnk"),true)
                 ?"保留当前程序的登录启动项":"同名启动项与本次安装不符，请检查登录启动设置";
-            summary.Text=String.Join("  ·  ",items)+"\r\n\r\n"+desk+"\r\n"+auto;
+            summary.Text=String.Join("、",items)+(installed.Count>0?"\r\n保留已安装组件："+String.Join("、",installed):"")+"\r\n"+desk+"\r\n"+auto;
             if(!String.Equals(Setup.Target,Setup.DefaultTarget,StringComparison.OrdinalIgnoreCase)&&
                File.Exists(Path.Combine(Setup.DefaultTarget,"state.json"))&&!File.Exists(Path.Combine(Setup.Target,"state.json")))
-                note.Text="新目录不迁移订阅和进度。请核对原快捷方式。";
+                note.Text="新目录不迁移订阅和进度，请核对原快捷方式。";
         }
     }
     async void Advance(object sender,EventArgs e){
@@ -255,18 +298,20 @@ internal sealed class Window:Form {
                 }
             }
             bool desk=desktop.Checked,auto=startup.Checked,pot=player.Checked,installVlc=vlc.Checked,t=thunder.Checked,c=comet.Checked;
-            busy=true;back.Enabled=next.Enabled=cancel.Enabled=false;progress.Visible=true;
+            busy=true;back.Enabled=next.Enabled=cancel.Enabled=false;bt.Visible=false;progress.Visible=true;
             title.Text=registered!=null?"正在更新":"正在安装";note.Text="正在校验并安装主程序…";
             var p=new Progress<int>(delegate(int v){if(busy)progress.Value=v*8/10;});
             await Task.Run(delegate{Setup.Unpack(true,p,desk,auto);});
             note.Text="正在安装选装组件，请按各组件提示完成安装。";
             var warnings=await Task.Run(delegate{return Setup.Optional(pot,installVlc,t,c);});
-            done=true;progress.Value=100;title.Text=registered!=null?"更新完成":"安装完成";back.Visible=false;
+            done=true;progress.Value=100;
+            Finish(registered!=null?"更新":"安装",(registered!=null?"已更新米库追番，保留追番、设置、下载进度和番剧文件。":"已安装米库追番和内置 qBittorrent。")+
+                "\r\n\r\n程序目录\r\n"+Setup.Target+"\r\n\r\n下载目录\r\n"+Setup.AnimeTarget);
             note.ForeColor=Color.FromArgb(0,128,84);
             note.Text=warnings.Count==0?"可以开始追番了。":"未安装："+String.Join("、",warnings)+"。可稍后单独安装。";
             next.Text="打开米库追番";cancel.Text="关闭";
         }catch(Exception error){
-            if(busy){progress.Visible=false;title.Text=registered!=null?"更新未完成":"安装未完成";next.Text="重试";}
+            if(busy){progress.Visible=false;bt.Visible=true;title.Text=registered!=null?"更新未完成":"安装未完成";next.Text="重试";}
             note.ForeColor=Color.Firebrick;
             note.Text=error is IOException||error is InvalidDataException?error.Message:"请检查目录权限、文件占用或网络连接。";
         }finally{busy=false;back.Enabled=next.Enabled=cancel.Enabled=true;}

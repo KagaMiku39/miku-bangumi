@@ -1,5 +1,7 @@
 # 主开发与辅助审查
 
+DSH 与 M4 审查的瞬态重试、版本安全适配与停止条件以 [REQ-093](review.md) 为准。统一通过 [M4 入口](../workbench/docs/minimax-ui-review.md) 优先选择订阅。授权、余额、凭据或核验失败不得换通道或用自查通过。
+
 [路由](routing.json) 允许 Codex、MiniMax、DSH 任一 Agent 担任主开发：接队首、写代码、跑项目验收、更新台账和合并。同一时刻仍只允许一个主写者、一个在途 PR。按[手册](README.md)核对在途、唯一写入者和旧写入者，再运行 `.team/relay/check.ps1 -Agent <本人>`；分支 owner 由 `pc-<设备>-<agent>-<任务>` 中的 agent 识别，在途 PR 只由该 owner 继续。辅助意见不触发主控切换、调队或第二个开发会话。
 
 ## 调用规则

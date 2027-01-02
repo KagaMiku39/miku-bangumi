@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 class LibraryPrefs {
     const string FileName="library.json",Backup=FileName+".bak";
     bool recovered;
+    internal bool FromBackup {get;private set;}
     public bool Dark {get;set;}
     public bool Floating {get;set;}=true;
     public bool StrictPause {get;set;}
@@ -54,7 +55,7 @@ class LibraryPrefs {
         catch(Exception ex) when(ex is JsonException or InvalidDataException or FileNotFoundException){
             try{
                 var result=Load(Backup);
-                result.recovered=true;
+                result.recovered=result.FromBackup=true;
                 Sync.Note("偏好文件不可读，已恢复上次成功保存的备份。");
                 return result;
             }catch(Exception inner) when(inner is JsonException or InvalidDataException or FileNotFoundException){
@@ -109,11 +110,13 @@ sealed class Poster:Control{
         SetStyle(ControlStyles.StandardClick|ControlStyles.StandardDoubleClick,true);
     }
     protected override void OnPaint(PaintEventArgs e){
+        // A queued paint can outlive removal from the shelf. Loading can also detach the card.
+        if(Disposing||IsDisposed||Parent==null)return;
         if(OnFirstPaint is {} load){
             OnFirstPaint=null;
             load();
         }
-        if(Width<=0||Height<=0)return;
+        if(Disposing||IsDisposed||Parent is not {} parent||Width<=0||Height<=0)return;
         bool focus=Focused&&ShowFocusCues;
         var key=(Size,DeviceDpi,Desk.Night,focus,Picked,Info,Cover);
         if(preview==null||stamp!=key){
@@ -121,7 +124,7 @@ sealed class Poster:Control{
             preview=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppRgb);
             preview.SetResolution(DeviceDpi,DeviceDpi);
             using var g=Graphics.FromImage(preview);
-            g.Clear(Parent!.BackColor);
+            g.Clear(parent.BackColor);
             Draw(g,this,ClientRectangle,Text,Info,Cover,Picked,focus,grayText:true);
             stamp=key;
         }
@@ -304,17 +307,7 @@ partial class Desk{
         jobActions.Add(downloadSettings);
         jobActions.Add(Btn("添加磁链",890,75,106,AddDownloadDialog,icon:"\uE710"));
         BindJobPicking();
-        var menu=new TrayStrip();
-        foreach(var (title,action) in new[]{("播放   Enter","play"),("退出边看","leave"),("暂停所选","stop"),("继续所选","resume"),("外部下载…","external"),("换下载器…","change"),("复制原目录","copy"),("打开目录","folder")}){
-            if(action=="copy")menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(title,null,(_,_)=>_=Act(action));
-        }
-        menu.Opening+=(_,_)=>{
-            foreach(int i in new[]{2,3,4,5}){
-                menu.Items[i].Enabled=!PausedQueue&&!changingPause;
-                menu.Items[i].ToolTipText=prefs.StrictPause?StrictHint:Paused?PausedHint:"";
-            }
-        };
+        var menu=DownloadMenu();
         BindPriority();
         jobs.ContextMenuStrip=menu;
         foreach(var b in jobActions)b.Visible=false;foreach(var b in manageActions)b.Visible=false;jobs.Visible=false;
@@ -404,6 +397,8 @@ partial class Desk{
         }
     }
     void DisplayPage(Page page){
+        if(selectionHint!=""&&status.Text==selectionHint)status.Text="";
+        selectionHint="";
         currentPage=page;
         for(int i=0;i<navigation.Count;i++){
             navigation[i].BackColor=i==(int)page?aqua:soft;
@@ -475,8 +470,7 @@ partial class Desk{
                 shelf.Controls.Add(p);shelf.Controls.SetChildIndex(p,at);
                 void OpenPoster(){
                     if(IsFolderCard(id))BrowseLocal(id,name);
-                    else if(Episodes().Any(ep=>ep.Id==id))OpenSelection(true,singleId:id);
-                    else status.Text="等待新集 · 右键可选集下载";
+                    else OpenDetails(id,name);
                 }
                 p.MouseClick+=(_,e)=>{
                     if(e.Button!=MouseButtons.Left)return;
@@ -599,15 +593,29 @@ partial class Desk{
     internal static HashSet<string> DirectPlanScope(IEnumerable<string> order,HashSet<string> picked)=>
         order.Where(id=>picked.Count==0||picked.Contains(id)).ToHashSet();
     int visibleJobCount;
+    string selectionHint="",hintHash="";
     void UpdateSelection(){
+        var row=!home&&!library&&jobs.SelectedItems.Count==1?jobs.SelectedItems[0]:null;
+        string hint=row?.ToolTipText??"";
+        if(selectionHint!=hint||hint!=""&&hintHash!=row?.Name){
+            if(selectionHint!=""&&status.Text==selectionHint)status.Text="";
+            hintHash=row?.Name??"";
+            selectionHint=busy||working?"":hint;
+            if(selectionHint!="")status.Text=selectionHint;
+        }
         if(!home&&!library){
             int count=jobs.SelectedIndices.Count;
             priorityHint.Text=count>0?$"已选 {count} 项":"";
             selectJobs.Enabled=visibleJobCount>0;
             selectJobs.Text=count>0&&count==visibleJobCount?"取消全选":"全选";
-            jobActions[0].Text=count>0?"删除所选":"清空列表";
+            jobActions[0].Enabled=visibleJobCount>0;
+            jobActions[0].AccessibleDescription=count>0?"只移除所选任务，默认保留文件。":"清空全部任务，包括筛选外的任务，默认保留文件。";
+            jobActions[0].Text=count>0?"移除所选":"清空全部";
             var pickedTasks=Selected().Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToArray();
-            jobActions[1].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(t=>t.progress<1&&Stopped(t));
+            bool retry=count==1&&pickedTasks is [var task]&&Retryable(task);
+            jobActions[1].Text=retry?"重试":"开始";
+            jobActions[1].Enabled=!waitingRetry&&!busy&&!working&&!PausedQueue&&!changingPause&&!proxyConflict&&
+                (retry||pickedTasks.Any(t=>t.progress<1&&Stopped(t)));
             jobActions[2].Enabled=!busy&&!working&&!PausedQueue&&pickedTasks.Any(Active);
         }
         hints.Text=managing?$"批量管理 · 已选 {picked.Count} 部":"";
@@ -643,7 +651,8 @@ partial class Desk{
         }
         if(key==(Keys.Control|Keys.D)){OpenSelection(false);return true;}
         if(!library&&jobs.Focused){
-            if(key==Keys.Delete&&MarkedJobs().Length>0){_=ClearCompletedDownloads();return true;}
+            if(key==(Keys.Shift|Keys.F10)){jobs.ShowKeyboardMenu();return true;}
+            if(key==Keys.Delete){if(jobs.SelectedItems.Count>0)_=ClearCompletedDownloads(requireSelection:true);return true;}
             if(key==Keys.Enter){_=Act("play");return true;}
             if(key==(Keys.Control|Keys.C)){_=Act("copy");return true;}
             if(key==Keys.Space){_=Act(Selected().All(j=>tasks.GetValueOrDefault(j.Hash)?.state=="stoppedDL")?"resume":"stop");return true;}

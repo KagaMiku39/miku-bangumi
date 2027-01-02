@@ -3,7 +3,32 @@ using System.Text;
 using System.Text.Json;
 
 static partial class DesktopTests {
+    static void RunAbsoluteSeasonCases(){
+        const string calendar="野生的最终BOSS出现了 第2期";
+        const string heading="[LoliHouse] 野生的大魔王出现了！ / 野生的最终BOSS出现了！ / Yasei no Last Boss ga Arawareta!";
+        string Single(int ep)=>$"{heading} - {ep} [WebRip 1080p HEVC-10bit AAC][简繁内封字幕]"+(ep==24?"[END]":"");
+        var index=new AliasIndex("804523001",calendar);
+        string last=Single(24);
+        Check(index.AnalyzeCandidate(Single(13)+"[END]").episode==0&&index.AnalyzeCandidate(last[..^5]).episode==0,
+            "only the verified final episode carries the end tag");
+        Check(index.AnalyzeCandidate(Single(13)).episode==13&&index.AnalyzeCandidate(last).episode==24,
+            "calendar season two accepts verified absolute endpoints without a metadata lookup");
+        Check(index.Analyze(last).episode==0&&!index.MatchesStem(heading)&&
+            new AliasIndex("",calendar.Replace("2","3")).AnalyzeCandidate(last).episode==0&&
+            new AliasIndex("","月光旅人 第2期").AnalyzeCandidate("月光旅人 - 24 [1080p][简中]").episode==0,
+            "no inferred season for replacements, bare stems, other seasons or unrelated shows");
+        string[] invalid=[Single(12),Single(25),last+"[S01]",last+"[Part 3]",last+"[外传]",
+            last.Replace("大魔王","另一部"),last.Replace("1080p","2160p"),last.Replace(" - 24"," [13-24 合集]")];
+        Check(invalid.All(t=>index.AnalyzeCandidate(t).episode==0),"reject conflicting aliases, seasons, batches and out-of-range releases");
+        var sub=new DirectSubscription{Baseline=22,Dismissed=[23],IncludeCurrent=false};
+        var rows=new[]{22,23,24,24}.Select(ep=>new DirectRelease("AnimeGarden",Single(ep),ep.ToString("x40"),"","",
+            index.AnalyzeCandidate(Single(ep)).episode,300,1)).ToList();
+        Check(Desk.SyncChoices(sub,rows,g=>g.First(),false,_=>false).Single().Episode==24&&
+            Desk.SyncChoices(sub,rows,g=>g.First(),false,ep=>ep==24).Count==0&&sub.Baseline==22&&sub.Dismissed.SetEquals([23]),
+            "absolute numbering preserves baseline and skips dismissed, duplicate and existing episodes");
+    }
     static async Task RunTranslatedAliasCases(){
+        RunAbsoluteSeasonCases();
         const string calendar="被流放的超能附魔师讴歌随心所欲的第二人生";
         const string official="被放逐的作弊赋予魔术师享受随心所欲的第二人生。";
         const string bangumiAlias="被流放的开挂魔术师讴歌随心所欲第二人生";
@@ -50,6 +75,35 @@ static partial class DesktopTests {
         var result=await pending.WaitAsync(TimeSpan.FromSeconds(2));
         Check(officialStarted&&result.Rows.Any(r=>r.Episode==12),
             "verified official Chinese title starts while translated primary is pending");
+        int before=calls.Count;
+        await cache.Get(index,calendar,default);
+        cache.Expire("unrelated");
+        await cache.Get(index,calendar,default);
+        Check(calls.Count==before,"REQ-086 unrelated title keeps warm cache");
+        cache.Expire(index.Id);
+        await cache.Get(index,calendar,default);
+        Check(calls.Count==before+1,"REQ-086 immediate sync queries again inside TTL");
+        int reads=0;
+        var waiting=new TaskCompletionSource<byte[]>();
+        var feeds=new PublicRssCache(_=>{reads++;return waiting.Task;},()=>0);
+        const string foreignUrl="https://nyaa.si/?page=rss&q=translated&c=1_0&f=0";
+        var first=feeds.Get(foreignUrl,default,index.Id);
+        feeds.ExpireTitle(index.Id);
+        var second=feeds.Get(foreignUrl,default,index.Id);
+        waiting.SetResult([42]);
+        await Task.WhenAll(first,second);
+        feeds.ExpireTitle("unrelated");
+        await feeds.Get(foreignUrl,default,index.Id);
+        Check(reads==1,"REQ-086 preserve pending translated feed across refresh");
+        feeds.ExpireTitle(index.Id);
+        await feeds.Get(foreignUrl,default,index.Id);
+        Check(reads==2,"REQ-086 translated URL expires by show even when query differs");
+        await feeds.Get(foreignUrl,default,"shared");
+        feeds.ExpireTitle(index.Id);
+        await feeds.Get(foreignUrl,default,index.Id);
+        feeds.ExpireTitle("shared");
+        await feeds.Get(foreignUrl,default,"shared");
+        Check(reads==4,"REQ-086 two titles retain independent refresh of the same translated URL");
     }
     static void CheckJoinedTitle(AliasIndex index,string full){
         const string roman="Kyouran Reijou Nia Liston";

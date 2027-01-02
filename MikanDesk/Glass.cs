@@ -91,6 +91,8 @@ static class Glass {
     }
 }
 sealed class SoftButton:Control,IButtonControl {
+    internal string? EpisodeStatus;
+    internal bool ShowingDetails;
     bool hot,pressed;
     internal bool Navigation,Quiet,Danger;
     internal bool? PrimaryAction,SelectedTab;
@@ -212,6 +214,21 @@ sealed class SoftButton:Control,IButtonControl {
             return;
         }
         const TextFormatFlags flags=TextFormatFlags.VerticalCenter|TextFormatFlags.HorizontalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.PreserveGraphicsClipping;
+        if(EpisodeStatus!=null){
+            if(ShowingDetails){
+                var box=Rectangle.Inflate(rc,-U(1),-U(1));
+                using var ring=Glass.Round(box,U(9));
+                using var pen=new Pen(Desk.accent,U(2));
+                g.DrawPath(pen,ring);
+            }
+            if(Focused&&ShowFocusCues)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(rc,-U(4),-U(3)),fg,bg);
+            rc.Height/=2;
+            TextRenderer.DrawText(g,Text,Font,rc,fg,flags|TextFormatFlags.EndEllipsis);
+            rc.Y+=rc.Height;
+            using var small=new Font(Font.FontFamily,9);
+            TextRenderer.DrawText(g,EpisodeStatus,small,rc,fg,flags|TextFormatFlags.EndEllipsis);
+            return;
+        }
         if(months.Length>0){DrawQuarter(g,fg,flags);return;}
         if(Symbol!=""){
             int w=TextRenderer.MeasureText(g,Text,Font,Size.Empty,flags).Width;

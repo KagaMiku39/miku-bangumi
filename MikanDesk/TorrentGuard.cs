@@ -208,6 +208,30 @@ static class TorrentGuard {
         }
         return (sum,chosen.Files.Keys.ToArray());
     }
+    // Both the validated cache and the qB export may have discovery data from
+    // a different source. Rebind only the outer dictionary, preserving info bytes.
+    internal static byte[] ManualSeed(byte[] data,string[] trackers){
+        Require(data.Length<=MaxMetadata);
+        var root=new Reader(data).Read();
+        Require(root.End==data.Length);
+        var info=root.Get("info");
+        using var result=new MemoryStream();
+        void Write(string text)=>result.Write(Encoding.ASCII.GetBytes(text));
+        Write("d");
+        if(trackers.Length>0&&info.Find("private") is null or {Tag:'i',Number:0}){
+            Write($"8:announce{trackers[0].Length}:{trackers[0]}13:announce-listl");
+            foreach(var tr in trackers)Write($"l{tr.Length}:{tr}e");
+            Write("e");
+        }
+        foreach(var key in new[]{"encoding","info","piece layers"}){
+            if(root.Find(key) is not {} item)continue;
+            Write($"{key.Length}:{key}");
+            result.Write(data,item.Start,item.End-item.Start);
+        }
+        Write("e");
+        Require(result.Length<=MaxMetadata);
+        return result.ToArray();
+    }
     internal static (string Hash,string[] Files) Local(byte[] data){
         Require(data is {Length:>0 and <=MaxMetadata});
         var info=new Reader(data).Read().Get("info");

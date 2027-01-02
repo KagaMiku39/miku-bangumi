@@ -6,6 +6,7 @@ partial class Desk {
     // batch management turns the same cards into a multi-select surface whose
     // unsubscribe action only removes the chosen direct subscriptions.
     internal void ExerciseLibraryBatchManage(){
+        CheckDetachedPoster();
         string root=Host.Root;
         string dirA=Path.Combine(root,"管理甲"),dirB=Path.Combine(root,"管理乙"),dirLocal=Path.Combine(root,"本地视频甲");
         string hashA=new('a',40),hashB=new('b',40),hashM=new('e',40),hashL=new('f',40);
@@ -296,7 +297,9 @@ partial class Desk {
                 BeginInvoke((Action)(()=>{
                     var player=OwnedForms.Single(f=>f.Visible&&f.Text=="选集播放");
                     watch.Start();
-                    player.Controls.OfType<SoftButton>().Single(b=>b.Text=="选集下载").PerformClick();
+                    var pick=player.Controls.OfType<SoftButton>().Single(b=>b.Text=="选集下载");
+                    DesktopTests.Check(pick.Enabled,"REQ-086 Mikan picker does not depend on direct feed availability");
+                    pick.PerformClick();
                 }));
                 Click(Card("9504"));Application.DoEvents();
             }
@@ -423,9 +426,16 @@ partial class Desk {
             Switch(true);SelectSeason(0);SelectDay(-1);Application.DoEvents();
             DesktopTests.Check(!managing&&hints.Text==""&&shelf.Controls.OfType<Poster>().All(p=>!p.Picked),
                 "returning to the library is back in normal mode");
+            bool waitingOpened=false;
+            BeginInvoke((Action)(()=>{
+                var dialog=OwnedForms.Single(f=>f.Text=="选集播放");
+                waitingOpened=dialog.Controls.OfType<SoftButton>().Any(b=>b.Name=="detailSync"&&b.Text=="同步本番")&&
+                    dialog.Controls.OfType<ShelfPanel>().Single().Controls.Count==0;
+                dialog.Close();
+            }));
             Click(Card("9505"));Application.DoEvents();
-            DesktopTests.Check(Clean()&&status.Text=="等待新集 · 右键可选集下载",
-                "exiting management restores normal card click behavior");
+            DesktopTests.Check(Clean()&&waitingOpened,
+                "exiting management opens details even for a waiting show");
         }finally{
             directWorking=false;
             if(managing){managing=false;manageButton.Text="批量管理";}

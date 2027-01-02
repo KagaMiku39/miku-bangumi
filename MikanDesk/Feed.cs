@@ -15,6 +15,8 @@ record Job(string Key,string Name,int Episode,string Title,string Hash,string Fo
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? SelectedEpisode {get;init;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ManualVideos {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ReleaseSource {get;init;}
     public string? ExtraLabel {get;init;}
     public string? MainVideo {get;init;}
@@ -66,6 +68,7 @@ class State {
     public bool DownloadsPaused {get;set;}
     const string FileName="state.json", Backup=FileName+".bak";
     bool recovered;
+    internal bool FromBackup {get;private set;}
     static bool BadJob(Job? job)=>job is null||job.Key is null||job.Name is null||job.Title is null||job.FileName is null||
         string.IsNullOrEmpty(job.Folder)||!Regex.IsMatch(job.Hash??"",@"\A[a-fA-F0-9]{40}\z");
     static bool BadSeries(Series? series)=>series is null||series.Id is null||series.Group is null||string.IsNullOrEmpty(series.Name);
@@ -119,7 +122,7 @@ class State {
             return data;
         }
         catch(Exception ex) when(ex is JsonException or InvalidDataException or FileNotFoundException){
-            var result=Load(Backup);result.recovered=true;
+            var result=Load(Backup);result.recovered=result.FromBackup=true;
             Sync.Note("主状态文件不可读，已恢复上次成功保存的备份。");
             return result;
         }

@@ -13,7 +13,12 @@ public sealed class PublicRssCache
     readonly Dictionary<string, (byte[] Data, long Until)> cache = new(StringComparer.Ordinal);
     readonly Dictionary<string, TaskCompletionSource<byte[]>> pending = new(StringComparer.Ordinal);
     public PublicRssCache(Func<string, Task<byte[]>> fetch, Func<long> clock) => (this.fetch, this.clock) = (fetch, clock);
-    public Task<byte[]> Get(string url, CancellationToken ct)
+    // Keep a bounded URL index independent of result expiry. Two titles can
+    // share a translated query and each may explicitly refresh it later.
+    readonly Dictionary<string,HashSet<string>> owners=new(StringComparer.Ordinal);
+    readonly LinkedList<string> recentUrls=new();
+    public Task<byte[]> Get(string url, CancellationToken ct)=>Get(url,ct,null);
+    internal Task<byte[]> Get(string url, CancellationToken ct,string? title)
     {
         ct.ThrowIfCancellationRequested();
         if (!Allowed(url)) throw new ArgumentException("Only public NYAA RSS URLs are allowed.", nameof(url));
@@ -22,6 +27,17 @@ public sealed class PublicRssCache
         lock (gate)
         {
             long now = clock();
+            if(title!=null){
+                if(!owners.TryGetValue(url,out var ids)){
+                    if(owners.Count>=MaxEntries){
+                        owners.Remove(recentUrls.First!.Value);
+                        recentUrls.RemoveFirst();
+                    }
+                    owners[url]=ids=new();
+                }else recentUrls.Remove(url);
+                recentUrls.AddLast(url);
+                ids.Add(title);
+            }
             if (cache.TryGetValue(url, out var hit) && hit.Until > now) return Task.FromResult(hit.Data);
             cache.Remove(url);
             if (!pending.TryGetValue(url, out shared!))
@@ -33,6 +49,20 @@ public sealed class PublicRssCache
         }
         if (start) _ = Load(url, shared);
         return shared.Task.WaitAsync(ct);
+    }
+    internal void ExpireTitle(string title){
+        lock(gate){
+            foreach(var pair in owners)if(pair.Value.Contains(title))cache.Remove(pair.Key);
+        }
+    }
+    internal void Expire(string url)
+    {
+        lock (gate) cache.Remove(url);
+    }
+    internal void Discard(string url, byte[] invalid)
+    {
+        lock (gate)
+            if (cache.TryGetValue(url, out var hit) && ReferenceEquals(hit.Data, invalid)) cache.Remove(url);
     }
     async Task Load(string url, TaskCompletionSource<byte[]> shared)
     {

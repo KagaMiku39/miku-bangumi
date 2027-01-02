@@ -16,7 +16,36 @@ sealed class QueueList:ListView{
         // during DPI changes. The first column has the same row geometry.
         return GetItemAt(p.X,p.Y)??GetItemAt(2,p.Y);
     }
+    ListViewItem? contextRow;
+    void ShowRowMenu(ListViewItem row,Point location){
+        Focus();
+        if(!row.Selected){SelectedItems.Clear();row.Selected=true;}
+        row.Focused=true;
+        ContextMenuStrip?.Show(this,location);
+    }
+    internal void ShowKeyboardMenu(){
+        if((FocusedItem??SelectedItems.Cast<ListViewItem>().FirstOrDefault()) is {} row){
+            row.EnsureVisible();
+            ShowRowMenu(row,new Point(LogicalToDeviceUnits(12),row.Bounds.Bottom));
+        }
+    }
     protected override void WndProc(ref Message m){
+        if(Pick!=null&&ContextMenuStrip!=null){
+            if(m.Msg is 0x204 or 0x205 or 0x206){ // right down, up, double-click
+                var pt=new Point(unchecked((short)m.LParam.ToInt64()),unchecked((short)(m.LParam.ToInt64()>>16)));
+                if(m.Msg!=0x205){
+                    lastClick=null;tracking=false;contextRow=RowAt(pt);Capture=true;
+                }else{
+                    var target=contextRow;Capture=false;
+                    if(target!=null&&RowAt(pt)==target)ShowRowMenu(target,pt);
+                }
+                return;
+            }
+            if(m.Msg==0x7B){ // WM_CONTEXTMENU, including the keyboard menu key
+                if(m.LParam==-1)ShowKeyboardMenu();
+                return;
+            }
+        }
         const int Down=0x201,Up=0x202,Double=0x203,Move=0x200;
         if(m.Msg is Down or Up or Double or Move && Pick!=null){
             var pt=new Point(unchecked((short)m.LParam.ToInt64()),unchecked((short)(m.LParam.ToInt64()>>16)));
@@ -54,7 +83,7 @@ sealed class QueueList:ListView{
         base.WndProc(ref m);
     }
     protected override void OnMouseCaptureChanged(EventArgs e){
-        if(!Capture){tracking=false;pressedRow=null;}
+        if(!Capture){tracking=false;pressedRow=null;contextRow=null;}
         base.OnMouseCaptureChanged(e);
     }
     public QueueList(){DoubleBuffered=true;OwnerDraw=true;BorderStyle=BorderStyle.None;}
@@ -238,6 +267,7 @@ partial class Desk {
             int n=i;
             modes.Add(Btn(names[i],14+56*i,457,53,()=>Change(config with{Choice=(Choice)n})));
             modes[i].Font=small;modes[i].Quiet=true;
+            modes[i].AccessibleName="速度档位 · "+names[i];
         }
         var help=Btn("帮助",15,603,49,()=>Open(Path.GetFullPath("使用说明.txt")),icon:"\uE897");
         var log=Btn("记录",71,603,49,()=>{if(!File.Exists("同步记录.txt"))Sync.Note("暂无记录");Open(Path.GetFullPath("同步记录.txt"));},icon:"\uE81C");
@@ -398,6 +428,11 @@ partial class Desk {
         foreach(var b in manageActions)b.Visible=library&&managing;
         foreach(var b in jobActions)b.Visible=downloads;
     }
+    // qB session pause retains the torrent state and can retain its last rate.
+    // Keep this display barrier separate from scheduling and source selection.
+    readonly Dictionary<string,Transfer> heldSamples=new();
+    static bool Receiving(Transfer t)=>t.progress<1&&t.state is "downloading" or "forcedDL";
+    long DisplayRate(Transfer t)=>!PausedQueue&&Receiving(t)&&!heldSamples.ContainsKey(t.hash)?Math.Max(0,t.dlspeed):0;
     void Stats(){
         SyncPageVisibility();
         // A layered window can lose its picture or its place. Put it back and
@@ -410,21 +445,34 @@ partial class Desk {
             if(floatButton.Checked!=on)floatButton.Checked=on;
         }
         var list=state.Jobs.Values.Where(j=>!j.Local&&tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)).Select(j=>tasks[j.Hash]).ToList();
-        long rate=list.Sum(t=>t.dlspeed);
-        speed.Text=rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";
-        int done=list.Count(t=>t.progress>=1)+state.Jobs.Values.Count(j=>j.Local),active=list.Count(t=>t.state is "downloading" or "forcedDL" or "stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
+        if(heldSamples.Count>0){
+            var owned=list.Select(t=>t.hash).ToHashSet();
+            foreach(var hash in heldSamples.Keys.Where(h=>!owned.Contains(h)).ToArray())heldSamples.Remove(hash);
+        }
+        foreach(var t in list){
+            if(t.progress>=1)heldSamples.Remove(t.hash);
+            else if(PausedQueue||Stopped(t))heldSamples[t.hash]=t;
+            else if(heldSamples.TryGetValue(t.hash,out var old)&&
+                (t.downloaded>old.downloaded||t.downloaded_session>old.downloaded_session||
+                 t.downloaded==0&&old.downloaded==0&&t.downloaded_session==0&&old.downloaded_session==0&&t.progress>old.progress))
+                heldSamples.Remove(t.hash);
+        }
+        long rate=list.Sum(DisplayRate);
+        int live=list.Count(t=>DisplayRate(t)>0);
+        speed.Text=PausedQueue||live==0&&list.Any(t=>t.progress<1)?"—":rate>=1048576?$"{rate/1048576d:0.00} MiB/s":$"{rate/1024d:0.#} KiB/s";
+        int done=list.Count(ShownComplete)+state.Jobs.Values.Count(j=>j.Local),active=list.Count(t=>Receiving(t)||t.progress<1&&t.state=="stalledDL"),queued=list.Count(t=>t.state=="queuedDL");
         UpdateDownloadControls();
         if(!PausedQueue&&!proxyConflict){
-            activityLabel.Text=active>0?"下载中":queued>0?"排队中":"空闲";
-            counts.Text=$"下载 {active}  ·  排队 {queued}";
+            activityLabel.Text=live>0?"下载中":active>0?"等待数据":queued>0?"排队中":list.Any(t=>t.progress<1&&Stopped(t))?"已暂停":"空闲";
+            counts.Text=active>live?$"下载 {live} · 等待 {active-live} · 排队 {queued}":$"下载 {live}  ·  排队 {queued}";
         }
         if(ball?.Visible==true){
             var details=state.Jobs.Values.Where(j=>!j.Local&&
-                tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&t.progress<1&&t.state is "downloading" or "forcedDL" or "stalledDL")
-                .OrderBy(j=>tasks[j.Hash].state=="stalledDL").ThenBy(j=>j.Name).ThenBy(j=>j.Episode)
-                .Select(j=>new FloatEpisode(j.Name,j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed,EpisodeCaption(j)));
+                tasks.TryGetValue(j.Hash,out var t)&&Own(j,t)&&DisplayRate(t)>0)
+                .OrderBy(j=>j.Name).ThenBy(j=>j.Episode)
+                .Select(j=>new FloatEpisode(DisplaySeries(j),j.Episode,tasks[j.Hash].progress,tasks[j.Hash].dlspeed,EpisodeCaption(j)));
             var levels=PackOrder.Progress(state.Jobs.Values,tasks,Own);
-            var activity=FloatStatus(list,busy||checkingSubscriptions||manualSync,
+            var activity=FloatStatus(list.Select(t=>t with{dlspeed=DisplayRate(t)}).ToArray(),busy||checkingSubscriptions||manualSync,
                 Linked&&rssFailed||directFailed||DirectStore.All.Values.Any(s=>s.LastError.Length>0),
                 PausedQueue||prefs.StrictPause,DirectPlanStore.Data.Active);
             if(Paused)activity=pausePending?"暂停未确认":"已暂停";
@@ -436,7 +484,7 @@ partial class Desk {
             var visible=shelf.Controls.OfType<Poster>().ToArray();
             var shown=visible.Select(p=>p.Id).ToHashSet();
             int ready=state.Jobs.Values.Where(j=>shown.Contains(IdOf(j.Key)))
-                .Count(j=>j.Local||tasks.TryGetValue(j.Hash,out var readyTask)&&Own(j,readyTask)&&readyTask.progress>=1);
+                .Count(j=>j.Local||tasks.TryGetValue(j.Hash,out var readyTask)&&Own(j,readyTask)&&ShownComplete(readyTask));
             string full=$"{visible.Length} 部  ·  {ready} 集可播放";
             // At the minimum window width the header keeps the useful counts
             // and drops only the trailing word instead of showing an ellipsis.
@@ -452,11 +500,12 @@ partial class Desk {
         // them, together with the tabs that sit on it.
         if(filters.Count>0)Invalidate(new Rectangle(LogicalToDeviceUnits(213),LogicalToDeviceUnits(75),LogicalToDeviceUnits(82*filters.Count),LogicalToDeviceUnits(35)));
     }
+    static bool ShownComplete(Transfer t)=>TransferLabel(t)=="已完成";
     bool Match(Job j){
         string q=search.Text.Trim();
         if(q.Length>0 && !(j.Name+j.Title).Contains(q,StringComparison.OrdinalIgnoreCase))return false;
         if(filter==0)return true;
-        if(filter==3)return j.Local||tasks.TryGetValue(j.Hash,out var done)&&Own(j,done)&&done.progress>=1;
+        if(filter==3)return j.Local||tasks.TryGetValue(j.Hash,out var done)&&Own(j,done)&&ShownComplete(done);
         return tasks.TryGetValue(j.Hash,out var t) && !j.Local && Own(j,t) && filter switch{
             1=>t.state is "downloading" or "forcedDL" or "stalledDL",
             2=>t.state=="queuedDL",_=>true};

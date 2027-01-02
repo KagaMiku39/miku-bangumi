@@ -1,12 +1,47 @@
 partial class Desk {
+    internal static void ExerciseManualRecord(){
+        string folder=Directory.CreateDirectory(Path.Combine(Host.Root,"手动任务")).FullName;
+        var qb=new StreamingDeskQb{Hash=new string('f',40),Folder=folder,Name="[风铃] 示例番剧 - 24.mkv",Progress=1,State="stoppedUP"};
+        using var http=new System.Net.Http.HttpClient(qb){BaseAddress=new Uri("http://fake.invalid/")};
+        using var desk=new Desk(new Downloader(http,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
+        desk.clock.Stop();
+        var old=new Job("2000000003-1","自定目录",1,"自定目录 · 1 集",qb.Hash,folder,Origin:JobOrigin.ManualMagnet);
+        desk.state.Jobs.Clear();
+        desk.state.Jobs[old.Key]=old;
+        desk.tasks[qb.Hash]=qb.Row() with{save_path=folder+"other"};
+        StreamPump(desk.RecordManualCompletion());
+        DesktopTests.Check(desk.state.Jobs[old.Key]==old,"wrong folder cannot update manual file");
+        desk.tasks[qb.Hash]=qb.Row();
+        StreamPump(desk.RecordManualCompletion());
+        var saved=State.Read().Jobs[old.Key];
+        DesktopTests.Check(saved.FileName==qb.Name&&saved.Size==qb.FileSize&&saved.SelectedEpisode=="24"&&
+            saved.Folder==folder&&saved.Name==old.Name&&qb.Starts+qb.Adds+qb.Stops==0,"manual metadata persists across restart without mutations");
+        desk.state.Jobs[old.Key]=old with{Size=100,FileName=qb.Name};
+        StreamPump(desk.RecordManualCompletion());
+        var repaired=State.Read().Jobs[old.Key];
+        DesktopTests.Check(repaired.ManualVideos is [var path]&&path==qb.Name&&repaired.Size==qb.FileSize,"legacy populated manual record gets manifest");
+        desk.state.Jobs[old.Key]=repaired;
+        StreamPump(desk.RecordManualCompletion());
+        DesktopTests.Check(ReferenceEquals(repaired,desk.state.Jobs[old.Key]),"completed manifest skips repeat repair after restart");
+    }
     internal void ExerciseNotices(){
         ShowInTaskbar=false;Opacity=0;Show();
         var old=new Job("2000000001-1","示例番剧 - 24",1,"示例番剧 - 24 · 1 集","sample","folder",Origin:JobOrigin.ManualMagnet);
         state.Jobs[old.Key]=old;
         SelectPage(Page.Downloads);
-        DesktopTests.Check(jobs.Items[0].SubItems[1].Text=="24","manual magnet - 24 must not display 01");
+        DesktopTests.Check(jobs.Items[0].Text=="示例番剧"&&jobs.Items[0].SubItems[1].Text=="24","manual magnet - 24 must not display 01");
         DesktopTests.Check(SelectionNumber(["示例 S01E03.mkv","示例 S01E04.mkv"])=="合集"&&
-            SelectionNumber(["示例 - 02.5.mkv"])=="—"&&SelectionNumber(["示例番剧 - 24 [1080p].mkv"])=="24","batch, half episode and release suffix");
+            SelectionNumber(["示例 - 02.5.mkv"])=="2.5"&&SelectionNumber(["示例番剧 - 24 [1080p].mkv"])=="24","batch, half episode and release suffix");
+        var half=old with{Key="2000000002-1",Hash="half",Name="[风铃] 示例番剧",SelectedEpisode="12.5",Title="[风铃] 示例番剧 - 12.5 [1080p]"};
+        state.Jobs[half.Key]=half;
+        foreach(bool dark in new[]{false,true}){
+            SetTheme(dark);ArrangeWindow();Render();Application.DoEvents();
+            DesktopTests.Check(jobs.Items[half.Hash]!.Text=="示例番剧"&&jobs.Items[half.Hash]!.SubItems[1].Text=="12.5","manual title and half episode");
+            using var image=new Bitmap(Width,Height);
+            DrawToBitmap(image,new Rectangle(Point.Empty,Size));
+            image.Save($"manual-{dark}.png",System.Drawing.Imaging.ImageFormat.Png);
+        }
+        state.Jobs.Remove(half.Key);
         var first=new Job("101-5","星空列车",5,"[纸飞机] 星空列车 - 05 [简中]","a","folder",Origin:JobOrigin.AutoFollow);
         var second=new Job("102-7","四月的风",7,"[风铃] 四月的风 - 07 [简日双语]","b","folder",Origin:JobOrigin.AutoFollow);
         foreach(var j in new[]{first,second}){
