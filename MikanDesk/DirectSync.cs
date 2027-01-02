@@ -14,8 +14,7 @@ class DirectSubscription {
     public int Season {get;set;}
     public int Day {get;set;}
     public string Cover {get;set;}="";
-    // Display-only schedule hint captured from the calendar (e.g. "10/6 20:55").
-    // It is not a real publish timestamp and must never drive download/priority.
+    // Calendar clock breaks ties between confirmed checks only, never download priority.
     public string Updated {get;set;}="";
     // Explicit episode selection must not enqueue an extra episode behind the picker.
     public bool IncludeCurrent {get;set;}=true;
@@ -311,6 +310,53 @@ partial class Desk {
             }
         }
     }
+    // Date-only broadcasts use the local calendar, just like the episode catalogue.
+    // Never extrapolate episode numbers from a premiere, a release title or a torrent.
+    DirectSubscription[] OrderChecks(IEnumerable<DirectSubscription> due,string? playing,DateTime utc,TimeZoneInfo zone){
+        var local=TimeZoneInfo.ConvertTimeFromUtc(utc,zone);
+        int Rank(DirectSubscription s){
+            if(s.Id==playing)return -1;
+            if(s.Baseline<0||state.Blocked.Contains(s.Id))return int.MaxValue;
+            var targets=BangumiInfo.Scheduled(s.Title,utc,zone);
+            if(targets.Length==0)return int.MaxValue;
+            if(prefs.LatestOnly.Contains(s.Id))targets=[targets.Max()];
+            if(!targets.Any(ep=>(ep>s.Baseline||ep==s.Baseline&&s.IncludeCurrent||s.RestoreEpisodes.ContainsKey(ep))&&
+                !s.Dismissed.Contains(ep)&&!SyncReserved(s.Id,ep)&&!state.DirectAddIntents.ContainsKey(s.Id+"-"+ep)))return int.MaxValue;
+            // A stale or ambiguous clock cannot override an exact day.
+            if(s.Day!=Weekday(local)||s.Season!=Quarter(local)||s.Updated.Length>32)return 1440;
+            var match=Regex.Match(s.Updated,@"\A(?:([0-9]{1,2}/[0-9]{1,2}) )?([01]?[0-9]|2[0-3]):([0-5][0-9])\z");
+            if(!match.Success)return 1440;
+            if(match.Groups[1].Success&&(!DateTime.TryParseExact(local.Year+"/"+match.Groups[1].Value,"yyyy/M/d",
+                System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var start)||
+                start>local||start.DayOfWeek!=local.DayOfWeek))return 1440;
+            return int.Parse(match.Groups[2].Value)*60+int.Parse(match.Groups[3].Value);
+        }
+        return due.OrderBy(Rank).ToArray();
+    }
+    internal Func<DateTime> ScheduleUtc=()=>DateTime.UtcNow;
+    // Only the read window uses schedule order. Drain results in the original
+    // writer order, including playback preference and first-follow barriers.
+    async IAsyncEnumerable<(DirectSubscription Sub,SearchResult? Result)> CheckReads(
+        DirectSubscription[] items,Func<DirectSubscription,Task<SearchResult>> read,Func<bool> stop,
+        bool automatic,string? playing,Action<DirectSubscription>? report=null){
+        var zone=TimeZoneInfo.Local;
+        var utc=ScheduleUtc();
+        var ready=new Dictionary<DirectSubscription,SearchResult?>();
+        for(int start=0;start<items.Length;){
+            int end=start+1;
+            if(!automatic||items[start].Baseline>=0)
+                while(end<items.Length&&(!automatic||items[end].Baseline>=0))end++;
+            var checks=OrderChecks(items[start..end],playing,utc,zone);
+            await foreach(var (sub,result) in OrderedReads(checks,read,stop,automatic,report)){
+                ready.Add(sub,result);
+                while(start<end&&ready.Remove(items[start],out var next)){
+                    if(stop())yield break;
+                    yield return (items[start++],next);
+                }
+            }
+            if(start<end||stop())yield break;
+        }
+    }
     async Task SyncDirect(){
         if(PausedQueue||switchRunning||directWorking||directPlanning||busy||working)return;
         if(DirectStore.All.Count==0)return;
@@ -347,7 +393,7 @@ partial class Desk {
             }
             var playing=Watching();
             var ordered=due.OrderByDescending(s=>s.Id==playing).ToArray();
-            await foreach(var (sub,reply) in OrderedReads(ordered,ReadDue,Interrupted,true)){
+            await foreach(var (sub,reply) in CheckReads(ordered,ReadDue,Interrupted,true,playing)){
                     if(Interrupted())return;
                     if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
                     SearchResult? prepared=reply;

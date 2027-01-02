@@ -33,6 +33,7 @@ static partial class BangumiInfo {
         var subject=await Get(title).WaitAsync(token).ConfigureAwait(false);
         if(subject==null)return [];
         List<Broadcast> rows=[];
+        bool complete=false;
         for(int offset=0;offset<10000;){
             var url=$"https://api.bgm.tv/v0/episodes?subject_id={subject.Id}&limit=100&offset={offset}";
             using var doc=JsonDocument.Parse(await web.GetByteArrayAsync(url,token).ConfigureAwait(false));
@@ -41,7 +42,9 @@ static partial class BangumiInfo {
             rows.AddRange(ParseBroadcasts(page,subject.Id));
             int count=page.GetProperty("data").GetArrayLength();
             offset+=count;
-            if(count==0||offset>=page.GetProperty("total").GetInt32())break;
+            int total=page.GetProperty("total").GetInt32();
+            if(offset>=total){complete=offset==total;break;}
+            if(count==0)break;
         }
         rows=rows.DistinctBy(x=>x.Key).ToList();
         // A sequel can use continuous numbering without a season tag.
@@ -56,6 +59,15 @@ static partial class BangumiInfo {
                     count.ValueKind==JsonValueKind.Number&&count.TryGetInt32(out int n)&&CompleteRun(rows,n))
                     rows=rows.Select(x=>x with{CompleteSeason=true}).ToList();
             }catch(Exception ex)when(!token.IsCancellationRequested&&ex is HttpRequestException or JsonException or TaskCanceledException){}
+        }
+        // Keep only unambiguous main-episode dates from the existing exact subject lookup.
+        if(complete&&rows.Any(r=>r.Number>0&&r.Date.HasValue))lock(cache){
+            if(cache.GetValueOrDefault(Exact(title))==subject){
+                subject.EpisodeDates=rows.Where(r=>r.Number is >0 and <1900).GroupBy(r=>r.Number)
+                    .Where(g=>g.Count()==1&&g.First().Date.HasValue).ToDictionary(g=>g.Key,g=>g.First().Date!.Value);
+                subject.ScheduleUtc=DateTime.UtcNow;
+                SaveCache();
+            }
         }
         return rows;
     }

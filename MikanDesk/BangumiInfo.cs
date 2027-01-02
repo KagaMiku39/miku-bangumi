@@ -12,6 +12,8 @@ class BangumiSubject {
     public string? MatchedAlias {get;set;}
     public double Score {get;set;}
     public int Rank {get;set;}
+    public DateTime ScheduleUtc {get;set;}
+    public Dictionary<int,DateOnly>? EpisodeDates {get;set;}
     public int Total {get;set;}
     public string Summary {get;set;}="";
     public List<string> Tags {get;set;}=new();
@@ -30,6 +32,19 @@ static partial class BangumiInfo {
         try{if(File.Exists(FileName))return JsonSerializer.Deserialize<Dictionary<string,BangumiSubject?>>(File.ReadAllBytes(FileName))??new();}
         catch(Exception ex)when(ex is IOException or JsonException or UnauthorizedAccessException){}
         return new();
+    }
+    static void SaveCache(){
+        try{File.WriteAllBytes(FileName+".tmp",JsonSerializer.SerializeToUtf8Bytes(cache));File.Move(FileName+".tmp",FileName,true);}
+        catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}
+    }
+    internal static int[] Scheduled(string title,DateTime utc,TimeZoneInfo zone){
+        var key=Exact(title);
+        lock(cache){
+            if(cache.GetValueOrDefault(key) is not {VerifiedAnime:true,EpisodeDates:{} dates} hit||
+                !Matches(title,hit)||utc<hit.ScheduleUtc||utc-hit.ScheduleUtc>TimeSpan.FromDays(7))return [];
+            var today=DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc,zone));
+            return dates.Where(p=>p.Key is >0 and <1900&&p.Value==today).Select(p=>p.Key).ToArray();
+        }
     }
     static string Exact(string? name)=> (name??"").Normalize(NormalizationForm.FormKC).Trim();
     internal static bool Matches(string title,BangumiSubject subject){
@@ -77,7 +92,7 @@ static partial class BangumiInfo {
                 }
                 return best;
             }
-            lock(cache){cache[key]=best;try{File.WriteAllBytes(FileName+".tmp",JsonSerializer.SerializeToUtf8Bytes(cache));File.Move(FileName+".tmp",FileName,true);}catch(Exception ex)when(ex is IOException or UnauthorizedAccessException){}}
+            lock(cache){cache[key]=best;SaveCache();}
             return best;
         }catch(Exception ex)when(ex is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or IOException){return null;}
         finally{lock(pending)pending.Remove(key);}

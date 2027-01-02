@@ -34,6 +34,14 @@ static class SeedBatch {
 class Sync(State state,Downloader client) {
     // Tests supply an in-memory transport and an isolated folder.
     internal Func<string?> Watching {get;init;}=()=>null;
+    internal Func<Series,int[]> Today {get;init;}=_=>[];
+    internal IEnumerable<Series> HistoryOrder(IEnumerable<Series> items){
+        var playing=Watching();
+        return items.OrderByDescending(s=>s.Id==playing).ThenByDescending(s=>Today(s).Any(ep=>{
+            string key=s.Id+"-"+ep;
+            return !state.Jobs.ContainsKey(key)&&!state.Pending.ContainsKey(key)&&!state.Choices.ContainsKey(key);
+        }));
+    }
     internal Action<Job>? Added {get;init;}
     internal Func<string,Task<byte[]>> ReadUrl {get;init;}=Feed.Fetch;
     internal IReadOnlySet<string> LatestOnly {get;init;}=new HashSet<string>();
@@ -119,7 +127,7 @@ class Sync(State state,Downloader client) {
         var covered=new HashSet<string>();
         if(history.Length>0){
             status($"查询往期 0/{history.Length}");
-            errors+=await Gather(history,async s=>Feed.Parse(await ReadUrl(Feed.History(host,s))),(s,older)=>{
+            errors+=await Gather(HistoryOrder(history).ToArray(),async s=>Feed.Parse(await ReadUrl(Feed.History(host,s))),(s,older)=>{
                 // A successful empty history is still complete: remember it so
                 // later syncs do not spend seconds re-querying the same group.
                 covered.Add(Group(s));

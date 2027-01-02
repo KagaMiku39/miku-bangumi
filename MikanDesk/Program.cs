@@ -249,7 +249,8 @@ partial class Desk:Form{
             string url=change?rss.Text.Trim():Feed.Secret(SecretFile);
             if(!Feed.Personal(url)){status.Text="请粘贴蜜柑个人 RSS 地址，格式为 https://mikanani.me/RSS/MyBangumi?token=…";return;}
             if(state.Jobs.Count>0 && !Downloader.Running())await client.Connect();
-            var result=await new Sync(state,client){Watching=Watching,Interrupted=()=>revision!=pauseRevision||Paused,LatestOnly=prefs.LatestOnly,Added=j=>{
+            var checkUtc=DateTime.UtcNow;
+            var result=await new Sync(state,client){Watching=Watching,Today=s=>BangumiInfo.Scheduled(s.Name,checkUtc,TimeZoneInfo.Local),Interrupted=()=>revision!=pauseRevision||Paused,LatestOnly=prefs.LatestOnly,Added=j=>{
                 if(!change&&j.ReleaseDay is {} day&&DateOnly.FromDateTime(DateTime.Today).DayNumber-day.DayNumber is >=0 and <7)fresh.Add(j);
             }}.Run(url,t=>{
                 stage=status.Text=t;
