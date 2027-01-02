@@ -86,6 +86,14 @@ sealed class QueueList:ListView{
         if(!Capture){tracking=false;pressedRow=null;contextRow=null;}
         base.OnMouseCaptureChanged(e);
     }
+    bool scrollVisible;
+    protected override void OnClientSizeChanged(EventArgs e){
+        base.OnClientSizeChanged(e);
+        bool visible=ClientSize.Width<Width;
+        if(!IsHandleCreated||scrollVisible==visible)return;
+        scrollVisible=visible;
+        if(Desk.Night)Glass.ApplyScrollTheme(this);
+    }
     public QueueList(){DoubleBuffered=true;OwnerDraw=true;BorderStyle=BorderStyle.None;}
 }
 partial class Desk {

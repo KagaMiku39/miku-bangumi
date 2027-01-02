@@ -60,11 +60,17 @@ static class Glass {
         if(SystemInformation.HighContrast)return;
         foreach(Control child in parent.Controls){
             if(child is ShelfPanel or CalendarGrid or ListView or ListBox){
-                // Explorer paints its own column dividers below the last owner-drawn row.
-                string? style=child is QueueList?(Desk.Night?"DarkMode_CFD":null):(Desk.Night?"DarkMode_Explorer":"Explorer");
-                if(child.IsHandleCreated)SetWindowTheme(child.Handle,style,null);
+                if(child.IsHandleCreated)ApplyScrollTheme(child);
             }else if(child.HasChildren)ScrollColors(child);
         }
+    }
+    internal static void ApplyScrollTheme(Control child){
+        if(SystemInformation.HighContrast)return;
+        // Explorer paints dividers below the last row. Only use it for a visible dark scrollbar on borderless queues.
+        string? style=child is QueueList
+            ?Desk.Night&&child.ClientSize.Width<child.Width?"DarkMode_Explorer":null
+            :Desk.Night?"DarkMode_Explorer":"Explorer";
+        SetWindowTheme(child.Handle,style,null);
     }
     static int Ref(Color c)=>c.R|(c.G<<8)|(c.B<<16);
     public static void Material(Form form){
