@@ -272,6 +272,45 @@ partial class Desk {
             return recent with{Error=Sync.Explain(ex)};
         }
     }
+    // UI context only. Keep at most three active reads and six slots including
+    // completed replies. No producer survives disposal of the async iterator.
+    static async IAsyncEnumerable<(DirectSubscription Sub,SearchResult? Result)> OrderedReads(
+        DirectSubscription[] items,Func<DirectSubscription,Task<SearchResult>> read,Func<bool> stop,bool automatic,Action<DirectSubscription>? report=null){
+        var window=new Queue<Task<SearchResult>>();
+        int next=0;
+        foreach(var item in items){
+            if(stop())yield break;
+            report?.Invoke(item);
+            while(true){
+                if(stop())yield break;
+                var active=window.Where(t=>!t.IsCompleted).ToList();
+                while(next<items.Length&&window.Count<6&&active.Count<3){
+                    var candidate=items[next];
+                    // Unconfirmed baselines need the serial writer. Drain before
+                    // this barrier instead of competing with its initial lookup.
+                    if(automatic&&candidate.Baseline<0)break;
+                    if(stop())yield break;
+                    var task=read(candidate);
+                    next++;
+                    window.Enqueue(task);
+                    if(!task.IsCompleted)active.Add(task);
+                }
+                if(window.Count==0){
+                    next++;
+                    yield return (item,null);
+                    break;
+                }
+                if(window.Peek().IsCompleted||window.Count==6||next==items.Length||
+                    (automatic&&items[next].Baseline<0)){
+                    var result=await window.Dequeue();
+                    if(stop())yield break;
+                    yield return (item,result);
+                    break;
+                }
+                await Task.WhenAny(active);
+            }
+        }
+    }
     async Task SyncDirect(){
         if(PausedQueue||switchRunning||directWorking||directPlanning||busy||working)return;
         if(DirectStore.All.Count==0)return;
@@ -295,6 +334,7 @@ partial class Desk {
             async Task<SearchResult> ReadDue(DirectSubscription entry){
                 // Refresh aliases beyond the newest known release, without moving
                 // the original follow boundary past any missed episodes.
+                if(DirectStore.All.GetValueOrDefault(entry.Id)!=entry)return new([],"");
                 int known=state.Jobs.Values.Where(j=>IdOf(j.Key)==entry.Id&&j.Episode>entry.Baseline)
                     .Select(j=>j.Episode).DefaultIfEmpty(entry.Baseline).Max();
                 // The normal rolling query only sees recent rows; when episode 1
@@ -306,17 +346,15 @@ partial class Desk {
                 catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
             }
             var playing=Watching();
-            foreach(var batch in due.OrderByDescending(s=>s.Id==playing).Chunk(3)){
-                if(Interrupted())return;
-                var lookups=batch.Where(x=>x.Baseline>=0).ToDictionary(x=>x,ReadDue);
-                foreach(var sub in batch){
+            var ordered=due.OrderByDescending(s=>s.Id==playing).ToArray();
+            await foreach(var (sub,reply) in OrderedReads(ordered,ReadDue,Interrupted,true)){
                     if(Interrupted())return;
                     if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
-                    SearchResult? prepared=null;
+                    SearchResult? prepared=reply;
                     if(sub.Baseline<0){await EstablishDirectBaseline(sub,r=>prepared=r);if(Interrupted())return;if(sub.Baseline<=0||DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;}
                     sub.LastAttemptUtc=DateTime.UtcNow;
                     try{
-                        var (rows,error)=prepared??await (lookups.GetValueOrDefault(sub)??ReadDue(sub));
+                        var (rows,error)=prepared??await ReadDue(sub);
                         if(Interrupted())return;
                         if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
                         if(state.DirectAddIntents.Values.Any(i=>i.SubscriptionId==sub.Id)){
@@ -370,7 +408,6 @@ partial class Desk {
                         sub.LastError=Sync.Explain(ex);
                         Sync.Note($"追番检查 · {sub.Title} · {sub.LastError}，2 分钟后重试");
                     }
-                }
             }
             DirectStore.Save();
             if(Interrupted())return;

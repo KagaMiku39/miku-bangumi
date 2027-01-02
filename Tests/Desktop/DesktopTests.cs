@@ -211,6 +211,16 @@ static partial class DesktopTests {
             probe.CheckArchive();
             Console.WriteLine($"Archive tests passed {passed}");return;
         }
+        if(args is ["--sync-latency"]){
+            using var probe=new Desk(false,true);
+            probe.CheckSyncLatency();
+            probe.ExercisePhase54MultiSourceSync();
+            probe.ExercisePhase54SyncFailureIsolation();
+            probe.ExercisePhase54DailyCatchup();
+            probe.ExercisePhase54FullSeasonBatch();
+            probe.ExercisePhase54EpisodePickerBatch();
+            return;
+        }
         if(args is ["--sync-restore"]){
             RunEp1RepairCases();
             var poll086=new PlanPoll{Queue=[]};
