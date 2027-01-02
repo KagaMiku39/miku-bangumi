@@ -82,6 +82,7 @@ static class YucFeed {
         }
         return result;
     }
+    internal const string FailedNotice="排期来源失败";
     internal record Schedule(List<Airing> Rows,bool Offline,List<Airing> Mikan,string Notice="");
     internal static async Task<Schedule> Read(int season,CancellationToken token,Action<List<Airing>>? preview=null,bool withMikan=false,
         Func<CancellationToken,Task<byte[]>>? request=null,Func<CancellationToken,Task<byte[]>>? publicRequest=null){
@@ -131,7 +132,7 @@ static class YucFeed {
         if(rows.Count==0){
             var fallback=await (indexTask??Index());
             token.ThrowIfCancellationRequested();
-            if(fallback.Rows.Count==0)return new([],false,[],failed||fallback.Failed?"排期来源失败 · 点季度重试":"该季度暂无可用排期");
+            if(fallback.Rows.Count==0)return new([],false,[],failed||fallback.Failed?FailedNotice:"该季度暂无可用排期");
             var items=fallback.Rows.Select(a=>a with{MikanId=a.Id,Openable=true}).ToList();
             string stamp=fallback.Offline?" · 离线缓存 "+Seasons.Stamp(season):"";
             return new(items,fallback.Offline,fallback.Rows,"来源：蜜柑公共排期（可能不完整）"+stamp);

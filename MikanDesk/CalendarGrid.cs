@@ -151,8 +151,13 @@ sealed class CalendarGrid : ScrollableControl {
         g.DrawPath(pen,path);
         g.Restore(state);
     }
+    internal string EmptyHint="";
+    internal static string ScheduleText(string value)=>System.Text.RegularExpressions.Regex.Replace(
+        value,@"(^|\s)P([1-9][0-9]?)=([0-9]{1,3})话","$1第$2部分 · $3话",System.Text.RegularExpressions.RegexOptions.NonBacktracking);
     protected override void OnPaint(PaintEventArgs e){
         base.OnPaint(e);
+        if(Items.Count==0&&EmptyHint.Length>0)
+            TextRenderer.DrawText(e.Graphics,EmptyHint,Font,ClientRectangle,Desk.ink,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
         int first=-AutoScrollPosition.Y/Step*Columns;
         int stop=Math.Min(Items.Count,((ClientSize.Height-AutoScrollPosition.Y+Step-1)/Step)*Columns);
         // Keep one more row warm. Visible cards still have priority because their
@@ -181,7 +186,7 @@ sealed class CalendarGrid : ScrollableControl {
                 tile.SetResolution(DeviceDpi,DeviceDpi);
                 using var g=Graphics.FromImage(tile);
                 g.Clear(BackColor);
-                var info=Week[a.Day]+(a.Updated==""?"":"  ·  "+a.Updated);
+                var info=Week[a.Day]+(a.Updated==""?"":"  ·  "+ScheduleText(a.Updated));
                 Poster.Draw(g,this,new Rectangle(Point.Empty,rect.Size),a.Name,info,images.GetValueOrDefault(a.Id),false,false,true);
                 if(followed){
                     g.SmoothingMode=SmoothingMode.AntiAlias;

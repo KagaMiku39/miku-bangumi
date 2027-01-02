@@ -223,6 +223,7 @@ partial class Desk {
             if(reset)grid.Bind(day<0&&key.Length==0?rows:rows.Where(a=>(day<0||a.Day==day)&&
                 a.Name.Contains(key,StringComparison.OrdinalIgnoreCase)).ToArray());
             int count=grid.Items.Count;
+            grid.EmptyHint=count==0?"没有符合筛选条件的番剧":"";
             info.Text=summary=(count==0?"暂无匹配":$"共 {count} 部")+(notice!=""?"":rows[0].Id.StartsWith("yuc-")?" · yuc.wiki":" · 蜜柑排期")+(cached?" · 离线缓存":"")+(key.Length>0?" · Enter 搜历季":"");
         }
         query.TextChanged+=(_,_)=>Filter();
@@ -241,14 +242,25 @@ partial class Desk {
                 Explore(false);
             }else if(e.KeyData==Keys.Escape){e.SuppressKeyPress=true;query.Clear();}
         };
-        async Task Load(){
+        Task Load(){
+            // Modal settings can leave this UI thread without a current context.
+            // Keep preview and completion callbacks serialized with season switches.
+            if(SynchronizationContext.Current is WindowsFormsSynchronizationContext)return LoadCore();
+            var previousContext=SynchronizationContext.Current;
+            try{
+                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                return LoadCore();
+            }finally{SynchronizationContext.SetSynchronizationContext(previousContext);}
+        }
+        async Task LoadCore(){
             fetch.Cancel();fetch.Dispose();fetch=new();
             var token=fetch.Token;
-            Notice("");cached=false;
+            grid.EmptyHint="";cached=false;
             years.Text=$"{year}";rows=[];grid.Bind([],seasonChanged:true);
             for(int i=0;i<4;i++)SelectTab(quarters[i],q==i);
             bool useYuc=(!mikan||prefs.CalendarSource!="mikan");
             Filter();info.Text=summary=useYuc?"正在读取 yuc.wiki…":"正在读取蜜柑…";
+            Notice(summary);
             int requested=Season();
             void ShowRows(List<Airing> items,bool offline,List<Airing>? indexRows=null){
                 if(token.IsCancellationRequested)return;
@@ -281,7 +293,7 @@ partial class Desk {
                     if(token.IsCancellationRequested)return;
                     finished=true;Notice(result.Notice);
                     if(result.Rows.Count==0){
-                        info.Text=summary=notice;
+                        rows=[];grid.Bind([]);info.Text=summary=$"{year} 年 · {quarters[q].Text}";
                         return;
                     }
                     ShowRows(result.Rows,result.Offline,result.Mikan);
@@ -289,10 +301,13 @@ partial class Desk {
             }catch{
                 finished=true;
                 if(!token.IsCancellationRequested){
-                    Notice("排期来源失败 · 点季度重试");info.Text=summary=notice;
+                    Notice(YucFeed.FailedNotice);info.Text=summary=$"{year} 年 · {quarters[q].Text}";
                 }
             }
         }
+        var retry=Command(f,"重试",0,0,88,()=>_=Load());
+        retry.AccessibleName="重新加载当前季度排期";
+        retry.Visible=false;
         var previous=Command(f,"‹",0,0,36,()=>{if(year>2012){year--;_=Load();}});
         var following=Command(f,"›",0,0,36,()=>{if(year<DateTime.Today.Year+1){year++;_=Load();}});
         for(int i=0;i<4;i++){
@@ -339,11 +354,12 @@ partial class Desk {
             }
             int top=dayTop+U(44);
             bool show=notice!="";
+            bool failed=notice==YucFeed.FailedNotice;
+            retry.Visible=failed;
             source.Visible=show;
-            if(show){
-                source.SetBounds(left+U(4),top,w-2*left-U(8),U(32));
-                top+=U(36);
-            }
+            retry.SetBounds(w-left-U(92),top,U(88),U(32));
+            source.SetBounds(left+U(4),top,w-2*left-U(failed?100:8),U(32));
+            if(show)top+=U(36);
             grid.SetBounds(0,top,w,h-top-U(40));
             lookup.SetBounds(left,h-U(36),U(120),U(35));
             special.SetBounds(left+U(126),h-U(36),U(178),U(35));
