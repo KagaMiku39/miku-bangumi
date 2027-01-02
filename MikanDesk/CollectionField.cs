@@ -32,13 +32,13 @@ sealed class CollectionField:Panel {
         if(box.Width<2||box.Height<2)return;
         using var shape=Glass.Round(box,LogicalToDeviceUnits(10));
         using var fill=new SolidBrush(Edit.BackColor);
-        var edge=invalid?Desk.DangerA:Edit.Focused?Desk.accent:Glass.Mix(Desk.soft,Desk.muted,.34f);
+        var edge=invalid?Desk.DangerA:Edit.Focused?Desk.accent:Glass.Mix(Desk.soft,Desk.muted,.68f);
         using var pen=new Pen(edge,Math.Max(1,LogicalToDeviceUnits(invalid||Edit.Focused?2:1)));
         g.FillPath(fill,shape);g.DrawPath(pen,shape);
         if(Prompt){
             int pad=LogicalToDeviceUnits(14);
             TextRenderer.DrawText(g,Edit.PlaceholderText,Edit.Font,new Rectangle(pad,0,Width-2*pad,Height),
-                Edit.Enabled?Desk.muted:Glass.DisabledInk,TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|
+                Edit.Enabled?Glass.Mix(Desk.muted,Desk.ink,.25f):Glass.DisabledInk,TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|
                 TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
         }
     }

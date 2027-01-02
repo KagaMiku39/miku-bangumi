@@ -36,6 +36,23 @@ partial class Desk {
                 d.jobPicked.Clear();d.jobPicked.Add(hash);d.ApplyJobSelection();
             }
             DesktopTests.Check(d.speed.Text=="1.00 MiB/s","only live transfers contribute despite stale stopped, queued and failed rates");
+            d.WindowState=FormWindowState.Normal;
+            d.ClientSize=new(d.LogicalToDeviceUnits(MinWidth),d.LogicalToDeviceUnits(MinHeight));
+            d.ArrangeWindow();d.Render();Application.DoEvents();
+            Pick(original[0].hash);
+            foreach(bool dark in new[]{true,false}){
+                d.SetTheme(dark);
+                var row=d.jobs.Items.Cast<ListViewItem>().Single(i=>i.Name==original[0].hash);
+                DesktopTests.Check(d.jobs.Visible&&d.ClientSize.Width>=d.LogicalToDeviceUnits(MinWidth)&&row.Selected&&row.SubItems[2].Text.Contains("MiB/s")&&
+                    d.jobs.Columns[2].Width>=d.LogicalToDeviceUnits(220)&&!d.jobs.GridLines,"minimum queue retains selected progress and speed without grid");
+                using var shot=new Bitmap(d.Width,d.Height);
+                d.DrawToBitmap(shot,new Rectangle(Point.Empty,d.Size));
+                shot.Save(dark?"download-dark.png":"download-light.png",System.Drawing.Imaging.ImageFormat.Png);
+                var origin=d.jobs.PointToScreen(Point.Empty)-new Size(d.Bounds.Location);
+                int y=origin.Y+d.jobs.ClientSize.Height-d.LogicalToDeviceUnits(12);
+                DesktopTests.Check(Enumerable.Range(origin.X+4,d.jobs.ClientSize.Width-8).All(x=>shot.GetPixel(x,y)==shot.GetPixel(origin.X+4,y)),
+                    "empty list area has no column dividers");
+            }
             var failed=original[3];
             Pick(original[4].hash);
             DesktopTests.Check(!d.jobActions[1].Enabled,"missing files cannot be retried");

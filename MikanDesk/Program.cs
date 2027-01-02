@@ -110,7 +110,7 @@ partial class Desk:Form{
         UpdateDownloadControls();
         rss.PlaceholderText=Linked?"已绑定，保留空白就不会更换链接":"粘贴蜜柑个人 RSS 链接";
     }
-    void FitColumns()=>FitList(jobs,210,106,161);
+    void FitColumns()=>FitList(jobs,210,106,230);
     static void FitList(ListView list,int first,int episode,int status){
         if(list.Columns.Count!=4||list.ClientSize.Width<=0)return;
         int available=list.ClientSize.Width;
@@ -162,7 +162,7 @@ partial class Desk:Form{
             Text+=$" · 本次启动已从备份恢复{restored}";
             status.Text=state.FromBackup?$"已从备份恢复{restored} · 下载文件需另行核对":"已从备份恢复偏好";
         }else status.Text=Linked?"正在同步…":"";
-        jobs.Columns.Add("番剧",225);jobs.Columns.Add("集数",62);jobs.Columns.Add("状态",145);jobs.Columns.Add("发布标题",350);
+        jobs.Columns.Add("番剧",225);jobs.Columns.Add("集数",62);jobs.Columns.Add("状态 / 进度与速度",230);jobs.Columns.Add("发布标题",350);
         Place(jobs,213,122,783,444);
         Tabs();BuildLibrary();BuildCalendar(DateTime.Today);CaptureLayout();CalendarView();summary.AutoEllipsis=true;
         tray.Visible=!test;

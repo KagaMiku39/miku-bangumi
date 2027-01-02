@@ -62,7 +62,7 @@ partial class Desk {
         }
         table.DrawColumnHeader+=(_,e)=>{
             using var fill=new SolidBrush(soft);e.Graphics.FillRectangle(fill,e.Bounds);
-            TextCell(e.Graphics,e.Header!.Text,e.Bounds,e.ColumnIndex,muted);
+            TextCell(e.Graphics,e.Header!.Text,e.Bounds,e.ColumnIndex,ink);
         };
         table.DrawSubItem+=(_,e)=>{
             if(e.Item==null||e.SubItem==null)return;
@@ -77,6 +77,7 @@ partial class Desk {
                 e.Graphics.FillRectangle(bar,rc.Left,rc.Top,U(3),rc.Height-1);
             }
             if(table.CheckBoxes&&e.ColumnIndex==0){
+                e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 int d=U(16);
                 var box=new Rectangle(rc.Left+(rc.Width-d)/2,rc.Top+(rc.Height-d)/2,d,d);
                 using var shape=Glass.Round(box,U(4));

@@ -1057,6 +1057,11 @@ Windows .NET 10，工作树 .dsh/ 下 red.log 复现，check.log 选集 196 项�
 
 - 2026-12-31 补充输入（REQ-070 最终 head 的独立 M4 审查，owner 已对照截图复验）：失败态提示行不够显著（中性灰、无标题或图标、不含原因与数量）；长查询校验文案距输入框约 453px 且中间夹空结果表，易读成「没有结果」；超时态「重试」为次要样式而顶部「搜索」仍为主操作，主次倒置；另建议重试按钮写明范围、保留区加容器或数量说明、浅色次要按钮加描边、长查询文案补当前字符数。均待本项实现时一并处理。
 
+2027-01-02 pc-b Codex，PR #171。下载状态栏内独立预留速度宽度，增强表头、选中标记和顶部全部暂停图标，按滚动条可见性区分原生主题，消除空白竖线。添加窗口空态给出输入指引，错误贴近输入框，超时突出重试搜索。选集提示显示失败原因、已知多来源数量和保留集数，有选择时禁用重新检索，保留原合并策略。
+- 参考 [qBittorrent master](https://github.com/qbittorrent/qBittorrent/blob/master/src/gui/transferlistmodel.cpp) 分区显示速度、[WinForms 10](https://github.com/dotnet/winforms/blob/v10.0.0/src/System.Windows.Forms/System/Windows/Forms/Controls/ListView/ListView.cs) 自绘子项、[列宽问题 #8512](https://github.com/dotnet/winforms/issues/8512) 和 [Mono main 选中测试](https://github.com/mono/mono/blob/main/mcs/class/System.Windows.Forms/Test/System.Windows.Forms/ListViewTest.cs)。沿用 REQ-052/070 样例和 [Nyaa RSS](https://nyaa.si/?page=rss&c=1_0)（本机 HTTP 200，75 条元数据），无媒体下载。
+- Windows .NET 10 隔离 DesktopTests，旧版空表断言失败。168 DPI 浅暗最小窗口检查空白像素、选中与暂停 55 项通过，111 字符零请求、超时及失败恢复、保留结果通过，96/168 DPI 选集与重复保护通过。完整回归、DSH 固定版本分包复验及合并以 PR 为准，未部署。
+- 规范根 .dsh/req076-1798891464060/ 下 red、pause-check、search、preview、low、fixed-full 日志。M Plan/Go Plan MiniMax-M4 high，design.json 0 图、visual.json 和 fixed-m4.json 各 4 图，用量未返回。采用行内分区与异常摘要，首审指出暗色白滚动条，修正并平滑复选框后复审无明确阻塞。核对 REQ-052 所指为顶部全部暂停。保留超长点击拦截以展示原因，未改成静默禁用。
+
 ## REQ-077 欢迎提示与新番表反馈
 
 2026-12-31 REQ-052 实测反馈，待复验。P5。核对欢迎框默认焦点、确定与做种说明；季度月份布局、空白加载失败区分、点季度重试指向和 P1=12话 等内部字段。核对后续版本已修项。
