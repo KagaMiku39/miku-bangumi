@@ -1,6 +1,22 @@
 partial class Desk {
     internal void ExerciseSourceBrowser(){
         VerifySources();
+        bool closed=false;
+        ShowInTaskbar=false;Opacity=0;Show();
+        try{
+            BeginInvoke((Action)(()=>{
+                var dialog=OwnedForms.Single(w=>w.Visible&&w.Modal&&w.Text=="资源站");
+                var close=dialog.Controls.OfType<Button>().Single(b=>b.Text=="关闭");
+                DesktopTests.Check(close.CanSelect&&dialog.ClientRectangle.Contains(close.Bounds),
+                    "owned modal source browser has a visible close button");
+                close.PerformClick();
+                // ShowDialog hides the form after the click callback returns.
+                closed=dialog.DialogResult==DialogResult.Cancel;
+                if(!closed)dialog.Close();
+            }));
+            SourceBrowser(this);
+            DesktopTests.Check(closed,"source browser entry opens and closes via footer");
+        }finally{Hide();}
     }
     internal static void VerifySources(){
         string[] hosts=["yuc.wiki","bgm.tv","nyaa.si","share.dmhy.org","animes.garden","mikanani.me","anibt.net",
