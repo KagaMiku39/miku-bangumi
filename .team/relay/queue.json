@@ -3,7 +3,8 @@
   "last_device": "pc-b",
   "legacy": [],
   "next": [
-    "REQ-028"
+    "REQ-028",
+    "REQ-097"
   ],
-  "paused": ["REQ-091"]
+  "paused": ["REQ-091", "REQ-095", "REQ-096"]
 }
