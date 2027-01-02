@@ -20,7 +20,9 @@ function Read-ReviewGit([string[]]$GitArgs) {
 }
 if ($Hunks -and $Files.Count -ne 1) { throw '差异块分包仅支持单文件' }
 foreach ($file in $Files) {
-    if ([string]::Equals($file,'Installer/Wizard.cs',[StringComparison]::Ordinal)) { continue }
+    if ([string]::Equals($file,'Installer/Wizard.cs',[StringComparison]::Ordinal) -or
+        [string]::Equals($file,'.team/relay/queue.json',[StringComparison]::Ordinal) -or
+        [string]::Equals($file,'.team/requirements.md',[StringComparison]::Ordinal)) { continue }
     if ($file -notmatch '^(MikanDesk|Tests|\.team/relay)/.+\.(cs|ps1|md)$' -or
         $file -match '[:\\*?\[\]\x00-\x1f]|(^|/)\.{1,2}/|//') { throw "路径不在审查范围：$file" }
 }

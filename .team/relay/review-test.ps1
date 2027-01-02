@@ -23,11 +23,25 @@ Test-Rejection @{Head='HEAD'} 'ParameterArgumentValidation'
 Test-Rejection @{Head=$p.Base} '未变更'
 Test-Rejection @{Files=@('.team/relay/*.ps1')} '路径'
 Test-Rejection @{Files=@('Tests/../secret.cs')} '路径'
-Test-Rejection @{Files=@('.team/requirements.md')} '路径'
+# PR #165 previously failed before the DSH call.
+$schedule = $p.Clone()
+$schedule.Head = 'd2182a8deb54021622f7cbca93d53a1dca60fc52'
+$schedule.Base = git rev-parse "$($schedule.Head)^"
+$schedule.Files = @('.team/relay/queue.json','.team/requirements.md')
+$packet = & $scriptPath @schedule
+$patch = (($packet -split [char]10)[-1] | ConvertFrom-Json).diff
+if (([regex]::Matches($patch,'(?m)^diff --git ')).Count -ne 2 -or
+    !$patch.Contains('+  "paused": ["REQ-091"]') -or !$patch.Contains('+- 2027-01-02 用户明确暂挂')) {
+    throw '排期差异缺失或越界'
+}
+foreach ($file in '.team/relay/routing.json','.team/relay/Queue.json','.team/relay/queue.json.bak',
+    '.team/Requirements.md','.team/requirements.md.bak','.team/other.md','.team/relay/../requirements.md') {
+    Test-Rejection @{Files=@($file)} '路径'
+}
 Test-Rejection @{Files=@('.team/relay/check.ps1','.team/relay/check.ps1')} '重复'
 Test-Rejection @{Base=(git rev-parse '1db9d72da01450925e71b9fc29f3b80a1c6ed0c7^'); Head=(git rev-parse 1db9d72da01450925e71b9fc29f3b80a1c6ed0c7)
     Files=@('.team/relay/README.md','.team/relay/design.md','.team/relay/check.ps1','.team/relay/test.ps1','.team/relay/validate.ps1')} '12000'
-'PASS review packet: stable scoped output + 7 rejected cases'
+'PASS review packet: stable scoped output + schedule + rejection cases'
 
 # Historical wizard change: four hunks. Neither the current PR nor a working file is needed.
 $wiz=@{Head='acb7c485e3e7a45717872fe18fe40a0e31fcd88c';Files=@('Installer/Wizard.cs')}
