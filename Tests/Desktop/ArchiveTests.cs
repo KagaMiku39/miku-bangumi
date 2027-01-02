@@ -114,8 +114,16 @@ partial class Desk {
             Shot("mikan");
             LoadSeason(10);
             Check(!label.Visible&&calendarGrid.Items.Count==(archive==null?6:52),"switch to original Yuc season");
+            Check(calendarInfo.Text.Contains("yuc.wiki"),"primary source visible");
             Shot("yuc");
             void Shot(string kind){
+                var actions=calendarPanel.Controls.OfType<SoftButton>().Where(b=>b.Text is "搜索历季" or "今日与近期特别篇").ToArray();
+                Check(actions.Length==2&&actions.All(b=>b.Visible&&b.Top>=calendarGrid.Bottom&&
+                    TextRenderer.MeasureText(b.Text,b.Font).Width<b.Width),"history actions outside scrolling grid "+kind);
+                calendarGrid.AutoScrollPosition=new Point(0,calendarGrid.AutoScrollMinSize.Height);
+                Application.DoEvents();
+                Check(calendarGrid.AutoScrollMinSize.Height+calendarGrid.AutoScrollPosition.Y<=calendarGrid.ClientSize.Height,
+                    "last row above history actions "+kind);
                 using var frame=new Bitmap(Width,Height);
                 DrawToBitmap(frame,new Rectangle(Point.Empty,Size));
                 frame.Save($"{kind}-{dark}.png",System.Drawing.Imaging.ImageFormat.Png);

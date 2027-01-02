@@ -223,7 +223,7 @@ partial class Desk {
             if(reset)grid.Bind(day<0&&key.Length==0?rows:rows.Where(a=>(day<0||a.Day==day)&&
                 a.Name.Contains(key,StringComparison.OrdinalIgnoreCase)).ToArray());
             int count=grid.Items.Count;
-            info.Text=summary=(count==0?"暂无匹配":$"共 {count} 部")+(cached?" · 离线缓存":"")+(key.Length>0?" · Enter 搜历季":"");
+            info.Text=summary=(count==0?"暂无匹配":$"共 {count} 部")+(notice!=""?"":rows[0].Id.StartsWith("yuc-")?" · yuc.wiki":" · 蜜柑排期")+(cached?" · 离线缓存":"")+(key.Length>0?" · Enter 搜历季":"");
         }
         query.TextChanged+=(_,_)=>Filter();
         void Explore(bool recent){
@@ -233,8 +233,8 @@ partial class Desk {
             explorer.Activate();
             explorer.Search(query.Text.Trim(),recent);
         }
-        var lookup=Command(f,"搜索历季…",0,0,120,()=>Explore(false));
-        var special=Command(f,"今日 / 近期特别篇…",0,0,180,()=>Explore(true));
+        var lookup=Command(f,"搜索历季",0,0,120,()=>Explore(false));
+        var special=Command(f,"今日与近期特别篇",0,0,180,()=>Explore(true));
         query.KeyDown+=(_,e)=>{
             if(e.KeyData==Keys.Enter){
                 e.SuppressKeyPress=true;
