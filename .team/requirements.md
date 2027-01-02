@@ -1039,6 +1039,10 @@ Windows .NET 10 隔离 DesktopTests --recovery 96dpi / native 各 13 项通过�
 
 2026-12-31 REQ-052 实测反馈，待复验。P3 待调查。核查手动添加原有 tracker 是否丢失、重加后 30–60 秒才发现 peer 的条件。保留来源限制及隐私，不添加第三方追踪器，不将外部无种判为故障。
 
+2027-01-02 pc-b Codex 完成本机调查与修复。见 [REQ-052 F1-3](https://github.com/KagaMiku39/miku-bangumi/issues/114#issuecomment-8225995364)、[BEP 9](https://www.bittorrent.org/beps/bep_0009.html) 的多 tr、[qB #23937](https://github.com/qbittorrent/qBittorrent/issues/23937) 的无效协议及项目 DMHY 来源隔离测试。手动预览原先仅重建 xt，缓存还可能沿用旧来源。仅保留当前链接显式提供、与 CatalogMagnet 既有三条 UDP 地址完全相符的 tr，按序去重，不自动补齐。拒绝歧义、多 xt、带令牌或未知地址。校验后的导出和缓存重建外层，保留 info、编码和分片层，已知私有种子不写入公共 tracker。取元数据前未知私有标记，显式许可地址可能收到 hash。重复任务仍只读。未改外部客户端、暂停、超时、站点或安装版。回退撤销本项代码，无状态迁移。
+
+Windows .NET 10，工作树 .dsh/ 下 red.log 复现，check.log 选集 196 项、duplicate.log 重复操作、collection-check.log 桌面 2042 项（参数被拆分走通用分支）、Downloader.log 42 项、Streaming.log 131 项通过。Release 0 错误，Glass.cs:97 原有 CS0649。lab2.log 双 qB 5.3.2 仅回环、自建 1 MiB、关 DHT/PEX/LSD。预览停止于元数据，导出含本地 tracker、载荷 0。移除重加裸哈希 40.05 秒仍无节点，主动提供节点后 42.09 秒见数据。用导出种子独立目录重加两次 1.56/1.48 秒见数据。rebind.log 用反射单独给 ManualSeed 注入本地实验地址（产品入口不放行），裸种子重建后两次 2.20/1.47 秒见数据。未复现固定 30–60 秒等待，原记录含完成时间，不能推断公网提速或无种故障。公网由用户验收。非 UI，无 M4。固定版本 DSH 审查与合并以对应 PR 为准，原始包及回包仅工作树 .dsh/。REQ-043 同包验收仍缺。
+
 ## REQ-076 下载列表与添加窗口可读性
 
 2026-12-31 REQ-052 实测反馈，待复验。P5。复验行内速度进度混排、表头灰字、空白区竖线、添加磁链空态留白、输入边框和占位、暗色选集与暂停图标、选中态一致性。对照浅暗、最小窗口与高 DPI。

@@ -125,7 +125,9 @@ class Downloader {
         }
         return null;
     }
-    internal async Task<byte[]> PreviewMagnet(string hash,string root,CancellationToken token){
+    internal static string PreviewUrl(string hash,string[] trackers)=>
+        "magnet:?xt=urn:btih:"+hash+string.Concat(trackers.Select(t=>"&tr="+Uri.EscapeDataString(t)));
+    internal async Task<byte[]> PreviewMagnet(string hash,string[] trackers,string root,CancellationToken token){
         if(await CachedPreview(hash,token) is {} cached)return cached;
         await Connect();
         async Task<Transfer?> Current()=> (await List()).SingleOrDefault(t=>t.hash.Equals(hash,StringComparison.OrdinalIgnoreCase));
@@ -134,7 +136,7 @@ class Downloader {
         bool Mine(Transfer t)=>Path.TrimEndingDirectorySeparator(Path.GetFullPath(t.save_path)).Equals(folder,StringComparison.OrdinalIgnoreCase);
         token.ThrowIfCancellationRequested();
         try{
-            var text=await Post("torrents/add",new(){["urls"]="magnet:?xt=urn:btih:"+hash,["autoTMM"]="false",
+            var text=await Post("torrents/add",new(){["urls"]=PreviewUrl(hash,trackers),["autoTMM"]="false",
                 ["savepath"]=folder,["stopCondition"]="MetadataReceived",["stopped"]="false",["tags"]="MikuPreview"});
             if(text.Contains("Fails",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
             for(int i=0;i<90;i++){

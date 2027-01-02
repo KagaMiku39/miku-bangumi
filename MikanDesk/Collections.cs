@@ -251,7 +251,7 @@ partial class Desk {
                     if(!query.StartsWith("magnet:?",StringComparison.OrdinalIgnoreCase)||query.Any(char.IsControl)||!TryMagnetHash(query,out var key)){Invalid(queryField,"请检查磁链格式");return;}
                     note.Text="正在读取文件列表…";
                     list.Items.Clear();
-                    seed=await PreviewSeed(key,note,timeout.Token);
+                    seed=await PreviewSeed(key,query,note,timeout.Token);
                     if(seed==null)return;
                 }else if(row==null&&file==null){
                     list.Items.Clear();

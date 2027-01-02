@@ -3,6 +3,28 @@ using System.Text;
 
 static partial class DesktopTests {
     internal static async Task CollectionCases(){
+        var key=new string('a',40);
+        var xt="magnet:?xt=urn:btih:"+key;
+        const string tr="udp://open.stealth.si:80/announce";
+        string supplied="&tr="+Uri.EscapeDataString(tr);
+        Check(Desk.ManualTrackers(xt+supplied,key).SequenceEqual([tr]),"manual preview retains explicitly supplied vetted tracker");
+        const string secondTr="udp://tracker.opentrackr.org:1337/announce";
+        var allowed=Desk.ManualTrackers(xt+supplied+supplied+"&tr="+secondTr+"&ws=https://example.invalid",key);
+        Check(Downloader.PreviewUrl(key,allowed)==xt+supplied+"&tr="+Uri.EscapeDataString(secondTr),"only requested unique trackers in preview");
+        foreach(var tail in new[]{"","&tr=bad","&tr=http://localhost/","&tr="+tr+"%3Fkey%3Dsecret",
+            "&tr="+tr+"%0A","&tr="+tr+".invalid",supplied+"&xt=urn:btih:"+key,"#"+supplied})
+            Check(Desk.ManualTrackers(xt+tail,key).Length==0,"untrusted or ambiguous tracker omitted");
+        Check(Desk.ManualTrackers(xt+supplied,new string('b',40)).Length==0,"different hash cannot borrow trackers");
+        var raw=Encoding.ASCII.GetBytes($"d8:announce3:old4:infod6:lengthi100e4:name5:a.mkv12:piece lengthi100e6:pieces20:{new string('x',20)}e8:url-list3:olde");
+        var original=TorrentGuard.Local(raw);
+        var rebound=TorrentGuard.ManualSeed(raw,allowed);
+        var text=Encoding.ASCII.GetString(rebound);
+        Check(!text.Contains("old")&&text.Contains(tr)&&text.Contains(secondTr)&&TorrentGuard.Local(rebound).Hash==original.Hash,"cached metadata uses current discovery only");
+        Check(!Encoding.ASCII.GetString(TorrentGuard.ManualSeed(rebound,[])).Contains("announce"),"bare re-add cannot inherit trackers");
+        var restricted=Encoding.ASCII.GetBytes(Encoding.ASCII.GetString(raw).Replace("e8:url-list","7:privatei1ee8:url-list"));
+        var clean=TorrentGuard.ManualSeed(restricted,allowed);
+        Check(!Encoding.ASCII.GetString(clean).Contains("announce")&&TorrentGuard.Local(clean).Hash==TorrentGuard.Local(restricted).Hash,"private metadata cannot inherit public trackers");
+        Check(Desk.ManualTrackers("magnet:?xt=urn:btih:"+new string('A',32)+supplied,new string('0',40)).SequenceEqual([tr]),"base32 identity retained");
         var manual=new Job("2000000000-1","[风铃] 示例番剧",1,"原发布标题",new string('b',40),"folder",Origin:JobOrigin.ManualMagnet);
         var selected=new TorrentFile(1,"片名/示例番剧 - 24.mkv",100,1,1);
         var extra=new TorrentFile(2,"片名/示例番剧 - 12.5.mkv",125,1,1);
