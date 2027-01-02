@@ -13,6 +13,18 @@ partial class Desk {
         SynchronizationContext.SetSynchronizationContext(ui);
         try{
             d.P54PumpTask(CheckWindow(),"bounded window");
+            d.P54ResetDesk(qb);
+            var sample=new DirectSubscription{Id="854061004",Title="切换暂停",Baseline=5};
+            DirectStore.All[sample.Id]=sample;
+            var gate=new TaskCompletionSource<SearchResult>();
+            d.LookupEpisodes=(_,_,_)=>gate.Task;
+            var pending=d.DownloadDirectAvailable([sample.Id],false,skipRemoved:true);
+            P54Require(!pending.IsCompleted,"waiting for search");
+            d.pauseRevision+=2;
+            d.status.Text="已恢复";
+            gate.SetResult(new([],""));
+            d.P54PumpTask(pending,"pause and resume");
+            P54Require(d.status.Text=="已恢复"&&qb.AddAttempts.Count==0,"cancelled search cannot overwrite newer feedback");
             foreach(bool manual in new[]{false,true})
             foreach(int count in new[]{1,3,6,6,6,30}){
                 d.P54ResetDesk(qb);
@@ -20,6 +32,7 @@ partial class Desk {
                 var now=DateTime.UtcNow;
                 for(int i=0;i<count;i++)DirectStore.All[ids[i]]=new DirectSubscription{
                     Id=ids[i],Title="样本"+i,Baseline=5,FollowedUtc=now.AddMinutes(-i)};
+                var counter=new object();
                 int active=0,peak=0,calls=0;
                 long first=-1,fourth=-1,ready=-1,last=0,gap=0;
                 using var timer=new System.Windows.Forms.Timer{Interval=15};
@@ -31,9 +44,9 @@ partial class Desk {
                 d.LookupEpisodes=async (s,after,backfill)=>{
                     int i=Array.IndexOf(ids,s.Id);
                     if(i==3)fourth=clock.ElapsedMilliseconds;
-                    Interlocked.Increment(ref calls);peak=Math.Max(peak,Interlocked.Increment(ref active));
+                    lock(counter){calls++;peak=Math.Max(peak,++active);}
                     await Task.Delay(i is 0 or 3?300:25);
-                    Interlocked.Decrement(ref active);
+                    lock(counter)active--;
                     if(i!=3)return new([],i==1?"timeout":"");
                     ready=clock.ElapsedMilliseconds;
                     return new([P54Row("样本3 第06集 [1080p][简体]",P54Hash("061"),"动漫花园",6,300,350L<<20,40)],"");
