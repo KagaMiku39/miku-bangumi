@@ -597,8 +597,9 @@ partial class Desk{
     void UpdateSelection(){
         string hint=!home&&!library&&jobs.SelectedItems.Count==1?jobs.SelectedItems[0].ToolTipText:"";
         if(selectionHint!=hint){
-            if(status.Text==selectionHint||hint!=""&&!busy&&!working)status.Text=hint;
-            selectionHint=hint;
+            if(selectionHint!=""&&status.Text==selectionHint)status.Text="";
+            selectionHint=busy||working?"":hint;
+            if(selectionHint!="")status.Text=selectionHint;
         }
         if(!home&&!library){
             int count=jobs.SelectedIndices.Count;

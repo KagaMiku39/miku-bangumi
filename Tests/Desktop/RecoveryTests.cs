@@ -9,7 +9,7 @@ partial class Desk {
         using var d=new Desk(false,true);
         d.ShowInTaskbar=false;d.Opacity=0;d.Show();d.viewChecked=true;d.Switch(false);
         var row=d.jobs.Items[job.Hash]!;
-        DesktopTests.Check(d.Text.Contains("任务和偏好")&&row.SubItems[2].Text.Contains("未启动"),"backup and offline");
+        DesktopTests.Check(d.Text.Contains("从备份恢复任务和偏好")&&d.status.Text.Contains("下载文件需另行核对")&&row.SubItems[2].Text.Contains("未启动"),"backup and offline");
         void Shot(string name){
             d.ArrangeWindow();d.Render();Application.DoEvents();
             using var shot=new Bitmap(d.Width,d.Height);
@@ -24,7 +24,11 @@ partial class Desk {
         d.state.DownloadsPaused=false;d.pausePending=false;
         Phase("stoppedUP",1);Phase("checkingDL",0);Phase("stoppedDL",0);
         DesktopTests.Check(row.SubItems[2].Text.Contains("核对")&&row.ToolTipText.Contains("移回"),"zero after recheck");
-        row.Selected=true;Shot("stopped");
+        d.busy=true;d.status.Text="处理中";row.Selected=true;
+        DesktopTests.Check(d.status.Text=="处理中","keep busy feedback");
+        d.busy=false;d.UpdateSelection();
+        DesktopTests.Check(d.status.Text.Contains("可能重下"),"show delayed selection hint");
+        Shot("stopped");
         Phase("missingFiles",1);
         DesktopTests.Check(row.SubItems[2].Text.Contains("文件缺失 · 原 100%")&&d.status.Text.Contains("校验")&&!d.jobActions[1].Enabled,"missing overrides completion");
         d.filter=3;

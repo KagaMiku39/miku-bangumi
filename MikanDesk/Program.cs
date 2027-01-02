@@ -381,7 +381,7 @@ partial class Desk:Form{
                     streamLabel=snapshot.progress>=1?"文件缺失 · 原 100%":"文件缺失 · 核对路径";
                     guidance="缺失不计完成。请检查磁盘，移回原路径后校验，勿删除、覆盖或重下。";
                 }else if(Stopped(snapshot)&&snapshot.progress==0&&!PackHoldStore.Held.Contains(j.Hash)){
-                    streamLabel=(streamLabel==null?"暂停":"全部暂停")+" 0% · 核对文件";
+                    streamLabel=(Paused&&!pausePending&&!changingPause&&prefs.Resume.Contains(j.Hash)?"全部暂停":"暂停")+" 0% · 核对文件";
                     guidance="开始可能重下。若曾移动文件，请移回原路径后在下载器校验，勿覆盖。";
                 }
             }
