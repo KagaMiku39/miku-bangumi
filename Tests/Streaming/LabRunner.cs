@@ -11,7 +11,7 @@ using System.Text;
 // The "player" is a loopback HTTP reader paced at 2 MiB/s; this measures
 // first-frame wait, stalls, sustained throughput and integrity, not audio or
 // video decode and not a real PotPlayer/VLC window.
-static class LabRunner {
+static partial class LabRunner {
     const double PlayMiB = 2.0;
     const int PieceSize=256<<10;
 

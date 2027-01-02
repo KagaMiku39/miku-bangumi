@@ -17,6 +17,11 @@ static class StreamingTests {
             Pure();
             Targets();
             Labels();
+            await WatchCases.Run();
+            if(args.Length==2&&args[0]=="--watch-lab")await LabRunner.Watch(args[1]);
+            if(args.Length==2&&args[0]=="--relay")await RelayCases.Run(new Uri(args[1]));
+            if(args is ["--relay-players",var exe,var relay])await PlayerLab.Run(exe,new Uri(relay));
+            if(args.Length==2&&args[0]=="--players")await PlayerLab.Run(args[1]);
             await HttpCases.Run();
             await CoordinatorCases.Run();
             if(args.Length==2&&args[0]=="--lab")await LabRunner.Run(args[1]);

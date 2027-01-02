@@ -91,6 +91,15 @@ static class CoordinatorCases {
     static bool Loopback(string url)=>Uri.TryCreate(url,UriKind.Absolute,out var u)&&u.Scheme=="http"&&u.Host=="127.0.0.1"&&u.Port is >0 and <65536;
 
     internal static async Task Run(){
+        using(var sc=new Scenario(16)){
+            object lease=new();
+            var start=await sc.Coordinator.Begin(sc.Hash,sc.Folder,watchOwner:lease);
+            await sc.Coordinator.TickAsync(sc.Rows());
+            Check(start.Started&&sc.Coordinator.WatchSession(sc.Hash,lease) is {Playable:true}&&sc.Launches.Count==0,"embedded player owns verified stream");
+            Check(!(await sc.Coordinator.Begin(sc.Hash,sc.Folder)).Started,"no competing external playback");
+            Check(!await sc.Coordinator.Leave(sc.Hash,watchOwner:new object())&&sc.Coordinator.Has(sc.Hash),"stale exit keeps current playback");
+            Check(await sc.Coordinator.Leave(sc.Hash,watchOwner:lease)&&!sc.Qb.Seq&&!sc.Qb.First&&sc.Qb.Stops==0,"watch exit restores only its own flags");
+        }
         // ---- enter: flags read, toggled once, read back; waiting for data; auto-launch when ready.
         using(var sc=new Scenario()){
             File.WriteAllText(Path.Combine(sc.Folder,"video.chs.ass"),"[Script Info]\n");

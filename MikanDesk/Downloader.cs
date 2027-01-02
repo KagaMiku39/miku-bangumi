@@ -43,13 +43,14 @@ class Downloader {
     void RequireTransferPermission(){
         if(HoldTransfers())throw new InvalidOperationException("提示：严格暂停中，请在设置中核实网络。");
     }
-    async Task<HttpResponseMessage> SendMutation(string path,Func<HttpContent> body){
+    async Task<HttpResponseMessage> SendMutation(string path,Func<HttpContent> body,CancellationToken token=default){
         int observed=session;
         for(int attempt=1;;attempt++){
-            if(path is "torrents/add" or "torrents/start" or "transfer/resumeSession")RequireTransferPermission();
+            if(path is "torrents/addPeers" or "torrents/add" or "torrents/start" or "transfer/resumeSession")RequireTransferPermission();
             if(path=="torrents/add"&&BlockSubmissions())throw new OperationCanceledException("已全部暂停");
             using var content=body();
-            var resp=await api.PostAsync(path,content);
+            token.ThrowIfCancellationRequested();
+            var resp=await api.PostAsync(path,content,token);
             // qB rejects an expired session before applying the mutation. Refresh
             // once for 403 only; transport/5xx errors must never replay a mutation.
             if(resp.StatusCode==HttpStatusCode.Forbidden&&path!="auth/login"&&attempt==1){
@@ -61,8 +62,8 @@ class Downloader {
             return resp;
         }
     }
-    async Task<string> Post(string path,Dictionary<string,string> data){
-        using var resp=await SendMutation(path,()=>new FormUrlEncodedContent(data));
+    async Task<string> Post(string path,Dictionary<string,string> data,CancellationToken token=default){
+        using var resp=await SendMutation(path,()=>new FormUrlEncodedContent(data),token);
         return await resp.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
     }
     readonly SemaphoreSlim login=new(1,1);
@@ -176,6 +177,28 @@ class Downloader {
         throw new InvalidDataException("下载器会话状态未确认");
     }
     public Task Stop(string hash)=>PauseSet([hash],true);
+    // A missing private flag (including missing metadata) is not consent to
+    // connect. Never enable sharing by changing qB proxy or network settings.
+    internal async Task<ushort> WatchPort(string hash){
+        RequireTransferPermission();
+        var properties=await Read<JsonElement>("torrents/properties?hash="+Hashes([hash]));
+        if(!properties.TryGetProperty("private",out var flag)||flag.ValueKind!=JsonValueKind.False)return 0;
+        var prefs=await Read<JsonElement>("app/preferences");
+        if(!prefs.TryGetProperty("proxy_type",out var proxy)||proxy.GetString()!="None")return 0;
+        RequireTransferPermission();
+        return prefs.TryGetProperty("listen_port",out var port)&&port.TryGetUInt16(out ushort value)?value:(ushort)0;
+    }
+    internal async Task<bool> AddWatchPeer(string hash,IPEndPoint endpoint,CancellationToken token=default){
+        token.ThrowIfCancellationRequested();
+        if(endpoint.Port==0||endpoint.Address.Equals(IPAddress.Any)||endpoint.Address.Equals(IPAddress.IPv6Any))
+            throw new ArgumentException("无效的对端地址");
+        if(await WatchPort(hash)==0)return false;
+        string result=await Post("torrents/addPeers",new(){["hashes"]=Hashes([hash]),["peers"]=endpoint.ToString()},token);
+        using var json=JsonDocument.Parse(result);
+        return json.RootElement.TryGetProperty(hash.ToLowerInvariant(),out var row)&&
+            row.TryGetProperty("added",out var added)&&added.TryGetInt32(out int count)&&count==1;
+    }
+
     internal Task StepPriority(string hash,bool up)=>Post(up?"torrents/increasePrio":"torrents/decreasePrio",new(){["hashes"]=Hashes([hash])});
     public Task Prioritize(string hash)=>Post("torrents/topPrio",new(){["hashes"]=Hashes([hash])});
     public Task Start(string hash)=>PauseSet([hash],false);

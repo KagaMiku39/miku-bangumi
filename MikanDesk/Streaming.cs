@@ -487,6 +487,7 @@ sealed class StreamSession : IDisposable {
     volatile string folder;
     internal string? Url;
     internal bool Launched,FlagsRestored;
+    internal object? WatchOwner;
     internal Process? Player;
     internal StreamPolicy? Policy;
     readonly Func<CancellationToken,Task<StreamBacking?>> refresh;
@@ -759,11 +760,12 @@ sealed class StreamCoordinator : IDisposable {
     internal string? UrlForTest(string hash)=>sessions.TryGetValue(hash,out var s)?s.Url:null;
     internal StreamSession? SessionForTest(string hash)=>sessions.GetValueOrDefault(hash);
 
-    internal async Task<StreamStart> Begin(string hash,string folder,bool existingOnly=false){
+    internal async Task<StreamStart> Begin(string hash,string folder,bool existingOnly=false,object? watchOwner=null){
         hash=hash.ToLowerInvariant();
         await gate.WaitAsync();
         try{
             if(sessions.TryGetValue(hash,out var existing)){
+                if(existing.WatchOwner!=watchOwner)return new(false,"该集正在播放，请先结束原播放。");
                 var ready=await existing.EvaluateAsync(CancellationToken.None);
                 if(!ready.Supported){await EndCoreAsync(existing,ready.Reason);return new StreamStart(false,ready.Reason);}
                 await TryLaunchAsync(existing);
@@ -818,6 +820,7 @@ sealed class StreamCoordinator : IDisposable {
             try{
                 session=new StreamSession(target,root,folder,RefreshFor(hash));
                 session.Policy=policy;
+                session.WatchOwner=watchOwner;
                 server??=new StreamServer(h=>sessions.GetValueOrDefault(h));
                 session.Url=server.UrlFor(target);
                 sessions[hash]=session;
@@ -904,7 +907,7 @@ sealed class StreamCoordinator : IDisposable {
     }
 
     async Task TryLaunchAsync(StreamSession s){
-        if(s.Launched||s.Closed||!s.Playable)return;
+        if(s.Launched||s.Closed||!s.Playable||s.WatchOwner!=null)return;
         string[] subs;
         try{subs=StreamFiles.Subtitles(Root,s.Folder,s.Target.Name);}catch{subs=[];}
         try{
@@ -926,10 +929,13 @@ sealed class StreamCoordinator : IDisposable {
         note(message);
         Ended?.Invoke(s.Hash,message);
     }
-    internal async Task<bool> Leave(string hash,string? message=null){
+    internal StreamSession? WatchSession(string hash,object owner)=>
+        sessions.TryGetValue(hash,out var s)&&s.WatchOwner==owner&&!s.Closed?s:null;
+    internal async Task<bool> Leave(string hash,string? message=null,object? watchOwner=null){
         hash=hash.ToLowerInvariant();
         await gate.WaitAsync();
         try{
+            if(watchOwner!=null&&WatchSession(hash,watchOwner)==null)return false;
             if(!sessions.TryRemove(hash,out var s))return false;
             s.Close();
             bool needed=s.Policy is{SeqChanged:true} or{FirstChanged:true};
