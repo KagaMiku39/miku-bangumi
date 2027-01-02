@@ -16,16 +16,20 @@ partial class Desk {
                 if(!search.Enabled&&Environment.TickCount64<end)return;
                 if(phase==0){
                     phase++;
+                    DesktopTests.Check(!f.Controls.OfType<QueueList>().Any(c=>c.Visible),"empty input shows guidance without blank table");
                     input.Text=new string('a',111);search.PerformClick();
-                    DesktopTests.Check(requests==0&&f.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.Contains("110")),"long query reports length without network");
+                    DesktopTests.Check(requests==0&&f.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.Contains("110")&&c.Text.Contains("111")&&c.Top>=input.Parent!.Bottom&&c.Top-input.Parent.Bottom<f.LogicalToDeviceUnits(12)),"long query reports length without network");
+                    using var validation=new Bitmap(f.Width,f.Height);
+                    f.DrawToBitmap(validation,f.ClientRectangle);
+                    validation.Save(dark?"validation-dark.png":"validation-light.png",System.Drawing.Imaging.ImageFormat.Png);
                     input.Text="OVA";search.PerformClick();return;
                 }
-                var retry=f.Controls.OfType<SoftButton>().SingleOrDefault(b=>b.Visible&&b.Text=="重试");
+                var retry=f.Controls.OfType<SoftButton>().SingleOrDefault(b=>b.Visible&&b.Text=="重试搜索");
                 string expected=phase switch{1=>"超时",2=>"解析",3=>"连接",4=>"未找到",_=>"个合集"};
                 var message=f.Controls.OfType<Label>().FirstOrDefault(c=>c.Visible&&c.Text.Contains(expected));
                 DesktopTests.Check(message!=null&&input.Text=="OVA"&&requests==phase&&search.Enabled,"text query retains input and reports "+expected);
                 if(phase<5){
-                    DesktopTests.Check(retry!=null&&message!.Bottom<retry.Top&&retry.Bottom<f.LogicalToDeviceUnits(350),"inline retry in results");
+                    DesktopTests.Check(retry!=null&&retry.ForeColor==Color.White&&search.ForeColor==ink&&message!.Bottom<retry.Top&&retry.Bottom<f.LogicalToDeviceUnits(350),"inline retry in results");
                     if(phase==1){
                         using var shot=new Bitmap(f.Width,f.Height);
                         f.DrawToBitmap(shot,f.ClientRectangle);
@@ -58,8 +62,8 @@ partial class Desk {
                 var picker=Application.OpenForms.Cast<Form>().Single(x=>x.Text=="选集下载");
                 var banner=picker.Controls.OfType<Label>().Single(c=>c.Text.Contains(dark?"部分来源超时":"蜜柑计划"));
                 var panel=picker.Controls.OfType<FlowLayoutPanel>().Single();
-                DesktopTests.Check(banner.Visible&&banner.Bottom<=panel.Top,"partial search shows warning above usable results");
-                var retry=picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重试");
+                DesktopTests.Check(banner.Visible&&banner.Text.Contains("已保留 1 集")&&banner.Bottom<=panel.Top,"partial search shows warning above usable results");
+                var retry=picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重新检索");
                 DesktopTests.Check(retry.Enabled,"partial search can retry");
                 panel.Controls.OfType<SoftButton>().First().PerformClick();
                 DesktopTests.Check(!retry.Enabled&&banner.Text.Contains("取消勾选"),"retry cannot discard a pending selection");
@@ -86,9 +90,9 @@ partial class Desk {
             DesktopTests.Check(panel.Controls.OfType<SoftButton>().Any(b=>b.Text=="第 3 集"),"retry preserves old row");
             string expected=dialogs switch{1=>"超时",2=>"解析",3=>"连接",4=>"暂不可用",_=>""};
             if(expected.Length>0)DesktopTests.Check(picker.Controls.OfType<Label>().Any(l=>l.Visible&&l.Text.Contains(expected)),"retry distinguishes "+expected);
-            if(++dialogs<=5)picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重试").PerformClick();
+            if(++dialogs<=5)picker.Controls.OfType<SoftButton>().Single(b=>b.Text=="重新检索").PerformClick();
             else{
-                DesktopTests.Check(panel.Controls.Count==2&&!picker.Controls.OfType<SoftButton>().Any(b=>b.Text=="重试"),"successful retry merges and clears warning");
+                DesktopTests.Check(panel.Controls.Count==2&&!picker.Controls.OfType<SoftButton>().Any(b=>b.Text=="重新检索"),"successful retry merges and clears warning");
                 picker.Close();
             }
         };

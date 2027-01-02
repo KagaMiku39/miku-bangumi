@@ -81,7 +81,13 @@ partial class Desk {
         reason.TextAlign=hint.TextAlign=ContentAlignment.MiddleCenter;
         reason.Visible=hint.Visible=false;
         SoftButton retry=null!;
-        var note=Say(f,"读取磁链后可选择剧集和保存目录",24,304,688,36);
+        var guide=Say(f,"输入番名搜索 1080p 合集，或粘贴磁链解析文件列表",24,154,688,40,true);
+        guide.TextAlign=ContentAlignment.MiddleCenter;
+        list.Visible=false;
+        var validation=Say(f,"",120,60,592,36);
+        validation.Visible=false;
+        validation.ForeColor=Night?Color.Salmon:DangerB;
+        var note=Say(f,"也可以打开本地种子，选择剧集和保存目录",24,304,688,36);
         var normalFont=note.Font;
         var detail=Say(f,"",24,354,688,44);
         detail.Visible=false;
@@ -90,9 +96,16 @@ partial class Desk {
         bool invalidFolder=false;
         void Invalid(CollectionField field,string message,bool retry=false){
             if(field==targetField&&!retry){invalidFolder=true;next.Enabled=false;}
+            if(field==queryField&&list.Items.Count==0){
+                ClearIssue();
+                list.Visible=false;
+                validation.Text=message;validation.Visible=true;
+                note.Text="";field.Error();return;
+            }
             note.Text=message;note.ForeColor=Night?Color.Salmon:DangerB;field.Error();
         }
         void ResetNotice(){
+            if(validation.Visible){validation.Visible=false;queryField.ClearError();}
             if(note.ForeColor==muted)return;
             queryField.ClearError();targetField.ClearError();
             note.ForeColor=muted;note.Text="";
@@ -169,17 +182,21 @@ partial class Desk {
             next.Text="查看选集";next.Enabled=list.SelectedItems.Count>0;cancel.Text="取消";
             note.Text=$"{list.Items.Count} 个合集   ·   1080p   ·   按做种数排序";
         });
-        retry=Command(f,"重试",308,207,120,()=>_=Search(null));
+        retry=Command(f,"重试搜索",298,207,140,()=>_=Search(null),true);
         retry.TabIndex=3;retry.Visible=false;
         void ShowIssue(string title,string advice){
             list.Visible=false;
             note.Text="";
+            searchButton.BackColor=soft;searchButton.ForeColor=ink;
+            reason.ForeColor=Night?Color.Salmon:DangerB;
             reason.Text=title;hint.Text=advice;
             reason.Visible=hint.Visible=retry.Visible=true;
             retry.Focus();
         }
         void ClearIssue(){
+            guide.Visible=false;
             if(!retry.Visible)return;
+            searchButton.BackColor=aqua;searchButton.ForeColor=Color.White;
             reason.Visible=hint.Visible=retry.Visible=false;
             list.Visible=true;
         }
@@ -195,10 +212,12 @@ partial class Desk {
         input.TextChanged+=(_,_)=>{
             ClearIssue();
             list.Items.Clear();
+            guide.Visible=true;
             next.Enabled=false;
             note.Text="";
             searchButton.Text=input.Text.TrimStart().StartsWith("magnet:",StringComparison.OrdinalIgnoreCase)?"解析":"搜索";
             if(files.Visible){Preview(false);next.Enabled=false;next.Text="查看选集";seed=null;note.Text="请重新解析";}
+            list.Visible=false;
         };
         bool CanSubmit()=>!duplicate&&!invalidFolder&&files.CheckedItems.Count>0&&
             (allowExisting.Checked||!files.CheckedItems.Cast<ListViewItem>().Any(item=>item.Tag is CollectionFile{Status:"已有"}));
@@ -255,7 +274,7 @@ partial class Desk {
                     if(seed==null)return;
                 }else if(row==null&&file==null){
                     list.Items.Clear();
-                    if(query.Length>110){Invalid(queryField,"番名请控制在 110 个字符以内");return;}
+                    if(query.Length>110){Invalid(queryField,$"番名过长，已输入 {query.Length} 个字符，最多 110 个");return;}
                     var url=NyaaUrl(query);
                     var rss=await feed(url,timeout.Token);
                     Collection[] rows;
@@ -307,11 +326,12 @@ partial class Desk {
                 };
             }finally{
                 if(!token.IsCancellationRequested){input.Enabled=external.Enabled=list.Enabled=local.Enabled=searchButton.Enabled=true;next.Enabled=files.Visible?CanSubmit():list.SelectedItems.Count>0;
-                    if(note.ForeColor!=muted)input.Focus();
+                    if(validation.Visible||note.ForeColor!=muted)input.Focus();
                 }
             }
         }
         f.FormClosing+=(_,_)=>stop.Cancel();
+        foreach(var button in f.Controls.OfType<SoftButton>())button.Outlined=true;
         ScaleDialog(f);
         if(initialFile!=null)f.Shown+=(_,_)=>_=Search(null,initialFile);
         if(f.ShowDialog(this)!=DialogResult.OK||seed==null||BlockedByPause())return;

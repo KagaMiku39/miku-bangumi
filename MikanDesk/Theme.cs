@@ -386,7 +386,7 @@ partial class Desk {
         jobs.BackColor=paper;jobs.ForeColor=ink;jobs.SmallImageList=heights;
         jobs.DrawColumnHeader+=(_,e)=>{
             using var bg=new SolidBrush(soft);e.Graphics.FillRectangle(bg,e.Bounds);
-            DrawLabel(e.Graphics,e.Header!.Text,e.Bounds,small,muted);
+            DrawLabel(e.Graphics,e.Header!.Text,e.Bounds,small,ink);
         };
         jobs.DrawSubItem+=(_,e)=>{
             if(e.Item==null||e.SubItem==null)return;
@@ -401,8 +401,22 @@ partial class Desk {
                 e.Graphics.FillRectangle(light,track);track.Width=Math.Max(1,(int)(track.Width*info.progress));e.Graphics.FillRectangle(bar,track);
                 rc.Height-=LogicalToDeviceUnits(5);
             }
+            if(e.ColumnIndex==0&&e.Item.Selected){
+                using var marker=new SolidBrush(accent);
+                e.Graphics.FillRectangle(marker,rc.Left,rc.Top,LogicalToDeviceUnits(3),rc.Height);
+            }
+            var text=e.SubItem.Text;
+            if(e.ColumnIndex==2&&rc.Width>=LogicalToDeviceUnits(200)&&
+                (text.EndsWith("iB/s",StringComparison.Ordinal)||text.EndsWith("等待数据",StringComparison.Ordinal))&&
+                text.LastIndexOf(" · ",StringComparison.Ordinal) is int split&&split>0){
+                int width=LogicalToDeviceUnits(98);
+                var speed=new Rectangle(rc.Right-width,rc.Top,width,rc.Height);
+                DrawLabel(e.Graphics,text[(split+3)..],speed,small,ink);
+                rc.Width-=width;
+                text=text[..split];
+            }
             var fg=e.ColumnIndex==3?muted:e.ColumnIndex==2 && e.SubItem.Text=="已完成"?accent:e.Item.ForeColor;
-            DrawLabel(e.Graphics,e.SubItem.Text,rc,e.ColumnIndex is 2 or 3?small:Font,fg);
+            DrawLabel(e.Graphics,text,rc,e.ColumnIndex is 2 or 3?small:Font,fg);
         };
     }
     void DrawLabel(Graphics g,string label,Rectangle r,Font f,Color fg){

@@ -55,12 +55,14 @@ static class Glass {
     }
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h,int attr,ref int val,int bytes);
     [DllImport("uxtheme.dll",CharSet=CharSet.Unicode)]
-    static extern int SetWindowTheme(IntPtr hwnd,string style,string? id);
+    static extern int SetWindowTheme(IntPtr hwnd,string? style,string? id);
     public static void ScrollColors(Control parent){
         if(SystemInformation.HighContrast)return;
         foreach(Control child in parent.Controls){
             if(child is ShelfPanel or CalendarGrid or ListView or ListBox){
-                if(child.IsHandleCreated)SetWindowTheme(child.Handle,Desk.Night?"DarkMode_Explorer":"Explorer",null);
+                // Explorer paints its own column dividers below the last owner-drawn row.
+                string? style=child is QueueList?(Desk.Night?"DarkMode_CFD":null):(Desk.Night?"DarkMode_Explorer":"Explorer");
+                if(child.IsHandleCreated)SetWindowTheme(child.Handle,style,null);
             }else if(child.HasChildren)ScrollColors(child);
         }
     }
@@ -94,7 +96,7 @@ sealed class SoftButton:Control,IButtonControl {
     internal string? EpisodeStatus;
     internal bool ShowingDetails;
     bool hot,pressed;
-    internal bool Navigation,Quiet,Danger;
+    internal bool Navigation,Quiet,Danger,Outlined;
     internal bool? PrimaryAction,SelectedTab;
     int Season=-1;
     string months="";
@@ -160,6 +162,7 @@ sealed class SoftButton:Control,IButtonControl {
             hot?Glass.Mix(BackColor,Desk.Night||BackColor.GetBrightness()<.5f?Color.White:Color.FromArgb(81,199,180),.12f):BackColor;
         var fg=Enabled?ForeColor:Glass.DisabledInk;
         Color border=Glass.Mix(bg,Desk.Night?Color.White:Color.FromArgb(118,146,154),Desk.Night?.065f:.18f);
+        if(Enabled&&Outlined&&BackColor==Desk.soft)border=Color.FromArgb(125,Desk.muted);
         if(Focused&&ShowFocusCues)border=Color.FromArgb(230,Desk.accent);
         // The one filled surface carries the 初音绿 → 天蓝 gradient. Its ink is
         // a deep teal rather than white, which is what keeps the button from
@@ -233,7 +236,7 @@ sealed class SoftButton:Control,IButtonControl {
         if(Symbol!=""){
             int w=TextRenderer.MeasureText(g,Text,Font,Size.Empty,flags).Width;
             if(Text.Length==0||w+U(26)<Width){
-                Glass.Glyph(g,Symbol,Text.Length==0?Width/2:(Width-w-U(7))/2,Height/2,U(15),!Enabled||primary||fg==Color.White||Navigation?fg:Symbol=="\uE8F8"?ForeColor:Desk.accent);
+                Glass.Glyph(g,Symbol,Text.Length==0?Width/2:(Width-w-U(7))/2,Height/2,U(15),!Enabled||primary||fg==Color.White||Navigation?fg:Symbol is "\uE8F8" or "\uE769"?ForeColor:Desk.accent);
                 rc.X+=U(21);rc.Width-=U(21);
             }
         }

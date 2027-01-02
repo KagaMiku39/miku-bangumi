@@ -270,8 +270,9 @@ partial class Desk {
         SoftButton? refresh=null;
         Label? warning=null;
         if(incomplete){
-            warning=Say(f,PartialHint(error),24,50,370,36);
-            refresh=Command(f,"重试",402,50,114,()=>f.DialogResult=DialogResult.Retry);
+            warning=Say(f,"",24,50,370,36);
+            warning.ForeColor=Night?Color.Salmon:DangerB;
+            refresh=Command(f,"重新检索",402,50,114,()=>f.DialogResult=DialogResult.Retry);
         }
         var panel=Put(f,new FlowLayoutPanel{AutoScroll=true,WrapContents=true,BackColor=paper},20,incomplete?96:64,504,incomplete?232:264);
         var buttons=new Dictionary<DirectRelease,SoftButton>();
@@ -296,7 +297,7 @@ partial class Desk {
             submit.Enabled=selected.Count>0;
             if(refresh!=null&&warning!=null){
                 refresh.Enabled=selected.Count==0;
-                warning.Text=PartialHint(error,selected.Count>0);
+                warning.Text=PartialHint(error,episodes.Count,selected.Count>0);
             }
         }
         panel.SuspendLayout();
@@ -315,6 +316,7 @@ partial class Desk {
             buttons.Add(release,b);
         }
         panel.ResumeLayout();
+        foreach(var button in f.Controls.OfType<SoftButton>())button.Outlined=true;
         RefreshSelection();ScaleDialog(f);
         if(testing)f.Opacity=0;
         var outcome=f.ShowDialog(this);

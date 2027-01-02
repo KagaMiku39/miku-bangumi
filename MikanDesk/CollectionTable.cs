@@ -62,7 +62,7 @@ partial class Desk {
         }
         table.DrawColumnHeader+=(_,e)=>{
             using var fill=new SolidBrush(soft);e.Graphics.FillRectangle(fill,e.Bounds);
-            TextCell(e.Graphics,e.Header!.Text,e.Bounds,e.ColumnIndex,muted);
+            TextCell(e.Graphics,e.Header!.Text,e.Bounds,e.ColumnIndex,ink);
         };
         table.DrawSubItem+=(_,e)=>{
             if(e.Item==null||e.SubItem==null)return;
