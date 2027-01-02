@@ -37,7 +37,6 @@ partial class Desk {
         close.Click+=(_,_)=>f.Close();
         int y=0,rowWidth=list.Width-26;
         bool narrow=width<536;
-        if(narrow)list.AutoScrollMargin=new Size(0,30);
         string group="";
         foreach(var site in SourceSites){
             if(group!=site.Group){
@@ -52,6 +51,8 @@ partial class Desk {
             b.FlatAppearance.BorderColor=hc?SystemColors.ControlText:accent;
             b.Enter+=(_,_)=>{
                 b.FlatAppearance.BorderSize=2;
+                // AutoScrollMargin is in device pixels. Include the description below the button.
+                if(narrow)list.AutoScrollMargin=new Size(0,list.LogicalToDeviceUnits(32));
                 list.ScrollControlIntoView(b);
             };
             b.Leave+=(_,_)=>b.FlatAppearance.BorderSize=hc?1:0;

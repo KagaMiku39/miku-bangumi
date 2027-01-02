@@ -28,7 +28,8 @@ partial class Desk {
                 !controls.Any(a=>controls.Any(b=>a!=b&&a.Bounds.IntersectsWith(b.Bounds)))&&
                 f.Controls.Cast<Control>().All(c=>c==list||!c.Bounds.IntersectsWith(list.Bounds)),"source layout fits viewport");
             foreach(var (b,s) in sites.Zip(SourceSites)){
-                DesktopTests.Check(b.Focused&&list.ClientRectangle.Contains(b.Bounds)&&b.AccessibilityObject.Name==s.Name&&
+                var description=controls.OfType<Label>().Single(l=>l.Text==s.Use);
+                DesktopTests.Check(list.ClientRectangle.Contains(description.Bounds)&&b.Focused&&list.ClientRectangle.Contains(b.Bounds)&&b.AccessibilityObject.Name==s.Name&&
                     b.AccessibleDescription!.Contains(s.Link)&&b.AccessibleDescription.Contains(s.Use),"keyboard and accessible source "+s.Name);
                 f.SelectNextControl(b,true,true,true,true);
             }
