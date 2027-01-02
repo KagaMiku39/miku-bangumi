@@ -1370,4 +1370,5 @@ Windows .NET 10 隔离目录，任务树 .dsh/dll3.log（dotnet 直接运行 Des
 
 - DSH、Codex、MiniMax 在本机下一次开发任务中，各自实际调用 `gh` 完成自身流程需要的操作（至少 `gh pr list`/`gh pr view`，以及该任务需要的 PR 创建/编辑/合并查询等）；如调用失败，各 Agent 自行诊断 PATH、登录状态、凭据或本机 shim 并修复；不得只凭“文件存在/上次能用”宣称通过；不能读取/打印/提交 token。
 - 记录实际命令、结果与失败修复；不改变仓库权限、账号、云端配置或凭据策略；不同设备不共享令牌，按各自本机环境安装/登录。本项不阻塞产品开发的代码/PR 工作，但失败需在任务记录/PR 中说明并修复。
-- 当 DSH、Codex、MiniMax 都能在本机正常使用 `gh`（用户要求的全部流程）后，由最后确认的 Agent 从 `.team/requirements.md` 与队列中删除本项并在 PR/提交说明记录三位 Agent 的验证摘要；用户确认后清除，不长期占用队列。若仅当前 DSH 可用，保持本项并交接给下一 Agent，不提前删除。
+- 2027-01-02 用户明确暂挂，保留台账，不阻塞 REQ-028 及后续产品开发。pc-b Codex 实测 gh 2.108.0，`gh pr list --state open` 仅见暂挂草稿 #125，`gh pr view 164 --json state,mergeCommit` 确认已合并。历史查询中 gh.cmd 误解析正则竖线，改用 PowerShell 筛选成功。详见本机 `.dsh/req091-codex.md` 及排期 PR。
+- DSH、MiniMax 下次各自开发时按上文实测并补证，审查调用不代替开发验证。三方全部通过后，由最后确认的 Agent 清除台账和暂停项，在 PR/提交说明保留三方验证摘要，无需再次向用户确认。
