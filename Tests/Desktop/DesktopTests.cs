@@ -104,7 +104,7 @@ static partial class DesktopTests {
 
     [STAThread]
     static void Main(string[] args){
-        if(args is ["--collection-ui","96dpi"] or ["--history","96dpi"] or ["--archive","96dpi"] or ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
+        if(args is ["--recovery","96dpi"] or ["--collection-ui","96dpi"] or ["--history","96dpi"] or ["--archive","96dpi"] or ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
             Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -284,6 +284,11 @@ static partial class DesktopTests {
             using var libraryDesk=new Desk(new Downloader(libraryHttp,()=>true,()=>throw new InvalidOperationException(),()=>"",_=>Task.CompletedTask));
             libraryDesk.ExerciseLibraryBatchManage();
             Console.WriteLine($"Library tests passed {passed}");
+            return;
+        }
+        if(args is ["--recovery",_]){
+            Desk.CheckRecovery();
+            Console.WriteLine($"Recovery passed {passed}");
             return;
         }
         if(args is ["--pause-check"]){
