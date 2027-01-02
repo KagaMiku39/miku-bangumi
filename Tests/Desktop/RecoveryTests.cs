@@ -26,7 +26,7 @@ partial class Desk {
         DesktopTests.Check(row.SubItems[2].Text.Contains("核对")&&row.ToolTipText.Contains("移回"),"zero after recheck");
         row.Selected=true;Shot("stopped");
         Phase("missingFiles",1);
-        DesktopTests.Check(row.SubItems[2].Text.Contains("缺失")&&d.status.Text.Contains("校验")&&!d.jobActions[1].Enabled,"missing overrides completion");
+        DesktopTests.Check(row.SubItems[2].Text.Contains("文件缺失 · 原 100%")&&d.status.Text.Contains("校验")&&!d.jobActions[1].Enabled,"missing overrides completion");
         d.filter=3;
         DesktopTests.Check(!d.Match(job)&&d.summary.Text.Contains("完成 0"),"missing is not completed");
         d.filter=0;
