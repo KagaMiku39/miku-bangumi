@@ -89,6 +89,9 @@ partial class Desk {
         prefs.MikanEnabled=false;
         ShowInTaskbar=false;Opacity=0;Show();CalendarView();Application.DoEvents();
         var label=calendarPanel.Controls.OfType<Label>().Single(l=>l.Name=="calendarSourceNotice");
+        var retry=calendarPanel.Controls.OfType<SoftButton>().Single(b=>b.Text=="重试");
+        Check(CalendarGrid.ScheduleText("P1=12话 21:00")=="第1部分 · 12话 21:00"&&
+            CalendarGrid.ScheduleText("SP1=12话 P2=12话")=="SP1=12话 第2部分 · 12话","part count presentation");
         var context=new WindowsFormsSynchronizationContext();
         void LoadSeason(int month){
             var previous=SynchronizationContext.Current;
@@ -100,6 +103,25 @@ partial class Desk {
         }
         foreach(bool dark in new[]{false,true}){
             SetTheme(dark);ClientSize=LogicalToDeviceUnits(new Size(930,548));Application.DoEvents();
+            string original=Directory.GetCurrentDirectory();
+            try{
+                Directory.SetCurrentDirectory(Directory.CreateDirectory("blocked-"+dark).FullName);
+                File.WriteAllText("calendar","fixture");
+                LoadSeason(10);
+            }finally{Directory.SetCurrentDirectory(original);}
+            Check(retry.Visible&&label.Text==YucFeed.FailedNotice&&label.Right<=retry.Left&&
+                retry.Bottom<=calendarGrid.Top&&calendarGrid.Items.Count==0,"failure offers adjacent retry");
+            Shot("failure");
+            calendarQuery.Text="no-match";
+            var prior=SynchronizationContext.Current;
+            try{SynchronizationContext.SetSynchronizationContext(null);retry.PerformClick();}
+            finally{SynchronizationContext.SetSynchronizationContext(prior);}
+            Check(!retry.Visible&&label.Text.Contains("正在读取"),"retry enters loading state");
+            var wait=System.Diagnostics.Stopwatch.StartNew();
+            while(label.Visible&&wait.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(5);}
+            Check(!label.Visible&&calendarGrid.EmptyHint.Contains("筛选")&&calendarQuery.Text=="no-match","retry preserves filter");
+            calendarQuery.Clear();
+            Check(calendarGrid.Items.Count>0&&calendarGrid.EmptyHint=="","retry recovers requested season");
             LoadSeason(7);
             Check(label.Visible&&label.Text.Contains("可能不完整")&&label.Bottom<=calendarGrid.Top&&
                 label.Top>days.Values.Max(b=>b.Bottom)&&label.PreferredWidth<=label.Width&&calendarGrid.Items.Count>0,"fallback visible at minimum width");
@@ -120,6 +142,14 @@ partial class Desk {
                 var actions=calendarPanel.Controls.OfType<SoftButton>().Where(b=>b.Text is "搜索历季" or "今日与近期特别篇").ToArray();
                 Check(actions.Length==2&&actions.All(b=>b.Visible&&b.Top>=calendarGrid.Bottom&&
                     TextRenderer.MeasureText(b.Text,b.Font).Width<b.Width),"history actions outside scrolling grid "+kind);
+                if(kind=="yuc"){
+                    calendarGrid.AutoScrollPosition=Point.Empty;
+                    Application.DoEvents();
+                    Check(calendarGrid.AutoScrollPosition.Y==0&&calendarGrid.Top>days.Values.Max(b=>b.Bottom),"first row starts below filters");
+                    using var top=new Bitmap(Width,Height);
+                    DrawToBitmap(top,new Rectangle(Point.Empty,Size));
+                    top.Save($"top-{dark}.png",System.Drawing.Imaging.ImageFormat.Png);
+                }
                 calendarGrid.AutoScrollPosition=new Point(0,calendarGrid.AutoScrollMinSize.Height);
                 Application.DoEvents();
                 Check(calendarGrid.AutoScrollMinSize.Height+calendarGrid.AutoScrollPosition.Y<=calendarGrid.ClientSize.Height,

@@ -55,12 +55,22 @@ static class Host {
         }
         return path;
     }
+    internal static bool ConfirmService(string folder){
+        var enable=new TaskDialogButton("启用下载服务");
+        var decline=new TaskDialogButton("暂不启用");
+        var page=new TaskDialogPage{
+            Caption="欢迎使用米库追番",Heading="要启用本机下载服务吗？",
+            Text="视频保存位置\n"+folder+"\n\n下载时也会向他人上传已下载的部分。\n下载完成后停止上传（做种）。\n请只下载和分享已获授权的内容。\n\n暂不启用将退出米库追番，下次启动时会再次询问。",
+            Buttons={enable,decline},DefaultButton=decline,AllowCancel=true
+        };
+        return TaskDialog.ShowDialog(page)==enable;
+    }
     public static bool FirstRun(Func<bool> running){
         Configure();
         string path=PortableIni();
         if(File.Exists(path)&&File.Exists("qb.key")){BackgroundEngine(running);return true;}
         if(File.Exists(path)||File.Exists("qb.key")||!File.Exists(@"qb\qbittorrent.exe"))throw new FileNotFoundException();
-        if(MessageBox.Show("米库追番将保存视频到\n"+Root+"\n\n下载时也会向其他节点上传数据，完成后停止做种。请只订阅有权下载与分享的内容。是否启用本机下载服务？","欢迎使用米库追番",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK)return false;
+        if(!ConfirmService(Root))return false;
         if(running())throw new IOException();
         InitializeEngine();
         return true;
