@@ -1372,6 +1372,13 @@ Windows .NET 10 隔离目录，任务树 .dsh/dll3.log（dotnet 直接运行 Des
 - 开源/设计依据：Prowlarr 以协议/分类管理索引器（Torrent/Usenet；Newznab 5070 TV/Anime）并支持按类别搜索；Jellyfin 插件按 Authentication/Channels/General/Live TV/Metadata 等用途分目录；Stremio Addon SDK 将 catalogs、metadata、streams、subtitles 作为独立能力；AutoBangumi 将搜索源独立管理。设计原则：卡片分类（先验证用户是否按“资料/种子/综合/其他”分，当前未做用户测试）、信息气味（用途副标）、渐进披露（其他折叠）、批量操作（不做批量）；NN/g 与 WCAG 2.1.1 为行业/规范依据，不等同实验证明。JustWatch/Trakt/Letterboxd 本次未直接核实，不写成已证事实。
 - 验收：逐项核对 16 个链接/名称/用途与分组，无重复/漏项；固定 HTTPS；点击只开浏览器；长说明/最小窗/高 DPI/明暗/键盘/读屏；异常打不开浏览器提示；不改变任何自动检索、追番、下载、扩展或隐私行为；M4/DSH 记录齐全。
 
+**2027-01-02 · pc-b Codex · [PR #170](https://github.com/KagaMiku39/miku-bangumi/pull/170)**
+
+- 保留原 14 站，新增[長門番堂](https://yuc.wiki/)与 [Bangumi](https://bgm.tv/)，资料 2、种子动画 9 / 字幕 2、综合 2、其他 1。用户补充天使动漫以资讯讨论为主，标社区及注册可看百度网盘分享，只开固定首页。README 区分直连检索。无下载或登录改动。
+- 参考 [Stremio manifest](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/manifest.md) 按用途拆分，[WinForms ScrollableControl](https://github.com/dotnet/winforms/blob/main/src/System.Windows.Forms/System/Windows/Forms/Scrolling/ScrollableControl.cs) 聚焦滚动及 [.NET 4.8 DPI 回归 525684](https://github.com/microsoft/dotnet/blob/main/releases/net48/dotnet48-changes.md) 的窄窗重排边界。复用原生控件，未引入依赖。
+- Windows .NET 10，代码 2644df8。Release 主程序通过（既有 Glass.cs CS0649），DesktopTests 2130 通过。默认及过短临时路径触发既有 junction / 长文件名边界，换 21 字符独立 TEMP 后通过。96/168 DPI 实窗，模拟 768×720 工作区按 96/120/144/192 DPI 计算尺寸，验证 16 个固定地址、焦点、无障碍属性、无重叠、Enter 模拟失败重试及关闭，另测 Esc。未切换系统高对比或实听读屏，未逐站实网下载或部署。
+- MiniMax-M4 high MPlan/GoPlan 设计 0 图，采纳单列、窄窗换行和重试焦点。初审 4 图，用户补充后最终同版 4 图无阻塞，保留可滚动窄窗和完整社区说明（间距较紧），用量不可用。规范根 .dsh/req090-20270102172332/ 下 design.json、visual.json、final.json、check.log、extra.log、full21.log。固定提交 DSH 只读复核、检查及合并结果以 #170 为准。
+
 ## REQ-091 开发工具链 GitHub CLI 可用性（临时，验证后移除）
 
 2026-12-31 用户新增，P3（开发工具链，非产品功能），临时需求。关联 REQ-040。背景：本机多个 Agent 报告 `gh` 不可用；pc-b 已安装官方 GitHub CLI 2.108.0（用户级），完成浏览器登录（凭据由系统凭据库保存，作用域 `repo/read:org/gist`），并在 `%LOCALAPPDATA%\Microsoft\WindowsApps\gh.cmd` 增加用户级 shim 以兼容未重启的 DSH/Codex/MiniMax 进程；`gh pr list` 已验证。不得在仓库/日志输出 token。
