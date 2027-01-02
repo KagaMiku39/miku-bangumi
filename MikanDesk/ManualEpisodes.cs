@@ -43,7 +43,10 @@ partial class Desk {
         int done=0;
         bool Interrupted()=>IsDisposed||quit||PausedQueue||revision!=pauseRevision;
         void Report(DirectSubscription sub)=>status.Text=$"检索 {++done}/{requested.Length} · {sub.Title}";
-        await foreach(var (sub,result) in OrderedReads(requested,Read,Interrupted,false,Report)){
+        var reads=sync&&!backfill&&single==null
+            ?CheckReads(requested,Read,Interrupted,false,Watching(),Report)
+            :OrderedReads(requested,Read,Interrupted,false,Report);
+        await foreach(var (sub,result) in reads){
             yield return (sub,result!);
         }
     }

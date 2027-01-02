@@ -333,6 +333,30 @@ partial class Desk {
         }
         return due.OrderBy(Rank).ToArray();
     }
+    internal Func<DateTime> ScheduleUtc=()=>DateTime.UtcNow;
+    // Only the read window uses schedule order. Drain results in the original
+    // writer order, including playback preference and first-follow barriers.
+    async IAsyncEnumerable<(DirectSubscription Sub,SearchResult? Result)> CheckReads(
+        DirectSubscription[] items,Func<DirectSubscription,Task<SearchResult>> read,Func<bool> stop,
+        bool automatic,string? playing,Action<DirectSubscription>? report=null){
+        var zone=TimeZoneInfo.Local;
+        var utc=ScheduleUtc();
+        var ready=new Dictionary<DirectSubscription,SearchResult?>();
+        for(int start=0;start<items.Length;){
+            int end=start+1;
+            if(!automatic||items[start].Baseline>=0)
+                while(end<items.Length&&(!automatic||items[end].Baseline>=0))end++;
+            var checks=OrderChecks(items[start..end],playing,utc,zone);
+            await foreach(var (sub,result) in OrderedReads(checks,read,stop,automatic,report)){
+                ready.Add(sub,result);
+                while(start<end&&ready.Remove(items[start],out var next)){
+                    if(stop())yield break;
+                    yield return (items[start++],next);
+                }
+            }
+            if(start<end||stop())yield break;
+        }
+    }
     async Task SyncDirect(){
         if(PausedQueue||switchRunning||directWorking||directPlanning||busy||working)return;
         if(DirectStore.All.Count==0)return;
@@ -368,8 +392,8 @@ partial class Desk {
                 catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
             }
             var playing=Watching();
-            var ordered=OrderChecks(due,playing,now,TimeZoneInfo.Local);
-            await foreach(var (sub,reply) in OrderedReads(ordered,ReadDue,Interrupted,true)){
+            var ordered=due.OrderByDescending(s=>s.Id==playing).ToArray();
+            await foreach(var (sub,reply) in CheckReads(ordered,ReadDue,Interrupted,true,playing)){
                     if(Interrupted())return;
                     if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
                     SearchResult? prepared=reply;
@@ -454,7 +478,7 @@ partial class Desk {
             if(!Linked&&!HasDownloadWork())status.Text="先在新番表点击封面追番";
             return;
         }
-        await DownloadDirectAvailable(OrderChecks(DirectStore.NewestFirst(),Watching(),DateTime.UtcNow,TimeZoneInfo.Local).Select(s=>s.Id).ToArray(),false,skipRemoved:true);
+        await DownloadDirectAvailable(DirectStore.NewestFirst().Select(s=>s.Id).ToArray(),false,skipRemoved:true);
     }
     static bool SameDirectAddFolder(string left,string right)=>
         string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)),

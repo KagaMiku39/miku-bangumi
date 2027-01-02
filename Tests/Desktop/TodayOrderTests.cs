@@ -38,14 +38,24 @@ partial class Desk {
         P54Require(Order(utc,zone)=="825674013","all targets obtained");
         P54Require(string.Concat(sync.HistoryOrder(series).Select(s=>s.Id[^1]))=="812456703","RSS obtained");
         d.state.Jobs.Clear();
+        d.ScheduleUtc=()=>utc;
         var now=DateTime.UtcNow;
-        foreach(var s in items[1..8])BangumiInfo.SeedSchedule(s.Title,now.AddMinutes(-1),DateOnly.FromDateTime(DateTime.Today));
+        foreach(var s in items[1..8])BangumiInfo.SeedSchedule(s.Title,utc.AddMinutes(-1),DateOnly.FromDateTime(utc.ToLocalTime()));
         foreach(var s in items)s.Updated="";
         var seen=new List<char>();
         d.LookupEpisodes=(s,_,_)=>{
             seen.Add(s.Id[^1]);
             return Task.FromResult(new SearchResult([],s==items[2]?"timeout":""));
         };
+        async Task CheckWriter(){
+            var committed=new List<char>();
+            await foreach(var (s,_) in d.SearchManual(items.Select(i=>i.Id).ToArray(),null,false,true,null))
+                committed.Add(s.Id[^1]);
+            P54Require(new string(seen.ToArray())=="234567018"&&new string(committed.ToArray())=="012345678",
+                "today read order leaves writer order intact");
+        }
+        d.P54PumpTask(CheckWriter(),"writer order");
+        seen.Clear();
         d.state.DownloadsPaused=true;
         d.P54PumpTask(d.SyncDirect(),"paused");
         P54Require(seen.Count==0,"paused timer");

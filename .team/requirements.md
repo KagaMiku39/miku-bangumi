@@ -1338,7 +1338,7 @@ M Plan/Go Plan 本机官方 CLI OAuth 无 M4，采用官方 API MiniMax-M4 high�
 
 **2027-01-02 pc-b Codex 实现与验证**。定时到期后和全局立即同步采用播放中、今日缺目标集、其余稳定排序。只复用详情已有的 Bangumi 精确匹配动画分集 airdate，随公开资料缓存保存 7 天内的排期证据，按本机日期比较，连播逐集排除已有、保留或忽略项。Yuc 同季度同星期明确时刻仅用于今日组排序，缺分集资料、只有首播日期或星期不推算集号。未查过详情或排期缓存过期时保留旧序。蜜柑共享 RSS 一次读取，只有需独立补历史的组参与排序。无新请求、UI 或下载优先级改动。参照 [Sonarr develop 同日多集与特别篇测试](https://github.com/Sonarr/Sonarr/blob/develop/src/NzbDrone.Core.Test/TvTests/EpisodeServiceTests/ByAirDateFixture.cs) 区分正片和多集，核对 [Yuc 202610](https://yuc.wiki/202610/) 时刻与完结混排，不据此猜集。
 
-Windows .NET 10 隔离目录，任务树 .dsh/dll.log（dotnet 直接运行 DesktopTests.dll，2054 通过，apphost 启动在既有长路径联接用例失败）、final-target.log（--sync-latency，定时与手动各 30 部各查 30 次峰值 3，暂停、部分失败、重启去重）、feed.log（83 通过）。新增假时钟、跨日、已取得、连播、计时退避和实际调用顺序断言。未引入总预算或修改截断规则。DSH 固定版分包复验见关联 PR 和任务树 .dsh/reply0、reply1，合并以 GitHub 为准。未部署，公网联调由用户验收。
+Windows .NET 10 隔离目录，任务树 .dsh/dll3.log（dotnet 直接运行 DesktopTests.dll，2054 通过，apphost 启动在既有长路径联接用例失败）、target3.log（--sync-latency，定时与手动各 30 部各查 30 次峰值 3，暂停、部分失败、重启去重）、feed.log（83 通过）。新增假时钟、跨日、已取得、连播、计时退避和实际调用顺序断言。未引入总预算或修改截断规则。DSH 首轮 .dsh/reply0、reply1 后拆分请求与串行写入，保持原入队顺序与首次追番屏障，补固定排期时钟及写序断言。分集请求异常本就向外传播，另防分页不完整覆盖缓存。固定版分包复验见关联 PR 和任务树 .dsh/final0、final1，合并以 GitHub 为准。未部署，公网联调由用户验收。
 
 ## REQ-090 资源站分组：资料 / 种子（字幕、动画） / 综合 / 其他
 
