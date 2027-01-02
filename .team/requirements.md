@@ -1025,7 +1025,11 @@ MCode 0.9.3 订阅未列 M4，额度未知，官方 API MiniMax-M4 high 设计 0
 
 ## REQ-074 合集预览布局与选择状态
 
-2026-12-31 REQ-052 实测反馈，待复验。P2。复验 12 行底部截断、长名横滚、行级状态及全选位置说明、单集被称为合集。覆盖最小窗口、高 DPI 和键盘选择。
+2026-12-31 REQ-052 实测反馈，已隔离复验。P2。原反馈为 12 行底部截断、长名横滚、行级状态及全选位置说明、单集被称为合集。覆盖最小窗口、高 DPI 和键盘选择。
+
+2027-01-02 pc-b Codex，PR #160（合并以 GitHub 为准）。固定添加磁链窗口，按实际表头、边框和行高容纳整行。保留纵滚、首尾省略及完整名提示、行状态和已有集确认。左下全选与摘要一致，单视频隐藏批量操作并统一选择视频。沿用 [WinForms 10 ListView](https://github.com/dotnet/winforms/blob/v10.0.0/src/System.Windows.Forms/System/Windows/Forms/Controls/ListView/ListView.cs) 和 [Mono ListView](https://github.com/mono/mono/blob/main/mcs/class/System.Windows.Forms/System.Windows.Forms/ListView.cs) 的行边界、焦点和滚动语义，基于 REQ-052 T01/T02/T12、[Nyaa RSS](https://nyaa.si/?page=rss) 合成选集与 S01E1225，未复制源码。
+- Tests/Desktop --collection-ui（原生 168 DPI）及追加 96dpi（逻辑 96），最小主窗 930×620、明暗主题。修前 385−38−6×55 余 17 px，修后 368/216 px 均 6 整行，12 行末项可达、长名无横滚、方向键和空格、缺集、已有确认和重复只读通过。--collection-check 181 项、--search-feedback 通过。任务树 .dsh/collection-ui*.log、collection-check.log、search-feedback.log，截图目录见日志首行。未部署，实网由用户验收。
+- M Plan/Go Plan MiniMax-M4 high 用量不可见，.dsh/design.log（0 图）采纳整行、全选左置，保留单行省略避免削减可见行，已有集继续在提交前确认。.dsh/visual.log（4 图）指出单视频仍称选择剧集，已改并补勾选及清空断言，.dsh/final.log（同版 4 图）未见阻塞。DSH 固定提交分产品和测试两包，结果及标识见 PR，日志 .dsh/dsh-*.log。
 
 ## REQ-075 磁链发现与等待耗时
 

@@ -230,7 +230,9 @@ partial class Desk {
         void UpdateCount(int n,int changing=-1,bool check=false){
             int existing=UpdateConsent(files,entries,allowExisting,note,invalidFolder,changing,check);
             toggle.Text=n==files.Items.Count?"取消全选":"全选";
-            next.Text=n==0?"选择剧集":$"添加下载  ·  {n} 集";next.Enabled=n>0&&!invalidFolder&&existing==0;
+            next.Text=entries.Length==1?(n==0?"选择视频":"开始下载"):
+                n==0?"选择剧集":$"添加下载  ·  {n} 集";
+            next.Enabled=n>0&&!invalidFolder&&existing==0;
         }
         async Task Search(Collection? row,string? file=null){
             string query=input.Text.Trim();
@@ -291,8 +293,7 @@ partial class Desk {
                 folderName.Text=suggested;
                 if(entries is [{Missing:true}])files.Items[0].Checked=true;
 
-                toggle.Text="全选";next.Text=files.CheckedItems.Count==1?"开始下载":"选择剧集";
-                note.Text=Summary(entries);
+                UpdateCount(files.CheckedItems.Count);
             }catch(Exception ex)when(textQuery&&IsSearchFailure(ex)){
                 if(token.IsCancellationRequested)return;
                 var (title,advice)=SearchIssue(ex);

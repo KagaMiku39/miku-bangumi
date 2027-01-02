@@ -139,6 +139,11 @@ partial class Desk {
                     DesktopTests.Check(view.Items.Count==1&&view.Items[0].Bounds.Bottom==view.ClientSize.Height&&
                         dialog.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.StartsWith("1 个视频 · "))&&
                         !dialog.Controls.OfType<SoftButton>().Any(b=>b.Visible&&b.Text is "全选" or "只选缺集"),"single video without batch controls");
+                    var submit=dialog.Controls.OfType<SoftButton>().Single(b=>b.Visible&&b.Text=="选择视频");
+                    view.Items[0].Checked=true;
+                    DesktopTests.Check(submit.Text=="开始下载"&&submit.Enabled,"single video selected");
+                    view.Items[0].Checked=false;
+                    DesktopTests.Check(submit.Text=="选择视频"&&!submit.Enabled,"single video cleared");
                     using var shot=new Bitmap(dialog.Width,dialog.Height);
                     dialog.DrawToBitmap(shot,dialog.ClientRectangle);
                     shot.Save("single.png",System.Drawing.Imaging.ImageFormat.Png);
