@@ -56,10 +56,22 @@ function Get-M4Channel($Runtime,[bool]$Images,[bool]$Exhausted=$false) {
     $inventory=Invoke-ReviewRetry 'M4-inventory' (New-ReviewBudget 90000) {
         Invoke-MCodeTransport $Runtime @('provider','list','--json') '' ([int]$remainingMs)
     }
-    try { $providers=($inventory|ConvertFrom-Json -ErrorAction Stop).providers } catch { Stop-ReviewCall 'protocol' }
+    try { $listing=$inventory|ConvertFrom-Json -ErrorAction Stop; $providers=$listing.providers } catch { Stop-ReviewCall 'protocol' }
     if (!$providers) { Stop-ReviewCall 'protocol' }
     $plan=@($providers|Where-Object { $_.active -and $_.kind -ceq 'minimax-oauth' -and
         ($_.models|Where-Object { $_.modelId -ceq 'MiniMax-M4' -and (!$Images -or ($_.attachment -is [bool] -and $_.attachment)) }) })
+    # Verified 0.9.3 emits models:[] for OAuth. Its managed-login catalog
+    # (chunk-B2ZZ3CSL.js) defines minimax/MiniMax-M4 with image attachments.
+    $oauth=@($providers|Where-Object { $_.kind -ceq 'minimax-oauth' -and $_.active -is [bool] -and $_.active })
+    if ($oauth.Count -gt 1) { Stop-ReviewCall 'authorization' }
+    if ($oauth.Count -eq 1 -and $listing.minimaxModelSource -ceq 'token_plan' -and
+        $oauth[0].providerId -ceq 'minimax_oauth' -and $oauth[0].enabled -is [bool] -and $oauth[0].enabled -and
+        $oauth[0].models -is [array] -and $oauth[0].models.Count -eq 0) {
+        if ($Runtime.Digest -cne '22B43DCD6B705A90A5A316BF50AA0CB924F93643FE773B1C3724198C9B70FD3F') {
+            Stop-ReviewCall 'version'
+        }
+        $plan=@(@{providerId='minimax'})
+    }
     if ($plan.Count -gt 1) { Stop-ReviewCall 'authorization' }
     if ($plan.Count -and $Exhausted) {
         [Console]::Error.WriteLine('[review] subscription quota exhausted (operator evidence required in PR); channel=official-api')

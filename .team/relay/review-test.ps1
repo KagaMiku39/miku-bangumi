@@ -394,6 +394,7 @@ if ($IsWindows) {
     }
     function Invoke-MCodeTransport($Runtime,$Options,$Text,$WaitMs) {
         if ($Options[0] -eq 'provider') {
+            if ($catalog) { return ($catalog|ConvertTo-Json -Depth 6) }
             return @{providers=@(@{active=$true;kind='minimax-oauth';providerId='plan';models=@(@{modelId=$candidate;attachment=$canAttach})})}|ConvertTo-Json -Depth 6
         }
         $state.Calls++
@@ -401,6 +402,22 @@ if ($IsWindows) {
         if ('plan/MiniMax-M4' -notin $Options -or $Text -cne 'frozen') { throw 'plan drift' }
         'OK'
     }
+    $oauth=@{active=$true;enabled=$true;kind='minimax-oauth';providerId='minimax_oauth';models=@()}
+    $catalog=@{minimaxModelSource='token_plan';providers=@($oauth)}
+    $known=@{Digest='22B43DCD6B705A90A5A316BF50AA0CB924F93643FE773B1C3724198C9B70FD3F'}
+    foreach ($images in $false,$true) {
+        if ((Get-M4Channel $known $images) -cne 'minimax/MiniMax-M4') { throw '0.9.3 OAuth catalog skipped' }
+    }
+    if ((Get-M4Channel $known $false $true) -cne 'official-api') { throw 'quota evidence ignored' }
+    $catalog.minimaxModelSource='minimax_api_key'
+    if ((Get-M4Channel $known $false) -cne 'official-api') { throw 'wrong credential source' }
+    $catalog.minimaxModelSource='token_plan'
+    $oauth.active=$false
+    if ((Get-M4Channel $known $false) -cne 'official-api') { throw 'inactive subscription' }
+    $oauth.active=$true
+    $oauth.models=@(@{modelId='other'})
+    if ((Get-M4Channel $known $true) -cne 'official-api') { throw 'explicit catalog overridden' }
+    $catalog=$null
     $candidate='MiniMax-M4'
     $canAttach=$false
     if ((Get-M4Channel @{} $false) -cne 'plan/MiniMax-M4') { throw 'text subscription skipped' }
