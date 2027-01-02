@@ -244,6 +244,16 @@ pc-b 冻结提交 Release 构建零警告零错误。Verify.ps1 的 ASS、SRT �
 
 ## REQ-028 双人同步播放与同资源互为 peer（首期）
 
+**2027-01-02 多人同步验收修订（开发中）**
+
+用户本轮明确至少五人，替代下文历史双人限制。按同一场含分享者共 5 人必测、10 人实测，容量按 1 位分享者与 9 位加入者设计。另设未加入的旁观端。REQ-094 的入口与主控规则不变。两端跑通只算基础验证。
+
+- 比较 [Syncplay master](https://github.com/Syncplay/syncplay/blob/master/syncplay/protocols.py) 的状态同步与 [Jellyfin 服务器同步案例](https://github.com/jellyfin/jellyfin/issues/16241) 的失步情形。采用分享者直接发送播放器快照，每人独立连接，慢端自行追赶。不同步参与者控制命令。仅借鉴行为。复用本仓库 #125 的 TLS 与资源校验思路，不合入旧分支。
+- 同番发现先以可信局域网为边界，不开公网中继、不改网络设置。只在共享期间暴露临时标识和匹配所需信息。核对同一资源后再按 [qB 5.3.2](https://github.com/qbittorrent/qBittorrent/blob/release-5.3.2/src/webui/api/torrentscontroller.cpp) 的单任务 addPeers 尝试双向连接。借鉴 [libtorrent RC_2_0](https://github.com/arvidn/libtorrent/blob/RC_2_0/test/test_transfer.cpp) 验证互补分片。同步退出停止新增 peer，不封禁地址或暂停原任务。
+- 分层记录 5、10 人并发、迟加入、暂停、跳转、断线、慢端、过期、错资源、满员、分享者结束。隔离协议、实际播放器、分片传输和跨机分别给证据。回退关闭共享，原单端播放保留。
+
+pc-b Windows 本机 dotnet run --project Tests/Streaming 共 154 通过。独立 TLS 套接字模拟 1+4、1+9，验证状态下发、越权拒绝、重连、满员、退出。尚非播放器或跨机验收。M Plan/Go Plan MiniMax-M4 high 设计 0 图，用量不可见，建议详情稳定列表与默认关闭开关。
+
 **2027-01-02 用户确认首个稳定版 0.3.9 发布前完成并验收。** 保持既有队列 REQ-090、076、077 的次序，在其后安排 REQ-028。沿用首期双人播放、同资源互为 peer 和隔离验收范围，交互按 REQ-094 执行。同追用户在「我的番剧」点选已开启共享的人直接加入，分享者主控。取消手动选地址、复制连接码和双方共同控制。保留[旧实验草稿 #125](https://github.com/KagaMiku39/miku-bangumi/pull/125)及原工作树，旧方案不直接合入。排期不代表通过验收，发布按 REQ-056 另行核验。
 
 2026-12-31 按用户指定次序在 REQ-059 合并后恢复首期（P4），仅本项入队。原暂停记录为历史状态。复用 REQ-042 单端播放能力，先调研开源同步播放和现有下载器接口、许可、连接与隐私边界，比较直接连接路径，明确异常恢复后再实现。
