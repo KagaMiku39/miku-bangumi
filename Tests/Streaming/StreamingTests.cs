@@ -14,7 +14,13 @@ static class StreamingTests {
     }
     internal static async Task<int> Main(string[] args){
         try{
+            if(args.Length==2&&args[0]=="--watch-lab"){
+                await LabRunner.Watch(args[1]);
+                return failed==0?0:1;
+            }
             Pure();
+            WatchCases.Run();
+            await WatchCases.Network();
             Targets();
             Labels();
             await HttpCases.Run();
