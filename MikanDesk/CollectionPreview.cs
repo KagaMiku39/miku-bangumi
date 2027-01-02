@@ -19,11 +19,25 @@ partial class Desk {
         }
         files.Items.AddRange(entries.Select((x,i)=>new ListViewItem(new[]{duplicate?(i+1).ToString():"",x.Episode,x.Name,x.Status}){Tag=x,ToolTipText=x.Name}).ToArray());
     }
-    async Task<byte[]?> PreviewSeed(string key,Label note,CancellationToken token){
-        if(!CollectionAdded(key))return await client.PreviewMagnet(key,Host.Root,token);
+    async Task<byte[]?> PreviewSeed(string key,string query,Label note,CancellationToken token){
+        if(!CollectionAdded(key)){
+            var trackers=ManualTrackers(query,key);
+            var seed=await client.PreviewMagnet(key,trackers,Host.Root,token);
+            return TorrentGuard.ManualSeed(seed,trackers);
+        }
         note.Text=AddedMessage+" 选集范围未知。";
         try{return await Downloader.CachedPreview(key,token);}
         catch(Exception ex)when(ex is IOException or InvalidDataException or UnauthorizedAccessException){return null;}
+    }
+    // Never forward the raw query, credentials or arbitrary network destinations.
+    internal static string[] ManualTrackers(string query,string key){
+        if(!query.StartsWith("magnet:?",StringComparison.OrdinalIgnoreCase)||query.Contains('#'))return [];
+        var fields=query[8..].Split('&');
+        var topics=fields.Where(s=>s.StartsWith("xt=",StringComparison.OrdinalIgnoreCase)).ToArray();
+        if(topics.Length!=1||!topics[0].StartsWith("xt=urn:btih:",StringComparison.OrdinalIgnoreCase)||
+            topics[0].Contains('?')||!TryMagnetHash("?"+topics[0],out var hash)||hash!=key)return [];
+        return fields.Where(s=>s.StartsWith("tr=",StringComparison.OrdinalIgnoreCase))
+            .Select(s=>Uri.UnescapeDataString(s[3..])).Intersect(PublicTrackers).ToArray();
     }
     static string Summary(CollectionFile[] entries)=>entries.Length==1?"1 个视频 · "+entries[0].Status:
         $"{entries.Length} 个视频 · 缺集 {entries.Count(x=>x.Missing)} · 左下角全选含已有、特典和手选项";
