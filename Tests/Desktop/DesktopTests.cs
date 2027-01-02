@@ -104,7 +104,7 @@ static partial class DesktopTests {
 
     [STAThread]
     static void Main(string[] args){
-        if(args is ["--archive","96dpi"] or ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
+        if(args is ["--history","96dpi"] or ["--archive","96dpi"] or ["--clear-ui","96dpi"] or ["--network-preview","96dpi"] or ["--subtitle-ui","96dpi"]){
             Application.SetHighDpiMode(HighDpiMode.DpiUnaware);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -200,6 +200,11 @@ static partial class DesktopTests {
             Console.WriteLine($"Speech frames {frames.Length}, fit {voice}");
             Check(voice is {Reliable:true}&&Math.Abs(voice.ShiftMs-160+2000)<=300,"speech fixture delayed by two seconds");
             return;
+        }
+        if(args is ["--history"] or ["--history","96dpi"]){
+            using var probe=new Desk(false,true);
+            probe.CheckHistory();
+            Console.WriteLine($"History tests passed {passed}");return;
         }
         if(args is ["--archive"] or ["--archive","96dpi"]){
             using var probe=new Desk(false,true);
@@ -1375,8 +1380,10 @@ partial class Desk{
                 box.Focus();
                 typeof(TextBox).GetMethod("OnKeyDown",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!
                     .Invoke(box,[new KeyEventArgs(Keys.Enter)]);
-                for(int spin=0;spin<100&&!calendarInfo.Text.StartsWith("历季");spin++){Application.DoEvents();Thread.Sleep(5);}
-                DesktopTests.Check(destination==null&&calendarInfo.Text.Contains("历季"),"Enter searches historical seasons in app");
+                var history=OwnedForms.OfType<HistoryForm>().Single();
+                DesktopTests.Check(destination==null&&history.Visible&&panel.Items.Count==0,"Enter opens history without replacing current results");
+                HistoryChecks(history);
+                history.Close();
                 box.Clear();
                 var keyFlags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
                 // There is no keyboard cursor any more: a key press must not open
@@ -1437,7 +1444,7 @@ partial class Desk{
                 dialog.DrawToBitmap(snapshot,dialog.ClientRectangle with {Width=dialog.Width,Height=dialog.Height});
                 snapshot.Save("calendar.png",ImageFormat.Png);
                 var expected=Seasons.Parse(File.ReadAllText("calendar/mikan-202610.html")).Where(x=>x.Day==2).Select(x=>x.Id);
-                passed=hovered&&left&&fit&&labels.Count(label=>label.EndsWith("季"))==4&&
+                passed=hovered&&left&&fit&&new[]{"冬季","春季","夏季","秋季"}.All(label=>labels.Count(x=>x==label)==1)&&
                     controls.Count(b=>b.AccessibleName?.EndsWith("月")==true)==4&&expected.SequenceEqual(posters.Select(p=>p.Id));
             }finally{OpenCalendarLink=Open;prefs.MikanEnabled=false;prefs.CalendarSource="yuc";Switch(true);}
             DesktopTests.Check(passed,"four seasons, Tuesday filter, full title on hover, visible bounds");

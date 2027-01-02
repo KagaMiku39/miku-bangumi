@@ -1302,6 +1302,13 @@ M Plan/Go Plan 本机官方 CLI OAuth 无 M4，采用官方 API MiniMax-M4 high�
 - 开源依据：Animeko 新番时间表/标签搜索与 Bangumi+Mikan/DMHY 数据源；AutoBangumi 的季度/标题处理与蜜柑、TMDB 元数据解析；Sonarr FAQ 的 Specials/Absolute Numbering 说明；Shoko 的动画结构差异处理（仅参考，未逐源码核实）；Bangumi 关联 API 实测 475354↔567936/184525。UI 变更按 REQ-001 M4/DSH 审查；只读取公开元数据/少量 RSS，不下载媒体。
 - 验收：模拟/录制 Bangumi 搜索与关联、Mikan RSS、Yuc 202407/202610/202701；查询集“物语系列、物语、业物语、抚物语、化物语、Bakemonogatari、Off & Monster Season”；今天 2026-12-31、未定档、未来、API 失败/超时/部分失败、空结果、重复结果、100 条上限；当前/下一季新番表的“今日/特别篇”区块；旧页跳转/缓存；源标签与去重；键盘/明暗/最小窗与全量回归。不得修改追番/下载状态。
 
+**2027-01-02 · pc-b Codex · [#159](https://github.com/KagaMiku39/miku-bangumi/pull/159)**
+
+- Enter 或「搜索历季」打开独立可缩放的只读列表。按主表和缓存季度、Bangumi 动画、蜜柑公开发布分组。近七天补充只查 Bangumi 首播日期，排除主表规范化同名项，不推断星期。Bangumi 最多三页各 20 条，蜜柑最多 100 条，标题首个方括号只标为标题标签。仅映射核实的抚物语书籍 184525 → 动画 475354，未知关系不推断。仅查已加载和缓存的旧季。未部署，按用户分工由用户做实网验收。
+- 参考 [Bangumi v0 搜索参数](https://github.com/bangumi/api/blob/master/open-api/v0.yaml)、[分页实现](https://github.com/bangumi/server-private/blob/289d282acbeb9ace907a7b0450c1fb55df2e813e/lib/search/subject.ts)、[AutoBangumi RSS 标题处理](https://github.com/EstrellaXD/Auto_Bangumi/blob/84f93f64598d630c09f6fd705c79584fb9deb96d/backend/src/module/rss/analyser.py)与[解析测试](https://github.com/EstrellaXD/Auto_Bangumi/blob/84f93f64598d630c09f6fd705c79584fb9deb96d/backend/src/test/test_mikan_parser.py)。借鉴按来源分开解析和限制结果，复用 SiteGate，不引入第三方代码。测试依据上文实际 API 和 RSS 上限，重复 100 条、跨年、未来和未定档、超长标题、局部失败展示及改词取消均用合成数据，排期使用 REQ-087 冻结快照。
+- WinForms Release 构建成功，既有 Glass.cs CS0649。YucCalendar 26 项，Desktop --history 和 --archive 各在 96/168 DPI 通过 24 和 53 项。实测 202407 缓存可搜抚物语，202610/202701 无业物语。桌面全量首版 2039 项，入口去掉省略号后改为按四季确切名称断言。最终全量和固定提交 DSH 四包结果见 PR 与 .dsh/req088/{regression2,approved0–3}.log。合并状态以 PR 为准。
+- MiniMax-M4 high 设计走官方 API https://api.minimax.cn/anthropic/v1/messages，0 图，输入 117 输出 13970，缓存读 184，余额未知，采用独立窗口。日志 .dsh/req088/high24576-20270102-132947/{design.json,usage.jsonl}。订阅识别恢复后，两轮截图均为 M Plan/Go Plan，MiniMax-M4 high，明暗 100%/175% 各轮 4 图，用量额度未返回，.dsh/req088/visual.json、visual2.json 与同名 .err。补 Yuc 来源，移除入口省略号，断言最小窗滚动到底时末行与操作区分离。复审无阻断，长说明在下方详情滚动查看。
+
 ## REQ-089 今日更新优先同步
 
 2026-12-31 用户确认，P3 调度优化。关联 REQ-010、054、075、079、086。用户问“之前有没有需求是优先同步今日更新的番剧”，并选择新增窄需求；REQ-079 仍仅调研、未入队，不能冒充已实现。
