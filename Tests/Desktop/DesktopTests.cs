@@ -213,6 +213,7 @@ static partial class DesktopTests {
         }
         if(args is ["--sync-latency"]){
             using var probe=new Desk(false,true);
+            probe.CheckTodayOrder();
             probe.CheckSyncLatency();
             probe.ExercisePhase54MultiSourceSync();
             probe.ExercisePhase54SyncFailureIsolation();
@@ -725,6 +726,7 @@ static partial class DesktopTests {
         desk.ExercisePhase54MultiSourceSync();
         desk.ExercisePhase54SyncFailureIsolation();
         desk.ExercisePhase54DailyCatchup();
+        desk.CheckTodayOrder();
         desk.ExercisePhase54FullSeasonBatch();
         desk.ExercisePhase54EpisodePickerBatch();
         desk.ExercisePhase54SelectionProperties();

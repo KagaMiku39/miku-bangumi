@@ -14,8 +14,7 @@ class DirectSubscription {
     public int Season {get;set;}
     public int Day {get;set;}
     public string Cover {get;set;}="";
-    // Display-only schedule hint captured from the calendar (e.g. "10/6 20:55").
-    // It is not a real publish timestamp and must never drive download/priority.
+    // Calendar clock breaks ties between confirmed checks only, never download priority.
     public string Updated {get;set;}="";
     // Explicit episode selection must not enqueue an extra episode behind the picker.
     public bool IncludeCurrent {get;set;}=true;
@@ -311,6 +310,29 @@ partial class Desk {
             }
         }
     }
+    // Date-only broadcasts use the local calendar, just like the episode catalogue.
+    // Never extrapolate episode numbers from a premiere, a release title or a torrent.
+    DirectSubscription[] OrderChecks(IEnumerable<DirectSubscription> due,string? playing,DateTime utc,TimeZoneInfo zone){
+        var local=TimeZoneInfo.ConvertTimeFromUtc(utc,zone);
+        int Rank(DirectSubscription s){
+            if(s.Id==playing)return -1;
+            if(s.Baseline<0||state.Blocked.Contains(s.Id))return int.MaxValue;
+            var targets=BangumiInfo.Scheduled(s.Title,utc,zone);
+            if(targets.Length==0)return int.MaxValue;
+            if(prefs.LatestOnly.Contains(s.Id))targets=[targets.Max()];
+            if(!targets.Any(ep=>(ep>s.Baseline||ep==s.Baseline&&s.IncludeCurrent||s.RestoreEpisodes.ContainsKey(ep))&&
+                !s.Dismissed.Contains(ep)&&!SyncReserved(s.Id,ep)&&!state.DirectAddIntents.ContainsKey(s.Id+"-"+ep)))return int.MaxValue;
+            // A stale or ambiguous clock cannot override an exact day.
+            if(s.Day!=Weekday(local)||s.Season!=Quarter(local)||s.Updated.Length>32)return 1440;
+            var match=Regex.Match(s.Updated,@"\A(?:([0-9]{1,2}/[0-9]{1,2}) )?([01]?[0-9]|2[0-3]):([0-5][0-9])\z");
+            if(!match.Success)return 1440;
+            if(match.Groups[1].Success&&(!DateTime.TryParseExact(local.Year+"/"+match.Groups[1].Value,"yyyy/M/d",
+                System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var start)||
+                start>local||start.DayOfWeek!=local.DayOfWeek))return 1440;
+            return int.Parse(match.Groups[2].Value)*60+int.Parse(match.Groups[3].Value);
+        }
+        return due.OrderBy(Rank).ToArray();
+    }
     async Task SyncDirect(){
         if(PausedQueue||switchRunning||directWorking||directPlanning||busy||working)return;
         if(DirectStore.All.Count==0)return;
@@ -346,7 +368,7 @@ partial class Desk {
                 catch(Exception e)when(e is not OutOfMemoryException){return new([],Sync.Explain(e));}
             }
             var playing=Watching();
-            var ordered=due.OrderByDescending(s=>s.Id==playing).ToArray();
+            var ordered=OrderChecks(due,playing,now,TimeZoneInfo.Local);
             await foreach(var (sub,reply) in OrderedReads(ordered,ReadDue,Interrupted,true)){
                     if(Interrupted())return;
                     if(DirectStore.All.GetValueOrDefault(sub.Id)!=sub)continue;
@@ -432,7 +454,7 @@ partial class Desk {
             if(!Linked&&!HasDownloadWork())status.Text="先在新番表点击封面追番";
             return;
         }
-        await DownloadDirectAvailable(DirectStore.NewestFirst().Select(s=>s.Id).ToArray(),false,skipRemoved:true);
+        await DownloadDirectAvailable(OrderChecks(DirectStore.NewestFirst(),Watching(),DateTime.UtcNow,TimeZoneInfo.Local).Select(s=>s.Id).ToArray(),false,skipRemoved:true);
     }
     static bool SameDirectAddFolder(string left,string right)=>
         string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)),

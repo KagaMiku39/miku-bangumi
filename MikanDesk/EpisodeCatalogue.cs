@@ -57,6 +57,15 @@ static partial class BangumiInfo {
                     rows=rows.Select(x=>x with{CompleteSeason=true}).ToList();
             }catch(Exception ex)when(!token.IsCancellationRequested&&ex is HttpRequestException or JsonException or TaskCanceledException){}
         }
+        // Keep only unambiguous main-episode dates from the existing exact subject lookup.
+        lock(cache){
+            if(cache.GetValueOrDefault(Exact(title))==subject){
+                subject.EpisodeDates=rows.Where(r=>r.Number is >0 and <1900).GroupBy(r=>r.Number)
+                    .Where(g=>g.Count()==1&&g.First().Date.HasValue).ToDictionary(g=>g.Key,g=>g.First().Date!.Value);
+                subject.ScheduleUtc=DateTime.UtcNow;
+                SaveCache();
+            }
+        }
         return rows;
     }
 }
