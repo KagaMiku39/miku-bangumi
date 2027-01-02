@@ -45,8 +45,11 @@ partial class Desk {
         d.working=true;d.status.Text="处理中";
         d.jobPicked.Clear();d.jobPicked.Add(other.Hash);d.ApplyJobSelection();
         d.working=false;d.UpdateSelection();
-        DesktopTests.Check(d.status.Text.Contains("校验"),"same guidance on another job");
+        DesktopTests.Check(d.Selected() is [var selected]&&selected.Hash==other.Hash&&d.status.Text.Contains("校验"),"same guidance on another job");
         d.state.Save();d.prefs.Save();
         DesktopTests.Check(File.ReadAllText("state.json.corrupt")=="{"&&File.ReadAllText("library.json.corrupt")=="{","keep corrupt originals");
+        File.WriteAllText("library.json","{");
+        using var onlyPrefs=new Desk(false,true);
+        DesktopTests.Check(onlyPrefs.status.Text=="已从备份恢复偏好","preferences alone do not imply missing files");
     }
 }

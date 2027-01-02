@@ -1009,7 +1009,7 @@ MCode 0.9.3 订阅未列 M4，额度未知，官方 API MiniMax-M4 high 设计 0
 
 2027-01-02 pc-b Codex，P2，[#161](https://github.com/KagaMiku39/miku-bangumi/pull/161)。[REQ-052 D-05](https://github.com/KagaMiku39/miku-bangumi/issues/106) 与 T14。基线 3e0ba67 截断主文件后备份提示断言失败。启动标题和底栏区分任务、偏好恢复与下载器状态。按 [qB 3.2+ 缺失说明](https://github.com/qbittorrent/qBittorrent/wiki/Status-of-Missing-files-at-start-up-or-after-restart) 提示检查磁盘和原路径，参考 [qB 5.2.3 重检案例](https://github.com/qbittorrent/qBittorrent/issues/24916) 不凭停止判定丢失。暂停 0% 提醒核对与重下风险，missingFiles 即使原进度 100% 也不计完成。不改引擎或文件操作。
 
-Windows .NET 10 隔离 DesktopTests --recovery 96dpi / native 各 12 项通过（含 DSH 发现的忙碌结束后提示未补显，修复前已复现，96/168 DPI，真实截断及 .corrupt 保留，模拟完成→重检→停止、缺失及恢复），--pause-check 51 项通过。M Plan/Go Plan MiniMax-M4 high 设计 0 图采纳短标签、底栏与悬停，首审 4 图提出残留进度及误触，补原进度与开始风险，三轮复审各 4 图通过，用量不可见。任务树 .dsh/{design,visual,final,delayed,hash,96dpi,native,pause}.log。DSH 固定版本与合并见 PR。未部署，未重跑真实 qB 移动，实网由用户验收。
+Windows .NET 10 隔离 DesktopTests --recovery 96dpi / native 各 13 项通过（含 DSH 发现的忙碌结束后提示未补显，修复前已复现，96/168 DPI，真实截断及 .corrupt 保留，模拟完成→重检→停止、缺失及恢复），--pause-check 51 项通过。M Plan/Go Plan MiniMax-M4 high 设计 0 图采纳短标签、底栏与悬停，首审 4 图提出残留进度及误触，补原进度与开始风险，四轮复审各 4 图通过，用量不可见。任务树 .dsh/{design,visual,final,delayed,hash,prefs,96dpi,native,pause}.log。DSH 固定版本与合并见 PR。未部署，未重跑真实 qB 移动，实网由用户验收。
 
 ## REQ-072 清空列表与空态操作安全
 

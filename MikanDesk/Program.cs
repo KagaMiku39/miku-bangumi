@@ -160,7 +160,7 @@ partial class Desk:Form{
         };
         if(restored!=""){
             Text+=$" · 本次启动已从备份恢复{restored}";
-            status.Text=$"已从备份恢复{restored} · 下载文件需另行核对";
+            status.Text=state.FromBackup?$"已从备份恢复{restored} · 下载文件需另行核对":"已从备份恢复偏好";
         }else status.Text=Linked?"正在同步…":"";
         jobs.Columns.Add("番剧",225);jobs.Columns.Add("集数",62);jobs.Columns.Add("状态",145);jobs.Columns.Add("发布标题",350);
         Place(jobs,213,122,783,444);
