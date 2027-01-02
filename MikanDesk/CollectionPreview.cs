@@ -25,7 +25,8 @@ partial class Desk {
         try{return await Downloader.CachedPreview(key,token);}
         catch(Exception ex)when(ex is IOException or InvalidDataException or UnauthorizedAccessException){return null;}
     }
-    static string Summary(CollectionFile[] entries)=>$"{entries.Length} 个视频 · 可选缺集 {entries.Count(x=>x.Missing)} · 全选含已有、特典和手选项";
+    static string Summary(CollectionFile[] entries)=>entries.Length==1?"1 个视频 · "+entries[0].Status:
+        $"{entries.Length} 个视频 · 缺集 {entries.Count(x=>x.Missing)} · 左下角全选含已有、特典和手选项";
     static int UpdateConsent(QueueList files,CollectionFile[] entries,SwitchBox allowExisting,Label note,bool invalidFolder,int changing,bool check){
         int existing=files.CheckedIndices.Cast<int>().Count(i=>i!=changing&&entries[i].Status=="已有");
         if(check&&entries[changing].Status=="已有")existing++;

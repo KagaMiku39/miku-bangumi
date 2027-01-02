@@ -113,15 +113,40 @@ static partial class DesktopTests {
 }
 
 partial class Desk {
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
+    static extern nint PreviewKey(nint hwnd,int message,int key,nint flags);
     internal void ExerciseCollectionPreview(){
         ShowInTaskbar=false;Opacity=0;Show();
         ClientSize=LogicalToDeviceUnits(new Size(930,620));
         CalendarView();Application.DoEvents();
-        string[] names=["示例番剧 S01E01.mkv","示例番剧 - 13.mkv","示例番剧 S02E01.mkv","示例番剧 OVA 01.mkv","示例番剧 - 12.5.mkv","未标号-"+new string('长',62)+".mkv"];
+        string[] names=["示例番剧 S01E01.mkv","示例番剧 - 13.mkv","示例番剧 S02E01.mkv","示例番剧 OVA 01.mkv","示例番剧 - 12.5.mkv","未标号-"+new string('长',62)+".mkv",..Enumerable.Range(1,6).Select(i=>$"附录 OVA {i:00}.mkv")];
         string files=string.Concat(names.Select(n=>$"d6:lengthi100e4:pathl{Encoding.UTF8.GetByteCount(n)}:{n}ee"));
-        var seed=Encoding.UTF8.GetBytes($"d4:infod5:filesl{files}e4:name6:sample12:piece lengthi100e6:pieces120:{new string('x',120)}ee");
+        var seed=Encoding.UTF8.GetBytes($"d4:infod5:filesl{files}e4:name6:sample12:piece lengthi100e6:pieces240:{new string('x',240)}ee");
         string hash=TorrentGuard.Local(seed).Hash;
         File.WriteAllBytes("sample.torrent",seed);
+        const string single="Sample S01E1225.mkv";
+        File.WriteAllBytes("single.torrent",Encoding.UTF8.GetBytes(
+            $"d4:infod6:lengthi100e4:name{single.Length}:{single}12:piece lengthi100e6:pieces20:01234567890123456789ee"));
+        using(var singleTimer=new System.Windows.Forms.Timer{Interval=100}){
+            long limit=Environment.TickCount64+5000;
+            singleTimer.Tick+=(_,_)=>{
+                var dialog=Application.OpenForms.Cast<Form>().LastOrDefault(x=>x.Text=="添加磁链");
+                if(dialog==null)return;
+                var view=dialog.Controls.OfType<QueueList>().Single(c=>c.CheckBoxes);
+                if(!view.Visible&&Environment.TickCount64<limit)return;
+                singleTimer.Stop();
+                try{
+                    DesktopTests.Check(view.Items.Count==1&&view.Items[0].Bounds.Bottom==view.ClientSize.Height&&
+                        dialog.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.StartsWith("1 个视频 · "))&&
+                        !dialog.Controls.OfType<SoftButton>().Any(b=>b.Visible&&b.Text is "全选" or "只选缺集"),"single video without batch controls");
+                    using var shot=new Bitmap(dialog.Width,dialog.Height);
+                    dialog.DrawToBitmap(shot,dialog.ClientRectangle);
+                    shot.Save("single.png",System.Drawing.Imaging.ImageFormat.Png);
+                }finally{dialog.Close();}
+            };
+            singleTimer.Start();
+            AddDownloadDialog(Path.GetFullPath("single.torrent"));
+        }
         state.Jobs["1-1"]=new("1-1","示例番剧 第一季",1,"示例","hash","folder");
         foreach(bool dark in new[]{false,true}){
             SetTheme(dark);
@@ -168,8 +193,22 @@ partial class Desk {
                 }
                 timer.Stop();
                 try{
-                    DesktopTests.Check(list.Visible&&list.Items.Count==6&&list.CheckedItems.Count==0,"batch preview starts unchecked");
+                    DesktopTests.Check(list.Visible&&list.Items.Count==12&&list.CheckedItems.Count==0,"batch preview starts unchecked");
                     SoftButton Button(string text)=>dialog.Controls.OfType<SoftButton>().Single(b=>b.Visible&&b.Text==text);
+                    var first=list.Items[0].Bounds;
+                    Console.WriteLine($"dpi={list.DeviceDpi} first={first} client={list.ClientSize} columns={list.Columns.Cast<ColumnHeader>().Sum(c=>c.Width)}");
+                    DesktopTests.Check((list.ClientSize.Height-first.Top)%first.Height==0,"preview ends on a full row");
+                    DesktopTests.Check(list.Columns.Cast<ColumnHeader>().Sum(c=>c.Width)<=list.ClientSize.Width,"no horizontal scroll");
+                    list.Items[11].EnsureVisible();
+                    DesktopTests.Check(list.Items[11].Bounds.Bottom<=list.ClientSize.Height,"last row visible");
+                    list.Items[0].EnsureVisible();
+                    list.Focus();
+                    list.Items[0].Focused=list.Items[0].Selected=true;
+                    PreviewKey(list.Handle,0x100,(int)Keys.Down,1);
+                    PreviewKey(list.Handle,0x100,(int)Keys.Space,1);
+                    DesktopTests.Check(list.CheckedIndices.Cast<int>().SequenceEqual([1]),"Down and Space check only focused row");
+                    PreviewKey(list.Handle,0x100,(int)Keys.Space,1);
+                    DesktopTests.Check(list.CheckedItems.Count==0,"Space clears focused row");
                     Button("只选缺集").PerformClick();
                     DesktopTests.Check(list.CheckedItems.Count==2&&list.CheckedItems.Cast<ListViewItem>().All(r=>r.SubItems[3].Text=="缺集"),"select missing in both seasons");
                     DesktopTests.Check(Button("添加下载  ·  2 集").Enabled,"selected count enables confirm");
@@ -183,13 +222,13 @@ partial class Desk {
                     shot.Save(dark?"collection-dark.png":"collection-light.png",System.Drawing.Imaging.ImageFormat.Png);
                     Console.WriteLine($"preview dpi {dialog.DeviceDpi}");
                     Button("全选").PerformClick();
-                    DesktopTests.Check(list.CheckedItems.Count==6,"select all remains explicit");
+                    DesktopTests.Check(list.CheckedItems.Count==12,"select all remains explicit");
                     var consent=dialog.Controls.OfType<SwitchBox>().Single(c=>c.Text=="仍下载已有集");
-                    DesktopTests.Check(consent.Visible&&!consent.Checked&&!Button("添加下载  ·  6 集").Enabled,"existing episodes require opt-in after select all");
+                    DesktopTests.Check(consent.Visible&&!consent.Checked&&!Button("添加下载  ·  12 集").Enabled,"existing episodes require opt-in after select all");
                     dialog.DrawToBitmap(shot,dialog.ClientRectangle);
                     shot.Save(dark?"confirm-dark.png":"confirm-light.png",System.Drawing.Imaging.ImageFormat.Png);
                     consent.Checked=true;
-                    DesktopTests.Check(Button("添加下载  ·  6 集").Enabled,"explicit permission for existing version");
+                    DesktopTests.Check(Button("添加下载  ·  12 集").Enabled,"explicit permission for existing version");
                     Button("取消全选").PerformClick();
                     DesktopTests.Check(!consent.Checked&&!consent.Visible,"selection change resets permission");
                     Button("只选缺集").PerformClick();
@@ -296,10 +335,10 @@ partial class Desk {
                 if(!view.Visible&&Environment.TickCount64<deadline)return;
                 duplicateTimer.Stop();
                 try{
-                    DesktopTests.Check(view.Visible&&view.Items.Count==6&&dialog.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.Contains("已添加")),"duplicate preview before submission");
+                    DesktopTests.Check(view.Visible&&view.Items.Count==12&&dialog.Controls.OfType<Label>().Any(c=>c.Visible&&c.Text.Contains("已添加")),"duplicate preview before submission");
                     var rows=view.Items.Cast<ListViewItem>().ToArray();
                     DesktopTests.Check(dark?rows.All(r=>r.SubItems[3].Text=="未知"):
-                        rows.Count(r=>r.SubItems[3].Text=="已选")==2&&rows.Count(r=>r.SubItems[3].Text=="未选")==4,"duplicate reports known selection or unknown");
+                        rows.Count(r=>r.SubItems[3].Text=="已选")==2&&rows.Count(r=>r.SubItems[3].Text=="未选")==10,"duplicate reports known selection or unknown");
                     view.Pick?.Invoke(rows[0]);view.Pick?.Invoke(rows[0]);
                     DesktopTests.Check(!dialog.Controls.OfType<SoftButton>().Any(b=>b.Visible&&b.Enabled&&
                         (b.Text.Contains("下载")||b.Text.Contains("全选")||b.Text.Contains("缺集"))),"duplicate cannot select or submit");
