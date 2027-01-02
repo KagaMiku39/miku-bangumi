@@ -274,15 +274,16 @@ partial class Desk {
     // UI context only. Keep at most three active reads and six slots including
     // completed replies. No producer survives disposal of the async iterator.
     static async IAsyncEnumerable<(DirectSubscription Sub,SearchResult? Result)> OrderedReads(
-        DirectSubscription[] items,Func<DirectSubscription,Task<SearchResult>> read,Func<bool> stop,bool automatic,Action<DirectSubscription>? report=null){
-        var window=new Queue<Task<SearchResult>>();
+        DirectSubscription[] items,Func<DirectSubscription,Task<SearchResult>> read,Func<bool> stop,bool automatic,Action<DirectSubscription>? report=null,
+        Func<DirectSubscription>? writerHead=null){
+        var window=new List<(DirectSubscription Sub,Task<SearchResult> Task)>(6);
         int next=0;
         foreach(var item in items){
             if(stop())yield break;
             report?.Invoke(item);
             while(true){
                 if(stop())yield break;
-                var active=window.Where(t=>!t.IsCompleted).ToList();
+                var active=window.Select(x=>x.Task).Where(t=>!t.IsCompleted).ToList();
                 while(next<items.Length&&window.Count<6&&active.Count<3){
                     var candidate=items[next];
                     // Unconfirmed baselines need the serial writer. Drain before
@@ -291,7 +292,7 @@ partial class Desk {
                     if(stop())yield break;
                     var task=read(candidate);
                     next++;
-                    window.Enqueue(task);
+                    window.Add((candidate,task));
                     if(!task.IsCompleted)active.Add(task);
                 }
                 if(window.Count==0){
@@ -299,11 +300,22 @@ partial class Desk {
                     yield return (item,null);
                     break;
                 }
-                if(window.Peek().IsCompleted||window.Count==6||next==items.Length||
+                // A broadcast may start first but belong later in the write order.
+                // Let the next writer through as soon as its own read finishes.
+                var wanted=writerHead?.Invoke();
+                int index=window.FindIndex(x=>x.Sub==wanted);
+                if(index>0&&!window[index].Task.IsCompleted&&!window[0].Task.IsCompleted){
+                    await Task.WhenAny(active);
+                    continue;
+                }
+                if(index<0||!window[index].Task.IsCompleted)index=0;
+                if(window[index].Task.IsCompleted||window.Count==6||next==items.Length||
                     (automatic&&items[next].Baseline<0)){
-                    var result=await window.Dequeue();
+                    var pending=window[index];
+                    window.RemoveAt(index);
+                    var result=await pending.Task;
                     if(stop())yield break;
-                    yield return (item,result);
+                    yield return (pending.Sub,result);
                     break;
                 }
                 await Task.WhenAny(active);
@@ -347,11 +359,15 @@ partial class Desk {
             if(!automatic||items[start].Baseline>=0)
                 while(end<items.Length&&(!automatic||items[end].Baseline>=0))end++;
             var checks=OrderChecks(items[start..end],playing,utc,zone);
-            await foreach(var (sub,result) in OrderedReads(checks,read,stop,automatic,report)){
+            if(stop())yield break;
+            report?.Invoke(items[start]);
+            await foreach(var (sub,result) in OrderedReads(checks,read,stop,automatic,writerHead:()=>items[start])){
                 ready.Add(sub,result);
                 while(start<end&&ready.Remove(items[start],out var next)){
                     if(stop())yield break;
                     yield return (items[start++],next);
+                    if(stop())yield break;
+                    if(start<end)report?.Invoke(items[start]);
                 }
             }
             if(start<end||stop())yield break;
