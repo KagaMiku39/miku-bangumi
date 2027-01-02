@@ -10,6 +10,6 @@
   <ItemGroup>
     <Compile Include="../../MikanDesk/Downloader.cs" Link="Downloader.cs" />
     <Compile Include="../../MikanDesk/Streaming.cs" Link="Streaming.cs" />
-    <Compile Include="../../MikanDesk/WatchRoom.cs;../../MikanDesk/WatchTransport.cs;../../MikanDesk/WatchPlayer.cs" />
+    <Compile Include="../../MikanDesk/WatchRoom.cs;../../MikanDesk/WatchTransport.cs;../../MikanDesk/WatchPlayer.cs;../../MikanDesk/WatchWire.cs" />
   </ItemGroup>
 </Project>

@@ -254,6 +254,8 @@ pc-b 冻结提交 Release 构建零警告零错误。Verify.ps1 的 ASS、SRT �
 
 pc-b Windows 本机 dotnet run --project Tests/Streaming 共 154 通过。独立 TLS 套接字模拟 1+4、1+9，验证状态下发、越权拒绝、重连、满员、退出。另测 VLC 3.0.21（[libVLC 3 接口](https://github.com/videolan/vlc/blob/3.0.21/include/vlc/libvlc_media_player.h)，动态调用本机安装，无二进制分发），--players 配合自制 Y4M，首轮 5 人场起始进度为 0，改为定位后验证主时钟推进，5/10 实例无画面输出，加入、暂停、跳转、恢复采样最大差 322 ms，170 项通过。日志 .dsh/req028-share-1798894470201/players2.log。Downloader 48 项通过。未验跨机和界面。M Plan/Go Plan MiniMax-M4 high 设计 0 图，用量不可见，建议详情稳定列表与默认关闭开关。
 
+异地阶段：比较 [ASP.NET SignalR](https://github.com/dotnet/aspnetcore/tree/main/src/SignalR) 与内置 WebSocket，选用后者限制单帧和单向权限。Tools/WatchRelay 仅监听回环，部署需可信 WSS 前端。临时 [Quick Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/) 只开放 Tests/WatchInternet 合成时间轴 58 分钟。Guest.ps1 本机经公网 89 帧，重连 21 帧，另一设备待回执。独立 --relay 本机 163 项通过，含两位分享者、十人、满员、越权、过期和隔离。未部署长期服务。
+
 **2027-01-02 用户确认首个稳定版 0.3.9 发布前完成并验收。** 保持既有队列 REQ-090、076、077 的次序，在其后安排 REQ-028。沿用首期双人播放、同资源互为 peer 和隔离验收范围，交互按 REQ-094 执行。同追用户在「我的番剧」点选已开启共享的人直接加入，分享者主控。取消手动选地址、复制连接码和双方共同控制。保留[旧实验草稿 #125](https://github.com/KagaMiku39/miku-bangumi/pull/125)及原工作树，旧方案不直接合入。排期不代表通过验收，发布按 REQ-056 另行核验。
 
 2026-12-31 按用户指定次序在 REQ-059 合并后恢复首期（P4），仅本项入队。原暂停记录为历史状态。复用 REQ-042 单端播放能力，先调研开源同步播放和现有下载器接口、许可、连接与隐私边界，比较直接连接路径，明确异常恢复后再实现。
