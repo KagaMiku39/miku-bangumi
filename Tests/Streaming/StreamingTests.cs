@@ -18,6 +18,7 @@ static class StreamingTests {
             Targets();
             Labels();
             await WatchCases.Run();
+            if(args.Length==2&&args[0]=="--players")await PlayerLab.Run(args[1]);
             await HttpCases.Run();
             await CoordinatorCases.Run();
             if(args.Length==2&&args[0]=="--lab")await LabRunner.Run(args[1]);
